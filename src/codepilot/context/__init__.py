@@ -1,15 +1,16 @@
 """上下文管理子包。
 
-导出 TokenCounter、ContextManager、ContextCompressor 及相关 TypedDict。
+导出 TokenCounter、ContextManager、ContextCompressor 及相关类型。
 """
 
 from codepilot.context.compressor import (
-    CompressionStats,
     CompressionStrategy,
     ContextCompressor,
 )
 from codepilot.context.manager import ContextManager, ContextStats
 from codepilot.context.token_counter import TokenCounter
+from codepilot.context.types import CompressionStats
+from codepilot.context.utils import split_messages
 
 __all__ = [
     "TokenCounter",
@@ -18,4 +19,5 @@ __all__ = [
     "ContextCompressor",
     "CompressionStats",
     "CompressionStrategy",
+    "split_messages",
 ]

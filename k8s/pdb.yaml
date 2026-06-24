@@ -1,0 +1,13 @@
+# PodDisruptionBudget
+# 企业理由：滚动更新期间保证最小可用实例数，防止全部 Pod 同时被驱逐。
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: codepilot-cli-pdb
+  labels:
+    app: codepilot-cli
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: codepilot-cli

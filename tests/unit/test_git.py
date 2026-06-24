@@ -61,15 +61,15 @@ def _git_log_oneline(repo_path: Path) -> str:
 class TestGitManagerDetect:
     """GitManager 仓库检测测试。"""
 
-    def test_detect_git_repo(self, tmp_path: Path) -> None:
+    async def test_detect_git_repo(self, tmp_path: Path) -> None:
         """在 git init 的目录中 is_git_repo 返回 True。"""
         _init_git_repo(tmp_path)
-        manager = GitManager(tmp_path)
+        manager = await GitManager.create(tmp_path)
         assert manager.is_git_repo() is True
 
-    def test_detect_non_git_dir(self, tmp_path: Path) -> None:
+    async def test_detect_non_git_dir(self, tmp_path: Path) -> None:
         """在空目录中 is_git_repo 返回 False。"""
-        manager = GitManager(tmp_path)
+        manager = await GitManager.create(tmp_path)
         assert manager.is_git_repo() is False
 
 
@@ -81,28 +81,28 @@ class TestGitManagerDetect:
 class TestGitManagerAutoCommit:
     """GitManager auto_commit 测试。"""
 
-    def test_auto_commit_success(self, tmp_path: Path) -> None:
+    async def test_auto_commit_success(self, tmp_path: Path) -> None:
         """auto_commit 成功后 git log 存在以 [codepilot] 开头的提交，返回 8 位 hash。"""
         _init_git_repo(tmp_path)
         file_path = tmp_path / "foo.py"
         file_path.write_text("print('hello')\n", encoding="utf-8")
 
-        manager = GitManager(tmp_path)
-        commit_hash = manager.auto_commit("add foo.py", [file_path])
+        manager = await GitManager.create(tmp_path)
+        commit_hash = await manager.auto_commit("add foo.py", [file_path])
 
         assert commit_hash is not None
         assert len(commit_hash) == 8
         log_output = _git_log_oneline(tmp_path)
         assert "[codepilot]" in log_output
 
-    def test_auto_commit_adds_prefix(self, tmp_path: Path) -> None:
+    async def test_auto_commit_adds_prefix(self, tmp_path: Path) -> None:
         """传入不带前缀的 message，实际提交信息自动加 [codepilot] 前缀。"""
         _init_git_repo(tmp_path)
         file_path = tmp_path / "bar.py"
         file_path.write_text("x = 1\n", encoding="utf-8")
 
-        manager = GitManager(tmp_path)
-        manager.auto_commit("add bar.py", [file_path])
+        manager = await GitManager.create(tmp_path)
+        await manager.auto_commit("add bar.py", [file_path])
 
         log_output = _git_log_oneline(tmp_path)
         # log --oneline 格式: "<hash> <message>"
@@ -112,13 +112,13 @@ class TestGitManagerAutoCommit:
         commit_message = message_line.split(" ", 1)[1] if " " in message_line else ""
         assert commit_message.startswith("[codepilot]")
 
-    def test_auto_commit_no_repo(self, tmp_path: Path) -> None:
+    async def test_auto_commit_no_repo(self, tmp_path: Path) -> None:
         """非 git 目录中 auto_commit 返回 None 且不抛异常。"""
         file_path = tmp_path / "baz.py"
         file_path.write_text("y = 2\n", encoding="utf-8")
 
         manager = GitManager(tmp_path)
-        result = manager.auto_commit("add baz.py", [file_path])
+        result = await manager.auto_commit("add baz.py", [file_path])
         assert result is None
 
 
@@ -130,20 +130,20 @@ class TestGitManagerAutoCommit:
 class TestGitManagerUndo:
     """GitManager undo_last_commit 测试。"""
 
-    def test_undo_codepilot_commit(self, tmp_path: Path) -> None:
+    async def test_undo_codepilot_commit(self, tmp_path: Path) -> None:
         """auto_commit 后 undo_last_commit 返回 (True, msg)，git log 验证已回滚。"""
         _init_git_repo(tmp_path)
         file_path = tmp_path / "undo_test.py"
         file_path.write_text("z = 3\n", encoding="utf-8")
 
-        manager = GitManager(tmp_path)
-        manager.auto_commit("add undo_test.py", [file_path])
+        manager = await GitManager.create(tmp_path)
+        await manager.auto_commit("add undo_test.py", [file_path])
 
         # 撤销前存在 1 条提交
         log_before = _git_log_oneline(tmp_path)
         assert "[codepilot]" in log_before
 
-        success, message = manager.undo_last_commit()
+        success, message = await manager.undo_last_commit()
         assert success is True
         assert isinstance(message, str)
 
@@ -157,7 +157,7 @@ class TestGitManagerUndo:
         # 无提交时 git log 返回非零退出码且 stderr 包含提示
         assert result.returncode != 0 or "[codepilot]" not in result.stdout
 
-    def test_undo_non_codepilot_commit(self, tmp_path: Path) -> None:
+    async def test_undo_non_codepilot_commit(self, tmp_path: Path) -> None:
         """手动执行非 [codepilot] 提交，undo_last_commit 返回 (False, ...)。"""
         _init_git_repo(tmp_path)
         file_path = tmp_path / "manual.py"
@@ -174,8 +174,8 @@ class TestGitManagerUndo:
             check=True,
         )
 
-        manager = GitManager(tmp_path)
-        success, message = manager.undo_last_commit()
+        manager = await GitManager.create(tmp_path)
+        success, message = await manager.undo_last_commit()
         assert success is False
         assert isinstance(message, str)
 
@@ -188,14 +188,14 @@ class TestGitManagerUndo:
 class TestGitManagerDirtyFiles:
     """GitManager get_dirty_files 测试。"""
 
-    def test_get_dirty_files(self, tmp_path: Path) -> None:
+    async def test_get_dirty_files(self, tmp_path: Path) -> None:
         """创建未提交文件后 get_dirty_files 包含该文件路径。"""
         _init_git_repo(tmp_path)
         dirty_file = tmp_path / "dirty.py"
         dirty_file.write_text("dirty = True\n", encoding="utf-8")
 
-        manager = GitManager(tmp_path)
-        dirty_files = manager.get_dirty_files()
+        manager = await GitManager.create(tmp_path)
+        dirty_files = await manager.get_dirty_files()
 
         # 应包含刚创建的文件（路径可能是相对或绝对）
         dirty_names = [Path(f).name for f in dirty_files]
@@ -355,58 +355,58 @@ class TestCommitMessageGeneratorLLM:
 class TestGitManagerEdgeCases:
     """GitManager 边界情况测试。"""
 
-    def test_auto_commit_empty_paths(self, tmp_path: Path) -> None:
+    async def test_auto_commit_empty_paths(self, tmp_path: Path) -> None:
         """auto_commit 传入空路径列表返回 None。"""
         _init_git_repo(tmp_path)
-        manager = GitManager(tmp_path)
-        result = manager.auto_commit("add nothing", [])
+        manager = await GitManager.create(tmp_path)
+        result = await manager.auto_commit("add nothing", [])
         assert result is None
 
-    def test_auto_commit_with_prefix(self, tmp_path: Path) -> None:
+    async def test_auto_commit_with_prefix(self, tmp_path: Path) -> None:
         """auto_commit 传入已带前缀的 message 不重复添加。"""
         _init_git_repo(tmp_path)
         file_path = tmp_path / "prefixed.py"
         file_path.write_text("x = 1\n", encoding="utf-8")
 
-        manager = GitManager(tmp_path)
-        manager.auto_commit("[codepilot] add prefixed.py", [file_path])
+        manager = await GitManager.create(tmp_path)
+        await manager.auto_commit("[codepilot] add prefixed.py", [file_path])
 
         log_output = _git_log_oneline(tmp_path)
         # 不应出现重复前缀
         assert "[codepilot] [codepilot]" not in log_output
         assert "[codepilot]" in log_output
 
-    def test_undo_no_repo(self, tmp_path: Path) -> None:
+    async def test_undo_no_repo(self, tmp_path: Path) -> None:
         """非 git 仓库中 undo_last_commit 返回 (False, ...)。"""
         manager = GitManager(tmp_path)
-        success, message = manager.undo_last_commit()
+        success, message = await manager.undo_last_commit()
         assert success is False
         assert isinstance(message, str)
 
-    def test_get_dirty_files_no_repo(self, tmp_path: Path) -> None:
+    async def test_get_dirty_files_no_repo(self, tmp_path: Path) -> None:
         """非 git 仓库中 get_dirty_files 返回空列表。"""
         manager = GitManager(tmp_path)
-        dirty_files = manager.get_dirty_files()
+        dirty_files = await manager.get_dirty_files()
         assert dirty_files == []
 
-    def test_undo_no_commits(self, tmp_path: Path) -> None:
+    async def test_undo_no_commits(self, tmp_path: Path) -> None:
         """git 仓库无提交时 undo_last_commit 返回 (False, ...)。"""
         _init_git_repo(tmp_path)
-        manager = GitManager(tmp_path)
-        success, message = manager.undo_last_commit()
+        manager = await GitManager.create(tmp_path)
+        success, message = await manager.undo_last_commit()
         assert success is False
         assert isinstance(message, str)
 
-    def test_auto_commit_no_changes(self, tmp_path: Path) -> None:
+    async def test_auto_commit_no_changes(self, tmp_path: Path) -> None:
         """auto_commit 对无变更的文件返回 None（git commit 失败）。"""
         _init_git_repo(tmp_path)
         file_path = tmp_path / "nochange.py"
         file_path.write_text("x = 1\n", encoding="utf-8")
 
-        manager = GitManager(tmp_path)
+        manager = await GitManager.create(tmp_path)
         # 第一次提交成功
-        first = manager.auto_commit("add nochange.py", [file_path])
+        first = await manager.auto_commit("add nochange.py", [file_path])
         assert first is not None
         # 第二次提交相同内容（无变更）应返回 None
-        second = manager.auto_commit("add nochange.py again", [file_path])
+        second = await manager.auto_commit("add nochange.py again", [file_path])
         assert second is None

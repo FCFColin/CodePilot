@@ -1,0 +1,187 @@
+# 贡献指南
+
+感谢你对 CodePilot CLI 项目的兴趣！本文档描述了参与开发的流程和规范。
+
+## 开发环境搭建
+
+### 前置要求
+
+- Python 3.11+
+- Git
+- (可选) GitHub CLI
+
+### 步骤
+
+1. **Fork 并克隆仓库**
+   ```bash
+   git clone https://github.com/your-username/codepilot-cli.git
+   cd codepilot-cli
+   ```
+
+2. **创建虚拟环境**
+   ```bash
+   python -m venv .venv
+   # Windows
+   .venv\Scripts\activate
+   # Unix
+   source .venv/bin/activate
+   ```
+
+3. **安装开发依赖**
+   ```bash
+   pip install -e ".[dev]"
+   ```
+
+4. **安装 pre-commit hooks**
+   ```bash
+   pre-commit install
+   ```
+
+## 代码风格规范
+
+### 工具链
+
+| 工具 | 用途 | 配置文件 |
+|------|------|----------|
+| ruff | 代码风格检查 + 格式化 | `pyproject.toml` |
+| mypy | 静态类型检查（strict 模式） | `pyproject.toml` |
+| bandit | 安全漏洞扫描 | `pyproject.toml` |
+| detect-secrets | 密钥泄露检测 | `.pre-commit-config.yaml` |
+
+### 运行检查
+
+```bash
+# 代码风格
+ruff check src/ tests/
+ruff format --check src/ tests/
+
+# 类型检查
+mypy src/
+mypy tests/
+
+# 安全扫描
+bandit -r src/
+
+# 测试
+pytest tests/unit/ -v --cov=src/codepilot --cov-fail-under=80
+pytest tests/integration/ -v
+```
+
+## Commit Message 规范
+
+本项目遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范。
+
+### 格式
+
+```
+<type>(<scope>): <description>
+
+[optional body]
+
+[optional footer]
+```
+
+### Type 列表
+
+| Type | 说明 |
+|------|------|
+| `feat` | 新功能 |
+| `fix` | Bug 修复 |
+| `docs` | 文档变更 |
+| `style` | 代码风格（不影响功能） |
+| `refactor` | 重构（非新功能、非修复） |
+| `perf` | 性能优化 |
+| `test` | 测试相关 |
+| `chore` | 构建/工具链变更 |
+| `ci` | CI 配置变更 |
+| `security` | 安全修复 |
+
+### 示例
+
+```
+feat(tools): add web_fetch tool with SSRF protection
+
+fix(security): prevent path traversal via URL encoding
+
+docs(adr): add ADR-005 for OpenTelemetry integration
+
+security(approval): require confirmation text for YOLO mode
+```
+
+## PR 提交规范
+
+### 标题格式
+
+与 commit message 相同：`<type>(<scope>): <description>`
+
+### 描述模板
+
+```markdown
+## 变更说明
+
+<!-- 描述这个 PR 做了什么以及为什么 -->
+
+## 变更类型
+
+- [ ] 新功能 (feat)
+- [ ] Bug 修复 (fix)
+- [ ] 文档 (docs)
+- [ ] 重构 (refactor)
+- [ ] 安全 (security)
+- [ ] 测试 (test)
+- [ ] CI/CD (ci)
+- [ ] 其他 (chore)
+
+## 检查清单
+
+- [ ] 代码通过 `ruff check` 和 `ruff format --check`
+- [ ] 类型检查通过 `mypy src/`
+- [ ] 单元测试通过 `pytest tests/unit/`
+- [ ] 覆盖率不低于 80%
+- [ ] 安全扫描通过 `bandit -r src/`
+- [ ] commit message 遵循 Conventional Commits
+- [ ] 如有 API 变更，已更新文档
+
+## 关联 Issue
+
+<!-- 关联的 issue 编号，如 Closes #123 -->
+```
+
+## 分支保护规则建议
+
+企业团队协作建议配置以下分支保护规则（GitHub Settings → Branches）：
+
+1. **要求 PR review**：至少 1 名 reviewer 批准
+2. **要求状态检查通过**：lint、typecheck、test、security 全部通过
+3. **要求分支最新**：合并前必须 rebase 到最新
+4. **禁止 force push**：保护 main 分支历史
+5. **要求签名提交**：防止冒名提交
+
+## 代码审查重点
+
+- **安全性**：是否有路径穿越/命令注入/SSRF 风险？
+- **错误处理**：异常是否被正确捕获和包装？
+- **类型安全**：是否有 `Any` 滥用或类型缺失？
+- **测试覆盖**：新增代码是否有测试？边界条件是否覆盖？
+- **文档**：公共 API 是否有 docstring？ADR 是否需要更新？
+
+## 事故复盘流程
+
+当发生线上事故（SEV1/SEV2/SEV3）时，须在 48 小时内完成事故复盘：
+
+1. **指定负责人**：由 oncall 或事故响应者担任
+2. **填写复盘文档**：复制 [`docs/postmortem-template.md`](docs/postmortem-template.md) 到 `docs/postmortem/YYYY-MM-DD-简述.md`
+3. **召开复盘会议**：邀请相关方参与，聚焦于过程和系统改进，而非追责
+4. **跟踪行动项**：每个行动项须指定负责人和截止日期，并在后续迭代中验证完成
+
+严重等级定义：
+- **SEV1**：服务完全不可用或数据丢失
+- **SEV2**：核心功能受损，存在替代方案
+- **SEV3**：非核心功能异常，用户体验降级
+
+## Deprecation Policy
+
+- 废弃的 API/CLI 参数在移除前至少保留一个主版本
+- 使用 `DeprecationWarning` 标记废弃项
+- 在 CHANGELOG 的 Deprecated 分类中记录
+- 废弃参数在 `--help` 中标注 `[已废弃]`

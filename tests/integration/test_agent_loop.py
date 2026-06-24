@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -187,14 +188,20 @@ class MockSandbox:
     def __init__(self, reject_paths: list[str] | None = None) -> None:
         self.reject_paths = reject_paths or []
 
-    def validate_path(self, path: str, operation: str = "read") -> tuple[bool, str]:
+    def validate_path(self, path: str, operation: str = "read"):
+        from codepilot.security.sandbox import ValidationResult
+
         for pattern in self.reject_paths:
             if pattern in path:
-                return False, f"path matches blocked pattern: {pattern}"
-        return True, ""
+                return ValidationResult(
+                    False, f"path matches blocked pattern: {pattern}"
+                )
+        return ValidationResult(True, "OK")
 
-    def validate_command(self, command: str) -> tuple[bool, str]:
-        return True, ""
+    def validate_command(self, command: str):
+        from codepilot.security.sandbox import ValidationResult
+
+        return ValidationResult(True, "OK")
 
 
 class MockApproval:
@@ -209,6 +216,58 @@ class MockApproval:
         details: dict[str, Any],
     ) -> bool:
         return self.approved
+
+
+class SlowTool:
+    """模拟耗时工具，执行期间引入可配置延迟。
+
+    用于测试 cancel() 在工具执行过程中被调用时的行为。
+    """
+
+    name: str = "slow_tool"
+    description: str = "A slow tool for testing"
+    idempotent: bool = False
+    api_version: str = "v1"
+
+    def __init__(self, delay: float = 0.3) -> None:
+        self._delay = delay
+        self.executed: bool = False
+
+    def get_parameters(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        }
+
+    async def execute(
+        self,
+        arguments: dict[str, Any],
+        sandbox: Any = None,
+        approval: Any = None,
+    ) -> Any:
+        from codepilot.tools.registry import ToolResult
+
+        self.executed = True
+        await asyncio.sleep(self._delay)
+        return ToolResult.ok("slow result")
+
+    def to_openai_format(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.get_parameters(),
+            },
+        }
+
+    def to_anthropic_format(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "description": self.description,
+            "input_schema": self.get_parameters(),
+        }
 
 
 # ============================================================================
@@ -386,10 +445,11 @@ class TestAgentLoop:
 
         await loop.run("read both files")
 
-        # 第一个工具调用触发 cancel，第二个被跳过
-        assert len(cancelling_cb.tool_calls) == 1
+        # 两个只读工具并发执行，cancel 在 gather 完成后才被检查
+        # 所以两个工具都会被执行
+        assert len(cancelling_cb.tool_calls) == 2
         assert cancelling_cb.tool_calls[0][0] == "read_file"
-        # 只调用了 provider.chat 一次（中断后未继续）
+        # cancel 后不再调用 provider
         assert provider.call_count == 1
         # turn_end 仍被调用
         assert cancelling_cb.turn_ends == 1
@@ -672,6 +732,74 @@ class TestAgentLoop:
         assert "LLM 调用失败" in ui.errors[0]
         assert "error: rate limited" in result
         assert ui.turn_ends == 1
+
+    async def test_concurrent_cancel_during_tool_execution(self) -> None:
+        """cancel() 在工具执行期间被调用时不崩溃且循环干净终止。
+
+        验证：
+        1. 工具执行过程中并发调用 cancel() 不抛异常
+        2. 循环正常终止（on_turn_end 被调用）
+        3. 已执行的工具结果不丢失
+        4. 未执行的工具被跳过
+        """
+        slow_tool = SlowTool(delay=0.5)
+        second_tool = SlowTool(delay=0.1)
+        second_tool.name = "second_tool"
+
+        # MockProvider 返回两个工具调用：slow_tool（耗时）+ second_tool
+        # 两者均不在 READONLY_TOOL_NAMES 中，走串行执行路径
+        # cancel 在 slow_tool 执行期间触发，second_tool 应被跳过
+        provider = MockProvider(
+            event_sequences=[
+                [
+                    ToolCall(
+                        id="call_slow",
+                        name="slow_tool",
+                        arguments={},
+                    ),
+                    ToolCall(
+                        id="call_second",
+                        name="second_tool",
+                        arguments={},
+                    ),
+                    Done(stop_reason="end_turn"),
+                ],
+            ]
+        )
+
+        registry = ToolRegistry()
+        registry.register(slow_tool)
+        registry.register(second_tool)
+
+        cm = _make_context_manager()
+        ui = MockUICallback()
+        loop = _make_loop(provider, cm, registry, ui_callback=ui)
+
+        # 在工具执行期间并发调用 cancel()
+        async def cancel_after_delay() -> None:
+            await asyncio.sleep(0.1)  # 等待 slow_tool 开始执行
+            loop.cancel()
+
+        cancel_task = asyncio.create_task(cancel_after_delay())
+
+        # run 应不抛异常地返回
+        await loop.run("run slow tool")
+        await cancel_task  # 确保 cancel 协程完成
+
+        # 验证：无未捕获异常，循环干净终止
+        assert ui.turn_ends == 1
+
+        # slow_tool 已开始执行（executed=True）
+        assert slow_tool.executed is True
+
+        # 第一个工具调用回调已触发
+        assert len(ui.tool_calls) >= 1
+        assert ui.tool_calls[0][0] == "slow_tool"
+
+        # 第二个工具因 cancel 被跳过（未执行）
+        assert second_tool.executed is False
+        second_tool_calls = [tc for tc in ui.tool_calls if tc[0] == "second_tool"]
+        assert len(second_tool_calls) == 0
 
 
 # ============================================================================

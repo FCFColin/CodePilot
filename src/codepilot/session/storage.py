@@ -16,8 +16,12 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 import structlog
+from filelock import FileLock
 
 from codepilot.exceptions import CodePilotError
+from codepilot.migrations import SESSION_MIGRATIONS, migrate
+from codepilot.telemetry import get_tracer
+from codepilot.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 
@@ -54,6 +58,7 @@ class SessionRecord(TypedDict):
     token_usage: dict[str, Any]
     provider: str
     model: str
+    schema_version: int
 
 
 class SessionStorage:
@@ -83,23 +88,28 @@ class SessionStorage:
             os.chmod(self.sessions_dir, 0o700)
 
     def save(self, record: SessionRecord) -> Path:
-        """将 record 序列化为 JSON 写入文件，返回文件路径。
+        """将 record 序列化为 JSON 原子写入文件，返回文件路径。
 
-        写入后调用 flush + fsync 确保数据落盘。
-        写入失败时记录日志，不抛出异常（避免影响主流程）。
+        使用 tempfile + os.replace 实现原子写入，确保进程崩溃时不会留下
+        损坏的文件。写入失败时抛出 OSError，调用方可据此感知失败。
 
         Args:
             record: 会话记录。
 
         Returns:
             写入的文件路径。
+
+        Raises:
+            OSError: 写入失败时抛出。
         """
-        file_path = self.sessions_dir / f"{record['session_id']}.json"
-        try:
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(record, f, ensure_ascii=False, indent=2)
-                f.flush()
-                os.fsync(f.fileno())
+        tracer = get_tracer(__name__)
+        with tracer.start_as_current_span("session.save") as span:
+            span.set_attribute("session.id", record["session_id"])
+            file_path = self.sessions_dir / f"{record['session_id']}.json"
+            content = json.dumps(record, ensure_ascii=False, indent=2)
+            lock_path = str(file_path) + ".lock"
+            with FileLock(lock_path):
+                atomic_write(file_path, content)
             # 检查文件大小：超过 50MB 记录警告
             file_size = file_path.stat().st_size
             if file_size > 50 * 1024 * 1024:
@@ -114,13 +124,7 @@ class SessionStorage:
                 session_id=record["session_id"],
                 path=str(file_path),
             )
-        except OSError as e:
-            logger.error(
-                "会话保存失败",
-                session_id=record["session_id"],
-                error=str(e),
-            )
-        return file_path
+            return file_path
 
     def load(self, session_id: str) -> SessionRecord:
         """读取并反序列化会话记录。
@@ -137,8 +141,12 @@ class SessionStorage:
         file_path = self.sessions_dir / f"{session_id}.json"
         if not file_path.exists():
             raise SessionError(f"会话不存在: {session_id}")
-        content = file_path.read_text(encoding="utf-8")
+        lock_path = str(file_path) + ".lock"
+        with FileLock(lock_path):
+            content = file_path.read_text(encoding="utf-8")
         record: SessionRecord = json.loads(content)
+        # v0 → v1 迁移：缺少 schema_version 时自动补全
+        record = migrate(record, SESSION_MIGRATIONS)
         return record
 
     def list_sessions(self, limit: int = 20) -> list[SessionRecord]:

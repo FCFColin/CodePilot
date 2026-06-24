@@ -288,4 +288,9 @@ def count_messages_tokens(messages: list[dict]) -> int:
     return sum(count_message_tokens(msg) for msg in messages)
 
 
-__all__ = ["TokenCounter", "count_string_tokens", "count_message_tokens", "count_messages_tokens"]
+__all__ = [
+    "TokenCounter",
+    "count_string_tokens",
+    "count_message_tokens",
+    "count_messages_tokens",
+]

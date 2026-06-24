@@ -13,7 +13,7 @@ from typing import Any
 
 import structlog
 
-from codepilot.tools.registry import BaseTool, SandboxProtocol
+from codepilot.tools.registry import BaseTool, SandboxProtocol, ToolResult
 
 logger = structlog.get_logger(__name__)
 
@@ -28,10 +28,14 @@ class DiagnoseTool(BaseTool):
     检查文件状态。"""
 
     name = "diagnose"
+    idempotent = True
     description = (
         "诊断项目错误。运行 linter 检查代码问题，读取 traceback 文件，"
         "检查文件状态。返回结构化诊断报告。"
     )
+
+    def __init__(self, workspace_root: str = ".") -> None:
+        self.workspace_root = workspace_root
 
     def get_parameters(self) -> dict[str, Any]:
         """返回参数 JSON Schema。"""
@@ -55,12 +59,12 @@ class DiagnoseTool(BaseTool):
             "additionalProperties": False,
         }
 
-    async def execute(
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: Any = None,
-    ) -> str:
+    ) -> ToolResult:
         """执行错误诊断。"""
         error_desc = arguments.get("error_description", "")
         file_path = arguments.get("file_path", "")
@@ -78,6 +82,17 @@ class DiagnoseTool(BaseTool):
         # 1. 错误描述
         sections.append(f"## 错误描述\n{error_desc}")
 
+        # sandbox 路径校验，防止路径穿越
+        if file_path and sandbox is not None:
+            result = sandbox.validate_path(file_path, "read")
+            if not result.is_safe:
+                logger.warning(
+                    "diagnose 路径校验失败",
+                    file_path=file_path,
+                    reason=result.reason,
+                )
+                return ToolResult.fail(f"路径校验失败 - {result.reason}")
+
         # 2. 文件状态检查
         if file_path:
             sections.append(self._check_file_status(file_path))
@@ -90,7 +105,7 @@ class DiagnoseTool(BaseTool):
         # 4. 检查常见问题
         sections.append(self._check_common_issues(file_path))
 
-        return "\n\n".join(sections)
+        return ToolResult.ok("\n\n".join(sections))
 
     def _check_file_status(self, file_path: str) -> str:
         """检查文件状态。"""
@@ -128,7 +143,10 @@ class DiagnoseTool(BaseTool):
         linters: list[tuple[str, list[str]]] = []
 
         # Python: ruff
-        if file_path.endswith(".py") or Path("pyproject.toml").exists():
+        if (
+            file_path.endswith(".py")
+            or (Path(self.workspace_root) / "pyproject.toml").exists()
+        ):
             cmd = ["ruff", "check"]
             if file_path and file_path.endswith(".py"):
                 cmd.append(file_path)
@@ -178,7 +196,7 @@ class DiagnoseTool(BaseTool):
                 logger.debug("diagnose linter 未安装", linter=name)
             except Exception as e:
                 lines.append(f"❌ {name}: 执行失败 - {e}")
-                logger.error(
+                logger.exception(
                     "diagnose linter 执行失败",
                     linter=name,
                     error=str(e)[:200],
@@ -210,7 +228,7 @@ class DiagnoseTool(BaseTool):
 
         # 检查磁盘空间
         try:
-            usage = shutil.disk_usage(".")
+            usage = shutil.disk_usage(self.workspace_root)
             free_gb = usage.free / (1024**3)
             if free_gb < 1:
                 lines.append(f"⚠️ 磁盘空间不足: {free_gb:.1f} GB 可用")

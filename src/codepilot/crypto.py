@@ -1,0 +1,80 @@
+"""PII 静态加密工具。
+
+使用 cryptography.fernet 对敏感数据进行对称加密/解密。
+密钥存储优先级：
+1. OS keyring（keyring 包可用时）
+2. ~/.codepilot/.enc_key 文件（回退方案）
+"""
+
+from __future__ import annotations
+
+import os
+
+from cryptography.fernet import Fernet
+
+
+def _get_or_create_key() -> bytes:
+    """获取或创建加密密钥。
+
+    优先从 OS keyring 获取，不存在则生成新密钥并存储。
+    回退到 ~/.codepilot/.enc_key 文件。
+    """
+    # 尝试从 OS keyring 获取
+    try:
+        import keyring
+
+        stored = keyring.get_password("codepilot", "encryption_key")
+        if stored is not None:
+            key = stored.encode()
+            # 验证密钥有效性
+            try:
+                Fernet(key)
+                return key
+            except Exception:
+                pass  # 无效密钥，重新生成
+
+        # 生成新密钥并存入 keyring
+        key = Fernet.generate_key()
+        keyring.set_password("codepilot", "encryption_key", key.decode())
+        return key
+    except Exception:
+        # keyring 不可用，回退到文件
+        pass
+
+    key_path = os.path.expanduser("~/.codepilot/.enc_key")
+    os.makedirs(os.path.dirname(key_path), exist_ok=True)
+
+    if os.path.exists(key_path):
+        with open(key_path, "rb") as f:
+            return f.read()
+
+    key = Fernet.generate_key()
+    # 权限 0o600：仅属主可读写
+    with open(key_path, "wb") as f:
+        f.write(key)
+    os.chmod(key_path, 0o600)
+    return key
+
+
+_fernet: Fernet | None = None
+
+
+def get_fernet() -> Fernet:
+    """获取 Fernet 实例（懒初始化）。"""
+    global _fernet
+    if _fernet is None:
+        _fernet = Fernet(_get_or_create_key())
+    return _fernet
+
+
+def encrypt(data: str) -> bytes:
+    """加密字符串。"""
+    return get_fernet().encrypt(data.encode())
+
+
+def decrypt(token: bytes) -> str:
+    """解密字符串。"""
+    return get_fernet().decrypt(token).decode()
+
+
+__all__ = ["encrypt", "decrypt", "get_fernet"]

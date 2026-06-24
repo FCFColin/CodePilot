@@ -10,11 +10,14 @@ sandbox 和 approval 作为可选依赖注入，传入 None 时跳过校验。
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import Any, Protocol, TypedDict, runtime_checkable
 
 import structlog
+from pydantic import BaseModel, ValidationError
 
 from codepilot.exceptions import ToolError
+from codepilot.security.sandbox import ValidationResult
 
 logger = structlog.get_logger(__name__)
 
@@ -56,7 +59,7 @@ class AnthropicToolDef(TypedDict):
 class SandboxProtocol(Protocol):
     """沙箱协议，由 Phase 5 的 security/sandbox.py 实现。"""
 
-    def validate_path(self, path: str, operation: str = "read") -> tuple[bool, str]:
+    def validate_path(self, path: str, operation: str = "read") -> ValidationResult:
         """校验路径是否允许指定操作。
 
         Args:
@@ -64,15 +67,15 @@ class SandboxProtocol(Protocol):
             operation: 操作类型（read/write）。
 
         Returns:
-            (is_valid, error_message)。is_valid 为 True 时 error_message 为空。
+            ValidationResult。is_safe 为 True 时 reason 为 "OK"。
         """
         ...
 
-    def validate_command(self, command: str) -> tuple[bool, str]:
+    def validate_command(self, command: str) -> ValidationResult:
         """校验 shell 命令是否允许执行。
 
         Returns:
-            (is_valid, error_message)。
+            ValidationResult。is_safe 为 True 时 reason 为 "OK"。
         """
         ...
 
@@ -95,6 +98,50 @@ class ApprovalProtocol(Protocol):
 
 
 # ============================================================================
+# ToolResult 结构化结果类型
+# ============================================================================
+
+
+@dataclass
+class ToolResult:
+    """工具执行结果的结构化类型。
+
+    企业理由：字符串前缀判断（result.startswith("Error")）是脆弱的，
+    结构化类型是类型安全和可维护性的基础。企业级系统中所有函数
+    返回值都应有明确的数据结构，而非依赖字符串约定。
+
+    Attributes:
+        success: 操作是否成功。
+        data: 成功时的结果文本。
+        error: 失败时的错误信息，成功时为 None。
+        metadata: 可选的元数据（如文件路径、执行耗时等）。
+    """
+
+    success: bool
+    data: str = ""
+    error: str | None = None
+    metadata: dict[str, Any] | None = None
+
+    def __str__(self) -> str:
+        """向后兼容：返回 data 或 Error: error 格式。"""
+        if self.success:
+            return self.data
+        return f"Error: {self.error}"
+
+    @staticmethod
+    def ok(data: str, **metadata: Any) -> ToolResult:
+        """创建成功结果的便捷方法。"""
+        meta = dict(metadata) if metadata else None
+        return ToolResult(success=True, data=data, metadata=meta)
+
+    @staticmethod
+    def fail(error: str, **metadata: Any) -> ToolResult:
+        """创建失败结果的便捷方法。"""
+        meta = dict(metadata) if metadata else None
+        return ToolResult(success=False, error=error, metadata=meta)
+
+
+# ============================================================================
 # BaseTool 抽象基类
 # ============================================================================
 
@@ -102,26 +149,42 @@ class ApprovalProtocol(Protocol):
 class BaseTool(ABC):
     """工具抽象基类。
 
-    所有工具继承此类，实现 get_parameters 和 execute 方法。
+    所有工具继承此类，实现 execute 方法。
     子类需设置 name 和 description 类属性。
+    可选设置 params_model 为 pydantic BaseModel 子类，
+    以启用自动参数校验和 JSON Schema 生成。
     """
 
     name: str = ""
     description: str = ""
+    idempotent: bool = False
+    api_version: str = "v1"
+    params_model: type[BaseModel] | None = None
 
-    @abstractmethod
     def get_parameters(self) -> dict[str, Any]:
-        """返回 JSON Schema 参数定义（OpenAI/Anthropic 通用格式）。"""
-        ...
+        """返回 JSON Schema 参数定义（OpenAI/Anthropic 通用格式）。
 
-    @abstractmethod
+        若子类设置了 params_model，自动从 BaseModel 生成 JSON Schema；
+        否则需子类自行覆写此方法。
+        """
+        if self.params_model is not None:
+            return self.params_model.model_json_schema()
+        return {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        }
+
     async def execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
-        """执行工具，返回结构化字符串结果给 LLM。
+    ) -> ToolResult:
+        """执行工具，返回结构化结果给 LLM。
+
+        若子类设置了 params_model，自动校验参数；
+        否则需子类自行处理参数校验。
 
         Args:
             arguments: 工具参数字典（动态结构，无法用单一 TypedDict 描述）。
@@ -129,8 +192,24 @@ class BaseTool(ABC):
             approval: 可选的审批器，None 时跳过审批。
 
         Returns:
-            结构化字符串结果。出错时返回 "Error: ..." 格式的字符串。
+            ToolResult 结构化结果。出错时 success 为 False。
         """
+        if self.params_model is not None:
+            try:
+                params = self.params_model(**arguments)
+                arguments = params.model_dump()
+            except ValidationError as e:
+                return ToolResult.fail(f"参数校验失败: {e}")
+        return await self._execute(arguments, sandbox, approval)
+
+    @abstractmethod
+    async def _execute(
+        self,
+        arguments: dict[str, Any],
+        sandbox: SandboxProtocol | None = None,
+        approval: ApprovalProtocol | None = None,
+    ) -> ToolResult:
+        """子类实现的实际执行逻辑。"""
         ...
 
     def to_openai_format(self) -> OpenAIToolDef:
@@ -182,25 +261,25 @@ class GetContextTool(BaseTool):
             "additionalProperties": False,
         }
 
-    async def execute(
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
+    ) -> ToolResult:
         """返回上下文统计信息。
 
         Raises:
             ToolError: context_manager 调用失败时抛出（由调用方捕获）。
         """
         if self.context_manager is None:
-            return "Context manager not available"
+            return ToolResult.ok("Context manager not available")
 
         try:
             # 尝试调用 get_stats() 方法（Phase 6 的 ContextManager 实现）
             stats = self.context_manager.get_stats()
         except Exception as e:
-            logger.error("获取上下文统计失败", error=str(e))
+            logger.exception("获取上下文统计失败")
             raise ToolError(f"获取上下文统计失败: {e}") from e
 
         if isinstance(stats, dict):
@@ -208,17 +287,17 @@ class GetContextTool(BaseTool):
             max_tokens = stats.get("max_tokens", 0)
             ratio = (total / max_tokens * 100) if max_tokens else 0.0
             msg_count = stats.get("message_count", 0)
-            compressed = stats.get("compressed", False)
+            compression_count = stats.get("compression_count", 0)
             logger.debug("返回上下文统计", total=total, max=max_tokens)
-            return (
+            return ToolResult.ok(
                 f"Context stats:\n"
                 f"  Total tokens: {total}\n"
                 f"  Max tokens: {max_tokens}\n"
                 f"  Usage: {ratio:.1f}%\n"
                 f"  Messages: {msg_count}\n"
-                f"  Compressed: {'yes' if compressed else 'no'}"
+                f"  Compressed: {'yes' if compression_count > 0 else 'no'}"
             )
-        return f"Context stats: {stats}"
+        return ToolResult.ok(f"Context stats: {stats}")
 
 
 # ============================================================================
@@ -296,7 +375,7 @@ class ToolRegistry:
         registry.register(SearchCodeTool(workspace_root=ws, require_approval_for=rap))
         registry.register(WebFetchTool())
         registry.register(GetContextTool(context_manager=context_manager))
-        registry.register(DiagnoseTool())
+        registry.register(DiagnoseTool(workspace_root=ws))
         registry.register(PlanTool())
         logger.info("默认工具注册表已创建", count=len(registry._tools))
         return registry
@@ -305,6 +384,7 @@ class ToolRegistry:
 __all__ = [
     "SandboxProtocol",
     "ApprovalProtocol",
+    "ToolResult",
     "BaseTool",
     "GetContextTool",
     "ToolRegistry",

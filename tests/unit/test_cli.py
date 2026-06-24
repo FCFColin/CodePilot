@@ -197,7 +197,7 @@ class TestMain:
         mock_config = _make_mock_config()
         monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
 
-        def _raise_error(config: Any) -> Any:
+        async def _raise_error(config: Any) -> Any:
             raise CodePilotError("初始化失败")
 
         monkeypatch.setattr("codepilot.cli.create_app", _raise_error)
@@ -212,7 +212,9 @@ class TestMain:
         mock_app = MagicMock()
         mock_app.run_repl = AsyncMock()
         mock_app.run_single = AsyncMock()
-        monkeypatch.setattr("codepilot.cli.create_app", lambda config: mock_app)
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
         main([])
         mock_app.run_repl.assert_called_once()
         mock_app.run_single.assert_not_called()
@@ -224,7 +226,9 @@ class TestMain:
         mock_app = MagicMock()
         mock_app.run_repl = AsyncMock()
         mock_app.run_single = AsyncMock()
-        monkeypatch.setattr("codepilot.cli.create_app", lambda config: mock_app)
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
         main(["test prompt"])
         mock_app.run_single.assert_called_once_with("test prompt")
         mock_app.run_repl.assert_not_called()
@@ -237,7 +241,9 @@ class TestMain:
         monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
         mock_app = MagicMock()
         mock_app.run_repl = AsyncMock(side_effect=KeyboardInterrupt())
-        monkeypatch.setattr("codepilot.cli.create_app", lambda config: mock_app)
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
         with pytest.raises(SystemExit) as exc_info:
             main([])
         assert exc_info.value.code == 0
@@ -250,7 +256,9 @@ class TestMain:
         monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
         mock_app = MagicMock()
         mock_app.run_repl = AsyncMock(side_effect=CodePilotError("runtime error"))
-        monkeypatch.setattr("codepilot.cli.create_app", lambda config: mock_app)
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
         with pytest.raises(SystemExit) as exc_info:
             main([])
         assert exc_info.value.code == 1

@@ -111,27 +111,23 @@ class TestConfigModel:
         assert isinstance(config.providers["xunfei"].api_key, SecretStr)
         assert isinstance(config.providers["deepseek"].api_key, SecretStr)
 
-    def test_secretstr_not_in_repr(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """SecretStr 不在 repr 中暴露明文。"""
+    @pytest.mark.parametrize(
+        "convert_func",
+        [repr, str],
+        ids=["repr", "str"],
+    )
+    def test_secretstr_not_exposed(
+        self, monkeypatch: pytest.MonkeyPatch, convert_func
+    ) -> None:
+        """SecretStr 不在 repr/str 中暴露明文。"""
         _clear_codepilot_env(monkeypatch)
         config = Config(
             providers={
                 "test": ProviderConfig(api_key=SecretStr("sk-secret-key-12345")),
             }
         )
-        repr_str = repr(config)
-        assert "sk-secret-key-12345" not in repr_str
-
-    def test_secretstr_not_in_str(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """SecretStr 不在 str() 中暴露明文。"""
-        _clear_codepilot_env(monkeypatch)
-        config = Config(
-            providers={
-                "test": ProviderConfig(api_key=SecretStr("sk-ant-secret-999")),
-            }
-        )
-        str_str = str(config)
-        assert "sk-ant-secret-999" not in str_str
+        output = convert_func(config)
+        assert "sk-secret-key-12345" not in output
 
 
 class TestEnvVarOverride:
@@ -238,7 +234,8 @@ class TestYamlLoading:
         monkeypatch.setenv("CODEPILOT_API_KEY", "sk-test")
         yaml_file = tmp_path / ".codepilot.yml"
         yaml_file.write_text(
-            "provider: xunfei\nproviders:\n  xunfei:\n    model: yaml-model\n    max_tokens: 2048\n",
+            "provider: xunfei\nproviders:\n  xunfei:\n"
+            "    model: yaml-model\n    max_tokens: 2048\n",
             encoding="utf-8",
         )
         config = load_config(config_path=str(yaml_file))
@@ -265,7 +262,8 @@ class TestPriority:
         _clear_codepilot_env(monkeypatch)
         yaml_file = tmp_path / ".codepilot.yml"
         yaml_file.write_text(
-            "provider: xunfei\nproviders:\n  xunfei:\n    api_key: sk-yaml\n    model: yaml-model\n",
+            "provider: xunfei\nproviders:\n  xunfei:\n"
+            "    api_key: sk-yaml\n    model: yaml-model\n",
             encoding="utf-8",
         )
         # 环境变量覆盖 api_key
@@ -325,47 +323,43 @@ class TestPriority:
 class TestFailFast:
     """fail-fast 验证测试。"""
 
-    def test_missing_api_key_raises_config_error(
-        self, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "provider,providers,should_raise",
+        [
+            ("xunfei", None, True),
+            ("deepseek", None, True),
+            ("xunfei", {"xunfei": ProviderConfig(api_key=SecretStr("sk-test"))}, False),
+            (
+                "deepseek",
+                {"deepseek": ProviderConfig(api_key=SecretStr("sk-ds-test"))},
+                False,
+            ),
+        ],
+        ids=[
+            "xunfei_missing_key",
+            "deepseek_missing_key",
+            "xunfei_with_key",
+            "deepseek_with_key",
+        ],
+    )
+    def test_validate_config_api_key(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        provider: str,
+        providers: dict | None,
+        should_raise: bool,
     ) -> None:
-        """缺少 API Key 时 fail-fast 抛出 ConfigError。"""
+        """API Key 缺失时抛出 ConfigError，有时验证通过。"""
         _clear_codepilot_env(monkeypatch)
-        config = Config()
-        with pytest.raises(ConfigError) as exc_info:
-            validate_config(config)
-        assert "缺少 API Key" in str(exc_info.value)
-
-    def test_with_api_key_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """有 API Key 时验证通过。"""
-        _clear_codepilot_env(monkeypatch)
-        config = Config(
-            providers={
-                "xunfei": ProviderConfig(api_key=SecretStr("sk-test")),
-            }
-        )
-        validate_config(config)  # 不抛异常
-
-    def test_deepseek_missing_api_key_raises(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """deepseek provider 缺少 API Key 时抛出 ConfigError。"""
-        _clear_codepilot_env(monkeypatch)
-        config = Config(provider="deepseek")
-        with pytest.raises(ConfigError):
-            validate_config(config)
-
-    def test_deepseek_with_api_key_passes(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """deepseek provider 有 API Key 时验证通过。"""
-        _clear_codepilot_env(monkeypatch)
-        config = Config(
-            provider="deepseek",
-            providers={
-                "deepseek": ProviderConfig(api_key=SecretStr("sk-ds-test")),
-            },
-        )
-        validate_config(config)  # 不抛异常
+        kwargs: dict[str, Any] = {"provider": provider}
+        if providers is not None:
+            kwargs["providers"] = providers
+        config = Config(**kwargs)
+        if should_raise:
+            with pytest.raises(ConfigError):
+                validate_config(config)
+        else:
+            validate_config(config)  # 不抛异常
 
     def test_load_config_raises_on_missing_key(
         self, monkeypatch: pytest.MonkeyPatch

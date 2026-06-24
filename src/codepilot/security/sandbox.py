@@ -19,8 +19,10 @@ from urllib.parse import unquote
 
 import structlog
 
+from codepilot.audit import audit_logger
 from codepilot.exceptions import SecurityError
 from codepilot.security.command_filter import CommandFilter
+from codepilot.security.paths import resolve_workspace_path
 
 logger = structlog.get_logger(__name__)
 
@@ -119,11 +121,11 @@ _GIT_SENSITIVE_NAMES: frozenset[str] = frozenset(
     }
 )
 
-# 链式命令分隔符正则：|| 必须在 | 之前匹配
-_CHAIN_SPLIT_PATTERN = re.compile(r"\|\||&&|\||;")
+# 链式命令分隔符正则：换行符、|| 必须在 | 之前匹配
+_CHAIN_SPLIT_PATTERN = re.compile(r"\n|\r|\|\||&&|\||;")
 
-# 重定向正则：匹配 > 或 >> 后面的路径
-_REDIRECT_PATTERN = re.compile(r">{1,2}\s*(\S+)")
+# 重定向正则：匹配文件描述符前缀的重定向（>、>>、1>、2>>、&>、>&）后面的路径
+_REDIRECT_PATTERN = re.compile(r"(?:\d*&?>|&)>?\s*(\S+)")
 
 
 def _norm(path: str) -> str:
@@ -231,7 +233,7 @@ class Sandbox:
             return ValidationResult(False, "empty path")
 
         # Null byte 注入检查
-        if '\x00' in path:
+        if "\x00" in path:
             return ValidationResult(False, "null byte in path")
 
         # 过长路径检查
@@ -247,13 +249,20 @@ class Sandbox:
 
         # 1. 解析为绝对路径（realpath 解析符号链接与 .. ）
         try:
-            if os.path.isabs(path):
-                resolved = os.path.realpath(path)
-            else:
-                # 相对路径相对 workspace_root 解析
-                resolved = os.path.realpath(os.path.join(self.workspace_root, path))
+            resolved = resolve_workspace_path(path, self.workspace_root)
+        except SecurityError:
+            # 路径逃逸 workspace_root，但可能在 allowed_dirs 内
+            # 回退到手动解析，后续 _is_path_allowed 会做完整校验
+            try:
+                if os.path.isabs(path):
+                    resolved = os.path.realpath(path)
+                else:
+                    resolved = os.path.realpath(os.path.join(self.workspace_root, path))
+            except OSError as e:
+                logger.exception("路径解析失败", path=path)
+                raise SecurityError(f"路径解析失败: {path}: {e}") from e
         except OSError as e:
-            logger.error("路径解析失败", path=path, error=str(e))
+            logger.exception("路径解析失败", path=path)
             raise SecurityError(f"路径解析失败: {path}: {e}") from e
 
         # 2. 路径遍历检查：realpath 已解析 .. ，
@@ -263,6 +272,9 @@ class Sandbox:
         for bp in self.blocked_paths:
             if _is_subpath(resolved, bp):
                 logger.warning("路径被阻止", path=path, blocked=bp)
+                audit_logger.log_path_blocked(
+                    path=path, reason=f"path is blocked: {bp}"
+                )
                 return ValidationResult(False, f"path is blocked: {bp}")
 
         # 4. 检查是否在 workspace_root 或 allowed_dirs 内
@@ -273,21 +285,21 @@ class Sandbox:
                 resolved=resolved,
                 workspace=self.workspace_root,
             )
-            return ValidationResult(
-                False,
+            reason = (
                 f"path escapes workspace root: {resolved} "
-                f"(workspace={self.workspace_root})",
+                f"(workspace={self.workspace_root})"
             )
+            audit_logger.log_path_blocked(path=path, reason=reason)
+            return ValidationResult(False, reason)
 
         # 5. write 操作额外检查敏感文件
         if operation.lower() == "write":
             sensitive = self._check_sensitive_path(resolved)
             if sensitive:
                 logger.warning("写入敏感路径被拒", path=path, sensitive=sensitive)
-                return ValidationResult(
-                    False,
-                    f"writing to sensitive path is not allowed: {sensitive}",
-                )
+                reason = f"writing to sensitive path is not allowed: {sensitive}"
+                audit_logger.log_path_blocked(path=path, reason=reason)
+                return ValidationResult(False, reason)
 
         logger.debug("路径校验通过", path=path, operation=operation)
         return ValidationResult(True, "OK")
@@ -316,9 +328,8 @@ class Sandbox:
         if basename in _SENSITIVE_FILENAMES:
             return basename
         # .git 目录内写操作额外检查敏感文件名
-        if ".git" in parts:
-            if basename in _GIT_SENSITIVE_NAMES:
-                return f".git/{basename}"
+        if ".git" in parts and basename in _GIT_SENSITIVE_NAMES:
+            return f".git/{basename}"
         return ""
 
     # ------------------------------------------------------------------
@@ -328,7 +339,7 @@ class Sandbox:
     def validate_command(self, command: str) -> ValidationResult:
         """校验 shell 命令是否允许执行。
 
-        拆解链式命令（|、&&、||、;），对每段分别用 CommandFilter 检查。
+        拆解链式命令（|、&&、||、;、换行），对每段分别用 CommandFilter 检查。
 
         Returns:
             ValidationResult。is_safe 为 True 时 reason 为 "OK"。
@@ -341,19 +352,45 @@ class Sandbox:
         # 重定向到 workspace 外检测
         for match in _REDIRECT_PATTERN.finditer(command):
             redirect_path = match.group(1)
-            # 判断是否为绝对路径（兼容 Windows 和 Unix 风格）
-            is_abs = os.path.isabs(redirect_path) or redirect_path.startswith("/")
-            if is_abs:
-                if not _is_subpath(redirect_path, self.workspace_root):
+            # 解析重定向目标路径（realpath 解析符号链接与 ..）
+            try:
+                resolved_redirect = resolve_workspace_path(
+                    redirect_path, self.workspace_root
+                )
+            except SecurityError:
+                # resolve_workspace_path 校验 workspace_root 边界失败，
+                # 回退到 os.path.realpath + _is_path_allowed（覆盖 allowed_dirs）
+                try:
+                    if os.path.isabs(redirect_path):
+                        resolved_redirect = os.path.realpath(redirect_path)
+                    else:
+                        resolved_redirect = os.path.realpath(
+                            os.path.join(self.workspace_root, redirect_path)
+                        )
+                except OSError as e:
+                    logger.warning(
+                        "重定向路径解析失败",
+                        command=command,
+                        redirect_path=redirect_path,
+                        error=str(e),
+                    )
+                    reason = f"redirect path resolution failed: {redirect_path}"
+                    audit_logger.log_command_blocked(command=command, reason=reason)
+                    return ValidationResult(False, reason)
+
+                if not self._is_path_allowed(resolved_redirect):
                     logger.warning(
                         "重定向到 workspace 外",
                         command=command,
                         redirect_path=redirect_path,
+                        resolved=resolved_redirect,
                     )
-                    return ValidationResult(
-                        False,
-                        f"redirect to path outside workspace not allowed: {redirect_path}",
+                    reason = (
+                        f"redirect to path outside workspace "
+                        f"not allowed: {redirect_path}"
                     )
+                    audit_logger.log_command_blocked(command=command, reason=reason)
+                    return ValidationResult(False, reason)
 
         # 拆解链式命令
         segments = _CHAIN_SPLIT_PATTERN.split(command)
@@ -367,7 +404,9 @@ class Sandbox:
                 logger.warning(
                     "链式命令段被拒", command=command, segment=seg, reason=msg
                 )
-                return ValidationResult(False, f"chain segment '{seg}' rejected: {msg}")
+                reason = f"chain segment '{seg}' rejected: {msg}"
+                audit_logger.log_command_blocked(command=command, reason=reason)
+                return ValidationResult(False, reason)
 
         logger.debug("命令校验通过", command=command)
         return ValidationResult(True, "OK")

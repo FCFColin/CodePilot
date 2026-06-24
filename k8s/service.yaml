@@ -1,0 +1,17 @@
+# Kubernetes Service
+# 企业理由：Service 提供稳定的网络端点，解耦 Pod 生命周期。
+apiVersion: v1
+kind: Service
+metadata:
+  name: codepilot-cli
+  labels:
+    app: codepilot-cli
+spec:
+  type: ClusterIP
+  selector:
+    app: codepilot-cli
+  ports:
+  - name: metrics
+    port: 9100
+    targetPort: 9100
+    protocol: TCP

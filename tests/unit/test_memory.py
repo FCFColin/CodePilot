@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -58,7 +57,9 @@ class TestSaveAndLoadProjectMemory:
 class TestSaveAndLoadGlobalMemory:
     """用户级记忆保存与加载测试。"""
 
-    def test_save_global_memory(self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_save_global_memory(
+        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """保存用户级记忆到文件。"""
         # 将全局记忆路径重定向到临时目录
         global_dir = tmp_path / "home" / ".codepilot"
@@ -82,9 +83,15 @@ class TestSaveAndLoadGlobalMemory:
         global_dir.mkdir(parents=True, exist_ok=True)
         global_file = global_dir / "memories.json"
         global_file.write_text(
-            json.dumps([
-                {"text": "全局记忆1", "scope": "general", "created_at": "2024-01-01"},
-            ]),
+            json.dumps(
+                [
+                    {
+                        "text": "全局记忆1",
+                        "scope": "general",
+                        "created_at": "2024-01-01",
+                    },
+                ]
+            ),
             encoding="utf-8",
         )
 
@@ -99,23 +106,30 @@ class TestSaveAndLoadGlobalMemory:
 class TestDeleteMemory:
     """记忆删除测试。"""
 
-    def test_delete_project_memory_valid_index(self, tmp_path: Any) -> None:
-        """删除有效的项目记忆索引。"""
+    @pytest.mark.parametrize(
+        "initial_count,index,expected_result,expected_remaining",
+        [
+            (2, 1, True, 1),
+            (1, 5, False, 1),
+            (1, -1, False, 1),
+        ],
+        ids=["project_valid", "project_invalid", "project_negative"],
+    )
+    def test_delete_project_memory_by_index(
+        self,
+        tmp_path: Any,
+        initial_count: int,
+        index: int,
+        expected_result: bool,
+        expected_remaining: int,
+    ) -> None:
+        """按索引删除项目记忆。"""
         manager = MemoryManager(str(tmp_path))
-        manager.save_project_memory("保留")
-        manager.save_project_memory("删除")
-        result = manager.delete_project_memory(1)
-        assert result is True
-        assert len(manager._project_memories) == 1
-        assert manager._project_memories[0] == "保留"
-
-    def test_delete_project_memory_invalid_index(self, tmp_path: Any) -> None:
-        """删除无效的项目记忆索引返回 False。"""
-        manager = MemoryManager(str(tmp_path))
-        manager.save_project_memory("唯一")
-        result = manager.delete_project_memory(5)
-        assert result is False
-        assert len(manager._project_memories) == 1
+        for i in range(initial_count):
+            manager.save_project_memory(f"记忆{i}")
+        result = manager.delete_project_memory(index)
+        assert result is expected_result
+        assert len(manager._project_memories) == expected_remaining
 
     def test_delete_global_memory_valid_index(self, tmp_path: Any) -> None:
         """删除有效的全局记忆索引。"""
@@ -141,12 +155,6 @@ class TestDeleteMemory:
         manager._global_memories_path = global_file
         manager.save_global_memory("唯一")
         result = manager.delete_global_memory(-1)
-        assert result is False
-
-    def test_delete_negative_index(self, tmp_path: Any) -> None:
-        """负索引删除返回 False。"""
-        manager = MemoryManager(str(tmp_path))
-        result = manager.delete_project_memory(-1)
         assert result is False
 
 

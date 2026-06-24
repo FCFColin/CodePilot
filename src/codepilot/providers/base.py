@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -180,6 +181,8 @@ class BaseProvider(ABC):
     通过 async chat 方法返回 AgentEvent 流。
     """
 
+    api_version: str = "v1"
+
     @abstractmethod
     def chat(
         self,
@@ -240,6 +243,21 @@ class BaseProvider(ABC):
         ...
 
 
+def repair_json(s: str) -> str:
+    """尝试修复常见的 JSON 格式错误。
+
+    补全未闭合的括号，删除尾随逗号。
+    """
+    # 补全未闭合的括号
+    open_braces = s.count("{") - s.count("}")
+    s += "}" * max(0, open_braces)
+    open_brackets = s.count("[") - s.count("]")
+    s += "]" * max(0, open_brackets)
+    # 删除尾随逗号（在补全括号之后，确保能匹配到逗号+闭合括号）
+    s = re.sub(r",\s*([}\]])", r"\1", s)
+    return s
+
+
 __all__ = [
     "TextDelta",
     "ThinkingDelta",
@@ -250,6 +268,7 @@ __all__ = [
     "Message",
     "ToolCallResult",
     "BaseProvider",
+    "repair_json",
     "OpenAIToolCallFunction",
     "OpenAIToolCall",
     "OpenAIToolMessage",

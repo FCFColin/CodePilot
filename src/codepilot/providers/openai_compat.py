@@ -11,11 +11,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
-import re
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
+import httpx
 import openai
 import structlog
 from openai import AsyncOpenAI
@@ -23,7 +24,7 @@ from tenacity import (
     retry,
     retry_if_exception_type,
     stop_after_attempt,
-    wait_exponential,
+    wait_exponential_jitter,
 )
 
 from codepilot.config import ProviderConfig
@@ -40,21 +41,15 @@ from codepilot.providers.base import (
     ThinkingDelta,
     ToolCall,
     Usage,
+    repair_json,
 )
+from codepilot.resilience import (
+    CircuitOpenError,
+    circuit_breaker_registry,
+)
+from codepilot.telemetry import get_tracer
 
 logger = structlog.get_logger(__name__)
-
-
-def _repair_json(s: str) -> str:
-    """尝试修复常见的 JSON 格式错误。"""
-    # 补全未闭合的括号
-    open_braces = s.count('{') - s.count('}')
-    s += '}' * max(0, open_braces)
-    open_brackets = s.count('[') - s.count(']')
-    s += ']' * max(0, open_brackets)
-    # 删除尾随逗号（在补全括号之后，确保能匹配到逗号+闭合括号）
-    s = re.sub(r',\s*([}\]])', r'\1', s)
-    return s
 
 
 class OpenAICompatProvider(BaseProvider):
@@ -73,7 +68,15 @@ class OpenAICompatProvider(BaseProvider):
             api_key=config.api_key.get_secret_value(),
             base_url=config.base_url,
             max_retries=0,
-            timeout=60.0,
+            timeout=httpx.Timeout(
+                connect=config.connect_timeout,
+                read=config.request_timeout,
+                write=10.0,
+                pool=5.0,
+            ),
+        )
+        self._circuit_breaker = circuit_breaker_registry.get(
+            f"provider-openai-{config.base_url or 'default'}"
         )
 
     async def chat(
@@ -88,6 +91,20 @@ class OpenAICompatProvider(BaseProvider):
         Raises:
             ProviderError: API 调用或流式解析失败时抛出。
         """
+        tracer = get_tracer(__name__)
+        with tracer.start_as_current_span("llm.chat.openai") as span:
+            span.set_attribute("llm.model", self.config.model)
+            async for event in self._chat_impl(messages, tools, system_prompt, stream):
+                yield event
+
+    async def _chat_impl(
+        self,
+        messages: list[Message],
+        tools: list[dict[str, Any]] | None = None,
+        system_prompt: str = "",
+        stream: bool = True,
+    ) -> AsyncIterator[AgentEvent]:
+        """chat 的实际实现（由 chat 调用，chat 负责 span 包装）。"""
         # 构建请求消息列表（system_prompt 作为 system 消息）
         request_messages: list[dict[str, Any]] = []
         if system_prompt:
@@ -125,10 +142,15 @@ class OpenAICompatProvider(BaseProvider):
             has_tools=bool(tools),
         )
 
-        # 发起请求（带重试），失败包装为 ProviderError
+        # 发起请求（带重试+熔断保护），失败包装为 ProviderError
         # 部分兼容端点不支持 stream_options，若失败则去掉此参数重试
         try:
-            response = await self._create_completion(**kwargs)
+            response = await self._circuit_breaker.call(
+                self._create_completion, **kwargs
+            )
+        except CircuitOpenError as e:
+            logger.exception("熔断器开启，请求被快速拒绝")
+            raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
         except openai.APIError as e:
             # 若含 stream_options 且失败，尝试不带 stream_options 重试
             if "stream_options" in kwargs and stream:
@@ -140,12 +162,14 @@ class OpenAICompatProvider(BaseProvider):
                     k: v for k, v in kwargs.items() if k != "stream_options"
                 }
                 try:
-                    response = await self._create_completion(**kwargs_fallback)
+                    response = await self._circuit_breaker.call(
+                        self._create_completion, **kwargs_fallback
+                    )
                 except openai.APIError as e2:
-                    logger.error("OpenAI 兼容 API 调用失败", error=str(e2))
+                    logger.exception("OpenAI 兼容 API 调用失败")
                     raise ProviderError(f"OpenAI 兼容 API 调用失败: {e2}") from e2
             else:
-                logger.error("OpenAI 兼容 API 调用失败", error=str(e))
+                logger.exception("OpenAI 兼容 API 调用失败")
                 raise ProviderError(f"OpenAI 兼容 API 调用失败: {e}") from e
 
         # 解析响应
@@ -158,14 +182,21 @@ class OpenAICompatProvider(BaseProvider):
 
     @retry(
         stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=10),
-        retry=retry_if_exception_type((openai.APIError,)),
+        wait=wait_exponential_jitter(initial=1, max=10, jitter=1),
+        retry=retry_if_exception_type(
+            (
+                openai.RateLimitError,
+                openai.APIConnectionError,
+                openai.APITimeoutError,
+                openai.InternalServerError,
+            )
+        ),
         reraise=True,
     )
     async def _create_completion(self, **kwargs: Any) -> Any:
         """发起 chat completion 请求（带 tenacity 重试）。
 
-        重试策略：最多 3 次，指数退避（1~10 秒），仅对 openai.APIError 重试。
+        重试策略：最多 3 次，指数退避+抖动（1~10 秒），仅对可重试异常重试。
         """
         return await self.client.chat.completions.create(**kwargs)
 
@@ -183,7 +214,18 @@ class OpenAICompatProvider(BaseProvider):
         pending_tool_calls: dict[int, dict[str, str]] = {}
 
         try:
-            async for chunk in response:
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(
+                        response.__anext__(), timeout=self.config.request_timeout
+                    )
+                except StopAsyncIteration:
+                    break
+                except TimeoutError:
+                    logger.exception("OpenAI 兼容流式响应 stall，等待 chunk 超时")
+                    raise ProviderError(
+                        "OpenAI 兼容流式响应 stall，等待 chunk 超时"
+                    ) from None
                 # 处理 usage（开启 include_usage 后最后一个 chunk 携带）
                 if chunk.usage is not None:
                     yield Usage(
@@ -240,14 +282,14 @@ class OpenAICompatProvider(BaseProvider):
                                 except json.JSONDecodeError:
                                     try:
                                         arguments = json.loads(
-                                            _repair_json(arguments_str)
+                                            repair_json(arguments_str)
                                         )
                                         logger.warning(
                                             "工具调用参数 JSON 修复成功",
                                             raw=arguments_str[:100],
                                         )
                                     except json.JSONDecodeError:
-                                        logger.error(
+                                        logger.exception(
                                             "工具调用参数 JSON 无法修复",
                                             raw=arguments_str[:200],
                                         )
@@ -269,7 +311,7 @@ class OpenAICompatProvider(BaseProvider):
                         )
                     yield Done(stop_reason=choice.finish_reason)
         except openai.APIError as e:
-            logger.error("OpenAI 兼容流式解析失败", error=str(e))
+            logger.exception("OpenAI 兼容流式解析失败")
             raise ProviderError(f"OpenAI 兼容流式解析失败: {e}") from e
 
     async def _iter_non_stream(self, response: Any) -> AsyncIterator[AgentEvent]:
@@ -302,13 +344,13 @@ class OpenAICompatProvider(BaseProvider):
                             arguments = json.loads(arguments_str)
                         except json.JSONDecodeError:
                             try:
-                                arguments = json.loads(_repair_json(arguments_str))
+                                arguments = json.loads(repair_json(arguments_str))
                                 logger.warning(
                                     "工具调用参数 JSON 修复成功",
                                     raw=arguments_str[:100],
                                 )
                             except json.JSONDecodeError:
-                                logger.error(
+                                logger.exception(
                                     "工具调用参数 JSON 无法修复",
                                     raw=arguments_str[:200],
                                 )
@@ -356,7 +398,7 @@ class OpenAICompatProvider(BaseProvider):
             elif isinstance(msg.content, dict) and "role" in msg.content:
                 # content 是完整的消息 dict（来自 format 方法）
                 result.append(msg.content)
-            elif isinstance(msg.content, (list, dict)):
+            elif isinstance(msg.content, list | dict):
                 result.append({"role": msg.role, "content": msg.content})
             else:
                 result.append({"role": msg.role, "content": str(msg.content)})

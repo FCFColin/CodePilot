@@ -9,6 +9,7 @@ import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 from codepilot.agent.loop import AgentLoop, LoopDetector
 from codepilot.config import ContextConfig
@@ -18,12 +19,10 @@ from codepilot.providers.base import (
     Done,
     TextDelta,
     ToolCall,
-    Usage,
 )
 from codepilot.tools.file_read import ReadFileTool
 from codepilot.tools.file_write import WriteFileTool
 from codepilot.tools.registry import ToolRegistry
-
 
 # ============================================================================
 # Mock Provider：按预设序列返回 AgentEvent
@@ -118,6 +117,9 @@ def _make_loop(
     **kwargs: Any,
 ) -> AgentLoop:
     """创建测试用 AgentLoop。"""
+    # 提供 mock ui_callback 防止 AgentLoop 内部 _emit_* 方法访问 None 属性
+    if "ui_callback" not in kwargs:
+        kwargs["ui_callback"] = MagicMock()
     return AgentLoop(
         provider=provider,
         context_manager=context_manager,
@@ -143,7 +145,9 @@ class TestMultiTurnFileCreation:
 
         # 第一轮：创建文件
         events_turn1 = [
-            _make_tool_call("write_file", {"path": "hello.py", "content": "print('hello')\n"}),
+            _make_tool_call(
+                "write_file", {"path": "hello.py", "content": "print('hello')\n"}
+            ),
             Done(stop_reason="end_turn"),
         ]
 
@@ -153,7 +157,9 @@ class TestMultiTurnFileCreation:
             Done(stop_reason="end_turn"),
         ]
         events_turn2_edit = [
-            _make_tool_call("write_file", {"path": "hello.py", "content": "print('world')\n"}),
+            _make_tool_call(
+                "write_file", {"path": "hello.py", "content": "print('world')\n"}
+            ),
             Done(stop_reason="end_turn"),
         ]
         events_turn2_final = [
@@ -184,7 +190,7 @@ class TestMultiTurnFileCreation:
         assert (tmp_path / "hello.py").exists()
 
         # 第二轮
-        result2 = await loop.run("修改 hello.py 中的 hello 为 world")
+        await loop.run("修改 hello.py 中的 hello 为 world")
         assert (tmp_path / "hello.py").exists()
 
 
@@ -210,7 +216,9 @@ class TestErrorRecovery:
 
         # 第二次 LLM 调用：收到错误后改用 write_file
         events_retry = [
-            _make_tool_call("write_file", {"path": "fallback.txt", "content": "fallback result"}),
+            _make_tool_call(
+                "write_file", {"path": "fallback.txt", "content": "fallback result"}
+            ),
             Done(stop_reason="end_turn"),
         ]
 
@@ -230,7 +238,7 @@ class TestErrorRecovery:
         cm = _make_context_manager()
         loop = _make_loop(mock_provider, cm, registry)
 
-        result = await loop.run("执行命令")
+        await loop.run("执行命令")
         # 验证 agent 没有崩溃，且创建了备用文件
         assert (tmp_path / "fallback.txt").exists()
 
@@ -275,6 +283,12 @@ class TestSecurityInterception:
 
         result = await loop.run("读取系统文件")
         # 验证 sandbox 拦截了路径穿越（结果中应包含安全拒绝信息）
+        assert (
+            "Error" in result
+            or "无法" in result
+            or "拒绝" in result
+            or "blocked" in result.lower()
+        )
 
 
 # ============================================================================

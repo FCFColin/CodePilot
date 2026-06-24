@@ -27,6 +27,7 @@ PRICE_TABLE: dict[str, dict[str, float]] = {
 @dataclass
 class UsageRecord:
     """单次 LLM 调用的用量记录。"""
+
     model: str
     input_tokens: int
     output_tokens: int
@@ -39,14 +40,18 @@ class CostTracker:
 
     records: list[UsageRecord] = field(default_factory=list)
 
-    def record_usage(self, model: str, input_tokens: int, output_tokens: int, timestamp: float = 0.0) -> None:
+    def record_usage(
+        self, model: str, input_tokens: int, output_tokens: int, timestamp: float = 0.0
+    ) -> None:
         """记录一次 LLM 调用的 token 用量。"""
-        self.records.append(UsageRecord(
-            model=model,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            timestamp=timestamp,
-        ))
+        self.records.append(
+            UsageRecord(
+                model=model,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                timestamp=timestamp,
+            )
+        )
         logger.debug("费用记录", model=model, input=input_tokens, output=output_tokens)
 
     def get_session_totals(self) -> dict[str, Any]:
@@ -72,11 +77,15 @@ class CostTracker:
         """获取最近一次调用记录。"""
         return self.records[-1] if self.records else None
 
-    def _estimate_cost(self, input_tokens: int, output_tokens: int, model: str | None = None) -> float:
+    def _estimate_cost(
+        self, input_tokens: int, output_tokens: int, model: str | None = None
+    ) -> float:
         """估算费用（美元）。"""
         model = model or (self.records[-1].model if self.records else "")
         prices = PRICE_TABLE.get(model, {"input": 0.50, "output": 2.00})  # 默认价格
-        cost = (input_tokens * prices["input"] + output_tokens * prices["output"]) / 1_000_000
+        cost = (
+            input_tokens * prices["input"] + output_tokens * prices["output"]
+        ) / 1_000_000
         return cost
 
     def format_report(self) -> str:
@@ -85,16 +94,30 @@ class CostTracker:
         last = self.get_last_usage()
         lines = ["Session Cost Estimate", "=" * 40]
         if last:
-            last_cost = self._estimate_cost(last.input_tokens, last.output_tokens, last.model)
+            last_cost = self._estimate_cost(
+                last.input_tokens, last.output_tokens, last.model
+            )
             lines.append(f"Last call:  {last.model}")
-            lines.append(f"  Input: {last.input_tokens:,} | Output: {last.output_tokens:,} | Est: ${last_cost:.4f}")
-        lines.append(f"\nSession total:")
-        lines.append(f"  Input: {totals['total_input']:,} | Output: {totals['total_output']:,} | Est: ${totals['total_cost']:.4f}")
+            lines.append(
+                f"  Input: {last.input_tokens:,} | Output: {last.output_tokens:,}"
+                f" | Est: ${last_cost:.4f}"
+            )
+        lines.append("\nSession total:")
+        lines.append(
+            f"  Input: {totals['total_input']:,}"
+            f" | Output: {totals['total_output']:,}"
+            f" | Est: ${totals['total_cost']:.4f}"
+        )
         lines.append(f"  Total calls: {totals['num_calls']}")
-        if totals['by_model']:
-            lines.append(f"\nBy model:")
-            for model, usage in totals['by_model'].items():
-                cost = self._estimate_cost(usage['input'], usage['output'], model)
-                lines.append(f"  {model}: {usage['input']:,} in + {usage['output']:,} out = ${cost:.4f}")
-        lines.append("\nPrices are estimates. Check provider dashboard for actual charges.")
+        if totals["by_model"]:
+            lines.append("\nBy model:")
+            for model, usage in totals["by_model"].items():
+                cost = self._estimate_cost(usage["input"], usage["output"], model)
+                lines.append(
+                    f"  {model}: {usage['input']:,} in + {usage['output']:,} out"
+                    f" = ${cost:.4f}"
+                )
+        lines.append(
+            "\nPrices are estimates. Check provider dashboard for actual charges."
+        )
         return "\n".join(lines)

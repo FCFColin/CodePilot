@@ -10,11 +10,15 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import structlog
+from filelock import FileLock
+
+from codepilot.migrations import MEMORY_MIGRATIONS, migrate
+from codepilot.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 
@@ -24,7 +28,9 @@ class MemoryManager:
 
     def __init__(self, workspace_root: str) -> None:
         self.workspace_root = workspace_root
-        self._project_memories_path = Path(workspace_root) / ".codepilot" / "memories.md"
+        self._project_memories_path = (
+            Path(workspace_root) / ".codepilot" / "memories.md"
+        )
         self._global_memories_path = Path.home() / ".codepilot" / "memories.json"
         self._project_memories: list[str] = []
         self._global_memories: list[dict[str, Any]] = []
@@ -35,7 +41,9 @@ class MemoryManager:
         # 项目级记忆（Markdown 格式，每行一条）
         if self._project_memories_path.is_file():
             try:
-                content = self._project_memories_path.read_text(encoding="utf-8")
+                lock_path = str(self._project_memories_path) + ".lock"
+                with FileLock(lock_path):
+                    content = self._project_memories_path.read_text(encoding="utf-8")
                 self._project_memories = [
                     line.strip().lstrip("- ").strip()
                     for line in content.splitlines()
@@ -48,9 +56,17 @@ class MemoryManager:
         # 用户级记忆（JSON 格式）
         if self._global_memories_path.is_file():
             try:
-                content = self._global_memories_path.read_text(encoding="utf-8")
+                lock_path = str(self._global_memories_path) + ".lock"
+                with FileLock(lock_path):
+                    content = self._global_memories_path.read_text(encoding="utf-8")
                 data = json.loads(content)
-                self._global_memories = data if isinstance(data, list) else []
+                if isinstance(data, list):
+                    self._global_memories = [
+                        migrate(entry, MEMORY_MIGRATIONS)
+                        if isinstance(entry, dict)
+                        else entry
+                        for entry in data
+                    ]
                 logger.debug("已加载全局记忆", count=len(self._global_memories))
             except (OSError, json.JSONDecodeError) as e:
                 logger.warning("加载全局记忆失败", error=str(e))
@@ -65,7 +81,8 @@ class MemoryManager:
         entry = {
             "text": text,
             "scope": scope,
-            "created_at": datetime.now().isoformat(),
+            "created_at": datetime.now(UTC).isoformat(),
+            "schema_version": 1,
         }
         self._global_memories.append(entry)
         self._save_global_memories_file()
@@ -106,23 +123,33 @@ class MemoryManager:
             "global": self._global_memories,
         }
 
+    def clear_all_memories(self) -> None:
+        """清除所有项目级和用户级记忆。"""
+        self._project_memories.clear()
+        self._global_memories.clear()
+        self._save_project_memories_file()
+        self._save_global_memories_file()
+        logger.info("所有记忆已清除")
+
     def _save_project_memories_file(self) -> None:
-        """保存项目级记忆到文件。"""
+        """保存项目级记忆到文件（原子写入）。"""
         try:
             self._project_memories_path.parent.mkdir(parents=True, exist_ok=True)
             content = "# Project Memories\n\n"
             content += "\n".join(f"- {m}" for m in self._project_memories)
-            self._project_memories_path.write_text(content, encoding="utf-8")
-        except OSError as e:
-            logger.error("保存项目记忆失败", error=str(e))
+            lock_path = str(self._project_memories_path) + ".lock"
+            with FileLock(lock_path):
+                atomic_write(self._project_memories_path, content)
+        except OSError:
+            logger.exception("保存项目记忆失败")
 
     def _save_global_memories_file(self) -> None:
-        """保存用户级记忆到文件。"""
+        """保存用户级记忆到文件（原子写入）。"""
         try:
             self._global_memories_path.parent.mkdir(parents=True, exist_ok=True)
-            self._global_memories_path.write_text(
-                json.dumps(self._global_memories, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except OSError as e:
-            logger.error("保存全局记忆失败", error=str(e))
+            content = json.dumps(self._global_memories, ensure_ascii=False, indent=2)
+            lock_path = str(self._global_memories_path) + ".lock"
+            with FileLock(lock_path):
+                atomic_write(self._global_memories_path, content)
+        except OSError:
+            logger.exception("保存全局记忆失败")

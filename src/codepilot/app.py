@@ -10,15 +10,17 @@ context_manager / tool_registry / display / agent_loop。
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
+import signal
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
+import structlog
 from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory
-
-import structlog
 
 from codepilot.agent.loop import DEFAULT_SYSTEM_PROMPT, AgentLoop
 from codepilot.config import Config
@@ -30,8 +32,10 @@ from codepilot.cost.tracker import CostTracker
 from codepilot.exceptions import CodePilotError
 from codepilot.git import CommitMessageGenerator, GitManager
 from codepilot.hooks import GitCommitHook, HookRegistry, LintHook
+from codepilot.logging_config import setup_logging
 from codepilot.mcp.client import MCPClientManager
 from codepilot.memory.manager import MemoryManager
+from codepilot.metrics import ACTIVE_SESSIONS, start_metrics_server
 from codepilot.providers.anthropic import AnthropicProvider
 from codepilot.providers.base import BaseProvider
 from codepilot.providers.openai_compat import OpenAICompatProvider
@@ -44,6 +48,7 @@ from codepilot.tools.registry import (
     BaseTool,
     SandboxProtocol,
     ToolRegistry,
+    ToolResult,
 )
 from codepilot.ui.banner import show_banner
 from codepilot.ui.display import DisplayManager
@@ -225,22 +230,13 @@ class TrackedToolWrapper(BaseTool):
         """返回工具参数定义，直接委托给原始工具。"""
         return self._tool.get_parameters()
 
-    async def execute(
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
-        """执行工具操作，在执行前记录文件原内容，成功后自动提交。
-
-        Args:
-            arguments: 工具参数。
-            sandbox: 可选沙箱校验器。
-            approval: 可选审批器。
-
-        Returns:
-            工具执行结果。
-        """
+    ) -> ToolResult:
+        """执行工具操作，在执行前记录文件原内容，成功后自动提交。"""
         path = arguments.get("path", "")
         abs_path = ""
         is_new_file = False
@@ -255,22 +251,25 @@ class TrackedToolWrapper(BaseTool):
             is_new_file = old_content is None
             self._undo_tracker._stack.append((abs_path, old_content))
 
-        # 委托给原始工具执行
+        # 委托给原始工具执行（通过 execute 以获得参数校验）
         result = await self._tool.execute(arguments, sandbox, approval)
 
         # 执行成功后自动提交到 Git
+        git_mgr = self._git_manager
         if (
             path
             and self._auto_commit_enabled
-            and self._git_manager is not None
-            and self._git_manager.is_git_repo()
-            and not result.startswith("Error")
+            and git_mgr is not None
+            and git_mgr.is_git_repo()
+            and result.success
+            if isinstance(result, ToolResult)
+            else not str(result).startswith("Error")
         ):
             # 使用规则生成提交信息
             action = "add" if is_new_file else "update"
             diff_summary = f"{action} {path}"
             commit_message = self._commit_generator.generate(diff_summary)
-            self._git_manager.auto_commit(commit_message, [Path(abs_path)])
+            await git_mgr.auto_commit(commit_message, [Path(abs_path)])  # type: ignore[union-attr]
 
         return result
 
@@ -286,7 +285,7 @@ class TrackedToolWrapper(BaseTool):
 class MCPToolWrapper(BaseTool):
     """MCP 工具包装器，将 MCP 服务器工具适配为 BaseTool 接口。"""
 
-    def __init__(self, mcp_tool: dict, mcp_manager: MCPClientManager) -> None:
+    def __init__(self, mcp_tool: dict[str, Any], mcp_manager: MCPClientManager) -> None:
         self._mcp_tool = mcp_tool
         self._mcp_manager = mcp_manager
         self.name: str = mcp_tool["name"]
@@ -294,19 +293,38 @@ class MCPToolWrapper(BaseTool):
 
     def get_parameters(self) -> dict[str, Any]:
         """返回 MCP 工具的参数定义。"""
-        return self._mcp_tool.get("input_schema", {
-            "type": "object",
-            "properties": {},
-        })
+        return cast(
+            dict[str, Any],
+            self._mcp_tool.get(
+                "input_schema",
+                {
+                    "type": "object",
+                    "properties": {},
+                },
+            ),
+        )
+
+    async def _execute(
+        self,
+        arguments: dict[str, Any],
+        sandbox: SandboxProtocol | None = None,
+        approval: ApprovalProtocol | None = None,
+    ) -> ToolResult:
+        """委托给 execute 方法。"""
+        return await self.execute(arguments, sandbox, approval)
 
     async def execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
-        """调用 MCP 工具。"""
-        return await self._mcp_manager.call_tool(self.name, arguments)
+    ) -> ToolResult:
+        """调用 MCP 工具，将结果包装为 ToolResult。"""
+        result_str = await self._mcp_manager.call_tool(self.name, arguments)
+        # MCP 工具结果为原始字符串，按前缀约定判断成功/失败
+        if isinstance(result_str, str) and result_str.startswith("Error"):
+            return ToolResult.fail(result_str)
+        return ToolResult.ok(str(result_str))
 
 
 # ============================================================================
@@ -317,7 +335,9 @@ class MCPToolWrapper(BaseTool):
 class _UICallbackWithCost:
     """UI 回调包装器，在 on_usage 时同步记录到 CostTracker。"""
 
-    def __init__(self, delegate: Any, cost_tracker: CostTracker, config: Config) -> None:
+    def __init__(
+        self, delegate: Any, cost_tracker: CostTracker, config: Config
+    ) -> None:
         self._delegate = delegate
         self._cost_tracker = cost_tracker
         self._config = config
@@ -356,15 +376,22 @@ class App:
 
     def __init__(self, config: Config) -> None:
         self.config = config
-        self._debug_mode: bool = False
 
-        # 1. 创建 Provider
-        self.provider: BaseProvider = self._create_provider(config)
+        self._init_providers()
+        self._init_security()
+        self._init_tools()
+        self._init_ui()
+        # _init_git 需要 async，延迟到 create_app 中调用
 
-        # 2. 创建 TokenCounter
+    def _init_providers(self) -> None:
+        """初始化 Provider 和 TokenCounter。"""
+        self.provider: BaseProvider = self._create_provider(self.config)
         self.token_counter = TokenCounter()
 
-        # 3. 创建 Sandbox（内部含 CommandFilter）
+    def _init_security(self) -> None:
+        """初始化安全组件：Sandbox、ApprovalManager 及 YOLO 审计。"""
+        config = self.config
+
         self.sandbox = Sandbox(
             workspace_root=config.security.workspace_root,
             allowed_dirs=config.security.allowed_dirs,
@@ -374,13 +401,22 @@ class App:
             command_whitelist=config.security.command_whitelist,
         )
 
-        # 4. 创建 ApprovalManager
         self.approval = ApprovalManager(
             require_approval_for=config.security.require_approval_for,
             auto_approve_read=config.security.auto_approve_read,
         )
 
-        # 5. 创建 ContextCompressor
+        # --no-approve 审计日志：require_approval_for 为空说明 YOLO 模式已通过命令行启用
+        if not config.security.require_approval_for:
+            from codepilot.audit import audit_logger
+
+            audit_logger.log_yolo_toggle(enabled=True, trigger="--no-approve")
+            logger.critical("YOLO 模式已通过 --no-approve 启用，所有操作无需审批")
+
+    def _init_tools(self) -> None:
+        """初始化上下文压缩、上下文管理、撤销追踪和工具注册表。"""
+        config = self.config
+
         self.compressor = ContextCompressor(
             provider=self.provider,
             token_counter=self.token_counter,
@@ -389,7 +425,6 @@ class App:
             history_file=config.context.history_file,
         )
 
-        # 6. 创建 ContextManager
         self.context_manager = ContextManager(
             config=config.context,
             token_counter=self.token_counter,
@@ -397,25 +432,27 @@ class App:
             system_prompt=DEFAULT_SYSTEM_PROMPT,
         )
 
-        # 7. 创建撤销追踪器
         self.undo_tracker = UndoTracker()
-
-        # 7.5 创建 GitManager（用于自动提交与撤销）
-        self.git_manager = GitManager(Path(config.security.workspace_root))
-
-        # 8. 创建工具注册表并包装需要追踪的工具
+        self.git_manager = GitManager(Path(config.security.workspace_root), None)
         self.tool_registry = self._create_tool_registry(config)
 
-        # 9. 创建 DisplayManager（实现 UICallback Protocol）
+    async def _init_git(self) -> None:
+        """异步初始化 GitManager（检测 git 仓库）。"""
+        repo = await GitManager._detect_repo(Path(self.config.security.workspace_root))
+        self.git_manager = GitManager(Path(self.config.security.workspace_root), repo)
+
+    def _init_ui(self) -> None:
+        """初始化 UI 组件、会话管理、钩子、MCP、记忆、AgentLoop。"""
+        config = self.config
+
         self.display = DisplayManager(
             config=config.ui,
             provider_name=config.provider,
             context_manager=self.context_manager,
         )
 
-        # 10. 创建 SessionManager（会话持久化）
+        # 会话持久化
         self.session_storage = SessionStorage()
-        # 获取当前模型名
         current_model = config.providers[config.provider].model
         self.session_manager = SessionManager(
             storage=self.session_storage,
@@ -424,35 +461,33 @@ class App:
             workspace_root=Path(config.security.workspace_root),
         )
         self.session_exporter = SessionExporter()
-        # 开始新会话
         self.session_manager.start_session()
+        with contextlib.suppress(Exception):
+            ACTIVE_SESSIONS.inc()
 
-        # 11. 创建 HookRegistry（Lint 反馈循环与自动 Git 提交）
+        # 启动 Prometheus metrics HTTP server
+        try:
+            start_metrics_server()
+            logger.info("Prometheus metrics server started", port=9100)
+        except Exception as e:
+            logger.warning("Failed to start metrics server", error=str(e))
+
         self.hook_registry = self._create_hook_registry(config)
-
-        # 11.5 创建 RepoMapper（可选；tree-sitter 不可用时为 None）
         self.repo_mapper = self._create_repo_mapper(config)
 
-        # 11.6 创建 MCPClientManager（如果配置了 mcp_servers）
         self.mcp_manager: MCPClientManager | None = None
         if config.mcp_servers:
             self.mcp_manager = MCPClientManager(config.mcp_servers)
 
-        # 11.7 创建 MemoryManager
         self.memory_manager = MemoryManager(config.security.workspace_root)
 
-        # 12. 创建 AgentLoop加载项目指令文件
         self._project_instructions = load_project_instructions(
             str(config.security.workspace_root)
         )
 
-        # 13. 创建 CostTracker（会话级费用追踪）
         self._cost_tracker = CostTracker()
-
-        # 14. 构建含项目指令的系统提示
         self._system_prompt = self._build_system_prompt()
 
-        # 15. 创建 AgentLoop
         self.agent_loop = AgentLoop(
             provider=self.provider,
             context_manager=self.context_manager,
@@ -571,7 +606,9 @@ class App:
         """
         prompt = DEFAULT_SYSTEM_PROMPT
         if self._project_instructions:
-            prompt = f"{prompt}\n\n## Project Instructions\n{self._project_instructions}"
+            prompt = (
+                f"{prompt}\n\n## Project Instructions\n{self._project_instructions}"
+            )
         # 附加记忆内容
         if self.memory_manager is not None:
             memories_text = self.memory_manager.get_all_memories_text()
@@ -597,7 +634,9 @@ class App:
             tool_registry=self.tool_registry,
             sandbox=self.sandbox,
             approval=self.approval,
-            ui_callback=_UICallbackWithCost(self.display, self._cost_tracker, self.config),
+            ui_callback=_UICallbackWithCost(
+                self.display, self._cost_tracker, self.config
+            ),
             system_prompt=self._system_prompt,
             session_manager=self.session_manager,
             hook_registry=self.hook_registry,
@@ -632,12 +671,11 @@ class App:
                     self.tool_registry.register(wrapper)
                 if mcp_tools:
                     self.display.console.print(
-                        f"[green]已连接 MCP 服务器，加载 {len(mcp_tools)} 个工具[/green]"
+                        f"[green]已连接 MCP 服务器，"
+                        f"加载 {len(mcp_tools)} 个工具[/green]"
                     )
             except Exception as e:
-                self.display.console.print(
-                    f"[yellow]MCP 连接失败: {e}[/yellow]"
-                )
+                self.display.console.print(f"[yellow]MCP 连接失败: {e}[/yellow]")
 
         # 检测 stdin 是否为 TTY
         is_tty = sys.stdin.isatty()
@@ -651,66 +689,116 @@ class App:
                 # 历史文件目录不可写时回退到无历史模式
                 session = PromptSession()
 
-        while True:
-            # 读取用户输入
-            if session is not None:
-                # TTY 模式：使用 prompt_toolkit
+        # 企业理由：12-Factor 第九条要求进程可优雅关闭
+        # 注册信号处理器，收到 SIGINT/SIGTERM 时标记优雅退出而非强制终止
+        self._graceful_shutdown = False
+
+        def _handle_signal(signum: int, frame: Any) -> None:
+            """优雅退出信号处理。"""
+            logger.info("收到退出信号，正在保存会话...")
+            self._graceful_shutdown = True
+
+        signal.signal(signal.SIGINT, _handle_signal)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_signal)
+
+        try:
+            while True:
+                # 优雅退出检查：信号触发后跳出循环进入 finally 清理
+                if self._graceful_shutdown:
+                    break
+                # 读取用户输入
+                if session is not None:
+                    # TTY 模式：使用 prompt_toolkit
+                    try:
+                        user_input = await session.prompt_async(_PROMPT_TEXT)
+                    except KeyboardInterrupt:
+                        # Ctrl+C：中断当前操作，回到提示符
+                        self.display.console.print("[dim]^C[/dim]")
+                        continue
+                    except EOFError:
+                        # Ctrl+D：退出
+                        self.display.console.print("[dim]再见！[/dim]")
+                        break
+                else:
+                    # 非 TTY 模式：使用 readline（在线程中执行避免阻塞事件循环）
+                    try:
+                        line = await asyncio.to_thread(sys.stdin.readline)
+                    except (KeyboardInterrupt, OSError):
+                        self.display.console.print("[dim]再见！[/dim]")
+                        break
+                    # readline 返回空串表示 EOF
+                    if not line:
+                        self.display.console.print("[dim]再见！[/dim]")
+                        break
+                    # 去除行尾换行符
+                    user_input = line.rstrip("\r\n")
+
+                # 空输入跳过
+                if not user_input.strip():
+                    continue
+
+                # slash 命令处理
+                if user_input.startswith("/"):
+                    try:
+                        should_exit = await self._handle_slash_command(user_input)
+                    except CodePilotError as e:
+                        self.display.console.print(
+                            f"[bold red]命令错误: {e}[/bold red]"
+                        )
+                        continue
+                    if should_exit:
+                        break
+                    continue
+
+                # Agent 循环
                 try:
-                    user_input = await session.prompt_async(_PROMPT_TEXT)
+                    self.undo_tracker.mark_turn_start()
+                    # 企业理由：request_id 贯穿日志，是分布式系统排查问题的唯一线索
+                    from codepilot.logging_config import (
+                        bind_request_id,
+                        clear_request_id,
+                    )
+
+                    rid = bind_request_id()
+                    # 结构化日志：LLM 调用
+                    logger.info(
+                        "LLM 调用",
+                        provider=self.config.provider,
+                        model=self.config.providers[self.config.provider].model,
+                        input_length=len(user_input),
+                        request_id=rid,
+                    )
+                    await self.agent_loop.run(user_input)
                 except KeyboardInterrupt:
-                    # Ctrl+C：中断当前操作，回到提示符
-                    self.display.console.print("[dim]^C[/dim]")
-                    continue
-                except EOFError:
-                    # Ctrl+D：退出
-                    self.display.console.print("[dim]再见！[/dim]")
-                    break
-            else:
-                # 非 TTY 模式：使用 readline（在线程中执行避免阻塞事件循环）
-                try:
-                    line = await asyncio.to_thread(sys.stdin.readline)
-                except (KeyboardInterrupt, OSError):
-                    self.display.console.print("[dim]再见！[/dim]")
-                    break
-                # readline 返回空串表示 EOF
-                if not line:
-                    self.display.console.print("[dim]再见！[/dim]")
-                    break
-                # 去除行尾换行符
-                user_input = line.rstrip("\r\n")
-
-            # 空输入跳过
-            if not user_input.strip():
-                continue
-
-            # slash 命令处理
-            if user_input.startswith("/"):
-                try:
-                    should_exit = await self._handle_slash_command(user_input)
+                    # Ctrl+C 中断 agent 循环
+                    self.agent_loop.cancel()
+                    await self.display.on_error("操作已中断")
                 except CodePilotError as e:
-                    self.display.console.print(f"[bold red]命令错误: {e}[/bold red]")
-                    continue
-                if should_exit:
-                    break
-                continue
-
-            # Agent 循环
+                    await self.display.on_error(f"错误: {e}")
+                finally:
+                    clear_request_id()
+        finally:
+            # 企业理由：确保任何退出路径（正常退出/信号/异常）都不丢失会话数据
+            # 保存当前会话（SessionManager.save 内部静默处理 None 与写入失败）
+            with contextlib.suppress(Exception):
+                ACTIVE_SESSIONS.dec()
             try:
-                self.undo_tracker.mark_turn_start()
-                # 结构化日志：LLM 调用
-                logger.info(
-                    "LLM 调用",
-                    provider=self.config.provider,
-                    model=self.config.providers[self.config.provider].model,
-                    input_length=len(user_input),
-                )
-                await self.agent_loop.run(user_input)
-            except KeyboardInterrupt:
-                # Ctrl+C 中断 agent 循环
-                self.agent_loop.cancel()
-                await self.display.on_error("操作已中断")
-            except CodePilotError as e:
-                await self.display.on_error(f"错误: {e}")
+                self.session_manager.save()
+                logger.info("会话已保存")
+            except Exception as e:
+                logger.warning("会话保存失败", error=str(e))
+            # 断开 MCP 服务器连接，释放外部资源
+            if self.mcp_manager is not None:
+                try:
+                    await self.mcp_manager.disconnect_all()
+                except Exception as e:
+                    logger.warning("MCP 断开失败", error=str(e))
+            # 优雅关闭遥测，刷新待导出的 span
+            from codepilot.telemetry import shutdown_telemetry
+
+            shutdown_telemetry()
+            logger.info("CodePilot 已关闭")
 
     async def run_single(self, prompt: str) -> None:
         """单次执行模式：处理完 prompt 后退出。
@@ -728,11 +816,36 @@ class App:
             await self.display.on_error(f"错误: {e}")
 
     # ------------------------------------------------------------------
-    # Slash 命令处理
+    # Slash 命令路由与独立 handler
     # ------------------------------------------------------------------
 
+    # 命令路由表：cmd → handler 方法名
+    _SLASH_COMMAND_MAP: dict[str, str] = {
+        "/quit": "_handle_quit",
+        "/exit": "_handle_quit",
+        "/help": "_handle_help",
+        "/config": "_handle_config",
+        "/stats": "_handle_stats",
+        "/clear": "_handle_clear",
+        "/compact": "_handle_compact",
+        "/history": "_handle_history",
+        "/model": "_handle_model_command",
+        "/provider": "_handle_provider_command",
+        "/approve": "_handle_approve_command",
+        "/rollback": "_handle_rollback_command",
+        "/plan": "_handle_plan_command",
+        "/providers": "_handle_providers_command",
+        "/undo": "_handle_undo",
+        "/sessions": "_handle_sessions",
+        "/cost": "_handle_cost",
+        "/export": "_handle_export_command",
+        "/debug": "_handle_debug_command",
+        "/mcp": "_handle_mcp_command",
+        "/memory": "_handle_memory_command",
+    }
+
     async def _handle_slash_command(self, command: str) -> bool:
-        """处理 slash 命令。
+        """处理 slash 命令（路由分发器）。
 
         Args:
             command: 用户输入的 slash 命令（含 /）。
@@ -744,116 +857,99 @@ class App:
         cmd = parts[0].lower() if parts else ""
         arg = parts[1].strip() if len(parts) > 1 else ""
 
-        display = self.display
-
-        if cmd in ("/quit", "/exit"):
-            display.console.print("[dim]再见！[/dim]")
-            return True
-
-        if cmd == "/help":
-            display.show_help()
-            return False
-
-        if cmd == "/config":
-            display.show_config(self.config)
-            return False
-
-        if cmd == "/stats":
-            stats = self.context_manager.get_stats()
-            display.show_stats(stats)
-            return False
-
-        if cmd == "/clear":
-            await self.context_manager.clear()
-            display.console.print("[green]对话历史已清空[/green]")
-            return False
-
-        if cmd == "/compact":
-            display.console.print("[dim]正在压缩上下文...[/dim]")
-            # 结构化日志：压缩前 token 数
-            pre_stats = self.context_manager.get_stats()
-            try:
-                comp_stats = await self.context_manager.force_compress()
-                # 结构化日志：压缩结果
-                logger.info(
-                    "上下文压缩",
-                    trigger="manual",
-                    pre_tokens=pre_stats["total_tokens"],
-                    post_tokens=self.context_manager.total_tokens,
-                    messages_removed=comp_stats.get("messages_removed", 0),
-                )
-                display.on_compression(dict(comp_stats))
-            except CodePilotError as e:
-                await display.on_error(f"压缩失败: {e}")
-            return False
-
-        if cmd == "/history":
-            display.show_history(self.context_manager.messages)
-            return False
-
-        if cmd == "/model":
-            return self._handle_model_command(arg)
-
-        if cmd == "/provider":
-            return self._handle_provider_command(arg)
-
-        if cmd == "/approve":
-            return self._handle_approve_command()
-
-        if cmd == "/rollback":
-            return self._handle_rollback_command(arg)
-
-        if cmd == "/plan":
-            return self._handle_plan_command()
-
-        if cmd == "/providers":
-            return self._handle_providers_command()
-
-        if cmd == "/undo":
-            # 优先尝试 Git 撤销最近一次 codepilot 提交
-            if self.git_manager.is_git_repo():
-                git_success, git_message = self.git_manager.undo_last_commit()
-                if git_success:
-                    display.console.print(
-                        f"[green]已撤销 Git 提交: {git_message}[/green]"
-                    )
-                    return False
-                # Git 撤销失败（非 codepilot 提交或无提交），回退到内存撤销
-            # 回退到内存 UndoTracker.undo()
-            success, message = self.undo_tracker.undo()
-            if success:
-                display.console.print(f"[green]{message}[/green]")
-            else:
-                display.console.print(f"[yellow]{message}[/yellow]")
-            return False
-
-        if cmd == "/sessions":
-            sessions = self.session_storage.list_sessions(limit=10)
-            display.show_sessions(cast(list[dict[str, Any]], sessions))
-            return False
-
-        if cmd == "/cost":
-            report = self._cost_tracker.format_report()
-            display.console.print(f"[cyan]{report}[/cyan]")
-            return False
-
-        if cmd == "/export":
-            return self._handle_export_command(arg)
-
-        if cmd == "/debug":
-            return self._handle_debug_command(arg)
-
-        if cmd == "/mcp":
-            return self._handle_mcp_command()
-
-        if cmd == "/memory":
-            return self._handle_memory_command(arg)
+        handler_name = self._SLASH_COMMAND_MAP.get(cmd)
+        if handler_name is not None:
+            handler = getattr(self, handler_name)
+            return cast(bool, await handler(arg))
 
         # 未知命令
-        await display.on_error(f"未知命令: {cmd}（输入 /help 查看可用命令）")
+        await self.display.on_error(f"未知命令: {cmd}（输入 /help 查看可用命令）")
         return False
 
-    def _handle_model_command(self, arg: str) -> bool:
+    async def _handle_quit(self, arg: str) -> bool:
+        """处理 /quit 和 /exit 命令。"""
+        self.display.console.print("[dim]再见！[/dim]")
+        return True
+
+    async def _handle_help(self, arg: str) -> bool:
+        """处理 /help 命令。"""
+        self.display.show_help()
+        return False
+
+    async def _handle_config(self, arg: str) -> bool:
+        """处理 /config 命令。"""
+        self.display.show_config(self.config)
+        return False
+
+    async def _handle_stats(self, arg: str) -> bool:
+        """处理 /stats 命令。"""
+        stats = self.context_manager.get_stats()
+        self.display.show_stats(stats)
+        return False
+
+    async def _handle_clear(self, arg: str) -> bool:
+        """处理 /clear 命令。"""
+        await self.context_manager.clear()
+        self.display.console.print("[green]对话历史已清空[/green]")
+        return False
+
+    async def _handle_compact(self, arg: str) -> bool:
+        """处理 /compact 命令。"""
+        self.display.console.print("[dim]正在压缩上下文...[/dim]")
+        # 结构化日志：压缩前 token 数
+        pre_stats = self.context_manager.get_stats()
+        try:
+            comp_stats = await self.context_manager.force_compress()
+            # 结构化日志：压缩结果
+            logger.info(
+                "上下文压缩",
+                trigger="manual",
+                pre_tokens=pre_stats["total_tokens"],
+                post_tokens=self.context_manager.total_tokens,
+                messages_compressed=comp_stats.messages_compressed,
+            )
+            self.display.on_compression(asdict(comp_stats))
+        except CodePilotError as e:
+            await self.display.on_error(f"压缩失败: {e}")
+        return False
+
+    async def _handle_history(self, arg: str) -> bool:
+        """处理 /history 命令。"""
+        self.display.show_history(self.context_manager.messages)
+        return False
+
+    async def _handle_undo(self, arg: str) -> bool:
+        """处理 /undo 命令。"""
+        # 优先尝试 Git 撤销最近一次 codepilot 提交
+        if self.git_manager.is_git_repo():
+            git_success, git_message = await self.git_manager.undo_last_commit()
+            if git_success:
+                self.display.console.print(
+                    f"[green]已撤销 Git 提交: {git_message}[/green]"
+                )
+                return False
+            # Git 撤销失败（非 codepilot 提交或无提交），回退到内存撤销
+        # 回退到内存 UndoTracker.undo()
+        success, message = self.undo_tracker.undo()
+        if success:
+            self.display.console.print(f"[green]{message}[/green]")
+        else:
+            self.display.console.print(f"[yellow]{message}[/yellow]")
+        return False
+
+    async def _handle_sessions(self, arg: str) -> bool:
+        """处理 /sessions 命令。"""
+        sessions = self.session_storage.list_sessions(limit=10)
+        self.display.show_sessions(cast(list[dict[str, Any]], sessions))
+        return False
+
+    async def _handle_cost(self, arg: str) -> bool:
+        """处理 /cost 命令。"""
+        report = self._cost_tracker.format_report()
+        self.display.console.print(f"[cyan]{report}[/cyan]")
+        return False
+
+    async def _handle_model_command(self, arg: str) -> bool:
         """处理 /model 命令。"""
         display = self.display
         if not arg:
@@ -874,7 +970,7 @@ class App:
         display.console.print(f"[green]已切换模型到: {arg}[/green]")
         return False
 
-    def _handle_provider_command(self, arg: str) -> bool:
+    async def _handle_provider_command(self, arg: str) -> bool:
         """处理 /provider 命令。"""
         display = self.display
         if not arg:
@@ -896,25 +992,37 @@ class App:
         display.console.print(f"[green]已切换 provider 到: {arg}[/green]")
         return False
 
-    def _handle_approve_command(self) -> bool:
+    async def _handle_approve_command(self, arg: str) -> bool:
         """处理 /approve 命令，切换 YOLO 模式。"""
+        from codepilot.audit import audit_logger
+
         display = self.display
-        if self.approval._yolo_mode:
-            # 关闭 YOLO：恢复需审批列表
-            self.approval._yolo_mode = False
-            self.approval._auto_approved.clear()
-            # 恢复默认需审批列表（若为空）
-            if not self.approval.require_approval_for:
-                self.approval.require_approval_for = set(_DEFAULT_APPROVAL_OPS)
+        if self.approval.is_yolo_mode():
+            self.approval.disable_yolo_mode(_DEFAULT_APPROVAL_OPS)
+            audit_logger.log_yolo_toggle(enabled=False, trigger="/approve")
             display.console.print("[yellow]YOLO 模式已关闭，恢复审批[/yellow]")
         else:
-            self.approval.enable_yolo_mode()
             display.console.print(
-                "[bold red]YOLO 模式已开启，所有操作自动批准[/bold red]"
+                "[bold yellow]请输入 'I UNDERSTAND THE RISKS' "
+                "以确认开启 YOLO 模式:[/bold yellow]"
             )
+            try:
+                confirmation = input("> ").strip()
+            except (KeyboardInterrupt, EOFError):
+                display.console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
+                return False
+            if self.approval.confirm_yolo_mode(confirmation):
+                audit_logger.log_yolo_toggle(enabled=True, trigger="/approve")
+                display.console.print(
+                    "[bold red]YOLO 模式已开启，所有操作自动批准[/bold red]"
+                )
+            else:
+                display.console.print(
+                    "[yellow]确认文本不匹配，YOLO 模式未开启[/yellow]"
+                )
         return False
 
-    def _handle_rollback_command(self, arg: str) -> bool:
+    async def _handle_rollback_command(self, arg: str) -> bool:
         """处理 /rollback 命令，回退到指定轮次。
 
         删除目标轮次之后的所有对话消息，并撤销对应的文件变更。
@@ -968,7 +1076,7 @@ class App:
             )
         return False
 
-    def _handle_plan_command(self) -> bool:
+    async def _handle_plan_command(self, arg: str) -> bool:
         """处理 /plan 命令，显示当前执行计划。
 
         Returns:
@@ -985,7 +1093,7 @@ class App:
             self.display.console.print(status)
         return False
 
-    def _handle_providers_command(self) -> bool:
+    async def _handle_providers_command(self, arg: str) -> bool:
         """处理 /providers 命令，显示所有已配置的 provider。
 
         Returns:
@@ -1015,7 +1123,7 @@ class App:
         self.display.console.print(table)
         return False
 
-    def _handle_export_command(self, arg: str) -> bool:
+    async def _handle_export_command(self, arg: str) -> bool:
         """处理 /export 命令，导出当前会话到文件。
 
         Args:
@@ -1053,7 +1161,7 @@ class App:
             display.console.print(f"[bold red]导出失败: {e}[/bold red]")
         return False
 
-    def _handle_debug_command(self, arg: str) -> bool:
+    async def _handle_debug_command(self, arg: str) -> bool:
         """处理 /debug 命令，控制调试模式。
 
         Args:
@@ -1066,10 +1174,10 @@ class App:
         subcmd = arg.strip().lower()
 
         if subcmd == "on":
-            self._debug_mode = True
+            setup_logging(verbose=True)
             display.console.print("[green]Debug mode enabled[/green]")
         elif subcmd == "off":
-            self._debug_mode = False
+            setup_logging(verbose=False)
             display.console.print("[green]Debug mode disabled[/green]")
         elif subcmd == "context":
             # 显示当前上下文消息数和 token 数
@@ -1087,12 +1195,14 @@ class App:
             tool_lines = "\n".join(f"  - {t.name}" for t in tools)
             display.console.print(f"[cyan]Debug Tools[/cyan]\n{tool_lines}")
         else:
-            status = "on" if self._debug_mode else "off"
+            import logging
+
+            status = "on" if logging.getLogger().level <= logging.DEBUG else "off"
             display.console.print(f"[cyan]Debug mode: {status}[/cyan]")
             display.console.print("[dim]用法: /debug [on|off|context|tools][/dim]")
         return False
 
-    def _handle_mcp_command(self) -> bool:
+    async def _handle_mcp_command(self, arg: str) -> bool:
         """处理 /mcp 命令，显示 MCP 连接状态。"""
         display = self.display
         if self.mcp_manager is None:
@@ -1106,7 +1216,7 @@ class App:
         display.console.print("\n".join(lines))
         return False
 
-    def _handle_memory_command(self, arg: str) -> bool:
+    async def _handle_memory_command(self, arg: str) -> bool:
         """处理 /memory 命令，管理跨会话记忆。"""
         display = self.display
         if self.memory_manager is None:
@@ -1121,10 +1231,7 @@ class App:
             else:
                 display.console.print("[yellow]请输入记忆内容[/yellow]")
         elif subcmd == "clear":
-            self.memory_manager._project_memories.clear()
-            self.memory_manager._global_memories.clear()
-            self.memory_manager._save_project_memories_file()
-            self.memory_manager._save_global_memories_file()
+            self.memory_manager.clear_all_memories()
             display.console.print("[green]所有记忆已清除[/green]")
         else:
             memories = self.memory_manager.list_memories()
@@ -1187,7 +1294,7 @@ class App:
 # ============================================================================
 
 
-def create_app(config: Config) -> App:
+async def create_app(config: Config) -> App:
     """工厂函数，根据 config 创建 App。
 
     Args:
@@ -1196,7 +1303,9 @@ def create_app(config: Config) -> App:
     Returns:
         初始化好的 App 实例。
     """
-    return App(config)
+    app = App(config)
+    await app._init_git()
+    return app
 
 
 __all__ = ["App", "create_app", "UndoTracker", "TrackedToolWrapper", "MCPToolWrapper"]

@@ -6,11 +6,8 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from unittest.mock import patch
-
-import pytest
 
 from codepilot.context.project_instructions import (
     get_loaded_instruction_files,

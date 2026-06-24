@@ -16,6 +16,8 @@ from typing import Any, TypedDict
 
 import structlog
 
+from codepilot.telemetry import get_tracer
+
 logger = structlog.get_logger(__name__)
 
 
@@ -74,7 +76,7 @@ class BaseHook(abc.ABC):
         ...
 
     @abc.abstractmethod
-    def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
+    async def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
         """处理事件，返回 HookResult。
 
         Args:
@@ -111,7 +113,7 @@ class HookRegistry:
         self._hooks.append(hook)
         logger.debug("Hook 已注册", name=hook.name())
 
-    def trigger(
+    async def trigger(
         self,
         event: HookEvent,
         context: dict[str, Any],
@@ -127,10 +129,21 @@ class HookRegistry:
         Returns:
             所有 Hook 的结果列表（按注册顺序）。
         """
+        tracer = get_tracer(__name__)
+        with tracer.start_as_current_span("hooks.trigger") as span:
+            span.set_attribute("hooks.hook_name", event.value)
+            return await self._trigger_impl(event, context)
+
+    async def _trigger_impl(
+        self,
+        event: HookEvent,
+        context: dict[str, Any],
+    ) -> list[HookResult]:
+        """trigger 的实际实现（由 trigger 调用，trigger 负责 span 包装）。"""
         results: list[HookResult] = []
         for hook in self._hooks:
             try:
-                result = hook.on_event(event, context)
+                result = await hook.on_event(event, context)
                 results.append(result)
             except Exception as e:
                 logger.warning(
@@ -148,7 +161,7 @@ class HookRegistry:
                 )
         return results
 
-    def trigger_tool_after(
+    async def trigger_tool_after(
         self,
         tool_name: str,
         path: str | None,
@@ -169,7 +182,7 @@ class HookRegistry:
             "path": path,
             "result": result,
         }
-        results = self.trigger(HookEvent.TOOL_CALL_AFTER, context)
+        results = await self.trigger(HookEvent.TOOL_CALL_AFTER, context)
         for r in results:
             if r["should_retry"]:
                 return r

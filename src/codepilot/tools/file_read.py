@@ -11,9 +11,16 @@ import os
 from typing import Any
 
 import structlog
+from pydantic import BaseModel, Field
 
 from codepilot.exceptions import ToolError
-from codepilot.tools.registry import ApprovalProtocol, BaseTool, SandboxProtocol
+from codepilot.security.paths import resolve_workspace_path
+from codepilot.tools.registry import (
+    ApprovalProtocol,
+    BaseTool,
+    SandboxProtocol,
+    ToolResult,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -23,10 +30,18 @@ _BINARY_CHECK_SIZE = 8192
 _MAX_FILE_SIZE = 100 * 1024
 
 
+class ReadFileParams(BaseModel):
+    """read_file 工具参数模型。"""
+
+    path: str = Field(description="要读取的文件路径，相对于工作区根目录")
+
+
 class ReadFileTool(BaseTool):
     """读取文件内容，带行号显示。"""
 
     name = "read_file"
+    idempotent = True
+    params_model = ReadFileParams
     description = (
         "读取指定文件的内容并带行号显示。路径相对于工作区根目录。"
         "自动跳过二进制文件。超过 100KB 的文件会被截断。"
@@ -44,26 +59,12 @@ class ReadFileTool(BaseTool):
             else ["file_write", "file_edit", "shell_exec"]
         )
 
-    def get_parameters(self) -> dict[str, Any]:
-        """返回参数 JSON Schema。"""
-        return {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "要读取的文件路径，相对于工作区根目录",
-                },
-            },
-            "required": ["path"],
-            "additionalProperties": False,
-        }
-
-    async def execute(
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
+    ) -> ToolResult:
         """执行文件读取。
 
         Args:
@@ -72,32 +73,28 @@ class ReadFileTool(BaseTool):
             approval: 可选审批器（读取操作默认无需审批）。
 
         Returns:
-            带行号的文件内容字符串；出错时返回 "Error: ..."。
+            ToolResult，成功时 data 为带行号的文件内容；失败时 success 为 False。
         """
         path = arguments.get("path", "")
-        if not path:
-            return "Error: path parameter is required"
 
         # sandbox 路径校验
         if sandbox is not None:
-            ok, msg = sandbox.validate_path(path, "read")
-            if not ok:
-                logger.warning("路径校验失败", path=path, reason=msg)
-                return f"Error: path validation failed: {msg}"
+            result = sandbox.validate_path(path, "read")
+            if not result.is_safe:
+                logger.warning("路径校验失败", path=path, reason=result.reason)
+                return ToolResult.fail(f"path validation failed: {result.reason}")
 
         # 解析绝对路径（相对 workspace_root）
-        if os.path.isabs(path):
-            abs_path = os.path.realpath(path)
-        else:
-            abs_path = os.path.realpath(os.path.join(self.workspace_root, path))
+        abs_path = str(resolve_workspace_path(path, self.workspace_root))
 
         try:
-            return await asyncio.to_thread(self._read_file, path, abs_path)
+            result = await asyncio.to_thread(self._read_file, path, abs_path)
+            return ToolResult.ok(result, path=path)
         except ToolError as e:
-            return f"Error reading file: {e}"
+            return ToolResult.fail(f"reading file: {e}")
         except OSError as e:
-            logger.error("读取文件 I/O 失败", path=path, error=str(e))
-            return f"Error reading file: {e}"
+            logger.exception("读取文件 I/O 失败", path=path)
+            return ToolResult.fail(f"reading file: {e}")
 
     def _read_file(self, rel_path: str, abs_path: str) -> str:
         """同步读取文件内容（由 asyncio.to_thread 调用）。

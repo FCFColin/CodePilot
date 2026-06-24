@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from codepilot.cost.tracker import CostTracker, UsageRecord
+from codepilot.cost.tracker import CostTracker
 
 
 def test_record_usage():

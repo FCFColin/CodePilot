@@ -19,16 +19,20 @@ class TestDiagnoseTool:
         """缺少 error_description 参数时仍可执行（空字符串）。"""
         tool = DiagnoseTool()
         result = await tool.execute({"error_description": ""})
-        assert "## 错误描述" in result
+        assert "## 错误描述" in result.data
 
     async def test_file_not_exists(self, tmp_path: Path) -> None:
         """文件不存在时返回不存在提示。"""
         tool = DiagnoseTool()
         fake_path = str(tmp_path / "nonexistent.py")
         result = await tool.execute(
-            {"error_description": "test error", "file_path": fake_path, "run_linter": False}
+            {
+                "error_description": "test error",
+                "file_path": fake_path,
+                "run_linter": False,
+            }
         )
-        assert "❌ 文件不存在" in result
+        assert "❌ 文件不存在" in result.data
 
     async def test_file_exists_and_readable(self, tmp_path: Path) -> None:
         """文件存在且可读时返回文件状态信息。"""
@@ -42,9 +46,9 @@ class TestDiagnoseTool:
                 "run_linter": False,
             }
         )
-        assert "✅ 文件存在" in result
-        assert "总行数: 3" in result
-        assert "line1" in result
+        assert "✅ 文件存在" in result.data
+        assert "总行数: 3" in result.data
+        assert "line1" in result.data
 
     async def test_linter_not_installed(self, tmp_path: Path) -> None:
         """linter 未安装时返回未安装提示（ruff 不在 PATH 时）。"""
@@ -60,10 +64,10 @@ class TestDiagnoseTool:
             }
         )
         # 无论 ruff 是否安装，都应包含 Linter 检查节
-        assert "## Linter 检查" in result
+        assert "## Linter 检查" in result.data
         # 如果 ruff 未安装，应出现 ⚠️；如果安装了，应出现 ✅ 或 ❌
         assert any(
-            marker in result
+            marker in result.data
             for marker in ["✅ ruff", "❌ ruff", "⚠️ ruff", "未检测到适用的 linter"]
         )
 
@@ -73,7 +77,7 @@ class TestDiagnoseTool:
         result = await tool.execute(
             {"error_description": "test error", "run_linter": False}
         )
-        assert "## 常见问题检查" in result
+        assert "## 常见问题检查" in result.data
 
     async def test_common_issues_bom_detection(self, tmp_path: Path) -> None:
         """检测到 UTF-8 BOM 时给出警告。"""
@@ -87,7 +91,7 @@ class TestDiagnoseTool:
                 "run_linter": False,
             }
         )
-        assert "⚠️ 文件包含 UTF-8 BOM" in result
+        assert "⚠️ 文件包含 UTF-8 BOM" in result.data
 
     async def test_common_issues_empty_file(self, tmp_path: Path) -> None:
         """空文件检测。"""
@@ -101,7 +105,7 @@ class TestDiagnoseTool:
                 "run_linter": False,
             }
         )
-        assert "⚠️ 文件为空" in result
+        assert "⚠️ 文件为空" in result.data
 
     async def test_common_issues_crlf_detection(self, tmp_path: Path) -> None:
         """CRLF 行尾检测。"""
@@ -115,7 +119,7 @@ class TestDiagnoseTool:
                 "run_linter": False,
             }
         )
-        assert "ℹ️ 文件使用 CRLF 行尾" in result
+        assert "ℹ️ 文件使用 CRLF 行尾" in result.data
 
     async def test_no_file_path_skips_file_status(self) -> None:
         """不提供 file_path 时跳过文件状态检查。"""
@@ -123,7 +127,7 @@ class TestDiagnoseTool:
         result = await tool.execute(
             {"error_description": "test error", "run_linter": False}
         )
-        assert "## 文件状态" not in result
+        assert "## 文件状态" not in result.data
 
     async def test_run_linter_false_skips_linter(self) -> None:
         """run_linter=False 时跳过 linter 检查。"""
@@ -131,7 +135,7 @@ class TestDiagnoseTool:
         result = await tool.execute(
             {"error_description": "test error", "run_linter": False}
         )
-        assert "## Linter 检查" not in result
+        assert "## Linter 检查" not in result.data
 
     async def test_disk_space_check(self) -> None:
         """磁盘空间检查节始终出现（磁盘信息可能因环境不可用而省略）。"""
@@ -140,15 +144,18 @@ class TestDiagnoseTool:
             {"error_description": "test error", "run_linter": False}
         )
         # 常见问题检查节始终出现，磁盘空间信息可能因 os.disk_usage 不可用而省略
-        assert "## 常见问题检查" in result
+        assert "## 常见问题检查" in result.data
 
     async def test_error_description_displayed(self) -> None:
         """错误描述正确显示在输出中。"""
         tool = DiagnoseTool()
         result = await tool.execute(
-            {"error_description": "ImportError: no module named foo", "run_linter": False}
+            {
+                "error_description": "ImportError: no module named foo",
+                "run_linter": False,
+            }
         )
-        assert "ImportError: no module named foo" in result
+        assert "ImportError: no module named foo" in result.data
 
     async def test_file_preview_max_20_lines(self, tmp_path: Path) -> None:
         """文件预览最多显示 20 行。"""
@@ -163,9 +170,9 @@ class TestDiagnoseTool:
                 "run_linter": False,
             }
         )
-        assert "总行数: 30" in result
-        assert "line_19" in result
-        assert "line_20" not in result
+        assert "总行数: 30" in result.data
+        assert "line_19" in result.data
+        assert "line_20" not in result.data
 
     def test_get_parameters(self) -> None:
         """get_parameters 返回正确的 JSON Schema。"""

@@ -10,6 +10,7 @@ shell_exec 高亮显示完整命令。
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import structlog
@@ -17,6 +18,9 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.text import Text
+
+from codepilot.audit import audit_logger
+from codepilot.metrics import APPROVAL_TOTAL
 
 logger = structlog.get_logger(__name__)
 
@@ -38,6 +42,7 @@ class ApprovalManager:
         self,
         require_approval_for: list[str] | None = None,
         auto_approve_read: bool = True,
+        yolo_timeout_minutes: int = 30,
     ) -> None:
         # 需要审批的操作类型集合
         self.require_approval_for: set[str] = set(require_approval_for or [])
@@ -46,6 +51,10 @@ class ApprovalManager:
         self._auto_approved: set[str] = set()
         # YOLO 模式：开启后所有操作自动批准
         self._yolo_mode: bool = False
+        # YOLO 模式启用时间（monotonic 时钟），用于超时自动关闭
+        self._yolo_enabled_at: float | None = None
+        # YOLO 模式超时时间（分钟）
+        self._yolo_timeout_minutes: int = yolo_timeout_minutes
         # rich console 实例（复用）
         self._console: Console = Console()
 
@@ -63,10 +72,17 @@ class ApprovalManager:
         Returns:
             True 表示批准，False 表示拒绝。
         """
-        # 1. YOLO 模式：全部放行
+        # 1. YOLO 模式：全部放行（检查是否过期）
         if self._yolo_mode:
-            logger.debug("YOLO 模式自动批准", operation=operation)
-            return True
+            if self._yolo_enabled_at is not None and (
+                time.monotonic() - self._yolo_enabled_at
+                > self._yolo_timeout_minutes * 60
+            ):
+                logger.info("YOLO 模式已超时，自动关闭")
+                self.disable_yolo_mode()
+            else:
+                logger.debug("YOLO 模式自动批准", operation=operation)
+                return True
 
         # 2. 不在需审批列表中：放行
         if operation not in self.require_approval_for:
@@ -85,7 +101,47 @@ class ApprovalManager:
     def enable_yolo_mode(self) -> None:
         """开启 YOLO 模式，后续所有操作自动批准。"""
         self._yolo_mode = True
-        logger.warning("YOLO 模式已开启，后续所有操作自动批准")
+        self._yolo_enabled_at = time.monotonic()
+        logger.critical("YOLO 模式已开启，后续所有操作自动批准")
+
+    def is_yolo_mode(self) -> bool:
+        """返回是否处于 YOLO 模式（检查是否过期）。"""
+        if not self._yolo_mode:
+            return False
+        if self._yolo_enabled_at is not None and (
+            time.monotonic() - self._yolo_enabled_at > self._yolo_timeout_minutes * 60
+        ):
+            self.disable_yolo_mode()
+            return False
+        return True
+
+    def confirm_yolo_mode(self, confirmation_text: str) -> bool:
+        """通过确认文本开启 YOLO 模式。
+
+        Args:
+            confirmation_text: 用户输入的确认文本，必须精确匹配
+                "I UNDERSTAND THE RISKS"。
+
+        Returns:
+            True 表示确认成功并已开启 YOLO 模式，False 表示确认失败。
+        """
+        if confirmation_text == "I UNDERSTAND THE RISKS":
+            self.enable_yolo_mode()
+            return True
+        return False
+
+    def disable_yolo_mode(self, default_approval_ops: list[str] | None = None) -> None:
+        """关闭 YOLO 模式，恢复审批。
+
+        Args:
+            default_approval_ops: 恢复的默认需审批操作列表。为 None 时不恢复。
+        """
+        self._yolo_mode = False
+        self._yolo_enabled_at = None
+        self._auto_approved.clear()
+        if default_approval_ops and not self.require_approval_for:
+            self.require_approval_for = set(default_approval_ops)
+        logger.info("YOLO 模式已关闭，恢复审批")
 
     # ------------------------------------------------------------------
     # 内部实现
@@ -109,13 +165,21 @@ class ApprovalManager:
                 # Ctrl+C / Ctrl+D 视为拒绝
                 self._console.print("[yellow]已拒绝（中断）[/yellow]")
                 logger.info("用户中断审批", operation=operation)
+                audit_logger.log_operation_rejected(
+                    operation=operation, reason="interrupted"
+                )
+                APPROVAL_TOTAL.labels(decision="rejected").inc()
                 return False
 
             if choice in ("y", "yes"):
                 logger.info("用户批准操作", operation=operation)
+                audit_logger.log_operation_approved(operation=operation, decision="yes")
+                APPROVAL_TOTAL.labels(decision="approved").inc()
                 return True
             if choice in ("n", "no"):
                 logger.info("用户拒绝操作", operation=operation)
+                audit_logger.log_operation_rejected(operation=operation, decision="no")
+                APPROVAL_TOTAL.labels(decision="rejected").inc()
                 return False
             if choice == "a":
                 self._auto_approved.add(operation)
@@ -123,14 +187,36 @@ class ApprovalManager:
                     f"[green]本会话后续 '{operation}' 操作将自动批准[/green]"
                 )
                 logger.info("会话级自动批准已开启", operation=operation)
+                audit_logger.log_operation_approved(
+                    operation=operation, decision="always"
+                )
+                APPROVAL_TOTAL.labels(decision="approved").inc()
                 return True
             if choice == "!":
-                self._yolo_mode = True
                 self._console.print(
-                    "[bold red]YOLO 模式已开启，后续所有操作自动批准[/bold red]"
+                    "[bold yellow]请输入 'I UNDERSTAND THE RISKS'"
+                    " 以确认开启 YOLO 模式:[/bold yellow]"
                 )
-                logger.warning("用户开启 YOLO 模式")
-                return True
+                try:
+                    confirmation = input("> ").strip()
+                except (KeyboardInterrupt, EOFError):
+                    self._console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
+                    continue
+                if self.confirm_yolo_mode(confirmation):
+                    self._console.print(
+                        "[bold red]YOLO 模式已开启，后续所有操作自动批准[/bold red]"
+                    )
+                    logger.critical("用户通过确认文本开启 YOLO 模式")
+                    audit_logger.log_operation_approved(
+                        operation=operation, decision="yolo"
+                    )
+                    APPROVAL_TOTAL.labels(decision="approved").inc()
+                    return True
+                else:
+                    self._console.print(
+                        "[yellow]确认文本不匹配，YOLO 模式未开启[/yellow]"
+                    )
+                    continue
             # 无效输入，重新提示
             self._console.print("[yellow]无效选择，请输入 y/n/a/! [/yellow]")
 

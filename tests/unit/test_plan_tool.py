@@ -39,11 +39,11 @@ class TestCreatePlan:
                 ],
             }
         )
-        assert "📋 计划: 重构计划" in result
-        assert "[s1] 分析代码" in result
-        assert "[s2] 编写测试" in result
-        assert "pending" in result
-        assert "进度: 0/2 完成" in result
+        assert "📋 计划: 重构计划" in result.data
+        assert "[s1] 分析代码" in result.data
+        assert "[s2] 编写测试" in result.data
+        assert "pending" in result.data
+        assert "进度: 0/2 完成" in result.data
 
     async def test_create_plan_without_title(self) -> None:
         """未提供 title 时使用默认标题。"""
@@ -54,14 +54,14 @@ class TestCreatePlan:
                 "steps": [{"id": "s1", "description": "步骤1"}],
             }
         )
-        assert "📋 计划: 未命名计划" in result
+        assert "📋 计划: 未命名计划" in result.data
 
     async def test_create_plan_no_steps(self) -> None:
         """创建计划无步骤时返回错误。"""
         tool = PlanTool()
         result = await tool.execute({"action": "create", "title": "空计划"})
-        assert "Error" in result
-        assert "至少一个步骤" in result
+        assert result.success is False
+        assert "至少一个步骤" in result.error
 
     async def test_create_plan_empty_steps_list(self) -> None:
         """创建计划步骤为空列表时返回错误。"""
@@ -69,7 +69,7 @@ class TestCreatePlan:
         result = await tool.execute(
             {"action": "create", "title": "空计划", "steps": []}
         )
-        assert "Error" in result
+        assert result.success is False
 
     async def test_create_plan_step_default_status(self) -> None:
         """步骤未指定 status 时默认为 pending。"""
@@ -84,8 +84,8 @@ class TestCreatePlan:
                 ],
             }
         )
-        assert "进度: 1/2 完成" in result
-        assert "[s2] 步骤2 (pending)" in result
+        assert "进度: 1/2 完成" in result.data
+        assert "[s2] 步骤2 (pending)" in result.data
 
 
 # ============================================================================
@@ -112,8 +112,8 @@ class TestUpdatePlan:
         result = await tool.execute(
             {"action": "update", "step_id": "s1", "step_status": "completed"}
         )
-        assert "[s1] 步骤1 (completed)" in result
-        assert "进度: 1/2 完成" in result
+        assert "[s1] 步骤1 (completed)" in result.data
+        assert "进度: 1/2 完成" in result.data
 
     async def test_update_step_to_in_progress(self) -> None:
         """更新步骤为 in_progress。"""
@@ -128,7 +128,7 @@ class TestUpdatePlan:
         result = await tool.execute(
             {"action": "update", "step_id": "s1", "step_status": "in_progress"}
         )
-        assert "[s1] 步骤1 (in_progress)" in result
+        assert "[s1] 步骤1 (in_progress)" in result.data
 
     async def test_update_step_to_failed(self) -> None:
         """更新步骤为 failed。"""
@@ -143,7 +143,7 @@ class TestUpdatePlan:
         result = await tool.execute(
             {"action": "update", "step_id": "s1", "step_status": "failed"}
         )
-        assert "[s1] 步骤1 (failed)" in result
+        assert "[s1] 步骤1 (failed)" in result.data
 
     async def test_update_nonexistent_step(self) -> None:
         """更新不存在的步骤返回错误。"""
@@ -158,8 +158,8 @@ class TestUpdatePlan:
         result = await tool.execute(
             {"action": "update", "step_id": "s99", "step_status": "completed"}
         )
-        assert "Error" in result
-        assert "未找到步骤" in result
+        assert result.success is False
+        assert "未找到步骤" in result.error
 
     async def test_update_without_active_plan(self) -> None:
         """没有活跃计划时更新返回错误。"""
@@ -167,8 +167,8 @@ class TestUpdatePlan:
         result = await tool.execute(
             {"action": "update", "step_id": "s1", "step_status": "completed"}
         )
-        assert "Error" in result
-        assert "没有活跃的计划" in result
+        assert result.success is False
+        assert "没有活跃的计划" in result.error
 
     async def test_update_missing_step_id(self) -> None:
         """缺少 step_id 参数返回错误。"""
@@ -180,11 +180,9 @@ class TestUpdatePlan:
                 "steps": [{"id": "s1", "description": "步骤1"}],
             }
         )
-        result = await tool.execute(
-            {"action": "update", "step_status": "completed"}
-        )
-        assert "Error" in result
-        assert "step_id" in result
+        result = await tool.execute({"action": "update", "step_status": "completed"})
+        assert result.success is False
+        assert "step_id" in result.error
 
     async def test_update_missing_step_status(self) -> None:
         """缺少 step_status 参数返回错误。"""
@@ -197,8 +195,8 @@ class TestUpdatePlan:
             }
         )
         result = await tool.execute({"action": "update", "step_id": "s1"})
-        assert "Error" in result
-        assert "step_status" in result
+        assert result.success is False
+        assert "step_status" in result.error
 
 
 # ============================================================================
@@ -213,7 +211,7 @@ class TestStatus:
         """无活跃计划时返回提示。"""
         tool = PlanTool()
         result = await tool.execute({"action": "status"})
-        assert "没有活跃的计划" in result
+        assert "没有活跃的计划" in result.data
 
     async def test_status_with_plan(self) -> None:
         """有活跃计划时返回格式化计划。"""
@@ -226,8 +224,8 @@ class TestStatus:
             }
         )
         result = await tool.execute({"action": "status"})
-        assert "📋 计划: 测试计划" in result
-        assert "[s1] 步骤1" in result
+        assert "📋 计划: 测试计划" in result.data
+        assert "[s1] 步骤1" in result.data
 
 
 # ============================================================================
@@ -242,8 +240,8 @@ class TestUnknownAction:
         """未知操作返回错误。"""
         tool = PlanTool()
         result = await tool.execute({"action": "delete"})
-        assert "Error" in result
-        assert "未知操作" in result
+        assert result.success is False
+        assert "未知操作" in result.error
 
 
 # ============================================================================

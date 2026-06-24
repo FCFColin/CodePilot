@@ -43,8 +43,29 @@ temp.md
 .codepilot_cache/
 codepilot-session-*.md
 codepilot-session-*.json
+codepilot-log-*
+.codepilot_history.jsonl
+_fix*.py
 test_website/
 flask_demo/
 portfolio_site/
 pytest_out.txt
 pytest_cov.txt
+
+# 环境变量文件（可能包含 API 密钥）
+*.env
+.env*
+.codepilot.env
+
+# 证书和密钥文件
+*.pem
+*.key
+
+# 通用日志文件
+*.log
+
+# tox 测试环境
+.tox/
+
+# 审计日志
+audit.jsonl

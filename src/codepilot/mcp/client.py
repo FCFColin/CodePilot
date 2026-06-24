@@ -13,6 +13,16 @@ from contextlib import AsyncExitStack
 from typing import Any
 
 import structlog
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+from codepilot.metrics import MCP_CONNECTION_STATUS
+from codepilot.telemetry import get_tracer
+from codepilot.tools.registry import ToolResult
 
 logger = structlog.get_logger(__name__)
 
@@ -20,12 +30,16 @@ logger = structlog.get_logger(__name__)
 class MCPClientManager:
     """管理多个 MCP 服务器连接。"""
 
-    def __init__(self, server_configs: dict[str, dict]) -> None:
+    def __init__(
+        self, server_configs: dict[str, dict], call_timeout: float = 30.0
+    ) -> None:
         self.server_configs = server_configs
         self._sessions: dict[str, Any] = {}
         self._tools: dict[str, list[dict]] = {}
         self._exit_stack: AsyncExitStack | None = None
         self._connected = False
+        # 企业理由：MCP 工具调用超时阈值，防止外部服务挂起阻塞 agent 主循环
+        self.call_timeout = call_timeout
 
     async def connect_all(self) -> dict[str, list[dict]]:
         """连接所有配置的 MCP 服务器，返回所有可用工具。"""
@@ -39,8 +53,10 @@ class MCPClientManager:
             try:
                 tools = await self._connect_server(server_name, server_config)
                 self._tools[server_name] = tools
+                MCP_CONNECTION_STATUS.labels(server=server_name).set(1)
                 logger.info("MCP 服务器连接成功", server=server_name, tools=len(tools))
             except Exception as e:
+                MCP_CONNECTION_STATUS.labels(server=server_name).set(0)
                 logger.warning(f"MCP 服务器连接失败: {server_name}", error=str(e))
 
         self._connected = True
@@ -52,7 +68,7 @@ class MCPClientManager:
             from mcp import ClientSession, StdioServerParameters
             from mcp.client.stdio import stdio_client
         except ImportError:
-            logger.error("mcp 包未安装，请运行: pip install mcp>=1.27,<2")
+            logger.exception("mcp 包未安装，请运行: pip install mcp>=1.27,<2")
             raise
 
         if "command" in config:
@@ -62,11 +78,12 @@ class MCPClientManager:
             # 替换 ${VAR} 格式的环境变量
             for key, value in env.items():
                 if isinstance(value, str) and "${" in value:
+
                     def replace_env(match: re.Match[str]) -> str:
                         var_name = match.group(1)
                         return os.environ.get(var_name, match.group(0))
 
-                    env[key] = re.sub(r'\$\{(\w+)\}', replace_env, value)
+                    env[key] = re.sub(r"\$\{(\w+)\}", replace_env, value)
 
             params = StdioServerParameters(
                 command=config["command"],
@@ -84,7 +101,7 @@ class MCPClientManager:
             try:
                 from mcp.client.streamable_http import streamablehttp_client
             except ImportError:
-                logger.error("mcp HTTP 传输模式需要更新版本的 mcp 包")
+                logger.exception("mcp HTTP 传输模式需要更新版本的 mcp 包")
                 raise
 
             transport = await self._exit_stack.enter_async_context(
@@ -112,27 +129,67 @@ class MCPClientManager:
             for tool in tools_result.tools
         ]
 
-    async def call_tool(self, prefixed_name: str, arguments: dict) -> str:
+    @retry(
+        stop=stop_after_attempt(2),
+        wait=wait_exponential(multiplier=1, min=1, max=5),
+        retry=retry_if_exception_type((asyncio.TimeoutError, ConnectionError, OSError)),
+        reraise=True,
+    )
+    async def _call_tool_with_retry(
+        self, session: Any, original_name: str, arguments: dict
+    ) -> Any:
+        """带超时与重试的工具调用（由 call_tool 调用）。
+
+        企业理由：外部 MCP 服务器可能网络抖动或暂时不可用，
+        指数退避重试可提升鲁棒性；asyncio.wait_for 超时防止 agent 无限阻塞。
+        """
+        return await asyncio.wait_for(
+            session.call_tool(original_name, arguments),
+            timeout=self.call_timeout,
+        )
+
+    async def call_tool(self, prefixed_name: str, arguments: dict) -> ToolResult:
         """调用 MCP 工具。"""
+        tracer = get_tracer(__name__)
+        with tracer.start_as_current_span("mcp.call_tool") as span:
+            span.set_attribute("mcp.tool", prefixed_name)
+            return await self._call_tool_impl(prefixed_name, arguments)
+
+    async def _call_tool_impl(self, prefixed_name: str, arguments: dict) -> ToolResult:
+        """call_tool 的实际实现（由 call_tool 调用，call_tool 负责 span 包装）。"""
         if "__" not in prefixed_name:
-            return f"Error: invalid MCP tool name format: {prefixed_name}"
+            return ToolResult.fail(f"invalid MCP tool name format: {prefixed_name}")
 
         server_name, original_name = prefixed_name.split("__", 1)
         session = self._sessions.get(server_name)
         if session is None:
-            return f"Error: MCP server '{server_name}' not connected"
+            return ToolResult.fail(f"MCP server '{server_name}' not connected")
 
         try:
-            result = await session.call_tool(original_name, arguments)
+            result = await self._call_tool_with_retry(session, original_name, arguments)
             if result.content:
-                return "\n".join(
-                    item.text for item in result.content
-                    if hasattr(item, 'text')
+                text = "\n".join(
+                    item.text for item in result.content if hasattr(item, "text")
                 )
-            return "Tool executed successfully (no output)"
+                return ToolResult.ok(text, server=server_name, tool=original_name)
+            return ToolResult.ok(
+                "Tool executed successfully (no output)",
+                server=server_name,
+                tool=original_name,
+            )
+        except TimeoutError:
+            # 企业理由：超时后返回失败结果而非抛异常，避免中断 agent 主循环
+            logger.exception(
+                "MCP 工具调用超时",
+                tool=prefixed_name,
+                timeout=self.call_timeout,
+            )
+            return ToolResult.fail(
+                f"MCP tool '{prefixed_name}' timed out after {self.call_timeout}s"
+            )
         except Exception as e:
-            logger.error("MCP 工具调用失败", tool=prefixed_name, error=str(e))
-            return f"Error calling MCP tool: {e}"
+            logger.exception("MCP 工具调用失败", tool=prefixed_name)
+            return ToolResult.fail(f"Error calling MCP tool: {e}")
 
     def get_all_tools(self) -> list[dict]:
         """获取所有已连接服务器的工具列表。"""
@@ -159,6 +216,8 @@ class MCPClientManager:
         if self._exit_stack:
             await self._exit_stack.__aexit__(None, None, None)
             self._exit_stack = None
+        for server_name in self._sessions:
+            MCP_CONNECTION_STATUS.labels(server=server_name).set(0)
         self._sessions.clear()
         self._tools.clear()
         self._connected = False

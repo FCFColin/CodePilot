@@ -12,9 +12,10 @@ import os
 import subprocess
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from conftest import _make_config
 from pydantic import SecretStr
 
 from codepilot.app import App, TrackedToolWrapper, UndoTracker, create_app
@@ -26,52 +27,19 @@ from codepilot.config import (
 from codepilot.exceptions import CodePilotError
 from codepilot.providers.anthropic import AnthropicProvider
 from codepilot.providers.openai_compat import OpenAICompatProvider
-from codepilot.tools.registry import BaseTool
+from codepilot.tools.registry import BaseTool, ToolResult
 
 # ============================================================================
 # 辅助函数
 # ============================================================================
 
 
-def _clear_codepilot_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """清除所有 CODEPILOT_ 前缀的环境变量，避免污染测试。"""
+@pytest.fixture(autouse=True)
+def _autouse_clear_codepilot_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """自动清除所有 CODEPILOT_ 前缀的环境变量，避免测试间污染。"""
     for key in list(os.environ.keys()):
         if key.startswith("CODEPILOT_"):
             monkeypatch.delenv(key, raising=False)
-
-
-def _make_config(
-    tmp_path: Path,
-    provider: str = "xunfei",
-) -> Config:
-    """构造测试用 Config，workspace_root 指向 tmp_path。"""
-    _clear_codepilot_env(pytest.MonkeyPatch())
-    return Config(
-        provider=provider,
-        providers={
-            "xunfei": ProviderConfig(
-                api_key=SecretStr("sk-test-xunfei"),
-                base_url="https://maas-coding-api.cn-huabei-1.xf-yun.com/v2",
-                model="astron-code-latest",
-                temperature=1.0,
-            ),
-            "deepseek": ProviderConfig(
-                api_key=SecretStr("sk-test-deepseek"),
-                base_url="https://api.deepseek.com",
-                model="deepseek-reasoner",
-            ),
-            "anthropic": ProviderConfig(
-                type="anthropic",
-                api_key=SecretStr("sk-test-anthropic"),
-                base_url="https://maas-coding-api.cn-huabei-1.xf-yun.com/anthropic",
-                model="astron-code-latest",
-            ),
-        },
-        security=SecurityConfig(
-            workspace_root=str(tmp_path),
-            blocked_paths=[],
-        ),
-    )
 
 
 class _MockTool(BaseTool):
@@ -87,15 +55,23 @@ class _MockTool(BaseTool):
     def get_parameters(self) -> dict[str, Any]:
         return {"type": "object", "properties": {}}
 
+    async def _execute(
+        self,
+        arguments: dict[str, Any],
+        sandbox: Any = None,
+        approval: Any = None,
+    ) -> ToolResult:
+        self.execute_called = True
+        self.execute_args = arguments
+        return ToolResult.ok("mock result")
+
     async def execute(
         self,
         arguments: dict[str, Any],
         sandbox: Any = None,
         approval: Any = None,
-    ) -> str:
-        self.execute_called = True
-        self.execute_args = arguments
-        return "mock result"
+    ) -> ToolResult:
+        return await self._execute(arguments, sandbox, approval)
 
 
 # ============================================================================
@@ -151,10 +127,10 @@ class TestApp:
         assert app.repo_mapper is None
         assert app.agent_loop.repo_mapper is None
 
-    def test_create_app_factory(self, tmp_path: Path) -> None:
+    async def test_create_app_factory(self, tmp_path: Path) -> None:
         """create_app 工厂函数返回 App 实例。"""
         config = _make_config(tmp_path)
-        app = create_app(config)
+        app = await create_app(config)
         assert isinstance(app, App)
         assert app.config is config
 
@@ -296,24 +272,28 @@ class TestApp:
         assert result is False
 
     async def test_slash_approve_toggle(self, tmp_path: Path) -> None:
-        """/approve 命令切换 YOLO 模式。"""
+        """/approve 命令切换 YOLO 模式（需确认文本）。"""
         config = _make_config(tmp_path)
         app = App(config)
         assert not app.approval._yolo_mode
-        # 第一次：开启 YOLO
-        await app._handle_slash_command("/approve")
+        # 第一次：开启 YOLO（需输入确认文本）
+        with patch("builtins.input", return_value="I UNDERSTAND THE RISKS"):
+            await app._handle_slash_command("/approve")
         assert app.approval._yolo_mode is True
         # 第二次：关闭 YOLO
         await app._handle_slash_command("/approve")
         assert app.approval._yolo_mode is False
 
-    async def test_slash_approve_toggle_restores_approval_list(self, tmp_path: Path) -> None:
+    async def test_slash_approve_toggle_restores_approval_list(
+        self, tmp_path: Path
+    ) -> None:
         """/approve 关闭 YOLO 时恢复默认审批列表。"""
         config = _make_config(tmp_path)
         app = App(config)
         # 先清空审批列表，然后开启 YOLO
         app.approval.require_approval_for = set()
-        await app._handle_slash_command("/approve")
+        with patch("builtins.input", return_value="I UNDERSTAND THE RISKS"):
+            await app._handle_slash_command("/approve")
         assert app.approval._yolo_mode is True
         # 关闭 YOLO，此时审批列表为空，应恢复默认
         await app._handle_slash_command("/approve")
@@ -346,8 +326,8 @@ class TestApp:
         # 创建文件并通过 GitManager 自动提交
         file_path = tmp_path / "undo_target.py"
         file_path.write_text("x = 1\n", encoding="utf-8")
-        app = App(_make_config(tmp_path))
-        app.git_manager.auto_commit("add undo_target.py", [file_path])
+        app = await create_app(_make_config(tmp_path))
+        await app.git_manager.auto_commit("add undo_target.py", [file_path])
 
         # /undo 应撤销 git 提交
         result = await app._handle_slash_command("/undo")
@@ -394,7 +374,7 @@ class TestApp:
         )
 
         config = _make_config(tmp_path)
-        app = App(config)
+        app = await create_app(config)
         # /undo 应回退到内存撤销（git 撤销失败因非 codepilot 提交）
         result = await app._handle_slash_command("/undo")
         assert result is False
@@ -463,7 +443,9 @@ class TestUndoTracker:
         assert "已恢复" in message
         assert file_path.read_text(encoding="utf-8") == "original"
 
-    def test_undo_os_error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_undo_os_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """撤销时遇到 OSError 返回失败。"""
         tracker = UndoTracker()
         file_path = tmp_path / "file.txt"
@@ -514,7 +496,9 @@ class TestUndoTracker:
         result = tracker._read_file(str(file_path))
         assert result == "hello world"
 
-    def test_read_file_os_error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_read_file_os_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """_read_file 遇到 OSError 返回 None。"""
         tracker = UndoTracker()
         file_path = tmp_path / "file.txt"
@@ -686,7 +670,8 @@ class TestTrackedToolWrapper:
         tracker = UndoTracker()
         wrapper = TrackedToolWrapper(tool, tracker, str(tmp_path))
         result = await wrapper.execute({"path": "target.txt"})
-        assert result == "mock result"
+        assert result.success is True
+        assert result.data == "mock result"
         assert tool.execute_called is True
         # 撤销栈应记录一条
         assert len(tracker._stack) == 1
@@ -699,7 +684,8 @@ class TestTrackedToolWrapper:
         tracker = UndoTracker()
         wrapper = TrackedToolWrapper(tool, tracker, str(tmp_path))
         result = await wrapper.execute({})
-        assert result == "mock result"
+        assert result.success is True
+        assert result.data == "mock result"
         assert len(tracker._stack) == 0
 
     async def test_wrapper_execute_new_file(self, tmp_path: Path) -> None:
@@ -771,13 +757,17 @@ class TestSessionIntegration:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """/export markdown 导出会话到 ~/.codepilot/exports/ 目录。"""
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(
+            "os.path.expanduser", lambda p: str(tmp_path) if p == "~" else p
+        )
         config = _make_config(tmp_path)
         app = App(config)
         app.session_manager.add_message("user", "export test")
         result = await app._handle_slash_command("/export markdown")
         assert result is False
-        # 验证文件存在于 ~/.codepilot/exports/
-        export_dir = Path.home() / ".codepilot" / "exports"
+        # 验证文件存在于 tmp_path/.codepilot/exports/
+        export_dir = tmp_path / ".codepilot" / "exports"
         session_id = app.session_manager.get_record()["session_id"]
         export_path = export_dir / f"codepilot-session-{session_id}.md"
         assert export_path.exists()
@@ -786,12 +776,16 @@ class TestSessionIntegration:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """/export json 导出会话到 ~/.codepilot/exports/ 目录。"""
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(
+            "os.path.expanduser", lambda p: str(tmp_path) if p == "~" else p
+        )
         config = _make_config(tmp_path)
         app = App(config)
         app.session_manager.add_message("user", "json export test")
         result = await app._handle_slash_command("/export json")
         assert result is False
-        export_dir = Path.home() / ".codepilot" / "exports"
+        export_dir = tmp_path / ".codepilot" / "exports"
         session_id = app.session_manager.get_record()["session_id"]
         export_path = export_dir / f"codepilot-session-{session_id}.json"
         assert export_path.exists()
@@ -800,11 +794,15 @@ class TestSessionIntegration:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """/export 无参数默认导出 markdown。"""
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(
+            "os.path.expanduser", lambda p: str(tmp_path) if p == "~" else p
+        )
         config = _make_config(tmp_path)
         app = App(config)
         result = await app._handle_slash_command("/export")
         assert result is False
-        export_dir = Path.home() / ".codepilot" / "exports"
+        export_dir = tmp_path / ".codepilot" / "exports"
         session_id = app.session_manager.get_record()["session_id"]
         export_path = export_dir / f"codepilot-session-{session_id}.md"
         assert export_path.exists()
@@ -954,7 +952,8 @@ class TestHookRegistry:
         assert len(app.hook_registry._hooks) == 0
 
     def test_hook_registry_both_enabled(self, tmp_path: Path) -> None:
-        """auto_lint=True 且 auto_git_commit=True + git.auto_commit=True 时两个 Hook 都注册。"""
+        """auto_lint=True 且 auto_git_commit=True + git.auto_commit=True
+        时两个 Hook 都注册。"""
         config = _make_config(tmp_path)
         config.hooks.auto_lint = True
         config.hooks.auto_git_commit = True
@@ -1003,7 +1002,9 @@ class TestRepoMapperCreation:
         def _mock_init(self: Any, **kwargs: Any) -> None:
             original_init(self, **kwargs)
 
-        monkeypatch.setattr(repomap_module.RepoMapper, "is_available", lambda self: False)
+        monkeypatch.setattr(
+            repomap_module.RepoMapper, "is_available", lambda self: False
+        )
         app = App(config)
         assert app.repo_mapper is None
 
@@ -1022,9 +1023,7 @@ class TestGitIntegration:
         app = App(config)
         assert app.git_manager is not None
 
-    def test_tracked_tool_wrapper_auto_commit(
-        self, tmp_path: Path
-    ) -> None:
+    async def test_tracked_tool_wrapper_auto_commit(self, tmp_path: Path) -> None:
         """TrackedToolWrapper 在 auto_commit 启用且 git 仓库中自动提交。"""
         import subprocess
 
@@ -1045,7 +1044,7 @@ class TestGitIntegration:
 
         config = _make_config(tmp_path)
         config.git.auto_commit = True
-        app = App(config)
+        app = await create_app(config)
 
         # 获取 write_file 工具（应为 TrackedToolWrapper）
         write_tool = app.tool_registry.get("write_file")
@@ -1108,7 +1107,6 @@ class TestMultiProviderAppCreation:
         active_provider: str = "provider_a",
     ) -> Config:
         """构造带 providers 字典的测试用 Config。"""
-        _clear_codepilot_env(pytest.MonkeyPatch())
         return Config(
             provider=active_provider,
             providers={
@@ -1139,17 +1137,13 @@ class TestMultiProviderAppCreation:
         app = App(config)
         assert isinstance(app.provider, OpenAICompatProvider)
 
-    def test_app_creates_anthropic_from_provider_config(
-        self, tmp_path: Path
-    ) -> None:
+    def test_app_creates_anthropic_from_provider_config(self, tmp_path: Path) -> None:
         """providers 中 type=anthropic 时创建 AnthropicProvider。"""
         config = self._make_multi_provider_config(tmp_path, "provider_b")
         app = App(config)
         assert isinstance(app.provider, AnthropicProvider)
 
-    def test_session_manager_model_from_providers(
-        self, tmp_path: Path
-    ) -> None:
+    def test_session_manager_model_from_providers(self, tmp_path: Path) -> None:
         """providers 格式时 session_manager 使用正确的模型名。"""
         config = self._make_multi_provider_config(tmp_path, "provider_a")
         app = App(config)
@@ -1270,13 +1264,15 @@ class TestRollbackPlanProviders:
         PlanTool.clear_plan()
         # 创建一个计划
         tool = PlanTool()
-        tool._create_plan({
-            "title": "测试计划",
-            "steps": [
-                {"id": "s1", "description": "步骤1"},
-                {"id": "s2", "description": "步骤2"},
-            ],
-        })
+        tool._create_plan(
+            {
+                "title": "测试计划",
+                "steps": [
+                    {"id": "s1", "description": "步骤1"},
+                    {"id": "s2", "description": "步骤2"},
+                ],
+            }
+        )
         config = _make_config(tmp_path)
         app = App(config)
         result = await app._handle_slash_command("/plan")

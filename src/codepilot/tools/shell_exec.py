@@ -7,6 +7,7 @@ I/O 异常包装为 ToolError，由 execute 捕获并转为错误字符串。
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import signal
@@ -14,21 +15,21 @@ import time
 from typing import Any
 
 import structlog
+from pydantic import BaseModel, Field
 
-from codepilot.tools.registry import ApprovalProtocol, BaseTool, SandboxProtocol
+from codepilot.audit import audit_logger
+from codepilot.security.command_filter import (
+    _INTERACTIVE_COMMANDS as _FORBIDDEN_INTERACTIVE,
+)
+from codepilot.tools.registry import (
+    ApprovalProtocol,
+    BaseTool,
+    SandboxProtocol,
+    ToolResult,
+)
 
 logger = structlog.get_logger(__name__)
 
-# 禁止的交互式命令（命令开头匹配）
-_FORBIDDEN_INTERACTIVE: set[str] = {
-    "vim",
-    "nano",
-    "less",
-    "more",
-    "top",
-    "htop",
-    "man",
-}
 # 输出截断：最大行数
 _MAX_OUTPUT_LINES = 200
 # 输出截断：每行最大字符数
@@ -37,10 +38,20 @@ _MAX_LINE_LENGTH = 2000
 _MAX_OUTPUT_BYTES = 1 * 1024 * 1024  # 1MB
 
 
+class ShellExecParams(BaseModel):
+    """shell_exec 工具参数模型。"""
+
+    command: str = Field(description="要执行的 shell 命令")
+    timeout: int = Field(
+        default=30, ge=1, le=600, description="超时时间（秒），默认 30"
+    )
+
+
 class ShellExecTool(BaseTool):
     """执行 shell 命令，捕获 stdout/stderr。"""
 
     name = "shell_exec"
+    params_model = ShellExecParams
     description = (
         "在工作区根目录执行 shell 命令。默认超时 30 秒。"
         "输出截断到 200 行，每行最多 2000 字符。"
@@ -49,7 +60,7 @@ class ShellExecTool(BaseTool):
     )
 
     # ANSI 转义序列正则
-    _ANSI_ESCAPE = re.compile(r'\x1b\[[0-9;]*[a-zA-Z]|\x1b\].*?\x07|\x1b\[.*?[a-zA-Z]')
+    _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]|\x1b\].*?\x07|\x1b\[.*?[a-zA-Z]")
 
     def __init__(
         self,
@@ -63,31 +74,12 @@ class ShellExecTool(BaseTool):
             else ["file_write", "file_edit", "shell_exec"]
         )
 
-    def get_parameters(self) -> dict[str, Any]:
-        """返回参数 JSON Schema。"""
-        return {
-            "type": "object",
-            "properties": {
-                "command": {
-                    "type": "string",
-                    "description": "要执行的 shell 命令",
-                },
-                "timeout": {
-                    "type": "integer",
-                    "description": "超时时间（秒），默认 30",
-                    "default": 30,
-                },
-            },
-            "required": ["command"],
-            "additionalProperties": False,
-        }
-
-    async def execute(
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
+    ) -> ToolResult:
         """执行 shell 命令。
 
         Args:
@@ -96,25 +88,30 @@ class ShellExecTool(BaseTool):
             approval: 可选审批器，shell_exec 在 require_approval_for 中时需审批。
 
         Returns:
-            命令执行结果（含退出码、stdout、stderr）；出错时返回 "Error: ..."。
+            ToolResult，成功时 data 为命令执行结果；失败时 success 为 False。
         """
         command = arguments.get("command", "")
         timeout = arguments.get("timeout", 30)
-        if not command:
-            return "Error: command parameter is required"
 
         # 额外检查：禁止交互式命令（检查命令开头）
         first_token = command.strip().split()[0] if command.strip() else ""
         if first_token in _FORBIDDEN_INTERACTIVE:
             logger.warning("拒绝交互式命令", command=command)
-            return f"Error: interactive command '{first_token}' is not allowed"
+            audit_logger.log_command_blocked(
+                command=command,
+                reason=f"interactive command '{first_token}' is not allowed",
+            )
+            return ToolResult.fail(
+                f"interactive command '{first_token}' is not allowed"
+            )
 
         # sandbox 命令校验
         if sandbox is not None:
-            ok, msg = sandbox.validate_command(command)
-            if not ok:
-                logger.warning("命令校验失败", command=command, reason=msg)
-                return f"Error: command validation failed: {msg}"
+            result = sandbox.validate_command(command)
+            if not result.is_safe:
+                logger.warning("命令校验失败", command=command, reason=result.reason)
+                audit_logger.log_command_blocked(command=command, reason=result.reason)
+                return ToolResult.fail(f"command validation failed: {result.reason}")
 
         # 审批检查
         if approval is not None and "shell_exec" in self.require_approval_for:
@@ -123,7 +120,10 @@ class ShellExecTool(BaseTool):
             )
             if not approved:
                 logger.info("命令执行被拒绝", command=command)
-                return "Error: command execution was not approved"
+                audit_logger.log_operation_rejected(
+                    operation="shell_exec", command=command
+                )
+                return ToolResult.fail("command execution was not approved")
 
         # 解析工作目录为绝对路径
         cwd = os.path.realpath(self.workspace_root)
@@ -131,10 +131,7 @@ class ShellExecTool(BaseTool):
         start_time = time.monotonic()
         try:
             # Windows 不支持 os.setsid 和 os.killpg，需要条件处理
-            if os.name != 'nt':
-                preexec_fn = os.setsid
-            else:
-                preexec_fn = None
+            preexec_fn = os.setsid if os.name != "nt" else None
             process = await asyncio.create_subprocess_shell(
                 command,
                 stdout=asyncio.subprocess.PIPE,
@@ -143,8 +140,8 @@ class ShellExecTool(BaseTool):
                 preexec_fn=preexec_fn,
             )
         except OSError as e:
-            logger.error("启动命令失败", command=command, error=str(e))
-            return f"Error starting command: {e}"
+            logger.exception("启动命令失败", command=command)
+            return ToolResult.fail(f"starting command: {e}")
 
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
@@ -153,20 +150,18 @@ class ShellExecTool(BaseTool):
             )
         except TimeoutError:
             # 超时杀进程：Unix 使用进程组，Windows 使用 process.kill
-            if os.name != 'nt' and process.pid:
-                try:
+            if os.name != "nt" and process.pid:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
             else:
                 process.kill()
             await process.wait()
             duration_ms = int((time.monotonic() - start_time) * 1000)
             logger.warning("命令超时", command=command, timeout=timeout)
-            return (
-                f"Command: {command}\n"
-                f"Error: command timed out after {timeout}s\n"
-                f"Duration: {duration_ms}ms"
+            return ToolResult.fail(
+                f"command timed out after {timeout}s",
+                command=command,
+                duration_ms=duration_ms,
             )
 
         duration_ms = int((time.monotonic() - start_time) * 1000)
@@ -177,7 +172,7 @@ class ShellExecTool(BaseTool):
         if total_bytes > _MAX_OUTPUT_BYTES:
             stdout_bytes = stdout_bytes[:_MAX_OUTPUT_BYTES]
             remaining = _MAX_OUTPUT_BYTES - len(stdout_bytes)
-            stderr_bytes = stderr_bytes[:max(0, remaining)]
+            stderr_bytes = stderr_bytes[: max(0, remaining)]
 
         # 解码输出
         stdout_text = stdout_bytes.decode("utf-8", errors="replace")
@@ -206,11 +201,16 @@ class ShellExecTool(BaseTool):
             exit_code=exit_code,
             duration_ms=duration_ms,
         )
-        return result
+        return ToolResult.ok(
+            result,
+            command=command,
+            exit_code=exit_code,
+            duration_ms=duration_ms,
+        )
 
     def _strip_ansi(self, text: str) -> str:
         """移除 ANSI 转义序列，防止终端污染。"""
-        return self._ANSI_ESCAPE.sub('', text)
+        return self._ANSI_ESCAPE.sub("", text)
 
     def _truncate_output(self, text: str) -> tuple[str, bool]:
         """截断输出：最多 200 行，每行最多 2000 字符。

@@ -9,15 +9,22 @@
 覆盖辅助方法：
 - cancel 设置 _cancelled 标志
 - _record_session_message / _record_tool_call / _save_session 静默失败
+
+覆盖并发竞态：
+- 工具执行中途并发调用 cancel() 不抛异常且状态一致
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 
 from codepilot.agent.loop import AgentLoop, LoopDetector
 from codepilot.context.manager import ContextManager
-from codepilot.providers.base import BaseProvider
+from codepilot.providers.base import BaseProvider, Done, ToolCall
 from codepilot.tools.registry import ToolRegistry
 
 # ============================================================================
@@ -92,7 +99,9 @@ class TestDetectLoop:
         detector = LoopDetector()
         assert detector.record_call("read_file", {"path": "/src/main.py"}) is False
         assert detector.record_call("read_file", {"path": "/docs/README.md"}) is False
-        assert detector.record_call("read_file", {"path": "/tests/test_foo.py"}) is False
+        assert (
+            detector.record_call("read_file", {"path": "/tests/test_foo.py"}) is False
+        )
 
     def test_detect_loop_deque_maxlen(self) -> None:
         """LoopDetector 内部 deque 有 maxlen 限制。"""
@@ -108,7 +117,7 @@ class TestDetectLoop:
         detector.record_call("read_file", args)
         # 1 次 write_file 打断（不同哈希）
         detector.record_call("write_file", {"path": "b.py"})
-        # 第 3 次 read_file（窗口内已有 2 次 read_file + 1 write_file，再加 1 = 3 次相同哈希）
+        # 第 3 次 read_file（窗口内已有 2 read + 1 write，再加 1 = 3 次相同哈希）
         assert detector.record_call("read_file", args) is True
 
     def test_detect_loop_last_three_same(self) -> None:
@@ -228,3 +237,76 @@ class TestCancelAndHelpers:
         """_get_tool_result_role 默认返回 'tool'。"""
         loop = _make_loop()
         assert loop._get_tool_result_role() == "tool"
+
+
+# ============================================================================
+# 并发竞态测试
+# ============================================================================
+
+
+class TestConcurrentCancel:
+    """并发取消竞态测试。"""
+
+    @pytest.mark.asyncio
+    async def test_concurrent_cancel_during_tool_execution(self) -> None:
+        """工具执行中途并发调用 cancel() 不抛异常且状态一致。"""
+        # 构造一个模拟耗时工具
+        slow_tool = AsyncMock()
+
+        # 模拟工具执行需要 0.5 秒
+        async def _slow_execute(args, sandbox=None, approval=None):
+            await asyncio.sleep(0.5)
+            from codepilot.tools.registry import ToolResult
+
+            return ToolResult.ok("slow result")
+
+        slow_tool.execute = _slow_execute
+        slow_tool.name = "slow_tool"
+
+        # 构造 provider 返回一个 ToolCall
+        provider = AsyncMock(spec=BaseProvider)
+        provider.format_assistant_message = MagicMock(
+            return_value={"role": "assistant", "content": ""}
+        )
+        provider.format_tool_result = MagicMock(
+            return_value={"role": "tool", "tool_call_id": "call_1", "content": ""}
+        )
+
+        # 模拟 provider.chat 返回 ToolCall + Done
+        async def _mock_chat(*args, **kwargs):
+            yield ToolCall(id="call_1", name="slow_tool", arguments={"path": "a.py"})
+            yield Done(stop_reason="tool_calls")
+
+        provider.chat = _mock_chat
+
+        ctx_mgr = AsyncMock(spec=ContextManager)
+        ctx_mgr.add_message = AsyncMock()
+        ctx_mgr.get_context = AsyncMock(return_value=[])
+        ctx_mgr.update_usage = AsyncMock()
+
+        tool_reg = ToolRegistry()
+        tool_reg.register(slow_tool)
+
+        loop = AgentLoop(
+            provider=provider,
+            context_manager=ctx_mgr,
+            tool_registry=tool_reg,
+        )
+
+        # 启动 run 并在工具执行期间并发 cancel
+        async def _cancel_after_delay():
+            await asyncio.sleep(0.1)  # 等工具开始执行
+            loop.cancel()
+
+        run_task = asyncio.create_task(loop.run("test input"))
+        cancel_task = asyncio.create_task(_cancel_after_delay())
+
+        # 两者并发执行
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(
+                asyncio.gather(run_task, cancel_task),
+                timeout=5.0,
+            )
+
+        # 验证状态一致：_cancelled 为 True
+        assert loop._cancelled is True

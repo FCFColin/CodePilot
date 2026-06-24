@@ -1,0 +1,33 @@
+.git/
+.github/
+.trae/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+*.pyo
+tests/
+docs/
+*.egg-info/
+build/
+dist/
+.env
+.env.*
+*.md
+!README.md
+Makefile
+.pre-commit-config.yaml
+.codepilot.yml.example
+
+# Sensitive config and runtime data
+.codepilot.yml
+.codepilot_history.jsonl
+.codepilot/
+
+# K8s manifests (may contain secrets)
+k8s/
+
+# Non-essential config
+.commitlintrc.yml
+.editorconfig

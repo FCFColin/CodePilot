@@ -8,6 +8,7 @@ SessionManager.save() 写入失败静默处理（只 log warning），不影响�
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 from datetime import UTC, datetime
@@ -20,6 +21,33 @@ import structlog
 from codepilot.session.storage import SessionRecord, SessionStorage
 
 logger = structlog.get_logger(__name__)
+
+# 需要脱敏的参数名模式（不区分大小写）
+_SENSITIVE_KEY_PATTERNS = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "secret",
+        "password",
+        "token",
+        "authorization",
+        "credential",
+        "private_key",
+    }
+)
+
+
+def _sanitize_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    """对工具参数中的敏感字段进行脱敏。"""
+    sanitized = {}
+    for key, value in arguments.items():
+        if key.lower() in _SENSITIVE_KEY_PATTERNS:
+            sanitized[key] = "***REDACTED***"
+        elif isinstance(value, dict):
+            sanitized[key] = _sanitize_arguments(value)
+        else:
+            sanitized[key] = value
+    return sanitized
 
 
 class SessionManager:
@@ -77,6 +105,7 @@ class SessionManager:
             },
             provider=self.provider,
             model=self.model,
+            schema_version=1,
         )
         logger.info("会话已开始", session_id=session_id)
         return session_id
@@ -125,7 +154,7 @@ class SessionManager:
         self._record["tool_calls"].append(
             {
                 "tool_name": tool_name,
-                "arguments": arguments,
+                "arguments": _sanitize_arguments(arguments),
                 "result": result,
                 "duration_ms": duration_ms,
                 "timestamp": timestamp,
@@ -159,22 +188,30 @@ class SessionManager:
             }
         )
 
-    def save(self) -> None:
-        """调用 storage.save()，静默失败（写入失败不影响主流程，log warning）。"""
+    def save(self) -> bool:
+        """调用 storage.save()，返回是否保存成功。
+
+        写入失败时记录警告日志并返回 False，调用方可据此感知失败。
+
+        Returns:
+            True 表示保存成功，False 表示保存失败。
+        """
         if self._record is None:
             logger.warning("未开始会话，save 被忽略")
-            return
+            return False
         try:
             self.storage.save(self._record)
         except OSError as e:
-            # 写入失败静默处理，只 log warning
+            # 写入失败记录警告，返回 False 让调用方感知
             logger.warning(
                 "会话保存失败",
                 session_id=self._record["session_id"],
                 error=str(e),
             )
+            return False
         # 自动导出对话日志到工作目录
         self._auto_export_log()
+        return True
 
     def _auto_export_log(self) -> None:
         """自动导出 Markdown 格式对话日志到 ~/.codepilot/logs/ 目录。"""
@@ -187,6 +224,9 @@ class SessionManager:
             md_content = exporter.to_markdown(self._record)
             log_dir = Path(os.path.expanduser("~")) / ".codepilot" / "logs"
             log_dir.mkdir(parents=True, exist_ok=True)
+            # 设置日志目录权限为仅所有者可访问
+            with contextlib.suppress(OSError):
+                os.chmod(log_dir, 0o700)
             log_path = log_dir / f"codepilot-log-{self._record['session_id']}.md"
             log_path.write_text(md_content, encoding="utf-8")
         except Exception as e:

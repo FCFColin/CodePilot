@@ -12,6 +12,7 @@ from codepilot.tools.file_edit import EditFileTool
 from codepilot.tools.file_read import ReadFileTool
 from codepilot.tools.file_write import WriteFileTool
 from codepilot.tools.list_files import ListFilesTool
+from codepilot.tools.registry import ToolResult
 from codepilot.tools.shell_exec import ShellExecTool
 
 
@@ -28,15 +29,19 @@ class TestToolExecution:
         write_result = await write_tool.execute(
             {"path": "data.txt", "content": content}
         )
-        assert "File written" in write_result
+        assert isinstance(write_result, ToolResult)
+        assert write_result.success
+        assert "File written" in write_result.data
 
         # 读取文件
         read_result = await read_tool.execute({"path": "data.txt"})
-        assert "Read file: data.txt" in read_result
+        assert isinstance(read_result, ToolResult)
+        assert read_result.success
+        assert "Read file: data.txt" in read_result.data
         # 验证内容一致（带行号显示）
-        assert "line1" in read_result
-        assert "line2" in read_result
-        assert "line3" in read_result
+        assert "line1" in read_result.data
+        assert "line2" in read_result.data
+        assert "line3" in read_result.data
 
         # 验证磁盘内容
         assert (tmp_path / "data.txt").read_text(encoding="utf-8") == content
@@ -55,8 +60,10 @@ class TestToolExecution:
             }
         )
 
-        assert "File edited" in result
-        assert "1 replacement" in result
+        assert isinstance(result, ToolResult)
+        assert result.success
+        assert "File edited" in result.data
+        assert "1 replacement" in result.data
         # 验证替换结果
         updated = file_path.read_text(encoding="utf-8")
         assert "foo qux baz" in updated
@@ -74,14 +81,16 @@ class TestToolExecution:
         list_tool = ListFilesTool(workspace_root=str(tmp_path))
         result = await list_tool.execute({"path": ".", "max_depth": 3})
 
-        assert "Listed" in result
+        assert isinstance(result, ToolResult)
+        assert result.success
+        assert "Listed" in result.data
         # 验证文件和目录出现在树中
-        assert "file1.txt" in result
-        assert "file2.py" in result
-        assert "subdir/" in result
-        assert "nested.txt" in result
+        assert "file1.txt" in result.data
+        assert "file2.py" in result.data
+        assert "subdir/" in result.data
+        assert "nested.txt" in result.data
         # 验证树形连接符
-        assert "├──" in result or "└──" in result
+        assert "├──" in result.data or "└──" in result.data
 
     async def test_shell_exec_output(self, tmp_path: Path) -> None:
         """执行 shell_exec 验证命令输出。"""
@@ -91,9 +100,11 @@ class TestToolExecution:
             {"command": "echo codepilot_integration_test"}
         )
 
-        assert "Exit code: 0" in result
-        assert "codepilot_integration_test" in result
-        assert "--- stdout ---" in result
+        assert isinstance(result, ToolResult)
+        assert result.success
+        assert "Exit code: 0" in result.data
+        assert "codepilot_integration_test" in result.data
+        assert "--- stdout ---" in result.data
 
     async def test_write_creates_nested_dirs(self, tmp_path: Path) -> None:
         """write_file 自动创建嵌套父目录。"""
@@ -103,7 +114,9 @@ class TestToolExecution:
             {"path": "deep/nested/dir/file.txt", "content": "nested content"}
         )
 
-        assert "File written" in result
+        assert isinstance(result, ToolResult)
+        assert result.success
+        assert "File written" in result.data
         nested_file = tmp_path / "deep" / "nested" / "dir" / "file.txt"
         assert nested_file.exists()
         assert nested_file.read_text(encoding="utf-8") == "nested content"
@@ -124,10 +137,14 @@ class TestToolExecution:
                 "new_string": "debug=true",
             }
         )
-        assert "File edited" in edit_result
+        assert isinstance(edit_result, ToolResult)
+        assert edit_result.success
+        assert "File edited" in edit_result.data
 
         # 读取验证
         read_result = await read_tool.execute({"path": "config.txt"})
-        assert "debug=true" in read_result
-        assert "debug=false" not in read_result
-        assert "port=8080" in read_result
+        assert isinstance(read_result, ToolResult)
+        assert read_result.success
+        assert "debug=true" in read_result.data
+        assert "debug=false" not in read_result.data
+        assert "port=8080" in read_result.data

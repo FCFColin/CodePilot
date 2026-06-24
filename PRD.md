@@ -1,27 +1,34 @@
  编码智能体CLI构建指令
 项目概述
-请构建一个名为 CodePilot 的终端编码智能体CLI工具，使用 Python 3.11+ 开发。该工具是一个交互式终端助手，能够读写文件、执行终端命令、管理项目代码，同时具备严格的安全沙箱限制和自动上下文压缩能力。需要支持 DeepSeek 官方 API（OpenAI 兼容格式）和 Anthropic Claude API 两种后端。
+请构建一个名为 CodePilot 的终端编码智能体CLI工具，使用 Python 3.11+ 开发。该工具是一个交互式终端助手，能够读写文件、执行终端命令、管理项目代码，同时具备严格的安全沙箱限制和自动上下文压缩能力。需要支持 OpenAI 兼容 API（DeepSeek、讯飞星火等）和 Anthropic Claude API 两种后端。默认使用讯飞星火（xunfei）作为 provider。
 
 一、项目结构
 text
 
 codepilot/
-├── main.py                   # 入口文件，CLI启动
-├── config.py                 # 配置加载（YAML/ENV/.codepilot.yml）
+├── __init__.py               # 包初始化，定义 __version__
+├── __main__.py               # python -m codepilot 入口
+├── cli.py                    # CLI 入口（argparse + 主流程）
+├── app.py                    # 应用组合根（依赖注入、REPL、slash 命令）
+├── config.py                 # 配置加载（Pydantic BaseSettings + YAML/ENV/.codepilot.yml）
+├── exceptions.py             # 自定义异常层次
 ├── providers/
 │   ├── __init__.py
-│   ├── base.py               # 抽象Provider基类
-│   ├── deepseek.py           # DeepSeek API适配器（OpenAI兼容格式）
-│   └── anthropic.py          # Anthropic Claude API适配器（原生Messages API）
+│   ├── base.py               # 抽象Provider基类 + AgentEvent 统一事件类型
+│   ├── openai_compat.py      # OpenAI 兼容 Provider（DeepSeek、讯飞星火等）
+│   └── anthropic.py          # Anthropic Claude API 适配器（原生 Messages API）
 ├── tools/
 │   ├── __init__.py
+│   ├── registry.py           # 工具注册表 + BaseTool 抽象基类
 │   ├── file_read.py          # 读取文件工具
 │   ├── file_write.py         # 写入文件工具（含diff预览）
 │   ├── file_edit.py          # 搜索替换编辑工具
 │   ├── list_files.py         # 列出目录文件树
 │   ├── shell_exec.py         # 终端命令执行工具
 │   ├── search_code.py        # 代码搜索（grep）工具
-│   └── registry.py           # 工具注册表，统一管理所有工具
+│   ├── diagnose.py           # 错误诊断工具（linter、traceback、文件状态）
+│   ├── plan_tool.py          # 执行计划工具（创建/更新/查看结构化计划）
+│   └── web_fetch.py          # 网页抓取工具（URL → Markdown，含 SSRF 防护）
 ├── security/
 │   ├── __init__.py
 │   ├── sandbox.py            # 目录沙箱 & 路径校验
@@ -30,8 +37,35 @@ codepilot/
 ├── context/
 │   ├── __init__.py
 │   ├── manager.py            # 上下文管理器（消息历史）
-│   ├── compressor.py         # 自动上下文压缩器
-│   └── token_counter.py      # Token计数器（tiktoken / 字符估算）
+│   ├── compressor.py         # 自动上下文压缩器（summary/truncate/hybrid）
+│   ├── layered_compressor.py # 分层上下文压缩器（40%/60%/75%/88% 四层阈值）
+│   ├── token_counter.py      # Token计数器（tiktoken / 字符估算）
+│   └── project_instructions.py # 项目指令加载（.codepilot/instructions.md）
+├── cost/
+│   ├── __init__.py
+│   └── tracker.py            # Token 费用追踪器（/cost 命令）
+├── hooks/
+│   ├── __init__.py
+│   ├── registry.py           # Hook 注册表 + BaseHook 抽象基类
+│   └── builtin.py            # 内置 Hook（LintHook、GitCommitHook）
+├── mcp/
+│   ├── __init__.py
+│   └── client.py             # MCP 客户端管理器（stdio / streamable_http）
+├── memory/
+│   ├── __init__.py
+│   └── manager.py            # 跨会话持久记忆（项目级 + 用户级）
+├── repomap/
+│   ├── __init__.py
+│   └── mapper.py             # 仓库结构摘要（tree-sitter + PageRank）
+├── session/
+│   ├── __init__.py
+│   ├── manager.py            # 会话管理器（生命周期、消息记录）
+│   ├── storage.py            # 会话持久化存储（JSON 文件）
+│   └── export.py             # 会话导出器（Markdown / JSON）
+├── git/
+│   ├── __init__.py
+│   ├── manager.py            # Git 管理器（自动提交）
+│   └── commit.py             # 提交消息生成器（规则 / LLM）
 ├── ui/
 │   ├── __init__.py
 │   ├── display.py            # Rich终端UI渲染（状态栏、面板、spinner）
@@ -40,34 +74,43 @@ codepilot/
 ├── agent/
 │   ├── __init__.py
 │   └── loop.py               # 核心Agent循环（tool_use agentic loop）
-├── requirements.txt
-├── .codepilot.yml.example    # 示例配置
-└── README.md
 二、配置系统详细设计
 2.1 配置文件格式 .codepilot.yml
 YAML
 
 # ===== Provider 配置 =====
-provider: "deepseek"  # 可选: "deepseek" | "anthropic"
+provider: "xunfei"  # 可选: "xunfei" | "deepseek" | "anthropic" 或自定义 provider 名
 
-deepseek:
-  api_key: "${DEEPSEEK_API_KEY}"     # 支持环境变量引用
-  base_url: "https://api.deepseek.com"
-  model: "deepseek-chat"             # 或 deepseek-reasoner / deepseek-v4-pro / deepseek-v4-flash
-  max_tokens: 8192
-  temperature: 1.0                   # DeepSeek推荐 temperature=1.0, top_p=1.0
-  top_p: 1.0
-  stream: true
-  thinking:                          # 深度思考模式（可选）
-    enabled: false
-    reasoning_effort: "high"         # high | max
+providers:
+  xunfei:
+    type: "openai"
+    api_key: "${XUNFEI_API_KEY}"
+    base_url: "https://maas-coding-api.cn-huabei-1.xf-yun.com/v2"
+    model: "astron-code-latest"
+    max_tokens: 8192
+    temperature: 1.0
+    stream: true
 
-anthropic:
-  api_key: "${ANTHROPIC_API_KEY}"
-  base_url: "https://api.anthropic.com"   # 也支持Anthropic兼容的第三方接口
-  model: "claude-sonnet-4-20250514"
-  max_tokens: 8192
-  temperature: 0.7
+  deepseek:
+    type: "openai"
+    api_key: "${DEEPSEEK_API_KEY}"     # 支持环境变量引用
+    base_url: "https://api.deepseek.com"
+    model: "deepseek-reasoner"
+    max_tokens: 8192
+    temperature: 1.0                   # DeepSeek推荐 temperature=1.0, top_p=1.0
+    top_p: 1.0
+    stream: true
+    thinking:                          # 深度思考模式（可选）
+      enabled: false
+      reasoning_effort: "high"         # high | max
+
+  anthropic:
+    type: "anthropic"
+    api_key: "${ANTHROPIC_API_KEY}"
+    base_url: "https://api.anthropic.com"   # 也支持Anthropic兼容的第三方接口
+    model: "claude-sonnet-4-20250514"
+    max_tokens: 8192
+    temperature: 0.7
 
 # ===== 安全配置 =====
 security:
@@ -127,8 +170,30 @@ context:
   preserve_recent_turns: 4            # 始终保留最近的N轮对话（不压缩）
   preserve_system_prompt: true        # 始终保留system prompt
   compression_strategy: "summary"     # summary | truncate | hybrid
+  use_layered_compression: false      # 启用分层压缩（40%/60%/75%/88%四层阈值）
   save_full_history: true             # 将完整对话历史保存到文件
   history_file: ".codepilot_history.jsonl"
+
+# ===== Git 集成配置 =====
+git:
+  auto_commit: true                   # 自动提交文件变更
+  commit_message_style: "rules"       # rules | llm
+
+# ===== Hooks 配置 =====
+hooks:
+  auto_lint: true                     # 写入文件后自动 lint 检查
+  auto_git_commit: true               # 写入文件后自动 git 提交
+  max_lint_retries: 3                 # lint 错误最大重试次数
+
+# ===== RepoMap 配置 =====
+repomap:
+  enabled: true                       # 启用仓库结构摘要
+  max_tokens: 1024                    # 摘要最大 token 数
+  languages:                          # 支持的语言
+    - "python"
+
+# ===== MCP 服务器配置 =====
+mcp_servers: {}                       # MCP 服务器配置（键为服务器名）
 
 # ===== 显示配置 =====
 ui:
@@ -142,29 +207,38 @@ ui:
 2.2 配置优先级
 配置加载优先级从高到低：
 
-命令行参数 --provider, --model, --api-key, --workspace
-环境变量 CODEPILOT_PROVIDER, DEEPSEEK_API_KEY, ANTHROPIC_API_KEY
+命令行参数 --provider, --model, --api-key, --workspace, --no-approve, --no-auto-commit, --show-tools, --dry-run
+环境变量 CODEPILOT_PROVIDER, CODEPILOT_API_KEY, DEEPSEEK_API_KEY, ANTHROPIC_API_KEY, XUNFEI_API_KEY
 当前目录 .codepilot.yml
 用户目录 ~/.config/codepilot/config.yml
-程序内置默认值
+程序内置默认值（provider=xunfei）
 三、API Provider 适配层详细设计
-3.1 DeepSeek Provider (providers/deepseek.py)
+
+默认 provider 为 `xunfei`（讯飞星火），内置 `xunfei` 和 `deepseek` 两个默认 provider 配置。用户可在 `.codepilot.yml` 的 `providers` 段中自定义任意数量的 provider，每个 provider 通过 `type` 字段指定适配器类型（`openai` 或 `anthropic`）。
+
+3.1 OpenAI 兼容 Provider (providers/openai_compat.py)
 29
  DeepSeek API 使用与 OpenAI/Anthropic 兼容的 API 格式。通过修改配置，你可以使用 OpenAI SDK 来访问 DeepSeek API。 
 30
  实际操作中，开发者一般创建API key，设置 `https://api.deepseek.com` 作为 OpenAI 兼容的 base URL，然后调用 `/chat/completions` 端点。
+
+OpenAICompatProvider 统一处理所有 OpenAI 兼容 API（DeepSeek、讯飞星火等），通过 ProviderConfig 中的 base_url 和 model 区分不同服务。
 Python
 
 """
 核心实现要点:
-1. 使用 openai Python SDK，将 base_url 设置为 "https://api.deepseek.com"
-2. 模型名使用 "deepseek-chat" 或 "deepseek-v4-pro" / "deepseek-v4-flash"
+1. 使用 openai Python SDK，base_url 由 ProviderConfig.base_url 指定
+2. 内置默认 provider:
+   - xunfei: base_url="https://maas-coding-api.cn-huabei-1.xf-yun.com/v2", model="astron-code-latest"
+   - deepseek: base_url="https://api.deepseek.com", model="deepseek-reasoner"
 3. tool_call 使用 OpenAI 格式的 tools 参数和 function calling
 4. 流式响应使用 stream=True 并逐chunk处理
 5. 支持 thinking mode: extra_body={"thinking": {"type": "enabled"}}
+6. tenacity 重试（API 调用失败自动重试，指数退避）
 
 关键差异注意:
 - DeepSeek 推荐 temperature=1.0, top_p=1.0（与OpenAI不同）
+- 讯飞星火使用不同 base_url 和 model，但 API 格式与 OpenAI 兼容
 - thinking模式下 temperature/top_p/presence_penalty/frequency_penalty 不生效
 - tool_call的arguments是JSON字符串，需要自行parse
 - 需要处理 reasoning_content 字段（思考链内容）
@@ -264,7 +338,7 @@ AgentEvent 是一个统一的事件类型:
 """
 四、工具系统详细设计
 4.1 所有工具定义
-实现以下 7 个核心工具，每个工具都要有完善的参数校验和安全检查：
+实现以下 10 个工具，每个工具都要有完善的参数校验和安全检查：
 
 text
 
@@ -278,6 +352,12 @@ text
 │  shell_exec     │ 在workspace中执行终端命令                │
 │  search_code    │ 在代码库中搜索字符串/正则（grep风格）     │
 │  get_context    │ 获取当前上下文使用统计信息                │
+│  diagnose       │ 错误诊断：运行linter、检查文件状态、      │
+│                 │ 读取traceback，返回结构化诊断报告         │
+│  plan           │ 执行计划：创建/更新/查看结构化执行计划，   │
+│                 │ 跟踪复杂任务的步骤进度                    │
+│  web_fetch      │ 网页抓取：抓取URL内容转为Markdown，       │
+│                 │ 含SSRF防护（禁止内网地址）                │
 └──────────────────────────────────────────────────────────┘
 4.2 每个工具必须：
 经过 sandbox.py 路径安全校验后才能执行
@@ -376,7 +456,7 @@ def request_approval(operation: str, details: dict) -> bool:
 11
  这就是Chroma研究团队所说的"上下文腐烂"(context rot)——随着不相关历史记录挤占上下文窗口，响应质量逐渐退化。修复需要对智能体记住什么、卸载什么、何时总结进行原则性处理。上下文压缩是在保留完成任务所需一切的同时减少智能体工作内存信息量的做法。 
 15
- 采用分层压缩（40%/60%/95% 阈值）、基于LLM的智能摘要、文件级细粒度压缩和语义搜索集成的内存管理方案。
+ 采用分层压缩（40%/60%/75%/88% 四层阈值）、基于LLM的智能摘要、文件级细粒度压缩和语义搜索集成的内存管理方案。
 6.1 Token 计数器 (context/token_counter.py)
 Python
 
@@ -430,6 +510,7 @@ class ContextCompressor:
     
     1. 分区:
        - 不可压缩区: system_prompt + 最近 preserve_recent_turns 轮对话
+       - 保留区: 至少占总 token 的 10%（按 token 数计算）
        - 可压缩区: 其余的历史消息
     
     2. 构建压缩提示:
@@ -464,7 +545,7 @@ class ContextCompressor:
        '''
     
     3. 用摘要替换可压缩区:
-       将压缩后的摘要作为一条 system/assistant 消息插入到 system_prompt 之后
+       将压缩后的摘要作为一条 assistant 消息插入（带 _compressed 标记防止再次压缩）
     
     4. 将原始完整历史写入 history_file 以备恢复
     
@@ -478,6 +559,36 @@ class ContextCompressor:
     - 对工具输出（特别是大文件读取结果）用截断
     - 对对话部分用摘要
     - 优先压缩：文件内容 > 命令输出 > 对话历史
+
+6.4 分层上下文压缩器 (context/layered_compressor.py)
+
+基于学术研究的分层压缩策略（通过 context.use_layered_compression=true 启用）：
+
+Python
+
+"""
+class LayeredCompressor:
+    
+    四层渐进压缩，每层在前一层效果不足时触发：
+    
+    Layer 0（40%触发）：Observation Masking
+    - 只压缩工具输出，保留推理和行动
+    - 对大型工具结果做 head+tail 保留（前20行+后10行），折叠中间内容
+    - 保留最后 10% token 的消息逐字不压缩
+    
+    Layer 1（60%触发）：工具结果截断
+    - 对超大工具输出（>16000字符）进行更激进的截断（前10行+后5行）
+    
+    Layer 2（75%触发）：LLM 摘要
+    - 对历史轮次进行语义摘要
+    - 分批摘要（每批约21轮，参考 JetBrains NeurIPS 2025）
+    - 摘要消息带 _compressed 标记
+    
+    Layer 3（88%触发）：强制截断
+    - 丢弃最早的消息直到满足阈值（截断到70%）
+    - 保留最后 10% token 的消息逐字不压缩
+    
+    参考：JetBrains NeurIPS 2025（observation masking）、ACON 论文
 """
 七、核心 Agent 循环 (agent/loop.py)
 Python
@@ -499,17 +610,224 @@ async def agent_loop(user_input: str):
                 iv.  执行工具，获取结果
                 v.   在UI中显示工具执行结果（截断显示）
                 vi.  将 tool_call 和 tool_result 加入 context_manager
+                vii. 触发 Hook（TOOL_CALL_AFTER 事件）
             - continue (继续循环，让模型处理工具结果)
         e. 如果响应是纯文本（stop_reason 不是 tool_use）:
             - 将 assistant 消息加入 context_manager
+            - 触发 Hook（TURN_END 事件）
             - break (回到用户输入)
     3. 显示token使用统计
-    4. 等待下一个用户输入
+    4. 记录费用（CostTracker）
+    5. 等待下一个用户输入
 
 注意事项:
 - 单轮中最多允许 25 次工具调用（防止无限循环）
 - 如果工具执行失败，将错误信息作为 tool_result 返回给模型
 - 每次工具调用后检查上下文是否需要压缩
+"""
+
+七点五、扩展模块详细设计
+
+7.5.1 费用追踪 (cost/tracker.py)
+Python
+
+"""
+会话级 Token 费用追踪器。
+
+class CostTracker:
+    records: list[UsageRecord]  # 每次调用的用量记录
+    
+    def add_usage(model, input_tokens, output_tokens):
+        '''记录一次 LLM 调用的 token 用量'''
+    
+    def get_total_cost() -> float:
+        '''计算总费用（基于价格表）'''
+    
+    def get_summary() -> str:
+        '''返回费用摘要文本（/cost 命令使用）'''
+
+价格表（$/1M tokens）:
+- deepseek-chat: input 0.27, output 1.10
+- deepseek-reasoner: input 0.55, output 2.19
+- astron-code-latest: input 0.50, output 2.00
+- claude-sonnet-4-20250514: input 3.0, output 15.0
+- gpt-4o: input 2.50, output 10.0
+"""
+
+7.5.2 Hook 系统 (hooks/)
+Python
+
+"""
+Hook 注册表与抽象基类 (hooks/registry.py):
+
+class HookEvent(Enum):
+    TOOL_CALL_BEFORE = "tool_call_before"
+    TOOL_CALL_AFTER  = "tool_call_after"
+    TURN_END         = "turn_end"
+    SESSION_START    = "session_start"
+    SESSION_END      = "session_end"
+    ERROR            = "error"
+
+class BaseHook(ABC):
+    @abstractmethod
+    def on_event(event, context) -> HookResult:
+        '''处理事件，返回 HookResult（含 should_retry 字段）'''
+
+class HookRegistry:
+    def register(hook, events)
+    def emit(event, context) -> list[HookResult]
+
+内置 Hook (hooks/builtin.py):
+
+1. LintHook:
+   - 监听 TOOL_CALL_AFTER 事件
+   - 对 write_file/edit_file 写入的文件运行 ruff/eslint/gofmt
+   - 发现 lint 错误时返回 should_retry=True 触发重试
+   - 最大重试次数由 hooks.max_lint_retries 控制（默认3次）
+
+2. GitCommitHook:
+   - 监听 TOOL_CALL_AFTER 事件
+   - 对 write_file/edit_file 操作调用 GitManager.auto_commit
+   - 由 hooks.auto_git_commit 控制启用（默认 true）
+"""
+
+7.5.3 MCP 客户端 (mcp/client.py)
+Python
+
+"""
+MCP 客户端管理器，连接外部 MCP 服务器并将其工具暴露给 agent。
+
+class MCPClientManager:
+    def __init__(server_configs: dict[str, dict]):
+        '''server_configs 来自配置文件 mcp_servers 段'''
+    
+    async def connect_all() -> dict[str, list[dict]]:
+        '''连接所有配置的 MCP 服务器，返回所有可用工具'''
+    
+    async def call_tool(server_name, tool_name, arguments) -> str:
+        '''调用指定 MCP 服务器的工具'''
+    
+    async def disconnect_all():
+        '''断开所有 MCP 服务器连接'''
+
+支持传输模式：
+- stdio：启动子进程通信
+- streamable_http：HTTP 长连接
+"""
+
+7.5.4 跨会话记忆 (memory/manager.py)
+Python
+
+"""
+跨会话持久记忆系统。
+
+class MemoryManager:
+    存储位置：
+    - 项目级：<workspace>/.codepilot/memories.md（Markdown 格式，每行一条）
+    - 用户级：~/.codepilot/memories.json（JSON 格式）
+    
+    def add_memory(text, scope="project"):
+        '''添加一条记忆'''
+    
+    def get_relevant_memories(query) -> list[str]:
+        '''获取与查询相关的记忆'''
+    
+    def get_all_memories() -> list[str]:
+        '''获取所有记忆（用于注入系统提示）'''
+
+记忆在系统提示中自动附加，使 agent 能跨会话记住项目上下文。
+"""
+
+7.5.5 仓库结构摘要 (repomap/mapper.py)
+Python
+
+"""
+基于 tree-sitter 的仓库结构摘要生成器。
+
+class RepoMapper:
+    可选依赖：tree-sitter-language-pack、networkx
+    未安装时 is_available() 返回 False，相关逻辑静默跳过。
+    
+    def is_available() -> bool:
+        '''检测 tree-sitter 是否可导入'''
+    
+    def build(workspace_root, max_tokens=1024) -> str:
+        '''生成仓库结构摘要文本'''
+    
+    实现要点：
+    - tree-sitter 解析源文件，提取类与函数符号
+    - networkx 构建文件间引用图，PageRank 排序
+    - SQLite 缓存（文件路径 + mtime 为键）
+    - token 预算控制（超出 max_tokens 停止追加）
+    - 所有异常静默处理
+
+配置（repomap 段）：
+- enabled: bool = True
+- max_tokens: int = 1024
+- languages: list[str] = ["python"]
+"""
+
+7.5.6 会话管理 (session/)
+Python
+
+"""
+会话管理器 (session/manager.py):
+
+class SessionManager:
+    管理会话生命周期：开始会话、记录消息与工具调用、保存到存储、加载历史。
+    工具参数中的敏感字段（api_key、password 等）自动脱敏。
+    
+    def start_session(workspace_root, provider, model):
+        '''开始新会话'''
+    
+    def record_message(role, content):
+        '''记录对话消息'''
+    
+    def record_tool_call(tool_name, arguments, result):
+        '''记录工具调用（参数自动脱敏）'''
+    
+    def end_session():
+        '''结束会话并保存'''
+    
+    async def resume_from_history(session_id=None):
+        '''恢复会话（-c/-r 命令使用）'''
+
+会话持久化存储 (session/storage.py):
+
+class SessionStorage:
+    将 SessionRecord 序列化为 JSON 文件存储到 ~/.codepilot/sessions/。
+    目录权限 0o700，文件以 session_id 命名。
+
+会话导出器 (session/export.py):
+
+class SessionExporter:
+    将 SessionRecord 导出为 Markdown 或 JSON 格式。
+    Markdown 包含元数据表格、工具调用汇总、完整对话历史。
+"""
+
+7.5.7 Git 集成 (git/)
+Python
+
+"""
+Git 管理器 (git/manager.py):
+
+class GitManager:
+    def auto_commit(file_path, message):
+        '''自动提交文件变更'''
+    
+    def is_git_repo() -> bool:
+        '''检查当前目录是否为 Git 仓库'''
+
+提交消息生成器 (git/commit.py):
+
+class CommitMessageGenerator:
+    支持两种模式（由 git.commit_message_style 配置）：
+    - "rules"：基于规则生成（文件名 + 操作类型）
+    - "llm"：调用 LLM 生成语义化提交消息
+
+配置（git 段）：
+- auto_commit: bool = True
+- commit_message_style: "rules" | "llm"
 """
 八、终端UI显示设计（使用 rich 库）
 UI显示是验证项目是否成功的关键指标，必须做好
@@ -526,9 +844,9 @@ text
 ║    ╚██████╗╚██████╔╝██████╔╝███████╗██║     ██║███████╗ ║
 ║     ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝╚═╝     ╚═╝╚══════╝ ║
 ║                                                              ║
-║    🤖 AI Coding Agent CLI v0.1.0                             ║
+║    🤖 AI Coding Agent CLI v0.2.0                             ║
 ║                                                              ║
-║    Provider:  DeepSeek (deepseek-chat)                       ║
+║    Provider:  Xunfei (astron-code-latest)                    ║
 ║    Workspace: /home/user/my-project                          ║
 ║    Security:  Sandbox ON | Approval ON                       ║
 ║    Context:   120K tokens max | Auto-compress at 70%         ║
@@ -629,13 +947,16 @@ Python
 /help          - 显示帮助信息
 /config        - 显示当前配置
 /stats         - 显示详细统计（token使用、工具调用次数、费用等）
+/cost          - 显示费用估算（基于 CostTracker）
 /clear         - 清空对话历史（重新开始）
 /compact       - 手动触发上下文压缩
 /history       - 显示对话历史概要
 /model <name>  - 切换模型
-/provider <p>  - 切换provider（deepseek/anthropic）
+/provider <p>  - 切换provider（xunfei/deepseek/anthropic/自定义）
 /approve       - 切换自动批准模式
 /undo          - 撤销最近的文件操作（如果可能）
+/plan          - 查看当前执行计划
+/memory        - 管理跨会话记忆
 /quit 或 /exit - 退出
 Ctrl+C         - 中断当前操作
 Ctrl+D         - 退出
@@ -654,6 +975,9 @@ You have access to the following tools to help users with coding tasks:
 - shell_exec: Execute terminal commands
 - search_code: Search for patterns in code
 - get_context: Check current context window usage
+- diagnose: Diagnose errors (run linters, check file status, read tracebacks)
+- plan: Create and track structured execution plans for complex tasks
+- web_fetch: Fetch web page content and convert to Markdown
 
 ## Guidelines
 1. ALWAYS use tools to inspect the codebase before making changes. Read relevant files first.
@@ -677,11 +1001,14 @@ You have access to the following tools to help users with coding tasks:
 - Show code changes clearly
 - Provide brief explanations of what you're doing and why
 """
-十、CLI 入口和命令行参数 (main.py)
+十、CLI 入口和命令行参数 (cli.py)
 Python
 
 """
-使用 argparse 或 click 实现:
+入口文件为 cli.py（__main__.py 提供 python -m codepilot 备选入口）。
+app.py 为应用组合根，负责依赖注入、REPL 主循环和 slash 命令处理。
+
+使用 argparse 实现:
 
 codepilot                           # 交互模式（默认）
 codepilot "fix the bug in main.py"  # 单次执行模式
@@ -690,57 +1017,86 @@ codepilot --model deepseek-v4-pro   # 指定模型
 codepilot --workspace ./my-project  # 指定工作目录
 codepilot --api-key sk-xxx          # 直接传入API key
 codepilot --no-approve              # 禁用审批（YOLO模式）
+codepilot --no-auto-commit          # 禁用 Git 自动提交
 codepilot --config path/to/config   # 指定配置文件
 codepilot --verbose                 # 详细日志模式
+codepilot --show-tools              # 显示工具调用的完整参数和结果
+codepilot --dry-run                 # 模拟运行（不实际执行）
+codepilot -c / --continue           # 继续最近一次会话（断点续跑）
+codepilot -r / --resume SESSION_ID  # 恢复指定 session_id 的会话
 codepilot --version                 # 显示版本
 """
 十一、依赖 (requirements.txt)
 text
 
-openai>=1.40.0          # DeepSeek API（OpenAI兼容）
+openai>=1.40.0          # OpenAI 兼容 API（DeepSeek、讯飞星火等）
 anthropic>=0.40.0       # Anthropic Claude API
 rich>=13.7.0            # 终端UI（面板、表格、Markdown、进度条、语法高亮）
 prompt_toolkit>=3.0.0   # 高级输入（历史、自动补全、多行编辑）
 pyyaml>=6.0             # YAML配置解析
 tiktoken>=0.7.0         # Token计数（可选，安装失败也能工作）
+pydantic>=2.0           # 数据模型与校验
+pydantic-settings>=2.0  # BaseSettings（环境变量/YAML加载）
+structlog>=24.0         # 结构化日志
+tenacity>=8.0           # 重试机制（Provider API 调用）
+httpx>=0.27             # HTTP 客户端（web_fetch 工具、MCP）
+markdownify>=0.12       # HTML→Markdown 转换（web_fetch 工具）
+mcp>=1.0                # MCP 协议客户端（可选）
+
+# 可选依赖（repomap 功能）：
+# tree-sitter-language-pack
+# networkx
 十二、开发顺序和验收标准
+
+当前版本：v0.2.0，所有阶段已完成。
+
 请按以下顺序开发，每完成一步要确保能运行验证：
 
-Phase 1: 基础骨架
+Phase 1: 基础骨架 ✅
 创建项目结构和所有空文件
-实现配置加载（config.py）
-实现启动 banner 和基本 REPL 循环（main.py + ui/banner.py）
-验收: 运行 python main.py 能看到banner，能输入文字，输入 /quit 退出
-Phase 2: Provider 适配
+实现配置加载（config.py，使用 Pydantic BaseSettings）
+实现启动 banner 和基本 REPL 循环（cli.py + app.py + ui/banner.py）
+验收: 运行 python -m codepilot 能看到banner，能输入文字，输入 /quit 退出
+Phase 2: Provider 适配 ✅
 实现 providers/base.py 抽象接口
-实现 providers/deepseek.py（使用 openai SDK）
+实现 providers/openai_compat.py（使用 openai SDK，统一处理 DeepSeek、讯飞星火等 OpenAI 兼容 API）
 实现 providers/anthropic.py（使用 anthropic SDK）
 验收: 能发送简单消息并得到流式响应显示在终端
-Phase 3: 工具系统
-实现 tools/registry.py 工具注册表
-实现所有 7 个工具
+Phase 3: 工具系统 ✅
+实现 tools/registry.py 工具注册表 + BaseTool 抽象基类
+实现所有 10 个工具（含 diagnose、plan、web_fetch）
 将工具定义转换为两种Provider各自的格式
 验收: 发送 "list all files in current directory" 能正确触发 list_files 工具并显示结果
-Phase 4: Agent 循环
+Phase 4: Agent 循环 ✅
 实现 agent/loop.py 核心循环
 实现工具调用→执行→结果回传的完整流程
 验收: 能完成多步任务，如 "read main.py and add error handling"
-Phase 5: 安全系统
+Phase 5: 安全系统 ✅
 实现 security/sandbox.py
 实现 security/command_filter.py
 实现 security/approval.py
 验收: 尝试读取 /etc/passwd 被拒绝；写文件时显示 diff 并请求确认
-Phase 6: 上下文管理
+Phase 6: 上下文管理 ✅
 实现 context/token_counter.py
 实现 context/manager.py
-实现 context/compressor.py
+实现 context/compressor.py（summary/truncate/hybrid）
+实现 context/layered_compressor.py（40%/60%/75%/88% 四层阈值）
 验收: /stats 命令显示 token 统计；人工触发 /compact 能压缩上下文
-Phase 7: 完善UI
+Phase 7: 完善UI ✅
 完善所有 Rich 面板显示
 实现 diff 着色显示
 实现所有 slash 命令
 错误处理和边界情况
 验收: 完整的一轮交互（用户提问→工具调用→确认→结果→回答）所有UI元素正常显示
+Phase 8: 扩展模块 ✅
+实现 cost/tracker.py（Token 费用追踪）
+实现 hooks/（Hook 系统：LintHook、GitCommitHook）
+实现 mcp/client.py（MCP 客户端管理器）
+实现 memory/manager.py（跨会话持久记忆）
+实现 repomap/mapper.py（仓库结构摘要）
+实现 session/（会话管理：manager.py、storage.py、export.py）
+实现 git/（Git 集成：manager.py、commit.py）
+验收: /cost 显示费用估算；自动 lint 和 git 提交正常工作；会话恢复（-c/-r）正常
 十三、关键实现注意事项
 所有文件I/O使用 async：使用 aiofiles 或在线程池中运行同步操作
 流式显示：LLM 响应必须流式显示（一个字一个字出现），不能等全部生成完才显示
@@ -750,4 +1106,4 @@ Ctrl+C 处理：中断当前LLM调用，回到输入提示符，不退出程序
 路径处理：所有路径统一用 os.path.realpath() 解析后再比较
 大文件保护：读取文件超过 100KB 时自动截断，并告知LLM文件被截断
 并发安全：如果用 async，注意 context_manager 的线程安全
-现在，请开始按照 Phase 1 到 Phase 7 的顺序逐步实现整个项目。每完成一个 Phase，简要说明完成了什么以及如何验证。确保代码可以直接运行，不要留占位符或 TODO。
+现在，请按照 Phase 1 到 Phase 8 的顺序逐步实现整个项目。每完成一个 Phase，简要说明完成了什么以及如何验证。确保代码可以直接运行，不要留占位符或 TODO。

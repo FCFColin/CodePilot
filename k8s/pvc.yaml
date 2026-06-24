@@ -1,0 +1,15 @@
+# PersistentVolumeClaim for workspace storage
+# 企业理由：PVC 提供持久化存储，确保工作区数据在 Pod 重启后不丢失。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: codepilot-workspace
+  labels:
+    app: codepilot
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  # storageClassName: default  # uncomment and set as needed

@@ -11,19 +11,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
-import re
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 import anthropic
+import httpx
 import structlog
 from anthropic import AsyncAnthropic
 from tenacity import (
     retry,
     retry_if_exception_type,
     stop_after_attempt,
-    wait_exponential,
+    wait_exponential_jitter,
 )
 
 from codepilot.config import ProviderConfig
@@ -42,21 +43,12 @@ from codepilot.providers.base import (
     ThinkingDelta,
     ToolCall,
     Usage,
+    repair_json,
 )
+from codepilot.resilience import CircuitOpenError, circuit_breaker_registry
+from codepilot.telemetry import get_tracer
 
 logger = structlog.get_logger(__name__)
-
-
-def _repair_json(s: str) -> str:
-    """尝试修复常见的 JSON 格式错误。"""
-    # 补全未闭合的括号
-    open_braces = s.count('{') - s.count('}')
-    s += '}' * max(0, open_braces)
-    open_brackets = s.count('[') - s.count(']')
-    s += ']' * max(0, open_brackets)
-    # 删除尾随逗号（在补全括号之后，确保能匹配到逗号+闭合括号）
-    s = re.sub(r',\s*([}\]])', r'\1', s)
-    return s
 
 
 class AnthropicProvider(BaseProvider):
@@ -66,10 +58,20 @@ class AnthropicProvider(BaseProvider):
         self.config = config
         # 创建异步 Anthropic 客户端
         # max_retries=0 禁用 SDK 内置重试，由 tenacity 统一管理重试
+        # 企业理由：显式 timeout 防止网络挂起阻塞 agent，与 OpenAI provider 行为一致
         self.client = AsyncAnthropic(
             api_key=config.api_key.get_secret_value(),
             base_url=config.base_url,
             max_retries=0,
+            timeout=httpx.Timeout(
+                connect=config.connect_timeout,
+                read=config.request_timeout,
+                write=10.0,
+                pool=5.0,
+            ),
+        )
+        self._circuit_breaker = circuit_breaker_registry.get(
+            f"provider-anthropic-{config.base_url or 'default'}"
         )
 
     async def chat(
@@ -84,6 +86,20 @@ class AnthropicProvider(BaseProvider):
         Raises:
             ProviderError: API 调用或流式解析失败时抛出。
         """
+        tracer = get_tracer(__name__)
+        with tracer.start_as_current_span("llm.chat.anthropic") as span:
+            span.set_attribute("llm.model", self.config.model)
+            async for event in self._chat_impl(messages, tools, system_prompt, stream):
+                yield event
+
+    async def _chat_impl(
+        self,
+        messages: list[Message],
+        tools: list[dict[str, Any]] | None = None,
+        system_prompt: str = "",
+        stream: bool = True,
+    ) -> AsyncIterator[AgentEvent]:
+        """chat 的实际实现（由 chat 调用，chat 负责 span 包装）。"""
         # 构建请求消息列表（Anthropic 的 system 是顶层参数，不在 messages 中）
         request_messages = self._convert_messages(messages)
 
@@ -113,11 +129,14 @@ class AnthropicProvider(BaseProvider):
             has_tools=bool(tools),
         )
 
-        # 发起请求（带重试），失败包装为 ProviderError
+        # 发起请求（带重试+熔断保护），失败包装为 ProviderError
         try:
-            response = await self._create_message(**kwargs)
+            response = await self._circuit_breaker.call(self._create_message, **kwargs)
+        except CircuitOpenError as e:
+            logger.exception("熔断器开启，请求被快速拒绝")
+            raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
         except anthropic.APIError as e:
-            logger.error("Anthropic API 调用失败", error=str(e))
+            logger.exception("Anthropic API 调用失败")
             raise ProviderError(f"Anthropic API 调用失败: {e}") from e
 
         # 解析响应
@@ -130,14 +149,21 @@ class AnthropicProvider(BaseProvider):
 
     @retry(
         stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=10),
-        retry=retry_if_exception_type((anthropic.APIError,)),
+        wait=wait_exponential_jitter(initial=1, max=10, jitter=1),
+        retry=retry_if_exception_type(
+            (
+                anthropic.RateLimitError,
+                anthropic.APIConnectionError,
+                anthropic.APITimeoutError,
+                anthropic.InternalServerError,
+            )
+        ),
         reraise=True,
     )
     async def _create_message(self, **kwargs: Any) -> Any:
         """发起 messages 请求（带 tenacity 重试）。
 
-        重试策略：最多 3 次，指数退避（1~10 秒），仅对 anthropic.APIError 重试。
+        重试策略：最多 3 次，指数退避+抖动（1~10 秒），仅对可重试异常重试。
         """
         return await self.client.messages.create(**kwargs)
 
@@ -165,7 +191,18 @@ class AnthropicProvider(BaseProvider):
         stop_reason = ""
 
         try:
-            async for event in response:
+            while True:
+                try:
+                    event = await asyncio.wait_for(
+                        response.__anext__(), timeout=self.config.request_timeout
+                    )
+                except StopAsyncIteration:
+                    break
+                except TimeoutError:
+                    logger.exception("Anthropic 流式响应 stall，等待 event 超时")
+                    raise ProviderError(
+                        "Anthropic 流式响应 stall，等待 event 超时"
+                    ) from None
                 if event.type == "message_start":
                     # 初始 usage（input_tokens）
                     msg = event.message
@@ -220,14 +257,14 @@ class AnthropicProvider(BaseProvider):
                                 except json.JSONDecodeError:
                                     try:
                                         arguments = json.loads(
-                                            _repair_json(arguments_str)
+                                            repair_json(arguments_str)
                                         )
                                         logger.warning(
                                             "工具调用参数 JSON 修复成功",
                                             raw=arguments_str[:100],
                                         )
                                     except json.JSONDecodeError:
-                                        logger.error(
+                                        logger.exception(
                                             "工具调用参数 JSON 无法修复",
                                             raw=arguments_str[:200],
                                         )
@@ -260,7 +297,7 @@ class AnthropicProvider(BaseProvider):
                     yield Done(stop_reason=stop_reason or "stop")
 
         except anthropic.APIError as e:
-            logger.error("Anthropic 流式解析失败", error=str(e))
+            logger.exception("Anthropic 流式解析失败")
             raise ProviderError(f"Anthropic 流式解析失败: {e}") from e
 
     async def _iter_non_stream(self, response: Any) -> AsyncIterator[AgentEvent]:
@@ -288,7 +325,7 @@ class AnthropicProvider(BaseProvider):
                         arguments = json.loads(input_str)
                     except (json.JSONDecodeError, TypeError):
                         try:
-                            arguments = json.loads(_repair_json(input_str))
+                            arguments = json.loads(repair_json(input_str))
                         except (json.JSONDecodeError, TypeError):
                             arguments = {}
                 yield ToolCall(

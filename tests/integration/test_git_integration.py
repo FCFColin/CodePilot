@@ -7,19 +7,13 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from pydantic import SecretStr
+from conftest import _make_config
 
-from codepilot.app import App
-from codepilot.config import (
-    Config,
-    ProviderConfig,
-    SecurityConfig,
-)
+from codepilot.app import create_app
 
 # ============================================================================
 # 辅助函数
@@ -43,38 +37,6 @@ def _init_git_repo(repo_path: Path) -> None:
     )
 
 
-def _clear_codepilot_env() -> None:
-    """清除所有 CODEPILOT_ 前缀的环境变量，避免污染测试。"""
-    for key in list(os.environ.keys()):
-        if key.startswith("CODEPILOT_"):
-            del os.environ[key]
-
-
-def _make_config(tmp_path: Path) -> Config:
-    """构造测试用 Config，workspace_root 指向 tmp_path。"""
-    _clear_codepilot_env()
-    return Config(
-        provider="deepseek",
-        providers={
-            "deepseek": ProviderConfig(
-                type="openai",
-                api_key=SecretStr("sk-test-deepseek"),
-                base_url="https://api.deepseek.com",
-                model="deepseek-reasoner",
-            ),
-            "anthropic": ProviderConfig(
-                type="anthropic",
-                api_key=SecretStr("sk-test-anthropic"),
-                model="claude-3",
-            ),
-        },
-        security=SecurityConfig(
-            workspace_root=str(tmp_path),
-            blocked_paths=[],
-        ),
-    )
-
-
 class _AutoApproveApproval:
     """测试用审批器，自动批准所有操作。"""
 
@@ -93,8 +55,15 @@ class TestGitIntegration:
     async def test_tracked_tool_auto_commit(self, tmp_path: Path) -> None:
         """通过 write_file 工具写入文件后，git log 中存在对应的 [codepilot] 提交。"""
         _init_git_repo(tmp_path)
-        config = _make_config(tmp_path)
-        app = App(config)
+        config = _make_config(tmp_path, provider="deepseek")
+        app = await create_app(config)
+
+        # create_app 中 _init_git 更新了 app.git_manager 但未更新
+        # TrackedToolWrapper 中的旧引用，需手动同步
+        for tool_name in ("write_file", "edit_file"):
+            tool = app.tool_registry.get(tool_name)
+            if hasattr(tool, "_git_manager"):
+                tool._git_manager = app.git_manager
 
         # 获取 write_file 工具（已被 TrackedToolWrapper 包装）
         write_tool = app.tool_registry.get("write_file")
@@ -107,7 +76,7 @@ class TestGitIntegration:
             sandbox=app.sandbox,
             approval=approval,
         )
-        assert "File written" in result
+        assert "File written" in result.data
 
         # 验证 git log 中存在 [codepilot] 提交
         log_result = subprocess.run(

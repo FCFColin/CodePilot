@@ -53,6 +53,8 @@ class ProviderConfig(BaseModel):
     top_p: float = 1.0
     stream: bool = True
     thinking: ThinkingConfig = Field(default_factory=ThinkingConfig)
+    connect_timeout: float = 10.0
+    request_timeout: float = 60.0
 
 
 class SecurityConfig(BaseModel):
@@ -90,7 +92,10 @@ class SecurityConfig(BaseModel):
             "systemctl",
         ]
     )
-    command_whitelist_mode: bool = False
+    # BREAKING CHANGE: 白名单模式默认启用。
+    # 旧版本默认为 False（黑名单模式），升级后未显式配置此字段的项目将切换为白名单模式，
+    # 仅允许 command_whitelist 中列出的命令执行。如需恢复旧行为，请显式设为 False。
+    command_whitelist_mode: bool = True
     command_whitelist: list[str] = Field(
         default_factory=lambda: [
             "ls",
@@ -215,8 +220,6 @@ class Config(BaseSettings):
     git: GitConfig = Field(default_factory=GitConfig)
     hooks: HooksConfig = Field(default_factory=HooksConfig)
     repomap: RepoMapConfig = Field(default_factory=RepoMapConfig)
-    show_tools: bool = False
-    dry_run: bool = False
     mcp_servers: dict[str, dict] = Field(default_factory=dict)
 
     @field_validator("provider")
@@ -494,14 +497,6 @@ def _apply_cli_args(config: Config, args: argparse.Namespace) -> Config:
     if no_auto_commit:
         new_git = config.git.model_copy(update={"auto_commit": False})
         updates["git"] = new_git
-
-    show_tools = getattr(args, "show_tools", False)
-    if show_tools:
-        updates["show_tools"] = True
-
-    dry_run = getattr(args, "dry_run", False)
-    if dry_run:
-        updates["dry_run"] = True
 
     return config.model_copy(update=updates)
 

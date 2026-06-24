@@ -237,8 +237,14 @@ class TestSessionManager:
         assert msgs[0]["thinking"] == "独立思考"
         assert msgs[0]["content"] == ""
 
-    def test_session_auto_export_log(self, tmp_path: Path) -> None:
+    def test_session_auto_export_log(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """save 后 ~/.codepilot/logs/ 目录存在 codepilot-log-{session_id}.md 文件。"""
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(
+            "os.path.expanduser", lambda p: str(tmp_path) if p == "~" else p
+        )
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         manager = SessionManager(
             storage=storage,
@@ -250,7 +256,7 @@ class TestSessionManager:
         manager.add_message("user", "hello")
         manager.save()
 
-        log_path = Path.home() / ".codepilot" / "logs" / f"codepilot-log-{session_id}.md"
+        log_path = tmp_path / ".codepilot" / "logs" / f"codepilot-log-{session_id}.md"
         assert log_path.exists()
         content = log_path.read_text(encoding="utf-8")
         assert "hello" in content
@@ -537,21 +543,19 @@ class TestSessionStorageIntegrity:
         assert loaded["session_id"] == record["session_id"]
         assert loaded["messages"] == record["messages"]
 
-    def test_save_failure_graceful(self, tmp_path: Path) -> None:
-        """写入失败时 save 不抛异常，只记录 error 日志。"""
+    def test_save_failure_raises_oserror(self, tmp_path: Path) -> None:
+        """写入失败时 save 抛出 OSError。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         record = _make_record()
-        # 让目录不存在且不可创建，导致写入失败
-        # 通过 mock open 抛出 OSError
+        # atomic_write 失败时抛出 OSError
         with (
-            patch("builtins.open", side_effect=OSError("disk full")),
-            structlog.testing.capture_logs() as cap_logs,
+            patch(
+                "codepilot.session.storage.atomic_write",
+                side_effect=OSError("disk full"),
+            ),
+            pytest.raises(OSError, match="disk full"),
         ):
-            # 不应抛异常
-            result_path = storage.save(record)
-            # 应有 error 级别日志
-            errors = [e for e in cap_logs if e["log_level"] == "error"]
-            assert len(errors) >= 1
+            storage.save(record)
 
     def test_large_file_warning(self, tmp_path: Path) -> None:
         """JSON 文件超过 50MB 时记录警告日志。"""
@@ -563,5 +567,9 @@ class TestSessionStorageIntegrity:
         with structlog.testing.capture_logs() as cap_logs:
             storage.save(record)
         # 检查是否有警告日志（文件超过 50MB）
-        warnings = [e for e in cap_logs if e["log_level"] == "warning" and "50MB" in str(e.get("event", ""))]
+        warnings = [
+            e
+            for e in cap_logs
+            if e["log_level"] == "warning" and "50MB" in str(e.get("event", ""))
+        ]
         assert len(warnings) >= 1

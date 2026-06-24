@@ -159,7 +159,7 @@ def _make_context_manager() -> ContextManager:
 class TestLintHook:
     """LintHook 单元测试。"""
 
-    def test_lint_hook_clean_file(self, tmp_path: Path) -> None:
+    async def test_lint_hook_clean_file(self, tmp_path: Path) -> None:
         """无错误的 Python 文件 LintHook 返回 should_retry=False。"""
         if not _ruff_available():
             pytest.skip("ruff 不可用，跳过")
@@ -173,14 +173,14 @@ class TestLintHook:
             "path": str(clean_file),
             "result": "File written",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
         assert result["retry_message"] is None
 
-    def test_lint_hook_error_file(self, tmp_path: Path) -> None:
+    async def test_lint_hook_error_file(self, tmp_path: Path) -> None:
         """有 ruff 错误的 Python 文件 LintHook 返回 should_retry=True。
 
         retry_message 应包含行号和错误码。
@@ -202,7 +202,7 @@ class TestLintHook:
             "path": str(bad_file),
             "result": "File written",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["should_retry"] is True
@@ -213,7 +213,7 @@ class TestLintHook:
         # ruff 错误码格式为 F401/F821 等
         assert "（F" in result["retry_message"] or "(F" in result["retry_message"]
 
-    def test_lint_hook_non_python_file(self, tmp_path: Path) -> None:
+    async def test_lint_hook_non_python_file(self, tmp_path: Path) -> None:
         """非 Python 文件 LintHook 直接返回 success=True，should_retry=False。"""
         txt_file = tmp_path / "notes.txt"
         txt_file.write_text("hello world\n", encoding="utf-8")
@@ -224,13 +224,13 @@ class TestLintHook:
             "path": str(txt_file),
             "result": "File written",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_lint_hook_ruff_not_found_silently(
+    async def test_lint_hook_ruff_not_found_silently(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """ruff 不可用时 LintHook 不抛异常，返回 should_retry=False，并 log warning。"""
@@ -254,7 +254,7 @@ class TestLintHook:
         }
 
         with structlog.testing.capture_logs() as cap_logs:
-            result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+            result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         # ruff 不可用：不应触发重试
@@ -283,7 +283,7 @@ class _SideEffectHook(BaseHook):
     def name(self) -> str:
         return self._name
 
-    def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
+    async def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
         self._call_log.append(self._name)
         if self._retry:
             return HookResult(
@@ -303,7 +303,7 @@ class _SideEffectHook(BaseHook):
 class TestHookRegistry:
     """HookRegistry 触发顺序与首个重试优先测试。"""
 
-    def test_hook_registry_trigger_order(self) -> None:
+    async def test_hook_registry_trigger_order(self) -> None:
         """注册两个钩子，trigger 按注册顺序调用两个。"""
         call_log: list[str] = []
         hook1 = _SideEffectHook("hook1", call_log)
@@ -313,12 +313,12 @@ class TestHookRegistry:
         registry.register(hook1)
         registry.register(hook2)
 
-        results = registry.trigger(HookEvent.TOOL_CALL_AFTER, {})
+        results = await registry.trigger(HookEvent.TOOL_CALL_AFTER, {})
 
         assert len(results) == 2
         assert call_log == ["hook1", "hook2"]
 
-    def test_hook_registry_first_retry_wins(self) -> None:
+    async def test_hook_registry_first_retry_wins(self) -> None:
         """两个钩子都返回 should_retry=True，trigger_tool_after 返回第一个。"""
         call_log: list[str] = []
         hook1 = _SideEffectHook("hook1", call_log, retry=True)
@@ -328,7 +328,7 @@ class TestHookRegistry:
         registry.register(hook1)
         registry.register(hook2)
 
-        result = registry.trigger_tool_after("write_file", "/tmp/x.py", "ok")
+        result = await registry.trigger_tool_after("write_file", "/tmp/x.py", "ok")
 
         assert result is not None
         assert isinstance(result, dict)
@@ -337,7 +337,7 @@ class TestHookRegistry:
         # 两个钩子都被调用
         assert call_log == ["hook1", "hook2"]
 
-    def test_hook_registry_no_retry_returns_none(self) -> None:
+    async def test_hook_registry_no_retry_returns_none(self) -> None:
         """所有钩子都不重试时 trigger_tool_after 返回 None。"""
         call_log: list[str] = []
         hook1 = _SideEffectHook("hook1", call_log, retry=False)
@@ -345,12 +345,12 @@ class TestHookRegistry:
         registry = HookRegistry()
         registry.register(hook1)
 
-        result = registry.trigger_tool_after("write_file", "/tmp/x.py", "ok")
+        result = await registry.trigger_tool_after("write_file", "/tmp/x.py", "ok")
 
         assert result is None
         assert call_log == ["hook1"]
 
-    def test_hook_registry_trigger_other_event(self) -> None:
+    async def test_hook_registry_trigger_other_event(self) -> None:
         """trigger 对非 TOOL_CALL_AFTER 事件也正常调用钩子。"""
         call_log: list[str] = []
         hook1 = _SideEffectHook("hook1", call_log)
@@ -358,12 +358,12 @@ class TestHookRegistry:
         registry = HookRegistry()
         registry.register(hook1)
 
-        results = registry.trigger(HookEvent.SESSION_START, {})
+        results = await registry.trigger(HookEvent.SESSION_START, {})
 
         assert len(results) == 1
         assert call_log == ["hook1"]
 
-    def test_hook_registry_exception_isolated(self) -> None:
+    async def test_hook_registry_exception_isolated(self) -> None:
         """单个钩子抛异常时记录 warning 并跳过，不影响其他钩子。"""
         call_log: list[str] = []
 
@@ -375,7 +375,9 @@ class TestHookRegistry:
             def name(self) -> str:
                 return self._name
 
-            def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
+            async def on_event(
+                self, event: HookEvent, context: dict[str, Any]
+            ) -> HookResult:
                 self._log.append(self._name)
                 raise RuntimeError("hook error")
 
@@ -386,7 +388,7 @@ class TestHookRegistry:
         registry.register(hook1)
         registry.register(hook2)
 
-        results = registry.trigger(HookEvent.TOOL_CALL_AFTER, {})
+        results = await registry.trigger(HookEvent.TOOL_CALL_AFTER, {})
 
         # 两个钩子都被调用，异常被捕获
         assert len(results) == 2
@@ -404,7 +406,7 @@ class TestHookRegistry:
 class TestLintHookEdgeCases:
     """LintHook 边界情况测试。"""
 
-    def test_lint_hook_non_after_event(self) -> None:
+    async def test_lint_hook_non_after_event(self) -> None:
         """非 TOOL_CALL_AFTER 事件 LintHook 直接返回 success=True。"""
         hook = LintHook()
         for event in (
@@ -414,12 +416,12 @@ class TestLintHookEdgeCases:
             HookEvent.SESSION_END,
             HookEvent.ERROR,
         ):
-            result = hook.on_event(event, {})
+            result = await hook.on_event(event, {})
             assert isinstance(result, dict)
             assert result["success"] is True
             assert result["should_retry"] is False
 
-    def test_lint_hook_non_lint_tool(self, tmp_path: Path) -> None:
+    async def test_lint_hook_non_lint_tool(self, tmp_path: Path) -> None:
         """非 write_file/edit_file 工具 LintHook 跳过。"""
         py_file = tmp_path / "x.py"
         py_file.write_text("x = 1\n", encoding="utf-8")
@@ -430,13 +432,13 @@ class TestLintHookEdgeCases:
             "path": str(py_file),
             "result": "content",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_lint_hook_path_none(self) -> None:
+    async def test_lint_hook_path_none(self) -> None:
         """path 为 None 时 LintHook 跳过。"""
         hook = LintHook()
         context: dict[str, Any] = {
@@ -444,13 +446,13 @@ class TestLintHookEdgeCases:
             "path": None,
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_lint_hook_error_result_skipped(self, tmp_path: Path) -> None:
+    async def test_lint_hook_error_result_skipped(self, tmp_path: Path) -> None:
         """工具结果以 Error 开头时 LintHook 跳过。"""
         py_file = tmp_path / "err.py"
         py_file.write_text("x = 1\n", encoding="utf-8")
@@ -461,13 +463,13 @@ class TestLintHookEdgeCases:
             "path": str(py_file),
             "result": "Error: write failed",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_lint_hook_nonexistent_file(self, tmp_path: Path) -> None:
+    async def test_lint_hook_nonexistent_file(self, tmp_path: Path) -> None:
         """文件不存在时 LintHook 跳过。"""
         hook = LintHook()
         context: dict[str, Any] = {
@@ -475,13 +477,13 @@ class TestLintHookEdgeCases:
             "path": str(tmp_path / "nonexistent.py"),
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_lint_hook_unsupported_extension(self, tmp_path: Path) -> None:
+    async def test_lint_hook_unsupported_extension(self, tmp_path: Path) -> None:
         """不支持的文件扩展名 LintHook 跳过。"""
         md_file = tmp_path / "notes.md"
         md_file.write_text("# hello\n", encoding="utf-8")
@@ -492,13 +494,13 @@ class TestLintHookEdgeCases:
             "path": str(md_file),
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_lint_hook_js_without_npx(
+    async def test_lint_hook_js_without_npx(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """JS 文件但无 npx 时 LintHook 跳过返回 success=True。"""
@@ -514,13 +516,13 @@ class TestLintHookEdgeCases:
             "path": str(js_file),
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_lint_hook_go_without_gofmt(
+    async def test_lint_hook_go_without_gofmt(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Go 文件但无 gofmt 时 LintHook 跳过返回 success=True。"""
@@ -536,13 +538,13 @@ class TestLintHookEdgeCases:
             "path": str(go_file),
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_lint_hook_ruff_json_parse_failure(
+    async def test_lint_hook_ruff_json_parse_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """ruff 输出非 JSON 时 LintHook 返回 success=False。"""
@@ -566,13 +568,13 @@ class TestLintHookEdgeCases:
             "path": str(py_file),
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is False
         assert result["should_retry"] is False
 
-    def test_lint_hook_ruff_no_module(
+    async def test_lint_hook_ruff_no_module(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """ruff 模块未安装（returncode != 0 且 stdout 为空）时返回 success=False。"""
@@ -596,7 +598,7 @@ class TestLintHookEdgeCases:
             "path": str(py_file),
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is False
@@ -623,7 +625,7 @@ class TestGitCommitHook:
         hook = GitCommitHook(GitManager(tmp_path))
         assert hook.name() == "auto_git_commit"
 
-    def test_git_commit_hook_non_after_event(self, tmp_path: Path) -> None:
+    async def test_git_commit_hook_non_after_event(self, tmp_path: Path) -> None:
         """非 TOOL_CALL_AFTER 事件 GitCommitHook 直接返回 success=True。"""
         from codepilot.git import GitManager
 
@@ -633,12 +635,12 @@ class TestGitCommitHook:
             HookEvent.TURN_END,
             HookEvent.SESSION_START,
         ):
-            result = hook.on_event(event, {})
+            result = await hook.on_event(event, {})
             assert isinstance(result, dict)
             assert result["success"] is True
             assert result["should_retry"] is False
 
-    def test_git_commit_hook_non_write_tool(self, tmp_path: Path) -> None:
+    async def test_git_commit_hook_non_write_tool(self, tmp_path: Path) -> None:
         """非 write_file/edit_file 工具 GitCommitHook 跳过。"""
         from codepilot.git import GitManager
 
@@ -648,13 +650,13 @@ class TestGitCommitHook:
             "path": str(tmp_path / "x.py"),
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_git_commit_hook_path_none(self, tmp_path: Path) -> None:
+    async def test_git_commit_hook_path_none(self, tmp_path: Path) -> None:
         """path 为 None 时 GitCommitHook 跳过。"""
         from codepilot.git import GitManager
 
@@ -664,13 +666,13 @@ class TestGitCommitHook:
             "path": None,
             "result": "ok",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_git_commit_hook_error_result_skipped(self, tmp_path: Path) -> None:
+    async def test_git_commit_hook_error_result_skipped(self, tmp_path: Path) -> None:
         """工具结果以 Error 开头时 GitCommitHook 跳过。"""
         from codepilot.git import GitManager
 
@@ -680,13 +682,13 @@ class TestGitCommitHook:
             "path": str(tmp_path / "x.py"),
             "result": "Error: write failed",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
         assert result["should_retry"] is False
 
-    def test_git_commit_hook_non_git_repo(self, tmp_path: Path) -> None:
+    async def test_git_commit_hook_non_git_repo(self, tmp_path: Path) -> None:
         """非 git 仓库中 GitCommitHook 返回 success=False。"""
         from codepilot.git import GitManager
 
@@ -700,14 +702,14 @@ class TestGitCommitHook:
             "path": str(file_path),
             "result": "File written",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         # 非 git 仓库 auto_commit 返回 None，success=False
         assert result["success"] is False
         assert result["should_retry"] is False
 
-    def test_git_commit_hook_success(self, tmp_path: Path) -> None:
+    async def test_git_commit_hook_success(self, tmp_path: Path) -> None:
         """git 仓库中 GitCommitHook 成功提交返回 success=True。"""
         import subprocess as sp
 
@@ -731,13 +733,14 @@ class TestGitCommitHook:
         file_path = tmp_path / "committed.py"
         file_path.write_text("x = 1\n", encoding="utf-8")
 
-        hook = GitCommitHook(GitManager(tmp_path))
+        manager = await GitManager.create(tmp_path)
+        hook = GitCommitHook(manager)
         context: dict[str, Any] = {
             "tool_name": "write_file",
             "path": str(file_path),
             "result": "File written",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is True
@@ -746,15 +749,15 @@ class TestGitCommitHook:
         assert isinstance(result["output"], str)
         assert len(result["output"]) == 8
 
-    def test_git_commit_hook_exception_silent(self, tmp_path: Path) -> None:
+    async def test_git_commit_hook_exception_silent(self, tmp_path: Path) -> None:
         """GitManager.auto_commit 抛异常时 GitCommitHook 静默处理。"""
-        from unittest.mock import MagicMock
+        from unittest.mock import AsyncMock, MagicMock
 
         from codepilot.git import GitManager
 
         # 用 MagicMock 模拟 GitManager
         mock_git = MagicMock(spec=GitManager)
-        mock_git.auto_commit.side_effect = RuntimeError("git error")
+        mock_git.auto_commit = AsyncMock(side_effect=RuntimeError("git error"))
 
         file_path = tmp_path / "x.py"
         file_path.write_text("x = 1\n", encoding="utf-8")
@@ -765,7 +768,7 @@ class TestGitCommitHook:
             "path": str(file_path),
             "result": "File written",
         }
-        result = hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
         assert isinstance(result, dict)
         assert result["success"] is False

@@ -206,59 +206,30 @@ class TestCommandFilter:
         assert not is_safe
 
     # ------------------------------------------------------------------
-    # 链式命令拆解（8 个用例，覆盖 || && | ; 四种分隔符）
+    # 链式命令拆解（覆盖 || && | ; 四种分隔符及混合场景）
     # ------------------------------------------------------------------
-    def test_chain_with_or(self, tmp_path: Path) -> None:
-        """|| 分隔的链式命令，含黑名单段时被拒。"""
+    @pytest.mark.parametrize(
+        "command,expected_safe",
+        [
+            ("ls || rm -rf /", False),
+            ("ls && rm -rf /", False),
+            ("ls | rm -rf /", False),
+            ("ls; rm -rf /", False),
+            ("ls && echo hi || rm -rf /", False),
+            ("ls && echo hi", True),
+            ("rm -rf / && ls", False),
+            ("ls; sudo rm file", False),
+        ],
+    )
+    def test_chain_commands(
+        self, tmp_path: Path, command: str, expected_safe: bool
+    ) -> None:
+        """链式命令安全性检查。"""
         sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_command("ls || rm -rf /")
-        assert not result.is_safe
-        assert "chain segment" in result.reason
-
-    def test_chain_with_and(self, tmp_path: Path) -> None:
-        """&& 分隔的链式命令，含黑名单段时被拒。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_command("ls && rm -rf /")
-        assert not result.is_safe
-        assert "chain segment" in result.reason
-
-    def test_chain_with_pipe(self, tmp_path: Path) -> None:
-        """| 分隔的链式命令，含黑名单段时被拒。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_command("ls | rm -rf /")
-        assert not result.is_safe
-        assert "chain segment" in result.reason
-
-    def test_chain_with_semicolon(self, tmp_path: Path) -> None:
-        """分号分隔的链式命令，含黑名单段时被拒。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_command("ls; rm -rf /")
-        assert not result.is_safe
-        assert "chain segment" in result.reason
-
-    def test_chain_multiple_separators(self, tmp_path: Path) -> None:
-        """多种分隔符混合的链式命令，含黑名单段时被拒。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_command("ls && echo hi || rm -rf /")
-        assert not result.is_safe
-
-    def test_chain_safe_commands(self, tmp_path: Path) -> None:
-        """全安全的链式命令通过。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_command("ls && echo hi")
-        assert result.is_safe
-
-    def test_chain_first_segment_unsafe(self, tmp_path: Path) -> None:
-        """链式命令首段不安全时被拒。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_command("rm -rf / && ls")
-        assert not result.is_safe
-
-    def test_chain_second_segment_unsafe(self, tmp_path: Path) -> None:
-        """链式命令次段不安全时被拒。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_command("ls; sudo rm file")
-        assert not result.is_safe
+        result = sandbox.validate_command(command)
+        assert result.is_safe is expected_safe
+        if not expected_safe:
+            assert "chain segment" in result.reason
 
     # ------------------------------------------------------------------
     # 额外边界用例
@@ -338,36 +309,24 @@ class TestCommandBypassAttacks:
     # ------------------------------------------------------------------
     # 命令执行器（eval/exec/bash -c/python -c/node -e）
     # ------------------------------------------------------------------
-    def test_eval_exec(self) -> None:
-        """eval 命令执行被拦截。"""
+    @pytest.mark.parametrize(
+        "command,executor_name",
+        [
+            ('eval "echo hello"', None),
+            ('bash -c "echo hello"', "bash"),
+            ('python3 -c "print(1)"', "python3"),
+            ('node -e "console.log(1)"', "node"),
+        ],
+        ids=["eval", "bash_c", "python3_c", "node_e"],
+    )
+    def test_command_executors(self, command: str, executor_name: str | None) -> None:
+        """命令执行器被拦截。"""
         cf = _make_filter()
-        is_safe, reason = cf.check('eval "echo hello"')
+        is_safe, reason = cf.check(command)
         assert not is_safe
         assert "command executor" in reason
-
-    def test_bash_c(self) -> None:
-        """bash -c 代码执行被拦截。"""
-        cf = _make_filter()
-        is_safe, reason = cf.check('bash -c "echo hello"')
-        assert not is_safe
-        assert "command executor" in reason
-        assert "bash" in reason
-
-    def test_python_c(self) -> None:
-        """python3 -c 代码执行被拦截。"""
-        cf = _make_filter()
-        is_safe, reason = cf.check('python3 -c "print(1)"')
-        assert not is_safe
-        assert "command executor" in reason
-        assert "python3" in reason
-
-    def test_node_e(self) -> None:
-        """node -e 代码执行被拦截。"""
-        cf = _make_filter()
-        is_safe, reason = cf.check('node -e "console.log(1)"')
-        assert not is_safe
-        assert "command executor" in reason
-        assert "node" in reason
+        if executor_name:
+            assert executor_name in reason
 
     # ------------------------------------------------------------------
     # 命令执行器不带 -c/-e 应放行
@@ -387,17 +346,18 @@ class TestCommandBypassAttacks:
     # ------------------------------------------------------------------
     # 历史展开
     # ------------------------------------------------------------------
-    def test_history_expansion_double_bang(self) -> None:
-        """!! 历史展开被拦截。"""
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "!!",
+            "!rm",
+        ],
+        ids=["double_bang", "bang_command"],
+    )
+    def test_history_expansion(self, command: str) -> None:
+        """历史展开被拦截。"""
         cf = _make_filter()
-        is_safe, reason = cf.check("!!")
-        assert not is_safe
-        assert "history expansion" in reason
-
-    def test_history_expansion_bang_command(self) -> None:
-        """!rm 历史展开被拦截。"""
-        cf = _make_filter()
-        is_safe, reason = cf.check("!rm")
+        is_safe, reason = cf.check(command)
         assert not is_safe
         assert "history expansion" in reason
 
@@ -492,38 +452,34 @@ class TestSandboxValidatePath:
         assert not result.is_safe
         assert "blocked" in result.reason
 
-    def test_write_protected_git(self, tmp_path: Path) -> None:
-        """写入 .git 目录被拦截。"""
-        git_dir = tmp_path / ".git"
-        git_dir.mkdir()
+    @pytest.mark.parametrize(
+        "path,operation,expected_safe,reason_keyword",
+        [
+            (".git/config", "write", False, ".git"),
+            (".codepilot.yml", "write", False, "sensitive"),
+            ("__pycache__/module.pyc", "write", False, "sensitive"),
+            (".codepilot_history.jsonl", "write", False, "sensitive"),
+        ],
+        ids=["git_config", "codepilot_yml", "pycache", "history_jsonl"],
+    )
+    def test_write_protected_paths(
+        self,
+        tmp_path: Path,
+        path: str,
+        operation: str,
+        expected_safe: bool,
+        reason_keyword: str,
+    ) -> None:
+        """写入敏感路径被拦截。"""
+        # 确保目录存在
+        parent = tmp_path / Path(path).parent
+        if parent != tmp_path:
+            parent.mkdir(parents=True, exist_ok=True)
         sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_path(str(git_dir / "config"), "write")
-        assert not result.is_safe
-        assert "sensitive" in result.reason
-        assert ".git" in result.reason
-
-    def test_write_protected_config(self, tmp_path: Path) -> None:
-        """写入 .codepilot.yml 被拦截。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_path(".codepilot.yml", "write")
-        assert not result.is_safe
-        assert "sensitive" in result.reason
-
-    def test_write_protected_pycache(self, tmp_path: Path) -> None:
-        """写入 __pycache__ 目录被拦截。"""
-        pycache_dir = tmp_path / "__pycache__"
-        pycache_dir.mkdir()
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_path(str(pycache_dir / "module.pyc"), "write")
-        assert not result.is_safe
-        assert "sensitive" in result.reason
-
-    def test_write_protected_history(self, tmp_path: Path) -> None:
-        """写入 .codepilot_history.jsonl 被拦截。"""
-        sandbox = _make_sandbox(tmp_path)
-        result = sandbox.validate_path(".codepilot_history.jsonl", "write")
-        assert not result.is_safe
-        assert "sensitive" in result.reason
+        result = sandbox.validate_path(path, operation)
+        assert result.is_safe is expected_safe
+        if not expected_safe:
+            assert reason_keyword in result.reason
 
     def test_path_inside_workspace(self, tmp_path: Path) -> None:
         """工作区内路径允许访问。"""
@@ -640,7 +596,7 @@ class TestApprovalManager:
 
     async def test_yolo_mode_via_prompt(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """用户选择 '!' 开启 YOLO 模式，后续操作自动批准。"""
-        inputs = iter(["!"])
+        inputs = iter(["!", "I UNDERSTAND THE RISKS"])
         monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
         manager = ApprovalManager(require_approval_for=["file_write"])
         # 第一次请求，选择 '!' 开启 YOLO

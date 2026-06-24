@@ -10,6 +10,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -21,6 +23,14 @@ _DUMMY_API_KEY = "test-dummy-key-for-e2e"
 
 # E2E 测试超时（秒）— tiktoken 加载需要约8秒
 E2E_TIMEOUT = 30
+
+
+def _get_version() -> str:
+    """从 pyproject.toml 动态读取项目版本号。"""
+    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    with open(pyproject, "rb") as f:
+        data = tomllib.load(f)
+    return data["project"]["version"]
 
 
 def _env_with_api_key(api_key: str | None) -> dict[str, str]:
@@ -50,7 +60,7 @@ class TestCLI:
             text=True,
         )
         assert result.returncode == 0
-        assert "0.2.0" in result.stdout
+        assert _get_version() in result.stdout
 
     def test_help(self) -> None:
         """codepilot --help 返回码 0 且输出包含关键参数。"""

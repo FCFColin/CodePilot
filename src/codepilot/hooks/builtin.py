@@ -59,7 +59,7 @@ class LintHook(BaseHook):
     def name(self) -> str:
         return "auto_lint"
 
-    def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
+    async def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
         """处理事件，对文件操作工具的结果运行 lint。
 
         Args:
@@ -396,7 +396,7 @@ class GitCommitHook(BaseHook):
     def name(self) -> str:
         return "auto_git_commit"
 
-    def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
+    async def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
         """处理事件，对文件操作工具调用 auto_commit。
 
         Args:
@@ -445,7 +445,7 @@ class GitCommitHook(BaseHook):
             )
 
         try:
-            commit_hash = self._git_manager.auto_commit(
+            commit_hash = await self._git_manager.auto_commit(
                 f"auto commit by hook: {tool_name} {path}",
                 [Path(path)],
             )

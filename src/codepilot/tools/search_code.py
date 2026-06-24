@@ -13,9 +13,16 @@ import re
 from typing import Any
 
 import structlog
+from pydantic import BaseModel, Field
 
 from codepilot.exceptions import ToolError
-from codepilot.tools.registry import ApprovalProtocol, BaseTool, SandboxProtocol
+from codepilot.security.paths import resolve_workspace_path
+from codepilot.tools.registry import (
+    ApprovalProtocol,
+    BaseTool,
+    SandboxProtocol,
+    ToolResult,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -29,10 +36,24 @@ _DEFAULT_INCLUDE = (
 )
 
 
+class SearchCodeParams(BaseModel):
+    """search_code 工具参数模型。"""
+
+    pattern: str = Field(description="正则表达式模式")
+    path: str = Field(default=".", description="搜索目录路径，相对于工作区根目录")
+    include: str = Field(
+        default=_DEFAULT_INCLUDE,
+        description="逗号分隔的文件名 glob 模式，如 '*.py,*.js'",
+    )
+    max_results: int = Field(default=50, ge=1, le=500, description="最大返回匹配数")
+
+
 class SearchCodeTool(BaseTool):
     """正则搜索文件内容，输出 grep 风格结果。"""
 
     name = "search_code"
+    idempotent = True
+    params_model = SearchCodeParams
     description = (
         "在指定目录下递归搜索文件内容（正则匹配）。"
         "路径相对于工作区根目录。输出 grep 风格结果："
@@ -51,41 +72,12 @@ class SearchCodeTool(BaseTool):
             else ["file_write", "file_edit", "shell_exec"]
         )
 
-    def get_parameters(self) -> dict[str, Any]:
-        """返回参数 JSON Schema。"""
-        return {
-            "type": "object",
-            "properties": {
-                "pattern": {
-                    "type": "string",
-                    "description": "正则表达式模式",
-                },
-                "path": {
-                    "type": "string",
-                    "description": "搜索目录路径，相对于工作区根目录",
-                    "default": ".",
-                },
-                "include": {
-                    "type": "string",
-                    "description": "逗号分隔的文件名 glob 模式，如 '*.py,*.js'",
-                    "default": _DEFAULT_INCLUDE,
-                },
-                "max_results": {
-                    "type": "integer",
-                    "description": "最大返回匹配数",
-                    "default": 50,
-                },
-            },
-            "required": ["pattern"],
-            "additionalProperties": False,
-        }
-
-    async def execute(
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
+    ) -> ToolResult:
         """执行代码搜索。
 
         Args:
@@ -94,34 +86,28 @@ class SearchCodeTool(BaseTool):
             approval: 可选审批器（搜索操作默认无需审批）。
 
         Returns:
-            匹配结果列表字符串；出错时返回 "Error: ..."。
+            ToolResult，成功时 data 为匹配结果；失败时 success 为 False。
         """
         pattern = arguments.get("pattern", "")
         path = arguments.get("path", ".")
         include = arguments.get("include", _DEFAULT_INCLUDE)
         max_results = arguments.get("max_results", 50)
 
-        if not pattern:
-            return "Error: pattern parameter is required"
-
         # sandbox 路径校验
         if sandbox is not None:
-            ok, msg = sandbox.validate_path(path, "read")
-            if not ok:
-                logger.warning("路径校验失败", path=path, reason=msg)
-                return f"Error: path validation failed: {msg}"
+            result = sandbox.validate_path(path, "read")
+            if not result.is_safe:
+                logger.warning("路径校验失败", path=path, reason=result.reason)
+                return ToolResult.fail(f"path validation failed: {result.reason}")
 
         # 解析绝对路径
-        if os.path.isabs(path):
-            abs_path = os.path.realpath(path)
-        else:
-            abs_path = os.path.realpath(os.path.join(self.workspace_root, path))
+        abs_path = str(resolve_workspace_path(path, self.workspace_root))
 
         # 编译正则
         try:
             regex = re.compile(pattern)
         except re.error as e:
-            return f"Error: invalid regex pattern: {e}"
+            return ToolResult.fail(f"invalid regex pattern: {e}")
 
         # 解析 include 模式
         include_patterns = [p.strip() for p in include.split(",") if p.strip()]
@@ -131,13 +117,13 @@ class SearchCodeTool(BaseTool):
                 self._search, abs_path, path, regex, include_patterns, max_results
             )
         except ToolError as e:
-            return f"Error searching code: {e}"
+            return ToolResult.fail(f"searching code: {e}")
         except OSError as e:
-            logger.error("搜索代码 I/O 失败", path=path, error=str(e))
-            return f"Error searching code: {e}"
+            logger.exception("搜索代码 I/O 失败", path=path)
+            return ToolResult.fail(f"searching code: {e}")
 
         if not matches:
-            return f"Found 0 matches for '{pattern}' in {path}:"
+            return ToolResult.ok(f"Found 0 matches for '{pattern}' in {path}:")
 
         total = len(matches)
         # 截断到 max_results
@@ -150,7 +136,11 @@ class SearchCodeTool(BaseTool):
             result_text = "\n".join(matches)
 
         logger.debug("搜索完成", pattern=pattern, path=path, total=total)
-        return f"Found {total} matches for '{pattern}' in {path}:\n{result_text}"
+        return ToolResult.ok(
+            f"Found {total} matches for '{pattern}' in {path}:\n{result_text}",
+            pattern=pattern,
+            path=path,
+        )
 
     def _search(
         self,

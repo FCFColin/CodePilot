@@ -74,7 +74,7 @@ def _format_arguments(arguments: dict[str, Any]) -> str:
             # 字符串值截断到 80 字符
             display = value if len(value) <= 80 else value[:77] + "..."
             parts.append(f'{key}="{display}"')
-        elif isinstance(value, (int, float, bool)):
+        elif isinstance(value, int | float | bool):
             parts.append(f"{key}={value}")
         elif value is None:
             parts.append(f"{key}=None")

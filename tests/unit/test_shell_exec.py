@@ -9,11 +9,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from codepilot.tools.file_write import WriteFileTool
-from codepilot.tools.shell_exec import ShellExecTool, _MAX_OUTPUT_BYTES
-
+from codepilot.tools.shell_exec import _MAX_OUTPUT_BYTES, ShellExecTool
 
 # ============================================================================
 # 原子写入测试
@@ -27,7 +24,7 @@ class TestAtomicWrite:
         """新文件写入成功。"""
         tool = WriteFileTool(workspace_root=str(tmp_path))
         result = await tool.execute({"path": "new_file.txt", "content": "hello"})
-        assert "File written" in result
+        assert "File written" in result.data
         assert (tmp_path / "new_file.txt").read_text(encoding="utf-8") == "hello"
 
     async def test_atomic_write_existing_file(self, tmp_path: Path) -> None:
@@ -36,7 +33,7 @@ class TestAtomicWrite:
         file_path.write_text("old content", encoding="utf-8")
         tool = WriteFileTool(workspace_root=str(tmp_path))
         result = await tool.execute({"path": "existing.txt", "content": "new content"})
-        assert "File written" in result
+        assert "File written" in result.data
         assert file_path.read_text(encoding="utf-8") == "new content"
 
     async def test_atomic_write_failure_cleanup(self, tmp_path: Path) -> None:
@@ -50,7 +47,7 @@ class TestAtomicWrite:
         with patch("os.replace", side_effect=OSError("mock replace failure")):
             result = await tool.execute({"path": "target.txt", "content": "broken"})
 
-        assert "Error" in result
+        assert result.success is False
         # 原文件内容应保持不变
         assert file_path.read_text(encoding="utf-8") == "original"
         # 不应有 .tmp 残留文件
@@ -105,15 +102,22 @@ class TestLargeOutputTruncation:
         big_size = _MAX_OUTPUT_BYTES + 1024
         result = await tool.execute(
             {
-                "command": f'"{os.sys.executable}" -c "import sys; sys.stdout.write(\'A\' * {big_size})"',
+                "command": (
+                    f'"{os.sys.executable}" -c'
+                    f" \"import sys; sys.stdout.write('A' * {big_size})\""
+                ),
                 "timeout": 30,
             }
         )
-        assert "Exit code: 0" in result
+        assert "Exit code: 0" in result.data
         # 输出应被截断，不应包含完整的 big_size 个 A
         # 截断后的 stdout 部分不应超过限制
-        assert "A" in result
+        assert "A" in result.data
         # 验证输出文本长度不超过 _MAX_OUTPUT_BYTES 对应的字符数
         # （因为 UTF-8 单字节字符，字节数 ≈ 字符数）
-        stdout_section = result.split("--- stdout ---\n")[1].split("\n--- stderr ---")[0]
-        assert len(stdout_section.encode("utf-8")) <= _MAX_OUTPUT_BYTES + 1000  # 允许额外格式开销
+        stdout_section = result.data.split("--- stdout ---\n")[1].split(
+            "\n--- stderr ---"
+        )[0]
+        assert (
+            len(stdout_section.encode("utf-8")) <= _MAX_OUTPUT_BYTES + 1000
+        )  # 允许额外格式开销

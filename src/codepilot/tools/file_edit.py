@@ -7,6 +7,7 @@ I/O 异常包装为 ToolError，由 execute 捕获并转为错误字符串。
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import difflib
 import os
 import tempfile
@@ -15,7 +16,13 @@ from typing import Any
 import structlog
 
 from codepilot.exceptions import ToolError
-from codepilot.tools.registry import ApprovalProtocol, BaseTool, SandboxProtocol
+from codepilot.security.paths import resolve_workspace_path
+from codepilot.tools.registry import (
+    ApprovalProtocol,
+    BaseTool,
+    SandboxProtocol,
+    ToolResult,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -64,12 +71,12 @@ class EditFileTool(BaseTool):
             "additionalProperties": False,
         }
 
-    async def execute(
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
+    ) -> ToolResult:
         """执行文件编辑。
 
         Args:
@@ -78,45 +85,41 @@ class EditFileTool(BaseTool):
             approval: 可选审批器，file_edit 在 require_approval_for 中时需审批。
 
         Returns:
-            编辑成功信息；出错或被拒绝时返回 "Error: ..."。
+            ToolResult，成功时 data 为编辑信息；失败时 success 为 False。
         """
         path = arguments.get("path", "")
         old_string = arguments.get("old_string", "")
         new_string = arguments.get("new_string", "")
         if not path:
-            return "Error: path parameter is required"
+            return ToolResult.fail("path parameter is required")
         if not old_string:
-            return "Error: old_string parameter is required"
+            return ToolResult.fail("old_string parameter is required")
         if "new_string" not in arguments:
-            return "Error: new_string parameter is required"
+            return ToolResult.fail("new_string parameter is required")
 
         # sandbox 路径校验
         if sandbox is not None:
-            ok, msg = sandbox.validate_path(path, "write")
-            if not ok:
-                logger.warning("路径校验失败", path=path, reason=msg)
-                return f"Error: path validation failed: {msg}"
+            result = sandbox.validate_path(path, "write")
+            if not result.is_safe:
+                logger.warning("路径校验失败", path=path, reason=result.reason)
+                return ToolResult.fail(f"path validation failed: {result.reason}")
 
         # 解析绝对路径
-        if os.path.isabs(path):
-            abs_path = os.path.realpath(path)
-        else:
-            abs_path = os.path.realpath(os.path.join(self.workspace_root, path))
+        abs_path = str(resolve_workspace_path(path, self.workspace_root))
 
         try:
             # 读取原文件内容
             old_content = await asyncio.to_thread(self._read_file, abs_path)
             if old_content is None:
-                return f"Error: file not found: {path}"
+                return ToolResult.fail(f"file not found: {path}")
 
             # 查找 old_string 出现次数，要求唯一匹配
             count = old_content.count(old_string)
             if count == 0:
-                return f"Error: old_string not found in {path}"
+                return ToolResult.fail(f"old_string not found in {path}")
             if count > 1:
-                return (
-                    f"Error: old_string appears {count} times in {path}, "
-                    f"expected unique match"
+                return ToolResult.fail(
+                    f"old_string appears {count} times in {path}, expected unique match"
                 )
 
             # 生成新内容
@@ -138,18 +141,18 @@ class EditFileTool(BaseTool):
                 )
                 if not approved:
                     logger.info("文件编辑被拒绝", path=path)
-                    return f"Error: file edit to '{path}' was not approved"
+                    return ToolResult.fail(f"file edit to '{path}' was not approved")
 
             # 执行替换并写回
             await asyncio.to_thread(self._write_file, abs_path, new_content)
             logger.info("文件编辑成功", path=path)
-            return f"File edited: {path} (1 replacement)"
+            return ToolResult.ok(f"File edited: {path} (1 replacement)", path=path)
 
         except ToolError as e:
-            return f"Error editing file: {e}"
+            return ToolResult.fail(f"editing file: {e}")
         except OSError as e:
-            logger.error("编辑文件 I/O 失败", path=path, error=str(e))
-            return f"Error editing file: {e}"
+            logger.exception("编辑文件 I/O 失败", path=path)
+            return ToolResult.fail(f"editing file: {e}")
 
     def _read_file(self, abs_path: str) -> str | None:
         """同步读取文件，不存在返回 None。
@@ -177,20 +180,18 @@ class EditFileTool(BaseTool):
                 os.makedirs(parent, exist_ok=True)
             # 原子写入：先写临时文件
             fd, tmp_path = tempfile.mkstemp(
-                suffix='.tmp',
+                suffix=".tmp",
                 dir=parent,
             )
             try:
-                with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(content)
                 # 原子替换
                 os.replace(tmp_path, abs_path)
             except BaseException:
                 # 清理临时文件
-                try:
+                with contextlib.suppress(OSError):
                     os.unlink(tmp_path)
-                except OSError:
-                    pass
                 raise
         except OSError as e:
             raise ToolError(f"写入文件失败: {e}") from e

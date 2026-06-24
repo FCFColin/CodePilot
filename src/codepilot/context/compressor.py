@@ -13,26 +13,21 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
 import structlog
 
 from codepilot.context.token_counter import TokenCounter
+from codepilot.context.types import CompressionStats
+from codepilot.context.utils import split_messages
+from codepilot.metrics import COMPRESSION_TOTAL
 from codepilot.providers.base import BaseProvider, Done, Message, TextDelta
+from codepilot.telemetry import get_tracer
 
 logger = structlog.get_logger(__name__)
 
 # 压缩策略类型
 CompressionStrategy = Literal["summary", "truncate", "hybrid"]
-
-
-class CompressionStats(TypedDict):
-    """压缩统计信息。"""
-
-    before_tokens: int
-    after_tokens: int
-    messages_compressed: int
-    strategy: str
 
 
 # 摘要提示模板：要求 LLM 保留关键信息并按结构化格式输出
@@ -98,8 +93,8 @@ class ContextCompressor:
         messages: list[Message],
         preserve_recent_turns: int = 4,
         max_tokens: int = 120000,
-    ) -> tuple[str, CompressionStats]:
-        """压缩消息历史，返回 (summary, stats)。
+    ) -> tuple[str, CompressionStats, dict[str, Any] | None]:
+        """压缩消息历史，返回 (summary, stats, summary_message)。
 
         Args:
             messages: 完整消息列表。
@@ -114,22 +109,44 @@ class ContextCompressor:
             - strategy: 实际使用的策略名
             summary_message 为带 _compressed 标记的摘要消息 dict，无摘要时为 None。
         """
+        tracer = get_tracer(__name__)
+        with tracer.start_as_current_span("context.compress"):
+            return await self._compress_impl(
+                messages, preserve_recent_turns, max_tokens
+            )
+
+    async def _compress_impl(
+        self,
+        messages: list[Message],
+        preserve_recent_turns: int = 4,
+        max_tokens: int = 120000,
+    ) -> tuple[str, CompressionStats, dict[str, Any] | None]:
+        """compress 的实际实现（由 compress 调用，compress 负责 span 包装）。"""
         # max_tokens 参数保留用于未来扩展（如按目标 token 数截断摘要）
         _ = max_tokens
         before_tokens = self.token_counter.count_messages(messages)
 
         # 分区：可压缩区 + 保留区（最后 preserve_recent_turns 轮）
-        compressible, preserved = self._split_messages(messages, preserve_recent_turns)
+        compressible, preserved = split_messages(
+            messages,
+            preserve_recent_turns,
+            token_counter=self.token_counter,
+            min_preserve_ratio=0.10,
+        )
 
         # 没有可压缩内容时直接返回空摘要
         if not compressible:
             after_tokens = self.token_counter.count_messages(preserved)
-            return "", CompressionStats(
-                before_tokens=before_tokens,
-                after_tokens=after_tokens,
-                messages_compressed=0,
-                strategy=self.strategy,
-            ), None
+            return (
+                "",
+                CompressionStats(
+                    before_tokens=before_tokens,
+                    after_tokens=after_tokens,
+                    messages_compressed=0,
+                    strategy=self.strategy,
+                ),
+                None,
+            )
 
         # 先把完整历史落盘（避免压缩后丢失）
         if self.save_full_history:
@@ -168,6 +185,7 @@ class ContextCompressor:
             messages_compressed=len(compressible),
             strategy=strategy,
         )
+        COMPRESSION_TOTAL.labels(method=strategy).inc()
         logger.info(
             "压缩完成",
             strategy=strategy,
@@ -286,47 +304,6 @@ class ContextCompressor:
     # 辅助方法
     # ------------------------------------------------------------------
 
-    def _split_messages(
-        self,
-        messages: list[Message],
-        preserve_recent_turns: int,
-    ) -> tuple[list[Message], list[Message]]:
-        """将消息列表分为（可压缩区, 保留区）。
-
-        保留最近的消息至少占总 token 的 10%（按 token 数计算），
-        同时保证 preserve_recent_turns 指定的最小轮数。
-        """
-        if preserve_recent_turns <= 0 or not messages:
-            return list(messages), []
-
-        total_tokens = self.token_counter.count_messages(messages)
-        min_preserve_tokens = int(total_tokens * 0.10)
-
-        # 从末尾向前找 preserve_recent_turns 个 user 消息的位置
-        # user 消息视为一轮的开始
-        user_indices: list[int] = []
-        for i, msg in enumerate(messages):
-            role = self._get_role(msg)
-            if role == "user":
-                user_indices.append(i)
-
-        # 先按轮数确定初始分割点
-        if len(user_indices) < preserve_recent_turns:
-            # 不足 N 轮：全部保留，无可压缩区
-            return [], list(messages)
-
-        split_idx = user_indices[-preserve_recent_turns]
-
-        # 检查保留区 token 是否达到 10%；若不足则向前扩展
-        preserved_tokens = self.token_counter.count_messages(messages[split_idx:])
-        while preserved_tokens < min_preserve_tokens and split_idx > 0:
-            split_idx = max(0, split_idx - 1)
-            preserved_tokens = self.token_counter.count_messages(messages[split_idx:])
-
-        compressible = list(messages[:split_idx])
-        preserved = list(messages[split_idx:])
-        return compressible, preserved
-
     @staticmethod
     def _get_role(msg: Message | dict[str, Any]) -> str:
         """从 Message 对象或 dict 提取 role。"""
@@ -404,23 +381,36 @@ class ContextCompressor:
     ) -> list[Message]:
         """截断超大工具结果，保留前后部分。
 
-        对 role="tool" 且 content 字符长度超过 max_single_result_tokens*4 的消息，
-        保留前 20 行和后 10 行，中间用截断标记替代。
+        返回新列表，不修改输入。对 role="tool" 且 content 字符长度超过
+        max_single_result_tokens*4 的消息，保留前 20 行和后 10 行，
+        中间用截断标记替代。
         """
+        result: list[Message] = []
         for msg in messages:
             if self._get_role(msg) == "tool":
                 content = self._get_content(msg)
-                if isinstance(content, str) and len(content) > max_single_result_tokens * 4:
-                    lines = content.split('\n')
+                if (
+                    isinstance(content, str)
+                    and len(content) > max_single_result_tokens * 4
+                ):
+                    lines = content.split("\n")
                     if len(lines) > 30:
-                        head = '\n'.join(lines[:20])
-                        tail = '\n'.join(lines[-10:])
-                        truncated_content = f"{head}\n[... {len(lines) - 30} lines truncated ...]\n{tail}"
+                        head = "\n".join(lines[:20])
+                        tail = "\n".join(lines[-10:])
+                        truncated_content = (
+                            f"{head}\n"
+                            f"[... {len(lines) - 30} lines truncated ...]\n"
+                            f"{tail}"
+                        )
                         if isinstance(msg, dict):
-                            msg["content"] = truncated_content
+                            result.append({**msg, "content": truncated_content})
                         else:
-                            msg.content = truncated_content
-        return messages
+                            result.append(
+                                Message(role=msg.role, content=truncated_content)
+                            )
+                        continue
+            result.append(msg)
+        return result
 
     async def _append_history(self, messages: list[Message]) -> None:
         """将完整历史追加写入 history_file（JSONL 格式）。
@@ -438,7 +428,7 @@ class ContextCompressor:
             role = self._get_role(msg)
             content = self._get_content(msg)
             # content 序列化为字符串（list/dict 转 JSON 字符串）
-            if isinstance(content, (list, dict)):
+            if isinstance(content, list | dict):
                 content_str = json.dumps(content, ensure_ascii=False)
             elif content is None:
                 content_str = ""
@@ -470,6 +460,5 @@ class ContextCompressor:
 
 __all__ = [
     "ContextCompressor",
-    "CompressionStats",
     "CompressionStrategy",
 ]

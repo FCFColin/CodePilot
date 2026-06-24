@@ -1,0 +1,34 @@
+# Kubernetes ConfigMap
+# 企业理由：配置与镜像分离，同一镜像可在不同环境复用。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: codepilot-config
+  labels:
+    app: codepilot-cli
+data:
+  codepilot.yml: |
+    # CodePilot 配置（生产环境）
+    provider: openai
+    providers:
+      openai:
+        model: gpt-4o
+        base_url: https://api.openai.com/v1
+        api_key: ${CODEPILOT_API_KEY}
+    workspace_root: /workspace
+    auto_approve_read: true
+    command_whitelist_mode: false
+---
+# Kubernetes Secret
+# 企业理由：Secret 加密存储敏感数据，不应明文出现在 ConfigMap 中。
+apiVersion: v1
+kind: Secret
+metadata:
+  name: codepilot-secrets
+  labels:
+    app: codepilot-cli
+type: Opaque
+# 生产环境应使用外部密钥管理（如 Vault、Sealed Secrets）
+# 此处为占位符，实际部署时通过 kubectl create secret 或外部工具注入
+stringData:
+  api-key: "REPLACE_VIA_EXTERNAL_SECRET_MANAGER"

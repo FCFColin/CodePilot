@@ -111,6 +111,327 @@ def _json_response(data: dict[str, Any]) -> httpx.Response:
     )
 
 
+# ============================================================================
+# 流式 chunks / events 参数表
+# ============================================================================
+
+
+# ---- DeepSeek (OpenAI 兼容) 流式 chunks ----
+
+_DS_TEXT_CHUNKS: list[dict[str, Any]] = [
+    {
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"content": "Hello"}, "finish_reason": None}],
+    },
+    {
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "choices": [
+            {"index": 0, "delta": {"content": " world"}, "finish_reason": None}
+        ],
+    },
+    {
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        "usage": {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15,
+        },
+    },
+]
+
+_DS_THINKING_CHUNKS: list[dict[str, Any]] = [
+    {
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "choices": [
+            {
+                "index": 0,
+                "delta": {"reasoning_content": "思考中..."},
+                "finish_reason": None,
+            }
+        ],
+    },
+    {
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "choices": [
+            {"index": 0, "delta": {"content": "答案"}, "finish_reason": "stop"}
+        ],
+    },
+]
+
+_DS_TOOL_CALL_CHUNKS: list[dict[str, Any]] = [
+    {
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "choices": [
+            {
+                "index": 0,
+                "delta": {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {
+                                "name": "get_weather",
+                                "arguments": "",
+                            },
+                        }
+                    ]
+                },
+                "finish_reason": None,
+            }
+        ],
+    },
+    {
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "choices": [
+            {
+                "index": 0,
+                "delta": {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "function": {"arguments": '{"city": "SF"}'},
+                        }
+                    ]
+                },
+                "finish_reason": None,
+            }
+        ],
+    },
+    {
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+    },
+]
+
+# DeepSeek 流式事件校验表：(event_type, {attr: expected})
+_DS_TEXT_CHECKS: list[tuple[type, dict[str, Any]]] = [
+    (TextDelta, {"text": "Hello"}),
+    (TextDelta, {"text": " world"}),
+    (Usage, {"input_tokens": 10, "output_tokens": 5}),
+    (Done, {"stop_reason": "stop"}),
+]
+
+_DS_THINKING_CHECKS: list[tuple[type, dict[str, Any]]] = [
+    (ThinkingDelta, {"text": "思考中..."}),
+    (TextDelta, {"text": "答案"}),
+]
+
+_DS_TOOL_CALL_CHECKS: list[tuple[type, dict[str, Any]]] = [
+    (ToolCall, {"id": "call_1", "name": "get_weather", "arguments": {"city": "SF"}}),
+    (Done, {"stop_reason": "tool_calls"}),
+]
+
+
+# ---- Anthropic 流式 events ----
+
+_ANT_TEXT_EVENTS: list[tuple[str, dict[str, Any]]] = [
+    (
+        "message_start",
+        {
+            "type": "message_start",
+            "message": {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "content": [],
+                "model": "claude-3",
+                "stop_reason": None,
+                "usage": {"input_tokens": 10, "output_tokens": 0},
+            },
+        },
+    ),
+    (
+        "content_block_start",
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {"type": "text", "text": ""},
+        },
+    ),
+    (
+        "content_block_delta",
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "text_delta", "text": "Hello"},
+        },
+    ),
+    (
+        "content_block_delta",
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "text_delta", "text": " world"},
+        },
+    ),
+    ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+    (
+        "message_delta",
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn"},
+            "usage": {"output_tokens": 5},
+        },
+    ),
+    ("message_stop", {"type": "message_stop"}),
+]
+
+_ANT_THINKING_EVENTS: list[tuple[str, dict[str, Any]]] = [
+    (
+        "message_start",
+        {
+            "type": "message_start",
+            "message": {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "content": [],
+                "model": "claude-3",
+                "stop_reason": None,
+                "usage": {"input_tokens": 5, "output_tokens": 0},
+            },
+        },
+    ),
+    (
+        "content_block_start",
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {"type": "thinking", "thinking": ""},
+        },
+    ),
+    (
+        "content_block_delta",
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "thinking_delta", "thinking": "让我想想..."},
+        },
+    ),
+    ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+    (
+        "message_delta",
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn"},
+            "usage": {"output_tokens": 3},
+        },
+    ),
+    ("message_stop", {"type": "message_stop"}),
+]
+
+_ANT_TOOL_CALL_EVENTS: list[tuple[str, dict[str, Any]]] = [
+    (
+        "message_start",
+        {
+            "type": "message_start",
+            "message": {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "content": [],
+                "model": "claude-3",
+                "stop_reason": None,
+                "usage": {"input_tokens": 5, "output_tokens": 0},
+            },
+        },
+    ),
+    (
+        "content_block_start",
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {
+                "type": "tool_use",
+                "id": "toolu_1",
+                "name": "get_weather",
+                "input": {},
+            },
+        },
+    ),
+    (
+        "content_block_delta",
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "input_json_delta", "partial_json": '{"city"'},
+        },
+    ),
+    (
+        "content_block_delta",
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "input_json_delta", "partial_json": ': "SF"}'},
+        },
+    ),
+    ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+    (
+        "message_delta",
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "tool_use"},
+            "usage": {"output_tokens": 10},
+        },
+    ),
+    ("message_stop", {"type": "message_stop"}),
+]
+
+# Anthropic 流式事件校验表
+_ANT_TEXT_CHECKS: list[tuple[type, dict[str, Any]]] = [
+    (Usage, {"input_tokens": 10}),
+    (TextDelta, {"text": "Hello"}),
+    (TextDelta, {"text": " world"}),
+    (Usage, {"output_tokens": 5}),
+    (Done, {"stop_reason": "end_turn"}),
+]
+
+_ANT_THINKING_CHECKS: list[tuple[type, dict[str, Any]]] = [
+    (Usage, {"input_tokens": 5}),
+    (ThinkingDelta, {"text": "让我想想..."}),
+]
+
+_ANT_TOOL_CALL_CHECKS: list[tuple[type, dict[str, Any]]] = [
+    (Usage, {"input_tokens": 5}),
+    (ToolCall, {"id": "toolu_1", "name": "get_weather", "arguments": {"city": "SF"}}),
+    (Usage, {"output_tokens": 10}),
+    (Done, {"stop_reason": "tool_use"}),
+]
+
+
+# ---- 流式事件断言辅助 ----
+
+
+def _assert_events(
+    events: list[Any],
+    checks: list[tuple[type, dict[str, Any]]],
+) -> None:
+    """验证事件序列的类型和属性。
+
+    checks 为 (EventClass, {attr: expected}) 列表，按索引逐一校验。
+    额外断言最后一个事件为 Done。
+    """
+    for i, (event_type, attrs) in enumerate(checks):
+        assert isinstance(events[i], event_type), (
+            f"events[{i}] 应为 {event_type.__name__}，实际为 {type(events[i]).__name__}"
+        )
+        for key, value in attrs.items():
+            assert getattr(events[i], key) == value, (
+                f"events[{i}].{key} 应为 {value!r}，实际为 {getattr(events[i], key)!r}"
+            )
+    assert isinstance(events[-1], Done)
+
+
 class _MockStreamChunk:
     """模拟 OpenAI 流式 chunk 对象。"""
 
@@ -274,6 +595,29 @@ class TestFormatToolResult:
 class TestFormatAssistantMessage:
     """format_assistant_message 格式正确性测试。"""
 
+    @pytest.mark.parametrize(
+        "provider_factory,text,tool_calls,expected_role",
+        [
+            (_provider_config, "你好", [], "assistant"),
+            (_anthropic_config, "你好", [], "assistant"),
+        ],
+    )
+    def test_no_tool_calls_role(
+        self,
+        provider_factory: Any,
+        text: str,
+        tool_calls: list,
+        expected_role: str,
+    ) -> None:
+        """无工具调用时 role 为 assistant。"""
+        config = provider_factory()
+        if config.type == "openai":
+            provider = OpenAICompatProvider(config)
+        else:
+            provider = AnthropicProvider(config)
+        result = provider.format_assistant_message(text, tool_calls)
+        assert result["role"] == expected_role
+
     def test_deepseek_no_tool_calls(self) -> None:
         """DeepSeek 无工具调用时仅含 role 和 content。"""
         provider = OpenAICompatProvider(_provider_config())
@@ -425,151 +769,27 @@ class TestConvertMessages:
 class TestStreamingParse:
     """流式响应解析测试（respx mock HTTP）。"""
 
-    async def test_deepseek_streaming_text_usage_done(self) -> None:
-        """DeepSeek 流式：TextDelta + Usage + Done。"""
-        chunks = [
-            {
-                "id": "c1",
-                "object": "chat.completion.chunk",
-                "choices": [
-                    {"index": 0, "delta": {"content": "Hello"}, "finish_reason": None}
-                ],
-            },
-            {
-                "id": "c1",
-                "object": "chat.completion.chunk",
-                "choices": [
-                    {"index": 0, "delta": {"content": " world"}, "finish_reason": None}
-                ],
-            },
-            {
-                "id": "c1",
-                "object": "chat.completion.chunk",
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                "usage": {
-                    "prompt_tokens": 10,
-                    "completion_tokens": 5,
-                    "total_tokens": 15,
-                },
-            },
-        ]
+    @pytest.mark.parametrize(
+        "chunks,checks",
+        [
+            pytest.param(_DS_TEXT_CHUNKS, _DS_TEXT_CHECKS, id="text_usage_done"),
+            pytest.param(_DS_THINKING_CHUNKS, _DS_THINKING_CHECKS, id="thinking"),
+            pytest.param(_DS_TOOL_CALL_CHUNKS, _DS_TOOL_CALL_CHECKS, id="tool_call"),
+        ],
+    )
+    async def test_deepseek_streaming(
+        self,
+        chunks: list[dict[str, Any]],
+        checks: list[tuple[type, dict[str, Any]]],
+    ) -> None:
+        """DeepSeek 流式：验证事件类型和属性（参数表驱动）。"""
         with respx.mock:
             respx.post(_DEEPSEEK_URL).mock(
                 return_value=_sse_response(_openai_sse(chunks))
             )
             provider = OpenAICompatProvider(_provider_config())
             events = await _collect(provider.chat([Message(role="user", content="hi")]))
-        # 验证事件序列
-        assert isinstance(events[0], TextDelta)
-        assert events[0].text == "Hello"
-        assert isinstance(events[1], TextDelta)
-        assert events[1].text == " world"
-        assert isinstance(events[2], Usage)
-        assert events[2].input_tokens == 10
-        assert events[2].output_tokens == 5
-        assert isinstance(events[3], Done)
-        assert events[3].stop_reason == "stop"
-
-    async def test_deepseek_streaming_thinking(self) -> None:
-        """DeepSeek 流式：ThinkingDelta（reasoning_content）。"""
-        chunks = [
-            {
-                "id": "c1",
-                "object": "chat.completion.chunk",
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": {"reasoning_content": "思考中..."},
-                        "finish_reason": None,
-                    }
-                ],
-            },
-            {
-                "id": "c1",
-                "object": "chat.completion.chunk",
-                "choices": [
-                    {"index": 0, "delta": {"content": "答案"}, "finish_reason": "stop"}
-                ],
-            },
-        ]
-        with respx.mock:
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=_sse_response(_openai_sse(chunks))
-            )
-            provider = OpenAICompatProvider(_provider_config())
-            events = await _collect(provider.chat([Message(role="user", content="hi")]))
-        assert isinstance(events[0], ThinkingDelta)
-        assert events[0].text == "思考中..."
-        assert isinstance(events[1], TextDelta)
-        assert events[1].text == "答案"
-        assert isinstance(events[-1], Done)
-
-    async def test_deepseek_streaming_tool_call(self) -> None:
-        """DeepSeek 流式：ToolCall（分片累积 arguments）。"""
-        chunks = [
-            {
-                "id": "c1",
-                "object": "chat.completion.chunk",
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_1",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "get_weather",
-                                        "arguments": "",
-                                    },
-                                }
-                            ]
-                        },
-                        "finish_reason": None,
-                    }
-                ],
-            },
-            {
-                "id": "c1",
-                "object": "chat.completion.chunk",
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "function": {"arguments": '{"city": "SF"}'},
-                                }
-                            ]
-                        },
-                        "finish_reason": None,
-                    }
-                ],
-            },
-            {
-                "id": "c1",
-                "object": "chat.completion.chunk",
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
-            },
-        ]
-        with respx.mock:
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=_sse_response(_openai_sse(chunks))
-            )
-            provider = OpenAICompatProvider(_provider_config())
-            events = await _collect(
-                provider.chat([Message(role="user", content="天气?")])
-            )
-        # 应产出 ToolCall + Done
-        tool_calls = [e for e in events if isinstance(e, ToolCall)]
-        assert len(tool_calls) == 1
-        assert tool_calls[0].id == "call_1"
-        assert tool_calls[0].name == "get_weather"
-        assert tool_calls[0].arguments == {"city": "SF"}
-        assert isinstance(events[-1], Done)
-        assert events[-1].stop_reason == "tool_calls"
+        _assert_events(events, checks)
 
     async def test_deepseek_non_stream(self) -> None:
         """DeepSeek 非流式：完整 JSON 响应解析。"""
@@ -598,210 +818,27 @@ class TestStreamingParse:
         assert isinstance(events[-1], Done)
         assert events[-1].stop_reason == "stop"
 
-    async def test_anthropic_streaming_text_usage_done(self) -> None:
-        """Anthropic 流式：TextDelta + Usage + Done。"""
-        events_data = [
-            (
-                "message_start",
-                {
-                    "type": "message_start",
-                    "message": {
-                        "id": "msg_1",
-                        "type": "message",
-                        "role": "assistant",
-                        "content": [],
-                        "model": "claude-3",
-                        "stop_reason": None,
-                        "usage": {"input_tokens": 10, "output_tokens": 0},
-                    },
-                },
-            ),
-            (
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": 0,
-                    "content_block": {"type": "text", "text": ""},
-                },
-            ),
-            (
-                "content_block_delta",
-                {
-                    "type": "content_block_delta",
-                    "index": 0,
-                    "delta": {"type": "text_delta", "text": "Hello"},
-                },
-            ),
-            (
-                "content_block_delta",
-                {
-                    "type": "content_block_delta",
-                    "index": 0,
-                    "delta": {"type": "text_delta", "text": " world"},
-                },
-            ),
-            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-            (
-                "message_delta",
-                {
-                    "type": "message_delta",
-                    "delta": {"stop_reason": "end_turn"},
-                    "usage": {"output_tokens": 5},
-                },
-            ),
-            ("message_stop", {"type": "message_stop"}),
-        ]
+    @pytest.mark.parametrize(
+        "events_data,checks",
+        [
+            pytest.param(_ANT_TEXT_EVENTS, _ANT_TEXT_CHECKS, id="text_usage_done"),
+            pytest.param(_ANT_THINKING_EVENTS, _ANT_THINKING_CHECKS, id="thinking"),
+            pytest.param(_ANT_TOOL_CALL_EVENTS, _ANT_TOOL_CALL_CHECKS, id="tool_call"),
+        ],
+    )
+    async def test_anthropic_streaming(
+        self,
+        events_data: list[tuple[str, dict[str, Any]]],
+        checks: list[tuple[type, dict[str, Any]]],
+    ) -> None:
+        """Anthropic 流式：验证事件类型和属性（参数表驱动）。"""
         with respx.mock:
             respx.post(_ANTHROPIC_URL).mock(
                 return_value=_sse_response(_anthropic_sse(events_data))
             )
             provider = AnthropicProvider(_anthropic_config())
             events = await _collect(provider.chat([Message(role="user", content="hi")]))
-        # message_start → Usage(input=10, output=0)
-        assert isinstance(events[0], Usage)
-        assert events[0].input_tokens == 10
-        # text deltas
-        assert isinstance(events[1], TextDelta)
-        assert events[1].text == "Hello"
-        assert isinstance(events[2], TextDelta)
-        assert events[2].text == " world"
-        # message_delta → Usage(output=5)
-        usage_events = [e for e in events if isinstance(e, Usage)]
-        assert len(usage_events) == 2
-        assert usage_events[1].output_tokens == 5
-        # message_stop → Done
-        assert isinstance(events[-1], Done)
-        assert events[-1].stop_reason == "end_turn"
-
-    async def test_anthropic_streaming_thinking(self) -> None:
-        """Anthropic 流式：ThinkingDelta。"""
-        events_data = [
-            (
-                "message_start",
-                {
-                    "type": "message_start",
-                    "message": {
-                        "id": "msg_1",
-                        "type": "message",
-                        "role": "assistant",
-                        "content": [],
-                        "model": "claude-3",
-                        "stop_reason": None,
-                        "usage": {"input_tokens": 5, "output_tokens": 0},
-                    },
-                },
-            ),
-            (
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": 0,
-                    "content_block": {"type": "thinking", "thinking": ""},
-                },
-            ),
-            (
-                "content_block_delta",
-                {
-                    "type": "content_block_delta",
-                    "index": 0,
-                    "delta": {"type": "thinking_delta", "thinking": "让我想想..."},
-                },
-            ),
-            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-            (
-                "message_delta",
-                {
-                    "type": "message_delta",
-                    "delta": {"stop_reason": "end_turn"},
-                    "usage": {"output_tokens": 3},
-                },
-            ),
-            ("message_stop", {"type": "message_stop"}),
-        ]
-        with respx.mock:
-            respx.post(_ANTHROPIC_URL).mock(
-                return_value=_sse_response(_anthropic_sse(events_data))
-            )
-            provider = AnthropicProvider(_anthropic_config())
-            events = await _collect(provider.chat([Message(role="user", content="hi")]))
-        thinking = [e for e in events if isinstance(e, ThinkingDelta)]
-        assert len(thinking) == 1
-        assert thinking[0].text == "让我想想..."
-        assert isinstance(events[-1], Done)
-
-    async def test_anthropic_streaming_tool_call(self) -> None:
-        """Anthropic 流式：ToolCall（input_json_delta 累积）。"""
-        events_data = [
-            (
-                "message_start",
-                {
-                    "type": "message_start",
-                    "message": {
-                        "id": "msg_1",
-                        "type": "message",
-                        "role": "assistant",
-                        "content": [],
-                        "model": "claude-3",
-                        "stop_reason": None,
-                        "usage": {"input_tokens": 5, "output_tokens": 0},
-                    },
-                },
-            ),
-            (
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": 0,
-                    "content_block": {
-                        "type": "tool_use",
-                        "id": "toolu_1",
-                        "name": "get_weather",
-                        "input": {},
-                    },
-                },
-            ),
-            (
-                "content_block_delta",
-                {
-                    "type": "content_block_delta",
-                    "index": 0,
-                    "delta": {"type": "input_json_delta", "partial_json": '{"city"'},
-                },
-            ),
-            (
-                "content_block_delta",
-                {
-                    "type": "content_block_delta",
-                    "index": 0,
-                    "delta": {"type": "input_json_delta", "partial_json": ': "SF"}'},
-                },
-            ),
-            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-            (
-                "message_delta",
-                {
-                    "type": "message_delta",
-                    "delta": {"stop_reason": "tool_use"},
-                    "usage": {"output_tokens": 10},
-                },
-            ),
-            ("message_stop", {"type": "message_stop"}),
-        ]
-        with respx.mock:
-            respx.post(_ANTHROPIC_URL).mock(
-                return_value=_sse_response(_anthropic_sse(events_data))
-            )
-            provider = AnthropicProvider(_anthropic_config())
-            events = await _collect(
-                provider.chat([Message(role="user", content="天气?")])
-            )
-        tool_calls = [e for e in events if isinstance(e, ToolCall)]
-        assert len(tool_calls) == 1
-        assert tool_calls[0].id == "toolu_1"
-        assert tool_calls[0].name == "get_weather"
-        assert tool_calls[0].arguments == {"city": "SF"}
-        assert isinstance(events[-1], Done)
-        assert events[-1].stop_reason == "tool_use"
+        _assert_events(events, checks)
 
     async def test_anthropic_non_stream(self) -> None:
         """Anthropic 非流式：完整 JSON 响应解析。"""
@@ -836,31 +873,50 @@ class TestStreamingParse:
 class TestErrorHandling:
     """异常包装测试。"""
 
-    async def test_deepseek_api_error_raises_provider_error(
-        self, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "config_factory,provider_class,url,response_body,error_match",
+        [
+            pytest.param(
+                _provider_config,
+                OpenAICompatProvider,
+                _DEEPSEEK_URL,
+                {"error": {"message": "Internal error", "type": "server_error"}},
+                "OpenAI 兼容",
+                id="deepseek",
+            ),
+            pytest.param(
+                _anthropic_config,
+                AnthropicProvider,
+                _ANTHROPIC_URL,
+                {
+                    "type": "error",
+                    "error": {"type": "server_error", "message": "Internal error"},
+                },
+                "Anthropic",
+                id="anthropic",
+            ),
+        ],
+    )
+    async def test_api_error_raises_provider_error(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        config_factory: Any,
+        provider_class: type,
+        url: str,
+        response_body: dict[str, Any],
+        error_match: str,
     ) -> None:
-        """DeepSeek API 错误包装为 ProviderError。"""
+        """API 错误包装为 ProviderError。"""
 
-        # 加速 tenacity 重试：零等待
         async def _instant_sleep(_s: float) -> None:
             pass
 
         monkeypatch.setattr(asyncio, "sleep", _instant_sleep)
 
         with respx.mock:
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=httpx.Response(
-                    500,
-                    json={
-                        "error": {
-                            "message": "Internal error",
-                            "type": "server_error",
-                        }
-                    },
-                )
-            )
-            provider = OpenAICompatProvider(_provider_config())
-            with pytest.raises(ProviderError, match="OpenAI 兼容"):
+            respx.post(url).mock(return_value=httpx.Response(500, json=response_body))
+            provider = provider_class(config_factory())
+            with pytest.raises(ProviderError, match=error_match):
                 await _collect(provider.chat([Message(role="user", content="hi")]))
 
     async def test_deepseek_stream_options_fallback(
@@ -904,13 +960,9 @@ class TestErrorHandling:
             return _mock_stream_response(chunks)
 
         # 直接 mock _create_completion，绕过 tenacity 重试
-        monkeypatch.setattr(
-            provider, "_create_completion", _mock_create_completion
-        )
+        monkeypatch.setattr(provider, "_create_completion", _mock_create_completion)
 
-        events = await _collect(
-            provider.chat([Message(role="user", content="hi")])
-        )
+        events = await _collect(provider.chat([Message(role="user", content="hi")]))
         # 验证回退成功
         assert call_count == 2
         assert isinstance(events[0], TextDelta)
@@ -936,39 +988,11 @@ class TestErrorHandling:
             )
 
         # 直接 mock _create_completion，绕过 tenacity 重试
-        monkeypatch.setattr(
-            provider, "_create_completion", _mock_create_completion
-        )
+        monkeypatch.setattr(provider, "_create_completion", _mock_create_completion)
 
         with pytest.raises(ProviderError, match="OpenAI 兼容"):
-            await _collect(
-                provider.chat([Message(role="user", content="hi")])
-            )
+            await _collect(provider.chat([Message(role="user", content="hi")]))
         assert call_count == 2
-
-    async def test_anthropic_api_error_raises_provider_error(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Anthropic API 错误包装为 ProviderError。"""
-
-        async def _instant_sleep(_s: float) -> None:
-            pass
-
-        monkeypatch.setattr(asyncio, "sleep", _instant_sleep)
-
-        with respx.mock:
-            respx.post(_ANTHROPIC_URL).mock(
-                return_value=httpx.Response(
-                    500,
-                    json={
-                        "type": "error",
-                        "error": {"type": "server_error", "message": "Internal error"},
-                    },
-                )
-            )
-            provider = AnthropicProvider(_anthropic_config())
-            with pytest.raises(ProviderError, match="Anthropic"):
-                await _collect(provider.chat([Message(role="user", content="hi")]))
 
 
 # ============================================================================
@@ -1064,7 +1088,11 @@ class TestProviderDifferences:
                 "id": "c1",
                 "object": "chat.completion.chunk",
                 "choices": [
-                    {"index": 0, "delta": {"content": "降级成功"}, "finish_reason": None}
+                    {
+                        "index": 0,
+                        "delta": {"content": "降级成功"},
+                        "finish_reason": None,
+                    }
                 ],
             },
             {
@@ -1093,9 +1121,7 @@ class TestProviderDifferences:
 
         monkeypatch.setattr(provider, "_create_completion", _mock_create_completion)
 
-        events = await _collect(
-            provider.chat([Message(role="user", content="hi")])
-        )
+        events = await _collect(provider.chat([Message(role="user", content="hi")]))
 
         # 第一次调用应有 stream_options
         assert "stream_options" in captured_kwargs[0]
@@ -1228,7 +1254,9 @@ class TestProviderDifferences:
                                 {
                                     "index": 0,
                                     "function": {
-                                        "arguments": '{"path": "/tmp/f.txt", "content": "hello"}',
+                                        "arguments": (
+                                            '{"path": "/tmp/f.txt", "content": "hello"}'
+                                        ),
                                     },
                                 }
                             ]
@@ -1419,7 +1447,10 @@ class TestProviderDifferences:
                 {
                     "type": "content_block_delta",
                     "index": 0,
-                    "delta": {"type": "input_json_delta", "partial_json": '{"file": "a.py"}'},
+                    "delta": {
+                        "type": "input_json_delta",
+                        "partial_json": '{"file": "a.py"}',
+                    },
                 },
             ),
             ("content_block_stop", {"type": "content_block_stop", "index": 0}),
@@ -1516,51 +1547,40 @@ class TestLoopDetector:
 
 
 class TestJsonRepair:
-    """_repair_json 函数测试。"""
+    """repair_json 函数测试。"""
 
-    def test_repair_trailing_comma_in_object(self) -> None:
-        """修复对象中的尾随逗号。"""
-        from codepilot.providers.openai_compat import _repair_json
+    @pytest.mark.parametrize(
+        "input_json,expected",
+        [
+            ('{"key": "value",}', {"key": "value"}),
+            ('["a", "b",]', ["a", "b"]),
+            ('{"key": "value"', {"key": "value"}),
+            ('["a", "b"', ["a", "b"]),
+            ('{"key": ["a",], "b": 1,', {"key": ["a"], "b": 1}),
+        ],
+        ids=[
+            "trailing_comma_object",
+            "trailing_comma_array",
+            "unclosed_braces",
+            "unclosed_brackets",
+            "multiple_issues",
+        ],
+    )
+    def test_repair_json(self, input_json: str, expected: Any) -> None:
+        """修复各种 JSON 问题：尾随逗号、未闭合括号等。"""
+        from codepilot.providers.base import repair_json
 
-        result = _repair_json('{"key": "value",}')
-        assert json.loads(result) == {"key": "value"}
+        result = repair_json(input_json)
+        assert json.loads(result) == expected
 
-    def test_repair_trailing_comma_in_array(self) -> None:
-        """修复数组中的尾随逗号。"""
-        from codepilot.providers.openai_compat import _repair_json
-
-        result = _repair_json('["a", "b",]')
-        assert json.loads(result) == ["a", "b"]
-
-    def test_repair_unclosed_braces(self) -> None:
-        """补全未闭合的大括号。"""
-        from codepilot.providers.openai_compat import _repair_json
-
-        result = _repair_json('{"key": "value"')
-        assert json.loads(result) == {"key": "value"}
-
-    def test_repair_unclosed_brackets(self) -> None:
-        """补全未闭合的方括号。"""
-        from codepilot.providers.openai_compat import _repair_json
-
-        result = _repair_json('["a", "b"')
-        assert json.loads(result) == ["a", "b"]
-
-    def test_repair_multiple_issues(self) -> None:
-        """同时修复尾随逗号和未闭合括号。"""
-        from codepilot.providers.openai_compat import _repair_json
-
-        result = _repair_json('{"key": ["a",], "b": 1,')
-        parsed = json.loads(result)
-        assert parsed == {"key": ["a"], "b": 1}
-
-    def test_anthropic_repair_json_same_logic(self) -> None:
-        """Anthropic 的 _repair_json 与 OpenAI 逻辑一致。"""
-        from codepilot.providers.anthropic import _repair_json as anthropic_repair
-        from codepilot.providers.openai_compat import _repair_json as openai_repair
+    def test_repair_json_consistency(self) -> None:
+        """相同输入多次调用 repair_json 结果一致。"""
+        from codepilot.providers.base import repair_json
 
         test_input = '{"key": "value",'
-        assert anthropic_repair(test_input) == openai_repair(test_input)
+        result1 = repair_json(test_input)
+        result2 = repair_json(test_input)
+        assert result1 == result2
 
 
 # ============================================================================
@@ -1571,27 +1591,28 @@ class TestJsonRepair:
 class TestAnthropicSpecialHandling:
     """Anthropic Provider 特殊处理测试。"""
 
-    def test_tool_result_is_error_on_error_prefix(self) -> None:
-        """工具结果以 Error 开头时设置 is_error=True。"""
+    @pytest.mark.parametrize(
+        "content,expect_is_error",
+        [
+            pytest.param("Error: file not found", True, id="error_prefix"),
+            pytest.param("文件内容读取成功", False, id="success_content"),
+        ],
+    )
+    def test_tool_result_is_error_flag(
+        self, content: str, expect_is_error: bool
+    ) -> None:
+        """工具结果的 is_error 标志由内容前缀决定。"""
         provider = AnthropicProvider(_anthropic_config())
         result = provider.format_tool_result(
             role="user",
             tool_call_id="toolu_1",
-            content="Error: file not found",
+            content=content,
         )
         block = result["content"][0]
-        assert block["is_error"] is True
-
-    def test_tool_result_no_is_error_on_success(self) -> None:
-        """工具结果不以 Error 开头时不设置 is_error。"""
-        provider = AnthropicProvider(_anthropic_config())
-        result = provider.format_tool_result(
-            role="user",
-            tool_call_id="toolu_1",
-            content="文件内容读取成功",
-        )
-        block = result["content"][0]
-        assert "is_error" not in block
+        if expect_is_error:
+            assert block["is_error"] is True
+        else:
+            assert "is_error" not in block
 
     def test_thinking_blocks_preserved_in_convert_messages(self) -> None:
         """assistant 消息中的 thinking blocks 被原样保留。"""
@@ -1618,7 +1639,12 @@ class TestAnthropicSpecialHandling:
         provider = AnthropicProvider(_anthropic_config())
         content_with_thinking = [
             {"type": "thinking", "thinking": "需要读取文件..."},
-            {"type": "tool_use", "id": "toolu_1", "name": "read_file", "input": {"path": "a.py"}},
+            {
+                "type": "tool_use",
+                "id": "toolu_1",
+                "name": "read_file",
+                "input": {"path": "a.py"},
+            },
         ]
         messages = [
             Message(role="assistant", content=content_with_thinking),
@@ -1644,7 +1670,11 @@ class TestFinishReasonLength:
                 "id": "c1",
                 "object": "chat.completion.chunk",
                 "choices": [
-                    {"index": 0, "delta": {"content": "部分回复"}, "finish_reason": None}
+                    {
+                        "index": 0,
+                        "delta": {"content": "部分回复"},
+                        "finish_reason": None,
+                    }
                 ],
             },
             {

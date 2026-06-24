@@ -11,25 +11,15 @@
 
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
 
 from codepilot.context.token_counter import count_message_tokens, count_messages_tokens
+from codepilot.context.types import CompressionStats
+from codepilot.providers.base import TextDelta
 
 logger = structlog.get_logger(__name__)
-
-
-@dataclass
-class CompressionStats:
-    """压缩统计信息。"""
-    before_tokens: int = 0
-    after_tokens: int = 0
-    layers_applied: list[str] = field(default_factory=list)
-    messages_removed: int = 0
-    messages_compressed: int = 0
 
 
 class LayeredCompressor:
@@ -85,7 +75,9 @@ class LayeredCompressor:
 
         # Layer 2: LLM 摘要
         if usage_ratio >= self.LAYER_2_THRESHOLD and provider is not None:
-            compressed = await self._llm_summarize(compressed, provider, system_prompt, max_tokens)
+            compressed = await self._llm_summarize(
+                compressed, provider, system_prompt, max_tokens
+            )
             stats.layers_applied.append("llm_summarization")
             new_tokens = count_messages_tokens(compressed)
             if new_tokens / max_tokens < self.LAYER_3_THRESHOLD:
@@ -122,14 +114,26 @@ class LayeredCompressor:
             # 非保留区：对工具结果做 observation masking
             if msg.get("role") == "tool" or msg.get("role") == "ipython":
                 content = msg.get("content", "")
-                if isinstance(content, str) and len(content) > self.MAX_SINGLE_RESULT_CHARS:
+                if (
+                    isinstance(content, str)
+                    and len(content) > self.MAX_SINGLE_RESULT_CHARS
+                ):
                     lines = content.split("\n")
-                    if len(lines) > self.OBSERVATION_HEAD_LINES + self.OBSERVATION_TAIL_LINES:
-                        head = "\n".join(lines[:self.OBSERVATION_HEAD_LINES])
-                        tail = "\n".join(lines[-self.OBSERVATION_TAIL_LINES:])
-                        folded_count = len(lines) - self.OBSERVATION_HEAD_LINES - self.OBSERVATION_TAIL_LINES
+                    if (
+                        len(lines)
+                        > self.OBSERVATION_HEAD_LINES + self.OBSERVATION_TAIL_LINES
+                    ):
+                        head = "\n".join(lines[: self.OBSERVATION_HEAD_LINES])
+                        tail = "\n".join(lines[-self.OBSERVATION_TAIL_LINES :])
+                        folded_count = (
+                            len(lines)
+                            - self.OBSERVATION_HEAD_LINES
+                            - self.OBSERVATION_TAIL_LINES
+                        )
                         new_msg = dict(msg)
-                        new_msg["content"] = f"{head}\n[... {folded_count} lines folded ...]\n{tail}"
+                        new_msg["content"] = (
+                            f"{head}\n[... {folded_count} lines folded ...]\n{tail}"
+                        )
                         result.append(new_msg)
                         continue
 
@@ -142,13 +146,20 @@ class LayeredCompressor:
         for msg in messages:
             if msg.get("role") == "tool" or msg.get("role") == "ipython":
                 content = msg.get("content", "")
-                if isinstance(content, str) and len(content) > self.MAX_SINGLE_RESULT_CHARS * 2:
+                if (
+                    isinstance(content, str)
+                    and len(content) > self.MAX_SINGLE_RESULT_CHARS * 2
+                ):
                     lines = content.split("\n")
                     if len(lines) > 30:
                         head = "\n".join(lines[:10])
                         tail = "\n".join(lines[-5:])
                         new_msg = dict(msg)
-                        new_msg["content"] = f"{head}\n[... {len(lines) - 15} lines truncated ...]\n{tail}"
+                        new_msg["content"] = (
+                            f"{head}\n"
+                            f"[... {len(lines) - 15} lines truncated ...]\n"
+                            f"{tail}"
+                        )
                         result.append(new_msg)
                         continue
             result.append(msg)
@@ -185,7 +196,7 @@ class LayeredCompressor:
         summary_parts = []
         batch_size = self.SUMMARIZE_BATCH_SIZE * 2  # 每批约21轮（42条消息）
         for i in range(0, len(old_messages), batch_size):
-            batch = old_messages[i:i + batch_size]
+            batch = old_messages[i : i + batch_size]
             summary_text = await self._summarize_batch(batch, provider, system_prompt)
             summary_parts.append(summary_text)
 
@@ -228,16 +239,17 @@ class LayeredCompressor:
         )
 
         try:
-            from codepilot.providers.base import AgentEvent, Message
+            from codepilot.providers.base import Message
+
             summary_messages = [Message(role="user", content=prompt)]
             result_text = ""
             async for event in provider.chat(
-                messages=[{"role": "user", "content": prompt}],
+                messages=summary_messages,
                 tools=[],
             ):
-                if hasattr(event, 'text') and event.text:
+                if isinstance(event, TextDelta):
                     result_text += event.text
-            return result_text.strip() if result_text.strip() else "Conversation history was compressed."
+            return result_text.strip() or "Conversation history was compressed."
         except Exception as e:
             logger.warning("LLM摘要失败，使用简单摘要", error=str(e))
             return f"[Summary unavailable: {len(messages)} messages compressed]"

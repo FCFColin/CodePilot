@@ -13,7 +13,12 @@ from typing import Any
 import structlog
 
 from codepilot.exceptions import ToolError
-from codepilot.tools.registry import ApprovalProtocol, BaseTool, SandboxProtocol
+from codepilot.tools.registry import (
+    ApprovalProtocol,
+    BaseTool,
+    SandboxProtocol,
+    ToolResult,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -27,6 +32,7 @@ class ListFilesTool(BaseTool):
     """递归列出目录树。"""
 
     name = "list_files"
+    idempotent = True
     description = (
         "递归列出指定目录的文件树。路径相对于工作区根目录。"
         "支持深度限制和目录忽略过滤。超过 200 个条目时截断。"
@@ -70,12 +76,12 @@ class ListFilesTool(BaseTool):
             "additionalProperties": False,
         }
 
-    async def execute(
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
-    ) -> str:
+    ) -> ToolResult:
         """执行目录列表。
 
         Args:
@@ -84,7 +90,7 @@ class ListFilesTool(BaseTool):
             approval: 可选审批器（列表操作默认无需审批）。
 
         Returns:
-            目录树字符串；出错时返回 "Error: ..."。
+            ToolResult，成功时 data 为目录树字符串；失败时 success 为 False。
         """
         path = arguments.get("path", ".")
         max_depth = arguments.get("max_depth", 3)
@@ -92,10 +98,10 @@ class ListFilesTool(BaseTool):
 
         # sandbox 路径校验
         if sandbox is not None:
-            ok, msg = sandbox.validate_path(path, "read")
-            if not ok:
-                logger.warning("路径校验失败", path=path, reason=msg)
-                return f"Error: path validation failed: {msg}"
+            result = sandbox.validate_path(path, "read")
+            if not result.is_safe:
+                logger.warning("路径校验失败", path=path, reason=result.reason)
+                return ToolResult.fail(f"path validation failed: {result.reason}")
 
         # 解析绝对路径
         if os.path.isabs(path):
@@ -108,13 +114,15 @@ class ListFilesTool(BaseTool):
                 self._build_tree, abs_path, path, max_depth, ignore
             )
         except ToolError as e:
-            return f"Error listing files: {e}"
+            return ToolResult.fail(f"listing files: {e}")
         except OSError as e:
-            logger.error("列目录 I/O 失败", path=path, error=str(e))
-            return f"Error listing files: {e}"
+            logger.exception("列目录 I/O 失败", path=path)
+            return ToolResult.fail(f"listing files: {e}")
 
         if not entries:
-            return f"Listed 0 entries in {path}:\n(empty or not a directory)"
+            return ToolResult.ok(
+                f"Listed 0 entries in {path}:\n(empty or not a directory)"
+            )
 
         total = len(entries)
         # 截断到 200 条
@@ -127,7 +135,7 @@ class ListFilesTool(BaseTool):
             tree = "\n".join(entries)
 
         logger.debug("列目录成功", path=path, total=total)
-        return f"Listed {total} entries in {path}:\n{tree}"
+        return ToolResult.ok(f"Listed {total} entries in {path}:\n{tree}", path=path)
 
     def _build_tree(
         self, abs_path: str, rel_path: str, max_depth: int, ignore: list[str]

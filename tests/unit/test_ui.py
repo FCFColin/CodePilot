@@ -10,12 +10,10 @@ from __future__ import annotations
 from io import StringIO
 from typing import Any
 
-from pydantic import SecretStr
+from conftest import _make_config
 from rich.console import Console
 
 from codepilot.config import (
-    Config,
-    ProviderConfig,
     UIConfig,
 )
 from codepilot.providers.base import Message
@@ -31,26 +29,6 @@ from codepilot.ui.display import DisplayManager, _format_arguments, _mask_api_ke
 # ============================================================================
 # 辅助函数
 # ============================================================================
-
-
-def _make_config(provider: str = "deepseek") -> Config:
-    """构造测试用 Config。"""
-    return Config(
-        provider=provider,
-        providers={
-            "deepseek": ProviderConfig(
-                type="openai",
-                api_key=SecretStr("sk-test-deepseek"),
-                base_url="https://api.deepseek.com",
-                model="deepseek-reasoner",
-            ),
-            "anthropic": ProviderConfig(
-                type="anthropic",
-                api_key=SecretStr("sk-test-anthropic"),
-                model="claude-3",
-            ),
-        },
-    )
 
 
 def _make_display(
@@ -181,7 +159,11 @@ class TestDisplayManager:
         await display.on_thinking_delta("深度思考内容")
         panel = display._build_assistant_panel()
         # Panel 的 renderable 是 Text 对象，转为字符串检查
-        panel_str = panel.renderable.plain if hasattr(panel.renderable, "plain") else str(panel.renderable)
+        panel_str = (
+            panel.renderable.plain
+            if hasattr(panel.renderable, "plain")
+            else str(panel.renderable)
+        )
         assert "深度思考内容" in panel_str
         await display.on_turn_end()
 
