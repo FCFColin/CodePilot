@@ -749,7 +749,7 @@ class TestSessionIntegration:
         app = App(config)
         # 通过 session_manager 添加消息并保存
         app.session_manager.add_message("user", "test message")
-        app.session_manager.save()
+        await app.session_manager.save()
         result = await app._handle_slash_command("/sessions")
         assert result is False
 
@@ -863,7 +863,7 @@ class TestSessionIntegration:
         # 保存一条历史
         app.session_manager.add_message("user", "历史问题")
         app.session_manager.add_message("assistant", "历史回答")
-        app.session_manager.save()
+        await app.session_manager.save()
         session_id = app.session_manager.get_record()["session_id"]
 
         # 清空 context_manager 后恢复
@@ -878,7 +878,7 @@ class TestSessionIntegration:
         config = _make_config(tmp_path)
         app = App(config)
         app.session_manager.add_message("user", "最近会话消息")
-        app.session_manager.save()
+        await app.session_manager.save()
 
         await app.context_manager.clear()
         result = await app.resume_from_history()
@@ -897,7 +897,7 @@ class TestSessionIntegration:
         config = _make_config(tmp_path)
         app = App(config)
         # 保存一个空会话
-        app.session_manager.save()
+        await app.session_manager.save()
         session_id = app.session_manager.get_record()["session_id"]
 
         result = await app.resume_from_history(session_id)

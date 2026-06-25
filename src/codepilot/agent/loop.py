@@ -10,14 +10,16 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import time
-from collections import deque
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import structlog
 
+from codepilot.agent.events import EventEmitter
+from codepilot.agent.loop_detector import LoopDetector
+from codepilot.agent.prompts import DEFAULT_SYSTEM_PROMPT
+from codepilot.agent.tool_executor import ToolExecutor
 from codepilot.context.manager import ContextManager
 from codepilot.exceptions import ProviderError
 from codepilot.metrics import (
@@ -25,8 +27,6 @@ from codepilot.metrics import (
     LLM_ERRORS_TOTAL,
     LLM_REQUEST_DURATION,
     LLM_TOKENS_TOTAL,
-    TOOL_CALLS_TOTAL,
-    TOOL_DURATION,
 )
 from codepilot.providers.anthropic import AnthropicProvider
 from codepilot.providers.base import (
@@ -58,6 +58,17 @@ logger = structlog.get_logger(__name__)
 # 单轮内 lint 重试上限（避免无限循环）
 MAX_LINT_RETRIES = 3
 
+# 循环检测提示消息模板
+_LOOP_DETECTION_MSG = (
+    "\n\n⚠️ 检测到重复调用模式："
+    "连续 3 次调用 {tool_name} 且参数相似。"
+    "请尝试不同的方法或策略。"
+    "如果当前方法不奏效，考虑：\n"
+    "1. 换一种实现方式\n"
+    "2. 先检查当前状态再决定下一步\n"
+    "3. 将问题分解为更小的步骤"
+)
+
 # 只读工具名集合：这些工具不修改文件系统，可安全并发执行
 READONLY_TOOL_NAMES = frozenset(
     {
@@ -70,79 +81,6 @@ READONLY_TOOL_NAMES = frozenset(
         "plan",
     }
 )
-
-
-class LoopDetector:
-    """基于滚动哈希窗口的循环检测器，替代 difflib.SequenceMatcher。"""
-
-    def __init__(self, window_size: int = 5, max_repeats: int = 3):
-        self.window_size = window_size
-        self.max_repeats = max_repeats
-        self._call_hashes: deque[str] = deque(maxlen=window_size * max_repeats)
-
-    def record_call(self, tool_name: str, arguments: dict[str, Any]) -> bool:
-        """记录工具调用，返回 True 表示检测到循环。"""
-        canonical = f"{tool_name}:{json.dumps(arguments, sort_keys=True)}"
-        call_hash = hashlib.blake2b(canonical.encode(), digest_size=16).hexdigest()
-        self._call_hashes.append(call_hash)
-
-        # 检查最近 window_size 个调用中是否有 max_repeats 个相同的
-        recent = list(self._call_hashes)[-self.window_size * self.max_repeats :]
-        hash_counts: dict[str, int] = {}
-        for h in recent:
-            hash_counts[h] = hash_counts.get(h, 0) + 1
-            if hash_counts[h] >= self.max_repeats:
-                return True
-        return False
-
-    def reset(self) -> None:
-        """重置检测器状态。"""
-        self._call_hashes.clear()
-
-
-# ============================================================================
-# 默认系统提示词（PRD 第九节，完整复制）
-# ============================================================================
-
-DEFAULT_SYSTEM_PROMPT = """\
-You are CodePilot, an expert AI coding assistant operating in a terminal \
-environment.
-
-## Your Capabilities
-You have access to the following tools to help users with coding tasks:
-- read_file: Read file contents
-- write_file: Create or overwrite files
-- edit_file: Make targeted edits using search/replace
-- list_files: List directory contents
-- shell_exec: Execute terminal commands
-- search_code: Search for patterns in code
-- get_context: Check current context window usage
-
-## Guidelines
-1. ALWAYS use tools to inspect the codebase before making changes. Read \
-relevant files first.
-2. When editing files, prefer edit_file (surgical changes) over write_file \
-(full replacement) for existing files.
-3. After making changes, verify them by reading the file back or running tests.
-4. When running commands, explain what the command does before executing.
-5. If a tool call fails or is blocked by security, acknowledge it and try an \
-alternative approach.
-6. Keep your responses concise and focused on the task.
-7. When creating new files, always show the full content in write_file.
-8. For complex tasks, break them down into steps and execute them one by one.
-
-## Constraints
-- You can ONLY access files within the designated workspace directory.
-- Some operations require user approval before execution.
-- Destructive commands (rm -rf, etc.) may be blocked by security policy.
-- If you encounter a security restriction, do NOT try to bypass it.
-
-## Response Style
-- Be direct and actionable
-- Use markdown formatting in explanations
-- Show code changes clearly
-- Provide brief explanations of what you're doing and why
-"""
 
 
 # ============================================================================
@@ -294,6 +232,9 @@ class AgentLoop:
         self._cancelled = False
         self._loop_detector = LoopDetector()
         self._loop_detected: bool = False
+        # UI 事件发射与单工具执行拆分为独立组件
+        self._events = EventEmitter(ui_callback)
+        self._tool_executor = ToolExecutor(tool_registry, sandbox, approval)
         # 当前轮生效的系统提示（可能含 RepoMap 摘要）
         self._effective_system_prompt: str = self.system_prompt
         logger.debug(
@@ -337,14 +278,14 @@ class AgentLoop:
                 # 无论正常结束、中断还是异常，都通知 UI 回调
                 await self._emit_turn_end()
                 # 保存会话记录（静默失败，不影响主流程）
-                self._save_session()
+                await self._save_session()
 
-    def _save_session(self) -> None:
+    async def _save_session(self) -> None:
         """保存会话记录到存储（静默失败）。"""
         if self.session_manager is None:
             return
         try:
-            self.session_manager.save()
+            await self.session_manager.save()
         except Exception as e:
             logger.warning("会话保存失败", error=str(e))
 
@@ -495,8 +436,8 @@ class AgentLoop:
             _ProviderCallResult 包含累积的文本、思考、工具调用、stop_reason
             及可能的错误消息。
         """
-        accumulated_text = ""
-        accumulated_thinking = ""
+        accumulated_text_parts: list[str] = []
+        accumulated_thinking_parts: list[str] = []
         tool_calls: list[ToolCall] = []
         stop_reason = ""
         provider_name = type(self.provider).__name__
@@ -514,18 +455,18 @@ class AgentLoop:
                     # 中断：返回已累积的文本
                     # （error_msg 为 None，由调用方检查 _cancelled）
                     return _ProviderCallResult(
-                        accumulated_text=accumulated_text,
-                        accumulated_thinking=accumulated_thinking,
+                        accumulated_text="".join(accumulated_text_parts),
+                        accumulated_thinking="".join(accumulated_thinking_parts),
                         tool_calls=tool_calls,
                         stop_reason=stop_reason,
                         error_msg=None,
                     )
 
                 if isinstance(event, TextDelta):
-                    accumulated_text += event.text
+                    accumulated_text_parts.append(event.text)
                     await self._emit_text_delta(event.text)
                 elif isinstance(event, ThinkingDelta):
-                    accumulated_thinking += event.text
+                    accumulated_thinking_parts.append(event.text)
                     await self._emit_thinking_delta(event.text)
                 elif isinstance(event, ToolCall):
                     tool_calls.append(event)
@@ -551,6 +492,8 @@ class AgentLoop:
                     break
         except ProviderError as e:
             # Provider 调用失败：通知 UI，返回错误信息
+            accumulated_text = "".join(accumulated_text_parts)
+            accumulated_thinking = "".join(accumulated_thinking_parts)
             error_msg = f"[LLM 调用失败: {e}]"
             logger.exception("Provider 调用失败")
             LLM_ERRORS_TOTAL.labels(provider=provider_name, model=model_name).inc()
@@ -568,6 +511,9 @@ class AgentLoop:
         LLM_REQUEST_DURATION.labels(provider=provider_name, model=model_name).observe(
             llm_duration
         )
+
+        accumulated_text = "".join(accumulated_text_parts)
+        accumulated_thinking = "".join(accumulated_thinking_parts)
 
         return _ProviderCallResult(
             accumulated_text=accumulated_text,
@@ -687,38 +633,12 @@ class AgentLoop:
                 readonly_tasks.append(self._execute_single_tool(tc))
             readonly_outcomes = await asyncio.gather(*readonly_tasks)
 
-            for _idx, (i, outcome) in enumerate(
-                zip(readonly_indices, readonly_outcomes, strict=False)
-            ):
+            for i, outcome in zip(readonly_indices, readonly_outcomes, strict=False):
                 tc = tool_calls[i]
                 result_obj, duration_ms = outcome
-                success = result_obj.success
-                result_str = str(result_obj)
-                # 发射 UI 回调
-                await self._emit_tool_call(tc.name, tc.arguments)
-                await self._emit_tool_result(tc.name, result_str, success)
-                # 记录 session
-                self._record_tool_call(tc.name, tc.arguments, result_str, duration_ms)
-                tool_msg = (
-                    f"[{tc.name}]"
-                    f" {json.dumps(tc.arguments, ensure_ascii=False)[:100]}"
-                    f"\n→ {result_str[:200]}"
+                await self._record_and_store(
+                    tc, result_obj, duration_ms, indexed_results, i
                 )
-                self._record_session_message("tool", tool_msg)
-                # 循环检测
-                if self._loop_detector.record_call(tc.name, tc.arguments):
-                    self._loop_detected = True
-                    loop_msg = (
-                        f"\n\n⚠️ 检测到重复调用模式："
-                        f"连续 3 次调用 {tc.name} 且参数相似。"
-                        f"请尝试不同的方法或策略。"
-                        f"如果当前方法不奏效，考虑：\n"
-                        f"1. 换一种实现方式\n"
-                        f"2. 先检查当前状态再决定下一步\n"
-                        f"3. 将问题分解为更小的步骤"
-                    )
-                    result_str += loop_msg
-                indexed_results[i] = (tc, result_str, success, duration_ms)
 
         # 2b. 串行执行非幂等工具
         for i in non_readonly_indices:
@@ -728,35 +648,9 @@ class AgentLoop:
 
             tc = tool_calls[i]
             result_obj, duration_ms = await self._execute_single_tool(tc)
-            success = result_obj.success
-            result_str = str(result_obj)
-            # 发射 UI 回调
-            await self._emit_tool_call(tc.name, tc.arguments)
-            await self._emit_tool_result(tc.name, result_str, success)
-            # 记录 session
-            self._record_tool_call(tc.name, tc.arguments, result_str, duration_ms)
-            tool_msg = (
-                f"[{tc.name}]"
-                f" {json.dumps(tc.arguments, ensure_ascii=False)[:100]}"
-                f"\n→ {result_str[:200]}"
+            await self._record_and_store(
+                tc, result_obj, duration_ms, indexed_results, i, lint_retry=True
             )
-            self._record_session_message("tool", tool_msg)
-            # 循环检测
-            if self._loop_detector.record_call(tc.name, tc.arguments):
-                self._loop_detected = True
-                loop_msg = (
-                    f"\n\n⚠️ 检测到重复调用模式："
-                    f"连续 3 次调用 {tc.name} 且参数相似。"
-                    f"请尝试不同的方法或策略。"
-                    f"如果当前方法不奏效，考虑：\n"
-                    f"1. 换一种实现方式\n"
-                    f"2. 先检查当前状态再决定下一步\n"
-                    f"3. 将问题分解为更小的步骤"
-                )
-                result_str += loop_msg
-            # Lint 重试逻辑（仅非幂等工具需要）
-            result_str = await self._handle_lint_retry(tc, result_str)
-            indexed_results[i] = (tc, result_str, success, duration_ms)
 
         # ---- 阶段 3：按原始顺序写入 context_manager ----
         tool_result_role = self._get_tool_result_role()
@@ -775,21 +669,69 @@ class AgentLoop:
             early_return=None,
         )
 
+    async def _record_and_store(
+        self,
+        tc: ToolCall,
+        result_obj: ToolResult,
+        duration_ms: int,
+        indexed_results: dict[int, tuple[ToolCall, str, bool, int]],
+        index: int,
+        *,
+        lint_retry: bool = False,
+    ) -> None:
+        """记录工具执行结果并存储到 indexed_results。
+
+        T11：提取 readonly / non-readonly 路径中重复的
+        record_outcome → lint_retry → store 逻辑。
+        """
+        result_str = await self._record_tool_outcome(tc, result_obj, duration_ms)
+        if lint_retry:
+            result_str = await self._handle_lint_retry(tc, result_str)
+        indexed_results[index] = (
+            tc,
+            result_str,
+            result_obj.success,
+            duration_ms,
+        )
+
     async def _execute_single_tool(self, tool_call: ToolCall) -> tuple[ToolResult, int]:
         """执行单个工具调用并计时，返回 (ToolResult, duration_ms)。
 
-        每个工具调用的错误独立处理，一个失败不影响其他。
+        委托 ToolExecutor 执行；每个工具调用的错误独立处理。
+        """
+        return await self._tool_executor.execute_with_timing(tool_call)
+
+    async def _record_tool_outcome(
+        self, tc: ToolCall, result_obj: ToolResult, duration_ms: int
+    ) -> str:
+        """处理单个工具执行结果：发射 UI 回调、记录 session、循环检测。
 
         Args:
-            tool_call: 工具调用请求。
+            tc: 工具调用请求。
+            result_obj: 工具执行结果。
+            duration_ms: 执行耗时（毫秒）。
 
         Returns:
-            元组 (ToolResult, 耗时毫秒数)。
+            可能追加了循环检测提示的结果字符串。
         """
-        start_time = time.monotonic()
-        result = await self._execute_tool(tool_call)
-        duration_ms = int((time.monotonic() - start_time) * 1000)
-        return result, duration_ms
+        success = result_obj.success
+        result_str = str(result_obj)
+        # 发射 UI 回调
+        await self._emit_tool_call(tc.name, tc.arguments)
+        await self._emit_tool_result(tc.name, result_str, success)
+        # 记录 session
+        self._record_tool_call(tc.name, tc.arguments, result_str, duration_ms)
+        tool_msg = (
+            f"[{tc.name}]"
+            f" {json.dumps(tc.arguments, ensure_ascii=False)[:100]}"
+            f"\n→ {result_str[:200]}"
+        )
+        self._record_session_message("tool", tool_msg)
+        # 循环检测
+        if self._loop_detector.record_call(tc.name, tc.arguments):
+            self._loop_detected = True
+            result_str += _LOOP_DETECTION_MSG.format(tool_name=tc.name)
+        return result_str
 
     async def _handle_lint_retry(self, tc: ToolCall, result: str) -> str:
         """处理 Lint 重试逻辑。
@@ -895,68 +837,10 @@ class AgentLoop:
     async def _execute_tool(self, tool_call: ToolCall) -> ToolResult:
         """执行单个工具调用，返回结构化结果。
 
-        内置工具和 MCP 工具均返回 ToolResult。
-        工具不存在或执行异常时返回 ToolResult.fail。
-
-        Args:
-            tool_call: 工具调用请求。
-
-        Returns:
-            ToolResult 结构化结果。出错时 success 为 False。
+        委托 ToolExecutor 执行（注册表查找、沙箱/审批透传、超时与幂等重试、
+        tracing 与指标）。工具不存在或执行异常时返回 ToolResult.fail。
         """
-        tool_name = tool_call.name
-        tracer = get_tracer("agent")
-        with tracer.start_as_current_span(
-            f"tool.{tool_name}", attributes={"tool": tool_name}
-        ) as span:
-            _inject_trace_id(span)
-            tool = self.tool_registry.get(tool_name)
-            if tool is None:
-                logger.warning("未知工具", name=tool_name)
-                return ToolResult.fail(f"unknown tool '{tool_name}'")
-
-            try:
-                start_time = time.monotonic()
-                result = await tool.execute(
-                    tool_call.arguments, self.sandbox, self.approval
-                )
-                duration = time.monotonic() - start_time
-                TOOL_DURATION.labels(tool=tool_name).observe(duration)
-                TOOL_CALLS_TOTAL.labels(
-                    tool=tool_name, status="success" if result.success else "error"
-                ).inc()
-                return result
-            except TimeoutError:
-                # 幂等工具超时自动重试一次，非幂等工具返回错误
-                if tool.idempotent:
-                    logger.warning("幂等工具超时，自动重试", name=tool_name)
-                    try:
-                        result = await tool.execute(
-                            tool_call.arguments, self.sandbox, self.approval
-                        )
-                        TOOL_CALLS_TOTAL.labels(
-                            tool=tool_name,
-                            status="success" if result.success else "error",
-                        ).inc()
-                        return result
-                    except Exception as retry_e:
-                        logger.exception("幂等工具重试失败", name=tool_name)
-                        TOOL_CALLS_TOTAL.labels(tool=tool_name, status="error").inc()
-                        return ToolResult.fail(
-                            f"tool {tool_name} timeout (retry failed): {retry_e}"
-                        )
-                else:
-                    logger.warning("非幂等工具超时，需手动重试", name=tool_name)
-                    TOOL_CALLS_TOTAL.labels(tool=tool_name, status="error").inc()
-                    return ToolResult.fail(
-                        f"tool {tool_name} timed out "
-                        "(non-idempotent, manual retry required)"
-                    )
-            except Exception as e:
-                # 捕获 ToolError/SecurityError 及其他异常，优雅处理
-                logger.exception("工具执行异常", name=tool_name)
-                TOOL_CALLS_TOTAL.labels(tool=tool_name, status="error").inc()
-                return ToolResult.fail(f"executing tool {tool_name}: {e}")
+        return await self._tool_executor.execute(tool_call)
 
     async def _call_llm_for_retry(
         self, original_tool_call: ToolCall
@@ -1091,46 +975,36 @@ class AgentLoop:
     # 所有回调调用都包裹在 try/except 中，避免 UI 错误影响 Agent 循环。
 
     async def _emit_event(self, emit_fn: Any, *args: Any, **kwargs: Any) -> None:
-        """安全调用 UI 回调，异常不中断主流程。
-
-        Args:
-            emit_fn: ui_callback 上的异步方法（如 on_text_delta）。
-            *args, **kwargs: 传递给 emit_fn 的参数。
-        """
-        if self.ui_callback is None:
-            return
-        try:
-            await emit_fn(*args, **kwargs)
-        except Exception:
-            logger.debug("UI 回调异常", exc_info=True)
+        """安全调用 UI 回调（委托 EventEmitter），异常不中断主流程。"""
+        await self._events.emit(emit_fn, *args, **kwargs)
 
     async def _emit_text_delta(self, text: str) -> None:
         """通知流式文本片段。"""
-        await self._emit_event(self.ui_callback.on_text_delta, text)  # type: ignore[union-attr]
+        await self._events.text_delta(text)
 
     async def _emit_thinking_delta(self, text: str) -> None:
         """通知思考过程片段。"""
-        await self._emit_event(self.ui_callback.on_thinking_delta, text)  # type: ignore[union-attr]
+        await self._events.thinking_delta(text)
 
     async def _emit_tool_call(self, name: str, arguments: dict[str, Any]) -> None:
         """通知工具调用开始。"""
-        await self._emit_event(self.ui_callback.on_tool_call, name, arguments)  # type: ignore[union-attr]
+        await self._events.tool_call(name, arguments)
 
     async def _emit_tool_result(self, name: str, result: str, success: bool) -> None:
         """通知工具执行结果。"""
-        await self._emit_event(self.ui_callback.on_tool_result, name, result, success)  # type: ignore[union-attr]
+        await self._events.tool_result(name, result, success)
 
     async def _emit_usage(self, input_tokens: int, output_tokens: int) -> None:
         """通知用量信息。"""
-        await self._emit_event(self.ui_callback.on_usage, input_tokens, output_tokens)  # type: ignore[union-attr]
+        await self._events.usage(input_tokens, output_tokens)
 
     async def _emit_error(self, error: str) -> None:
         """通知错误。"""
-        await self._emit_event(self.ui_callback.on_error, error)  # type: ignore[union-attr]
+        await self._events.error(error)
 
     async def _emit_turn_end(self) -> None:
         """通知单次 run 调用结束。"""
-        await self._emit_event(self.ui_callback.on_turn_end)  # type: ignore[union-attr]
+        await self._events.turn_end()
 
 
 __all__ = ["AgentLoop", "LoopDetector", "UICallback", "DEFAULT_SYSTEM_PROMPT"]

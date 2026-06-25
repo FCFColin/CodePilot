@@ -4,6 +4,9 @@
 
 ---
 
+> 定位说明：CodePilot 是一个**单用户、单进程的本地终端编码智能体 CLI**。
+> 本文档只描述本地 CLI 的实际架构。产品边界见 [docs/roadmap.md](roadmap.md)。
+
 ## 1. 系统架构总览
 
 CodePilot 是一个终端 AI 编码智能体，采用**组合根（Composition Root）**模式在 `App` 类中组装所有组件，通过 Protocol 接口实现依赖注入，支持 OpenAI 兼容和 Anthropic 两种 LLM 后端。
@@ -285,7 +288,7 @@ flowchart TD
 | L1 路径沙箱 | Sandbox.validate_path | 路径遍历、符号链接逃逸、敏感文件写入 |
 | L2 命令沙箱 | Sandbox.validate_command + CommandFilter | 危险命令、链式注入、提权、交互式命令 |
 | L3 用户审批 | ApprovalManager | 写文件、编辑文件、执行命令需用户确认 |
-| L4 审计日志 | AuditLogger | 防意外丢失 + 哈希链防篡改（SOC2/PCI-DSS） |
+| L4 审计日志 | AuditLogger | 防意外丢失 + 哈希链防篡改（本地 JSONL） |
 | L5 熔断器 | CircuitBreakerWrapper | Provider 不可用时快速失败，防止级联故障 |
 
 ---
@@ -299,8 +302,10 @@ flowchart TD
 | ADR-003 | Protocol 替代 ABC 做依赖注入 | 已采纳 | 结构子类型（鸭子类型兼容）、无需显式继承、runtime_checkable 支持运行时检查 |
 | ADR-004 | tenacity 做异步重试 | 已采纳 | 声明式重试策略、指数退避、可组合的停止/重试条件、原生 async 支持 |
 | ADR-005 | OpenTelemetry 做可观测性 | 已采纳 | 行业标准、可选依赖（graceful degradation）、trace_id 与 structlog 联动 |
+| ADR-012 | Agent 核心自研 vs 复用开源框架 | 已采纳 | 差异化能力（沙箱/审批/压缩）自研，通用弹性原语标记为可替换候选 |
+| ADR-013 | AgentLoop 迁移评估 | 调研结论 | 暂不迁移，保持自研；优先内部模块化拆分 |
 
-> 详细内容见 `docs/adr/` 目录下各 ADR 文件。
+> 详细内容见 `docs/adr/` 目录下各 ADR 文件（001-013）。
 
 ---
 
@@ -311,7 +316,7 @@ flowchart TD
 | 限制 | 影响 | 当前缓解措施 |
 |------|------|-------------|
 | 单进程架构 | 无法水平扩展，单点故障 | 熔断器快速失败，会话持久化支持断点续跑 |
-| 上下文窗口硬上限 | 超长对话压缩后信息丢失 | 四种压缩策略 + 分层压缩，保留关键信息 |
+| 上下文窗口硬上限 | 超长对话压缩后信息丢失 | 四种压缩策略（含 layered），由 ContextCompressor 统一分派 |
 | MCP 同步连接 | 服务器断线需手动重连 | 连接失败时 log warning，不阻塞主流程 |
 | 文件操作无原子性 | 写入中断可能产生半写文件 | UndoTracker 支持撤销，Git 自动提交提供版本回退 |
 | Token 计数为估算 | tiktoken 对非 OpenAI 模型精度有限 | 估算值用于压缩阈值判断，不影响功能正确性 |
@@ -330,164 +335,3 @@ flowchart TD
 | 远程审计后端 | 本地 JSONL | AuditLogger 添加远程 sink（HTTP/gRPC），保持接口不变 |
 | 插件系统 | 无 | 基于 MCP 协议扩展，或引入 Python entry_points 插件机制 |
 
----
-
-## 6. 流量增长瓶颈分析（100x 场景）
-
-### 6.1 场景假设
-
-当前 CodePilot 为单用户 CLI 工具。假设扩展为**团队级 SaaS 服务**，并发用户数从 1 增长到 100：
-
-- 100 个并发用户同时使用
-- 每用户平均 10 次 LLM 调用/分钟
-- 每次调用平均 3 个工具执行
-- 总计：100 × 10 × 3 = **3000 工具调用/分钟**
-
-### 6.2 瓶颈分析
-
-```mermaid
-graph LR
-    subgraph B1["🔴 瓶颈 1: Provider API 限流"]
-        P1[100 并发 LLM 请求] --> P1R[API Rate Limit<br/>通常 60-100 RPM]
-    end
-
-    subgraph B2["🔴 瓶颈 2: 上下文内存"]
-        P2[100 个 ContextManager<br/>各 120K tokens] --> P2R[内存占用 ~2.4GB<br/>压缩时额外 LLM 调用]
-    end
-
-    subgraph B3["🟡 瓶颈 3: 文件 I/O"]
-        P3[3000 工具调用/分钟<br/>含文件读写] --> P3R[磁盘 I/O 竞争<br/>UndoTracker 栈膨胀]
-    end
-
-    subgraph B4["🟡 瓶颈 4: 会话存储"]
-        P4[100 个 SessionManager<br/>同步 JSONL 写入] --> P4R[文件锁竞争<br/>fsync 阻塞事件循环]
-    end
-
-    subgraph B5["🟢 瓶颈 5: 审计日志"]
-        P5[安全事件高频写入<br/>append + fsync] --> P5R[单文件写入瓶颈]
-    end
-```
-
-### 6.3 各瓶颈详细分析与缓解方案
-
-#### 瓶颈 1：Provider API 限流（最严重）
-
-| 维度 | 现状 | 100x 影响 | 缓解方案 |
-|------|------|-----------|---------|
-| 请求频率 | 单用户 ~10 RPM | 100 用户 ~1000 RPM，超出多数 API 限额 | 1. 请求队列 + 优先级调度<br/>2. 多 API Key 轮转<br/>3. 本地模型 fallback（Ollama）<br/>4. 批量请求合并 |
-| 连接数 | 单连接 httpx | 100 并发需连接池 | httpx.AsyncClient 连接池（limits 参数） |
-| 熔断器 | 单 provider 熔断 | 一个 provider 故障影响全部用户 | 按 provider 实例化熔断器（已实现 CircuitBreakerRegistry） |
-
-#### 瓶颈 2：上下文内存
-
-| 维度 | 现状 | 100x 影响 | 缓解方案 |
-|------|------|-----------|---------|
-| 内存 | ~24MB/用户 | 100 用户 ~2.4GB | 1. 上下文分页加载（LRU 缓存活跃会话）<br/>2. 压缩后旧消息卸载到磁盘<br/>3. 共享 system_prompt 去重 |
-| 压缩开销 | summary 策略额外 LLM 调用 | 100 用户并发压缩 = 100 额外 LLM 请求 | 1. truncate 策略零开销<br/>2. 压缩请求排队，错峰执行<br/>3. 分层压缩优先使用 L0/L1 零成本层 |
-
-#### 瓶颈 3：文件 I/O
-
-| 维度 | 现状 | 100x 影响 | 缓解方案 |
-|------|------|-----------|---------|
-| 工具执行 | 同步文件读写 | 磁盘 I/O 竞争 | 1. asyncio.to_thread 包装 I/O 操作<br/>2. 工作区隔离（每用户独立目录）<br/>3. 读写锁优化（读多写少场景） |
-| UndoTracker | 内存栈无上限 | 100 用户 × N 轮 = 内存膨胀 | 1. 栈深度上限 + LRU 淘汰<br/>2. 持久化到磁盘（SQLite） |
-
-#### 瓶颈 4：会话存储
-
-| 维度 | 现状 | 100x 影响 | 缓解方案 |
-|------|------|-----------|---------|
-| 存储格式 | JSON 单文件（每会话一个 .json） | 文件锁竞争，大文件读写慢 | 1. 迁移到 SQLite（WAL 模式支持并发读写）<br/>2. 按会话 ID 分片存储<br/>3. 异步批量写入（BufferedWriter） |
-| fsync | 每条消息 fsync | 严重阻塞事件循环 | 1. 定期 fsync 替代逐条 fsync<br/>2. 写入队列 + 后台刷盘线程 |
-
-#### 瓶颈 5：审计日志
-
-| 维度 | 现状 | 100x 影响 | 缓解方案 |
-|------|------|-----------|---------|
-| 单文件 | audit.jsonl | 写入竞争 | 1. 按日期/小时分片<br/>2. 远程审计后端（Kafka/HTTP）<br/>3. 内存缓冲 + 批量刷盘 |
-
-### 6.4 100x 扩展架构建议
-
-```
-当前架构（单进程）:
-  User → CLI → App → AgentLoop → Provider
-
-100x 架构（分布式）:
-  User → API Gateway → Session Worker Pool → AgentLoop → Provider Pool
-                         ↓
-                    Redis (会话缓存)
-                    SQLite/PostgreSQL (持久化)
-                    Kafka (审计日志)
-                    Ollama (本地模型 fallback)
-```
-
-关键改造点：
-1. **API Gateway**：请求路由、限流、认证
-2. **Session Worker Pool**：每个用户会话绑定到独立 Worker 进程
-3. **Redis 缓存层**：活跃上下文缓存，减少磁盘 I/O
-4. **数据库持久化**：SQLite → PostgreSQL，支持并发读写
-5. **消息队列审计**：JSONL → Kafka，解耦审计写入
-
-### 6.5 LLM 成本分析
-
-#### 单次请求成本模型
-
-| 模型 | Input ($/1M tokens) | Output ($/1M tokens) | 典型请求成本 |
-|------|---------------------|----------------------|-------------|
-| GPT-4o | $2.50 | $10.00 | ~$0.015/请求 |
-| Claude 3.5 Sonnet | $3.00 | $15.00 | ~$0.020/请求 |
-| DeepSeek V3 | $0.27 | $1.10 | ~$0.002/请求 |
-| 本地 Ollama | $0 | $0 | $0（硬件成本另计） |
-
-> 典型请求：~3K input tokens + ~800 output tokens
-
-#### 规模化成本估算
-
-| 规模 | 日活用户 | 请求/用户/天 | 日成本（GPT-4o） | 月成本 |
-|------|---------|-------------|-----------------|--------|
-| 当前 | 1 | 50 | $0.75 | ~$23 |
-| 10x | 10 | 50 | $7.50 | ~$225 |
-| 100x | 100 | 50 | $75 | ~$2,250 |
-| 1000x | 1,000 | 50 | $750 | ~$22,500 |
-
-#### 成本优化策略
-
-1. **模型路由**：简单任务用小模型（GPT-4o-mini / Haiku），复杂任务用大模型
-2. **上下文压缩**：truncate 策略零额外成本，summary 策略需额外 LLM 调用（~$0.005/次）
-3. **本地模型 fallback**：Ollama 部署后零边际成本，适合代码补全等高频低复杂度场景
-4. **缓存**：相同 prompt 缓存响应，减少重复调用
-5. **批处理**：非实时请求走 batch API（OpenAI batch 半价）
-
-### 6.6 可观测性开销分析
-
-#### Metrics 采集开销
-
-| 组件 | 开销来源 | 单次开销 | 100x 影响 |
-|------|---------|---------|----------|
-| Prometheus Counter | `inc()` 调用 | ~1μs | 可忽略（内存操作） |
-| Prometheus Histogram | `observe()` 调用 | ~5μs | 可忽略 |
-| HTTP /metrics 端点 | 抓取序列化 | ~1ms/次 | 100 个 label 组合 ~10ms |
-| 内存占用 | 指标数据结构 | ~10MB | 100 用户 ~100MB（label 基数爆炸风险） |
-
-#### Trace Span 开销
-
-| 组件 | 开销来源 | 单次开销 | 100x 影响 |
-|------|---------|---------|----------|
-| OTel Span 创建 | `start_as_current_span` | ~10μs | 100 用户 × 50 span/请求 = 可忽略 |
-| Span 导出 | OTLP HTTP 推送 | ~1ms/batch | 网络带宽 ~1MB/min |
-| 采样策略 | 无采样（当前） | 100% 保留 | 100 用户需改为 10% 采样 |
-
-#### 日志量估算
-
-| 场景 | 单用户日志量 | 100x 日志量 | 存储/月 |
-|------|------------|------------|--------|
-| 结构化日志（structlog） | ~5MB/天 | ~500MB/天 | ~15GB |
-| 审计日志（audit.jsonl） | ~2MB/天 | ~200MB/天 | ~6GB |
-| 会话文件（sessions/） | ~10MB/天 | ~1GB/天 | ~30GB |
-
-#### 可观测性优化建议
-
-1. **指标 label 基数控制**：避免高基数 label（如 session_id），使用固定枚举值
-2. **Trace 采样**：100x 场景启用概率采样（10%），错误请求 100% 采样
-3. **日志分级**：生产环境默认 INFO 级别，DEBUG 仅按需开启
-4. **日志轮转**：按大小/时间自动轮转，保留最近 7 天
-5. **远程采集**：OTLP 导出 + Loki/ELK 集中式日志，避免本地磁盘瓶颈

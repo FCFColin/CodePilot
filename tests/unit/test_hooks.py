@@ -334,8 +334,8 @@ class TestHookRegistry:
         assert isinstance(result, dict)
         assert result["should_retry"] is True
         assert result["retry_message"] == "hook1 retry"
-        # 两个钩子都被调用
-        assert call_log == ["hook1", "hook2"]
+        # 短路：第一个钩子返回 retry=True 后停止执行后续钩子
+        assert call_log == ["hook1"]
 
     async def test_hook_registry_no_retry_returns_none(self) -> None:
         """所有钩子都不重试时 trigger_tool_after 返回 None。"""

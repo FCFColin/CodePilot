@@ -23,6 +23,28 @@ PRICE_TABLE: dict[str, dict[str, float]] = {
     "gpt-4o-mini": {"input": 0.15, "output": 0.60},
 }
 
+# 未知模型的默认价格（保守估计）
+_DEFAULT_PRICE: dict[str, float] = {"input": 0.50, "output": 2.00}
+
+
+def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
+    """按模型估算费用（美元）。
+
+    这是全项目唯一的定价真值源：以模型名查 PRICE_TABLE，未命中时用默认价格。
+
+    Args:
+        model: 模型名（如 astron-code-latest、deepseek-reasoner）。
+        input_tokens: 输入 token 数。
+        output_tokens: 输出 token 数。
+
+    Returns:
+        估算费用（美元）。
+    """
+    prices = PRICE_TABLE.get(model, _DEFAULT_PRICE)
+    return (
+        input_tokens * prices["input"] + output_tokens * prices["output"]
+    ) / 1_000_000
+
 
 @dataclass
 class UsageRecord:
@@ -58,7 +80,10 @@ class CostTracker:
         """获取本次会话的累计统计。"""
         total_input = sum(r.input_tokens for r in self.records)
         total_output = sum(r.output_tokens for r in self.records)
-        total_cost = self._estimate_cost(total_input, total_output)
+        total_cost = sum(
+            self._estimate_cost(r.input_tokens, r.output_tokens, r.model)
+            for r in self.records
+        )
         by_model: dict[str, dict[str, int]] = {}
         for r in self.records:
             if r.model not in by_model:
@@ -82,11 +107,7 @@ class CostTracker:
     ) -> float:
         """估算费用（美元）。"""
         model = model or (self.records[-1].model if self.records else "")
-        prices = PRICE_TABLE.get(model, {"input": 0.50, "output": 2.00})  # 默认价格
-        cost = (
-            input_tokens * prices["input"] + output_tokens * prices["output"]
-        ) / 1_000_000
-        return cost
+        return estimate_cost(model, input_tokens, output_tokens)
 
     def format_report(self) -> str:
         """格式化费用报告。"""

@@ -39,12 +39,12 @@ class LayeredCompressor:
 
     async def compress(
         self,
-        messages: list[dict],
+        messages: list[dict[str, Any]],
         system_prompt: str,
         current_tokens: int,
         max_tokens: int,
         provider: Any = None,
-    ) -> tuple[list[dict], CompressionStats]:
+    ) -> tuple[list[dict[str, Any]], CompressionStats]:
         """分层压缩主函数。"""
         usage_ratio = current_tokens / max_tokens if max_tokens > 0 else 0
         stats = CompressionStats(before_tokens=current_tokens)
@@ -90,7 +90,9 @@ class LayeredCompressor:
         stats.after_tokens = count_messages_tokens(compressed)
         return compressed, stats
 
-    def _mask_observations(self, messages: list[dict], max_tokens: int) -> list[dict]:
+    def _mask_observations(
+        self, messages: list[dict[str, Any]], max_tokens: int
+    ) -> list[dict[str, Any]]:
         """对大型工具结果进行 head+tail 保留，折叠中间内容。"""
         preserve_tokens = int(max_tokens * self.PRESERVE_TAIL_RATIO)
 
@@ -140,7 +142,9 @@ class LayeredCompressor:
             result.append(msg)
         return result
 
-    def _truncate_tool_results(self, messages: list[dict]) -> list[dict]:
+    def _truncate_tool_results(
+        self, messages: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         """截断超大工具结果。"""
         result = []
         for msg in messages:
@@ -167,11 +171,11 @@ class LayeredCompressor:
 
     async def _llm_summarize(
         self,
-        messages: list[dict],
+        messages: list[dict[str, Any]],
         provider: Any,
         system_prompt: str,
         max_tokens: int,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         """使用 LLM 对历史消息进行摘要。"""
         preserve_tokens = int(max_tokens * self.PRESERVE_TAIL_RATIO)
 
@@ -211,7 +215,7 @@ class LayeredCompressor:
         return [summary_message] + recent_messages
 
     async def _summarize_batch(
-        self, messages: list[dict], provider: Any, system_prompt: str
+        self, messages: list[dict[str, Any]], provider: Any, system_prompt: str
     ) -> str:
         """对一批消息生成摘要。"""
         # 构建摘要提示
@@ -254,7 +258,9 @@ class LayeredCompressor:
             logger.warning("LLM摘要失败，使用简单摘要", error=str(e))
             return f"[Summary unavailable: {len(messages)} messages compressed]"
 
-    def _force_truncate(self, messages: list[dict], max_tokens: int) -> list[dict]:
+    def _force_truncate(
+        self, messages: list[dict[str, Any]], max_tokens: int
+    ) -> list[dict[str, Any]]:
         """强制截断：丢弃最早的消息直到满足阈值。"""
         target_tokens = int(max_tokens * 0.7)  # 截断到70%
         preserve_tokens = int(max_tokens * self.PRESERVE_TAIL_RATIO)

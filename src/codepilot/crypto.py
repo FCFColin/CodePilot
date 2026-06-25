@@ -29,7 +29,7 @@ def _get_or_create_key() -> bytes:
             # 验证密钥有效性
             try:
                 Fernet(key)
-                return key
+                return key  # type: ignore[no-any-return]
             except Exception:
                 pass  # 无效密钥，重新生成
 

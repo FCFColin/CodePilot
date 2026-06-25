@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from codepilot.exceptions import ToolError
 from codepilot.security.paths import resolve_workspace_path
 from codepilot.tools.registry import (
+    DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
@@ -69,7 +70,7 @@ class SearchCodeTool(BaseTool):
         self.require_approval_for = (
             require_approval_for
             if require_approval_for is not None
-            else ["file_write", "file_edit", "shell_exec"]
+            else list(DEFAULT_APPROVAL_OPS)
         )
 
     async def _execute(

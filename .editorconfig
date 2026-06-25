@@ -1,3 +1,8 @@
+# 企业理由：.editorconfig 统一不同 IDE/编辑器的缩进、换行符、编码设置，
+# 是团队协作的基础设施。所有主流 IDE（VSCode, JetBrains, Vim, Emacs）
+# 均支持 EditorConfig 插件自动读取此文件。
+# 参考：https://editorconfig.org/
+
 root = true
 
 [*]
@@ -5,14 +10,26 @@ charset = utf-8
 end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
-indent_style = space
-indent_size = 4
 
 [*.py]
+indent_style = space
 indent_size = 4
+max_line_length = 88
 
-[*.{yml,yaml,toml,json}]
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.{json,jsonl}]
+indent_style = space
 indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+
+[Makefile]
+indent_style = tab
+
+[*.sh]
+indent_style = space
+indent_size = 2

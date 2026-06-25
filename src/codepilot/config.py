@@ -18,10 +18,11 @@ from typing import Any, Literal, cast
 
 import structlog
 import yaml
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from codepilot.exceptions import ConfigError
+from codepilot.tools.registry import DEFAULT_APPROVAL_OPS
 
 logger = structlog.get_logger(__name__)
 
@@ -57,64 +58,90 @@ class ProviderConfig(BaseModel):
     request_timeout: float = 60.0
 
 
+def _default_blocked_paths() -> list[str]:
+    """平台感知的默认禁止路径（纵深防御，workspace 边界为主防护）。
+
+    Unix 敏感根路径在 Windows 上经 realpath 后无害（不会误伤合法路径）；
+    Windows 上额外加入系统目录，使纵深防御在三平台一致。
+    """
+    paths = ["/", "/etc", "/usr", "/var", "/sys", "/proc", "/boot", "/root", "~"]
+    if os.name == "nt":
+        for env in (
+            "SystemRoot",
+            "windir",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+        ):
+            val = os.environ.get(env)
+            if val and val not in paths:
+                paths.append(val)
+    return paths
+
+
+def _default_command_blacklist() -> list[str]:
+    """平台感知的默认命令黑名单。
+
+    通用条目覆盖 Unix 破坏性命令；Windows 上补充 del/rd/format/diskpart
+    及 PowerShell 的 Remove-Item -Recurse 等破坏性命令。
+    """
+    common = [
+        "rm -rf /",
+        "rm -rf ~",
+        "rm -rf /*",
+        "mkfs",
+        "dd if=",
+        ":(){:|:&};:",
+        "chmod -R 777 /",
+        "wget * | bash",
+        "curl * | sh",
+        "shutdown",
+        "reboot",
+        "init 0",
+        "systemctl",
+    ]
+    if os.name == "nt":
+        common += [
+            "format ",
+            "del /s",
+            "del /f",
+            "del /q",
+            "rd /s",
+            "rmdir /s",
+            "diskpart",
+            "remove-item -recurse",
+            "ri -recurse",
+            "format-volume",
+            "clear-disk",
+        ]
+    return common
+
+
+def _default_command_whitelist() -> list[str]:
+    """平台感知的默认命令白名单（白名单模式默认启用）。
+
+    跨平台命令 + 各平台只读/常用命令，确保 Windows 上 dir/type 等可用。
+    """
+    common = ["echo", "python", "python3", "node", "npm", "pip", "git", "go", "cargo"]
+    if os.name == "nt":
+        return common + ["dir", "type", "findstr", "where", "cd", "more"]
+    return common + ["ls", "cat", "grep", "find", "make"]
+
+
 class SecurityConfig(BaseModel):
     """安全配置。"""
 
     workspace_root: str = "."
     allowed_dirs: list[str] = Field(default_factory=list)
-    blocked_paths: list[str] = Field(
-        default_factory=lambda: [
-            "/",
-            "/etc",
-            "/usr",
-            "/var",
-            "/sys",
-            "/proc",
-            "/boot",
-            "/root",
-            "~",
-        ]
-    )
-    command_blacklist: list[str] = Field(
-        default_factory=lambda: [
-            "rm -rf /",
-            "rm -rf ~",
-            "rm -rf /*",
-            "mkfs",
-            "dd if=",
-            ":(){:|:&};:",
-            "chmod -R 777 /",
-            "wget * | bash",
-            "curl * | sh",
-            "shutdown",
-            "reboot",
-            "init 0",
-            "systemctl",
-        ]
-    )
+    blocked_paths: list[str] = Field(default_factory=_default_blocked_paths)
+    command_blacklist: list[str] = Field(default_factory=_default_command_blacklist)
     # BREAKING CHANGE: 白名单模式默认启用。
     # 旧版本默认为 False（黑名单模式），升级后未显式配置此字段的项目将切换为白名单模式，
     # 仅允许 command_whitelist 中列出的命令执行。如需恢复旧行为，请显式设为 False。
     command_whitelist_mode: bool = True
-    command_whitelist: list[str] = Field(
-        default_factory=lambda: [
-            "ls",
-            "cat",
-            "grep",
-            "find",
-            "echo",
-            "python",
-            "node",
-            "npm",
-            "pip",
-            "git",
-            "make",
-            "cargo",
-            "go",
-        ]
-    )
+    command_whitelist: list[str] = Field(default_factory=_default_command_whitelist)
     require_approval_for: list[str] = Field(
-        default_factory=lambda: ["file_write", "file_edit", "shell_exec"]
+        default_factory=lambda: list(DEFAULT_APPROVAL_OPS)
     )
     auto_approve_read: bool = True
 
@@ -127,10 +154,26 @@ class ContextConfig(BaseModel):
     critical_threshold: float = 0.85
     preserve_recent_turns: int = 4
     preserve_system_prompt: bool = True
-    compression_strategy: str = "summary"  # summary | truncate | hybrid
+    # 单一压缩开关：summary | truncate | hybrid | layered
+    compression_strategy: str = "summary"
     save_full_history: bool = True
     history_file: str = ".codepilot_history.jsonl"
-    use_layered_compression: bool = False  # 启用分层压缩（LayeredCompressor）
+    # 已废弃：保留作向后兼容别名，等价于 compression_strategy="layered"
+    use_layered_compression: bool = False
+
+    @model_validator(mode="after")
+    def _normalize_compression(self) -> ContextConfig:
+        """统一压缩配置：旧布尔开关与 compression_strategy 互为别名。
+
+        以 compression_strategy 为单一真值源；任一被设为 layered 时同步另一个，
+        消除"两个开关各说各话"的歧义。
+        """
+        is_layered = self.compression_strategy == "layered"
+        if self.use_layered_compression and not is_layered:
+            self.compression_strategy = "layered"
+        elif is_layered and not self.use_layered_compression:
+            self.use_layered_compression = True
+        return self
 
 
 class UIConfig(BaseModel):
@@ -220,7 +263,7 @@ class Config(BaseSettings):
     git: GitConfig = Field(default_factory=GitConfig)
     hooks: HooksConfig = Field(default_factory=HooksConfig)
     repomap: RepoMapConfig = Field(default_factory=RepoMapConfig)
-    mcp_servers: dict[str, dict] = Field(default_factory=dict)
+    mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @field_validator("provider")
     @classmethod

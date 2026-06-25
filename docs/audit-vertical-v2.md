@@ -1,688 +1,437 @@
-# 企业级垂直深度自检审计报告 v2
+# CodePilot CLI 企业级生产就绪审计报告（垂直自检 v2）
 
-> **审计对象**：CodePilot CLI v0.2.0（`d:\Project\编码智能体CLI`）
-> **审计日期**：2026-06-23
-> **审计方法**：证据优先，禁止猜测；每个发现引用具体文件名+行号
-> **审计范围**：8 个正交维度 × 4 个核心问题（优化/简化/强化/安全）
-> **Python 生态适配**：所有 Go 工具要求已映射到 Python 等价物
+> 审计日期：2026-06-25
+> 审计范围：8 个正交维度（与 Prompt A 的 10 维度完全无重叠）
+> 审计原则：证据优先，禁止猜测。每个发现引用具体文件名与行号。
 
 ---
 
-## 一、执行摘要
+## 1. 垂直审计差距矩阵（8 维度 × 4 核心审计问题）
 
-本次审计对 CodePilot CLI 进行了 8 维度的垂直深度自检，共发现 **89 项问题**，其中：
+### 维度 1：领域建模与业务逻辑质量（Domain Modeling）
 
-| 风险等级 | 数量 | 分布 |
-|---------|------|------|
-| 🔴 Critical | 4 | 供应链（2）、数据隐私（1）、SRE（1） |
-| 🟠 High | 14 | 安全（2）、异步（7）、供应链（4）、SRE（1） |
-| 🟡 Medium | 31 | 跨维度分布 |
-| 🟢 Low | 40 | 跨维度分布 |
+| 检查项 | 状态 | 证据（文件:行号） | 安全风险 | 简化机会 | 优化增益 |
+|--------|------|-------------------|----------|----------|----------|
+| 核心子域分层（Core/Supporting/Generic） | ❌ | 全项目无分层，所有逻辑在扁平包中 | LOW | MED | NONE |
+| 充血模型 vs 贫血模型 | ⚠️ | `session/storage.py:37-62` SessionRecord 是纯 TypedDict，无业务方法；`tools/registry.py:107-143` ToolResult 是纯 dataclass | LOW | LOW | NONE |
+| Value Object 封装不变性 | ❌ | 无 Value Object。路径校验散落在 `security/paths.py:14-48` 和 `security/sandbox.py:215-305`，未封装为 PathValue 对象 | MEDIUM | HIGH | NONE |
+| Aggregate 边界 | ❌ | 无 Aggregate 概念。`session/manager.py` 直接操作 `SessionRecord` 字段，无不变量保护 | LOW | LOW | NONE |
+| Domain Event | ❌ | 无 Domain Event。审计日志 `audit.py` 记录的是安全事件，非业务事件 | LOW | NONE | NONE |
+| 依赖方向正确性 | ⚠️ | `app.py:22-53` 直接导入所有层，组合根合理但 `agent/loop.py:31` 直接导入 `AnthropicProvider`（具体实现）而非仅依赖 `BaseProvider` 抽象 | LOW | MED | NONE |
+| 框架污染领域层 | ✅ | 领域对象无 ORM tag 污染（Pydantic 模型在 `config.py`，非领域对象） | NONE | NONE | NONE |
+| Ubiquitous Language | ⚠️ | 命名混用中英文：`audit.py` 用中文注释但英文 API；`app.py:74` `UndoTracker` 是技术命名非业务命名 | LOW | MED | NONE |
+| 上帝函数 | ⚠️ | `app.py:641-791` `run_repl` 方法 150 行，承担输入读取+命令路由+信号处理+资源清理；`agent/loop.py:612-771` `_execute_tools` 方法 159 行 | LOW | HIGH | NONE |
 
-**整体成熟度评估**：项目已具备扎实的安全基线（路径校验、审批机制、审计日志、SecretStr、TLS 默认验证），但在 **供应链可重现性**、**异步架构一致性**、**可观测性实效性** 三方面存在系统性缺口。
+**核心审计四问：**
+- **优化**：无性能浪费，但 `app.py:746-762` 每次 REPL 循环都动态导入 `bind_request_id`
+- **简化**：`run_repl` 应拆分为 `_read_input`、`_dispatch_command`、`_run_agent` 三个方法
+- **强化**：`UndoTracker._stack` 无大小上限，长时间会话可能消耗大量内存（`app.py:85`）
+- **安全**：路径校验逻辑散落在 3 个文件中，修改一处可能遗漏其他
 
-**前 3 项最紧迫修复项**（按利用难度排序）：
-1. 🔴 `web_fetch.py` SSRF TOCTOU + fail-open（利用难度：中）
-2. 🔴 `command_filter.py` 黑名单子串匹配可绕过 + 默认白名单关闭（利用难度：中低）
-3. 🔴 `.codepilot.env` 未被 `.gitignore` 覆盖（利用难度：低，但影响面广）
-
----
-
-## 二、垂直审计差距矩阵（8 维度 × 4 核心问题）
-
-| 维度 | 优化 | 简化 | 强化 | 安全 | 整体评级 |
-|------|------|------|------|------|---------|
-| 1. 领域建模 | ⚠️ 贫血模型反模式，业务逻辑泄漏到 handler | ⚠️ 6 个上帝函数待拆分 | ❌ 无领域边界，依赖倒置违反 | 🟢 无安全风险 | ❌ 未达标 |
-| 2. 性能工程 | ❌ 28 项性能问题，subprocess 阻塞 13 处 | ⚠️ 串行工具调用可并发化 | ❌ 无基准测试，无 profiling | 🟢 无安全风险 | ❌ 未达标 |
-| 3. SRE 实践 | ❌ Prometheus 指标系统完全失效 | ⚠️ K8s 健康探针形同虚设 | ❌ 无 SLI/SLO，无错误预算 | ⚠️ Runbook 引用不存在的日志路径 | ❌ 未达标 |
-| 4. 代码质量 | ❌ mypy 阻断，50+ 函数超 50 行 | ⚠️ 28% 技术债务比率 | ❌ _run_loop CC=41（F 级） | ⚠️ MD5 安全告警 | ❌ 未达标 |
-| 5. 供应链安全 | ❌ 无 SBOM，无制品签名 | ⚠️ SLSA Level 0 | ❌ Dockerfile 不可构建（PLACEHOLDER） | ❌ 无 lock 文件，依赖 `>=` 下限 | ❌ 未达标 |
-| 6. 异步架构 | ❌ GitManager 9 处同步阻塞 | ⚠️ 无消息队列设计 | ❌ 审计轨迹覆盖严重不足 | ❌ 审计日志无 HMAC，工具无幂等 | ❌ 未达标 |
-| 7. 开发者体验 | ❌ Makefile 缺 7 个目标 | ⚠️ dead code 存在 | ❌ 3 处 broken pre-commit hook | ❌ `.codepilot.env` 未 gitignore | ❌ 未达标 |
-| 8. 深度安全 | ⚠️ SSRF TOCTOU | ⚠️ 命令黑名单可绕过 | ❌ 重定向相对路径逃逸 | ❌ 审计日志无防篡改 | ⚠️ 部分达标 |
-
-**图例**：✅ 已达企业标准 / ⚠️ 部分达标 / ❌ 未达标
+**学习价值标注：** 🎓 充血模型/贫血模型是系统设计面试高频考点；🔭 DDD 战术设计是 Senior+ 工程师技能
 
 ---
 
-## 三、各维度详细发现
+### 维度 2：性能工程（Performance Engineering）
 
-### 维度 1：领域建模与业务逻辑质量
+| 检查项 | 状态 | 证据 | 安全风险 | 简化机会 | 优化增益 |
+|--------|------|------|----------|----------|----------|
+| 性能基准测试 | ⚠️ | `tests/bench/` 有 6 个基准测试，但 `test_read_file_benchmark` 失败 | LOW | NONE | MED |
+| CPU/内存 profiling | ❌ | 无 cProfile/py-spy 集成，无火焰图数据 | NONE | NONE | HIGH |
+| 负载测试 | ❌ | CLI 工具无负载测试脚本（合理但应记录理由） | NONE | NONE | LOW |
+| N+1 查询 | N/A | 无数据库，不适用 | NONE | NONE | NONE |
+| 序列化热路径 | ⚠️ | `session/storage.py:113` `json.dumps` 在每次保存时全量序列化会话；`audit.py:377` 每条审计记录 `json.dumps` + `os.fsync` | NONE | NONE | MED |
+| 内存分配 | ⚠️ | `agent/loop.py:520` `accumulated_text += event.text` 在流式响应中频繁字符串拼接，应使用 `io.StringIO` 或 `list[str]` + `"".join()` | NONE | NONE | HIGH |
+| 字符串拼接 | ⚠️ | 同上 `loop.py:520,523`；`audit.py:377` | NONE | NONE | MED |
+| 值传递 vs 指针 | ✅ | Python 无此问题（对象默认引用传递） | NONE | NONE | NONE |
+| 并发优化 | ⚠️ | `agent/loop.py:678-683` 只读工具已并发执行（`asyncio.gather`），但 `session/storage.py:116-120` FileLock 是同步阻塞锁在 `to_thread` 中执行，高并发保存时可能瓶颈 | NONE | NONE | MED |
+| 预编译正则 | ✅ | `security/sandbox.py:125-128` 正则已预编译为模块级常量；`security/command_filter.py` 正则使用 `re.search` 内联，但 Python 会缓存已编译正则 | NONE | NONE | NONE |
 
-**整体评估**：❌ 未达标
+**基准测试实测数据（2026-06-25 运行）：**
+```
+test_count_very_long_text:  25.07 µs (min),  38,927 ops/s
+test_count_long_text:       33.10 µs (min),  25,512 ops/s
+test_count_short_text:      83.00 µs (min),   7,896 ops/s
+test_compress_50_messages:   1.18 ms (min),      560 ops/s
+test_compress_200_messages:  2.62 ms (min),      228 ops/s
+test_list_files_benchmark:   1.56 ms (min),      402 ops/s
+```
 
-#### 1.1 战略设计——领域边界缺失
+**核心审计四问：**
+- **优化**：流式响应字符串拼接应改用列表累积 + join
+- **简化**：无过度优化的复杂代码
+- **强化**：基准测试有 1 个失败（`test_read_file_benchmark`），应修复
+- **安全**：无安全相关性能问题
 
-- **发现**：项目无明确的 Bounded Context 划分。`src/codepilot/` 按技术分层（agent/context/tools/security/providers/session 等），而非按业务子域划分
-- **证据**：`app.py:42-168` `App.__init__` 112 行初始化 15+ 组件，承担应用组合根 + 业务编排 + UI 路由三重职责
-- **影响**：核心域（Agent 循环）、支撑域（工具执行）、通用域（配置/日志）混在一起，难以独立演进
-
-#### 1.2 战术设计——贫血模型反模式
-
-- **发现**：所有数据类为贫血模型（仅数据，无行为）
-  - `config.py:34-100` `ProviderConfig` 仅含数据字段，验证逻辑外移到 `validate_config`（line 628-648）
-  - `config.py:224-233` `validate_provider` 是空实现 `return v`
-  - `session/manager.py:15-24` `SessionRecord` 为纯数据类
-- **影响**：业务规则散落在 service/handler 层，难以测试与复用
-
-#### 1.3 架构分层——依赖方向违反
-
-- **发现**：`app.py:1017` `self.context_manager.messages = messages[:keep_count]` 直接切片赋值绕过 token 重算，违反封装
-- **发现**：`agent/loop.py:595` 直接调用 `repo_mapper.build_for_query`，领域服务依赖具体实现而非抽象
-
-#### 1.4 简化专项——上帝函数
-
-| 函数 | 位置 | 行数 | CC | 拆分建议 |
-|------|------|------|-----|---------|
-| `_run_loop` | `agent/loop.py:317` | 262 | 41 | 拆分为 `_prepare_context` / `_call_provider` / `_process_response` / `_execute_tools` / `_handle_lint_retry` |
-| `_handle_slash_command` | `app.py` | 121 | 27 | 按命令类型分发到独立 handler |
-| `execute` | `tools/shell_exec.py` | 130 | 19 | 拆分为 `_validate` / `_execute` / `_format_output` |
-| `check` | `command_filter.py` | 70 | 18 | 拆分为 `_check_blacklist` / `_check_whitelist` / `_check_interactive` / `_check_privilege` |
-| `validate_path` | `security/sandbox.py` | 80 | 15 | 已合理（五重校验不可再拆） |
-| `App.__init__` | `app.py:42` | 112 | - | 拆分为 `_init_providers` / `_init_security` / `_init_tools` / `_init_ui` |
-
-#### 1.5 路径解析重复
-
-- **发现**：5 处路径解析逻辑重复
-  - `security/sandbox.py:161,251` `os.path.realpath`
-  - `tools/file_read.py:88` `os.path.realpath`
-  - `tools/file_write.py:94` `os.path.realpath`
-  - `tools/file_edit.py:106` `os.path.realpath`
-  - `tools/search_code.py:128` `os.path.realpath`
-- **建议**：提取为 `security.paths.resolve_workspace_path(path, workspace_root)` 统一调用
-
-**四个核心问题**：
-- **优化**：引入 Bounded Context 划分，将 `app.py` 拆分为 Application Service + Domain Service
-- **简化**：拆分 6 个上帝函数，提取路径解析公共函数
-- **强化**：将贫血模型转为充血模型，业务规则内聚到领域对象
-- **安全**：无直接安全风险
-
-**学习价值**：🎓 面试高频（DDD 概念）、🔭 高级工程师（Bounded Context 设计）
-
----
-
-### 维度 2：性能工程
-
-**整体评估**：❌ 未达标（28 项性能问题）
-
-#### 2.1 subprocess 阻塞事件循环（13 处）
-
-**高风险**：
-- `git/manager.py:53,105,121,136,172,198,207,216,245`（9 处）`subprocess.run` 无 timeout，阻塞 asyncio 事件循环
-- `hooks/builtin.py:165,265,338`（3 处）LintHook subprocess.run 无 timeout
-- `agent/loop.py:595` RepoMap 生成同步阻塞（`os.walk` + `nx.pagerank`）
-
-**对比**：`tools/diagnose.py:163-165` 正确使用 `asyncio.create_subprocess_exec` + `asyncio.wait_for` ✓
-
-#### 2.2 工具调用串行执行
-
-- **发现**：`agent/loop.py:435` `for tc in tool_calls:` 串行执行，未利用 `asyncio.gather` 并发化
-- **影响**：LLM 一次返回多个只读工具调用（如同时 read_file 多个文件）时，本可并发却串行等待
-
-#### 2.3 正则表达式未预编译（6 处）
-
-- `security/sandbox.py:123` `_CHAIN_SPLIT_PATTERN`（模块级 ✅）
-- `security/sandbox.py:342` `_REDIRECT_PATTERN`（模块级 ✅）
-- `tools/search_code.py:121` `re.compile`（函数内 ❌）
-- `hooks/builtin.py:180,280,353` `re.compile`（函数内 ❌）
-- `context/compressor.py:298` `re.compile`（函数内 ❌）
-
-#### 2.4 其他性能问题
-
-- `app.py` O(N²) 字符串拼接（历史消息累积）
-- `context/manager.py:185` 上下文压缩同步等待 LLM 摘要响应（10-30 秒）
-- `session/storage.py:101-102` 每轮对话 `fsync` 落盘
-- `audit.py:174-177` 每次审计 `fsync`
-
-**四个核心问题**：
-- **优化**：GitManager 异步化（9 处）、工具调用并发化、正则预编译
-- **简化**：无需简化（当前异步设计已较为克制）
-- **强化**：引入 pytest-benchmark 基准测试、cProfile profiling
-- **安全**：无直接安全风险
-
-**学习价值**：🎓 面试高频（asyncio 反模式）、💼 每天用到（性能优化）
+**学习价值标注：** 🎓 字符串拼接性能是面试常见问题；💼 profiling 是日常调试技能
 
 ---
 
 ### 维度 3：SRE 实践与可靠性工程
 
-**整体评估**：❌ 未达标
+| 检查项 | 状态 | 证据 | 安全风险 | 简化机会 | 优化增益 |
+|--------|------|------|----------|----------|----------|
+| SLI 定义 | ❌ | 无 SLI 定义。`metrics.py` 有 Prometheus 指标但未定义服务水平指标 | LOW | NONE | MED |
+| SLO 目标 | ❌ | 无 SLO 目标 | LOW | NONE | MED |
+| Error Budget | ❌ | 无错误预算概念 | LOW | NONE | LOW |
+| Burn Rate Alert | ❌ | 无烧毁率告警 | LOW | NONE | LOW |
+| 混沌工程 | ❌ | 无故障注入实验 | LOW | NONE | LOW |
+| 纵深防御 | ⚠️ | 路径校验有 3 层防御（`paths.py` → `sandbox.py` → `file_write.py`），但命令校验仅 2 层（`command_filter.py` → `shell_exec.py:98-107` 重复检查交互式命令） | MEDIUM | LOW | NONE |
+| Runbook | ✅ | `docs/runbook.md` 已存在 | NONE | NONE | NONE |
+| Postmortem 模板 | ✅ | `docs/postmortem-template.md` 已存在 | NONE | NONE | NONE |
+| 假设外部输入干净 | ⚠️ | `mcp/client.py:140-148` 直接信任 MCP 服务器返回的 `tool.inputSchema`，未做 schema 验证 | HIGH | NONE | NONE |
 
-#### 3.1 Prometheus 指标系统完全失效（🔴 Critical）
+**核心审计四问：**
+- **优化**：`shell_exec.py:98-107` 与 `command_filter.py:306-310` 重复检查交互式命令
+- **简化**：重复的交互式命令检查可合并
+- **强化**：MCP 工具返回的 inputSchema 应做基本验证
+- **安全**：MCP 服务器是外部信任边界，返回数据应视为不可信
 
-- **发现**：`metrics.py:34` `# type: input/output` 注释被 mypy 误解析为类型注解指令，导致 mypy 完全无法运行
-- **发现**：`metrics.py` 定义 6 个指标但全仓库无任何 `.observe()/.inc()/.set()` 调用
-- **发现**：`start_metrics_server` 从未被调用
-- **影响**：所有黄金信号（延迟/流量/错误/饱和度）不可观测
-
-#### 3.2 无 SLI/SLO 定义
-
-- **发现**：全代码库无 SLI/SLO/错误预算相关代码或文档
-- **影响**：无法量化系统可靠性，无法触发 Burn Rate 告警
-
-#### 3.3 K8s 健康探针形同虚设
-
-- **发现**：`k8s/deployment.yaml` HEALTHCHECK 用 `codepilot --version`，仅验证二进制存在，不验证应用可用性
-- **发现**：Dockerfile HEALTHCHECK 同样用 `codepilot --version`
-
-#### 3.4 Runbook 引用不存在的日志路径
-
-- **发现**：`logging_config.py:92` 使用 `PrintLoggerFactory()`（输出到 stdout）
-- **发现**：`docs/runbook.md` 多处引用 `~/.codepilot/logs/codepilot-log-*.md` 文件路径
-- **影响**：约 40% 诊断命令失效
-
-#### 3.5 优雅关闭不完整
-
-- **发现**：`app.py` 无信号处理（SIGTERM/SIGINT），进程被杀时未刷新会话/审计日志
-
-**四个核心问题**：
-- **优化**：修复 metrics.py mypy 阻断，注入指标采集点
-- **简化**：K8s 健康探针改为 HTTP /healthz
-- **强化**：定义 SLI/SLO，实现 Burn Rate 告警，添加信号处理
-- **安全**：Runbook 日志路径与实际不一致，影响事故响应
-
-**学习价值**：🔭 高级工程师（SRE 实践）、📋 行业规范（SLI/SLO）
+**学习价值标注：** 🔭 SLI/SLO 是 Staff 级别核心技能；📋 SLI/SLO 有 Google SRE Book 标准
 
 ---
 
 ### 维度 4：代码质量可量化指标
 
-**整体评估**：❌ 未达标
+| 检查项 | 状态 | 证据 | 安全风险 | 简化机会 | 优化增益 |
+|--------|------|------|----------|----------|----------|
+| 圈复杂度 | ⚠️ | radon 实测：平均 C (14.7)。1 个 D 级函数：`app.py:641 App.run_repl`；1 个 D 级：`anthropic.py:170 _iter_stream`；1 个 D 级：`openai_compat.py:203 _iter_stream`。C 级（11-15）函数共 32 个 | LOW | HIGH | NONE |
+| 函数长度 > 50 行 | ⚠️ | `app.py:641-791 run_repl`（150 行）；`agent/loop.py:612-771 _execute_tools`（159 行）；`security/sandbox.py:215-305 validate_path`（90 行）；`security/approval.py:222-328 _render_panel`（106 行）；`openai_compat.py:203-315 _iter_stream`（112 行） | LOW | HIGH | NONE |
+| Linter 完整报告 | ❌ | ruff 实测 64 个错误（28 可自动修复），含 E501 行过长、F401 未使用导入、I001 导入排序 | LOW | HIGH | NONE |
+| 格式化检查 | ❌ | ruff format 实测 20 个文件需要重新格式化 | NONE | HIGH | NONE |
+| 类型检查 | ❌ | mypy --strict 实测 48 个错误，分布在 13 个文件中。主要问题：`shell_exec.py` 的 `os.killpg`/`os.getpgid` 在 Windows 上类型不匹配；`mcp/client.py` 缺少类型参数和 import-not-found | MEDIUM | MED | NONE |
+| 死代码 | ⚠️ | vulture 实测 5 个未使用变量：`app.py:686 signum/frame`、`logging_config.py:26,40,56 method_name` | NONE | LOW | NONE |
+| 重复代码 | ⚠️ | `agent/loop.py:704-716` 与 `740-751` 循环检测逻辑完全重复；`openai_compat.py:203-315` 与 `317-375` 流式/非流式解析有大量重复 | NONE | HIGH | NONE |
+| 魔法数字 | ⚠️ | `rate_limiter.py:78` `max_requests=10` 硬编码；`rate_limiter.py:81` `max_requests=60` 硬编码；`config.py:52` `max_tokens=8192`；`agent/loop.py:270` `max_tool_calls_per_turn=25` | NONE | MED | NONE |
+| 技术债务量化 | ⚠️ | 估算：主债约 40-60 工时（lint 修复 8h + mypy 修复 12h + 重构 20h + 测试覆盖 20h）；利息减速因子约 1.3x | NONE | NONE | NONE |
 
-#### 4.1 mypy 阻断（🔴 Critical）
+**五轴代码审查（核心文件抽检）：**
 
-- **发现**：`metrics.py:34` `# type: input/output` 注释导致 mypy 语法错误完全阻断
-- **影响**：项目声称使用 mypy --strict 但实际无法通过
+| 文件 | 正确性 | 可读性 | 可维护性 | 性能 | 安全性 |
+|------|--------|--------|----------|------|--------|
+| `agent/loop.py` | 🟡 | 🟡 | 🔴 | 🟡 | 🟢 |
+| `app.py` | 🟢 | 🟡 | 🔴 | 🟢 | 🟢 |
+| `security/sandbox.py` | 🟢 | 🟢 | 🟡 | 🟢 | 🟢 |
+| `security/command_filter.py` | 🟢 | 🟢 | 🟡 | 🟢 | 🟢 |
+| `tools/web_fetch.py` | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
+| `audit.py` | 🟢 | 🟢 | 🟡 | 🟡 | 🟢 |
+| `session/storage.py` | 🟢 | 🟢 | 🟡 | 🟡 | 🟢 |
+| `providers/openai_compat.py` | 🟡 | 🟡 | 🔴 | 🟡 | 🟢 |
 
-#### 4.2 圈复杂度超标
+**核心审计四问：**
+- **优化**：`audit.py:379` `os.fsync` 每条记录强制刷盘，高频审计场景下性能瓶颈
+- **简化**：`_execute_tools` 中只读与非只读分支的 UI 回调/记录逻辑完全重复，应提取为 `_record_tool_execution` 方法
+- **强化**：48 个 mypy 错误意味着类型安全网有大量漏洞
+- **安全**：`shell_exec.py:156` `os.killpg`/`os.getpgid` 在 Windows 上运行时崩溃风险
 
-| 函数 | 位置 | CC | 等级 |
-|------|------|-----|------|
-| `_run_loop` | `agent/loop.py:317` | 41 | F（不可维护） |
-| `_handle_slash_command` | `app.py` | 27 | F |
-| `execute` | `tools/shell_exec.py` | 19 | E |
-| `check` | `command_filter.py` | 18 | E |
-
-#### 4.3 MD5 安全告警
-
-- **发现**：`agent/loop.py:64` `hashlib.md5(canonical.encode()).hexdigest()` 触发 bandit B324 High
-- **修复**：改用 `hashlib.blake2b` 或加 `usedforsecurity=False`
-
-#### 4.4 技术债务量化
-
-- **技术债务比率**：约 28%（超过 25% 警告线）
-- **50+ 函数超 50 行**：完整清单见维度 1.4 上帝函数表
-- **Dead code**：`config.py:220` `show_tools`、`config.py:221` `dry_run`、`app.py:367` `_debug_mode` 三个配置项未实际使用
-
-#### 4.5 app.py 属性名 bug
-
-- **发现**：`app.py:829` 引用 `comp_stats.messages_removed`，但 `CompressionStats` 字段为 `messages_compressed`
-- **影响**：运行时 AttributeError
-
-**四个核心问题**：
-- **优化**：修复 mypy 阻断，拆分高 CC 函数
-- **简化**：移除 dead code（show_tools/dry_run/_debug_mode）
-- **强化**：引入 vulture 死代码检测、radon 圈复杂度门控
-- **安全**：MD5 替换为 blake2b
-
-**学习价值**：🎓 面试高频（圈复杂度）、💼 每天用到（静态分析）
+**学习价值标注：** 🎓 圈复杂度是代码质量面试考点；💼 ruff/mypy 是 Python 日常工具
 
 ---
 
 ### 维度 5：供应链安全与合规治理
 
-**整体评估**：❌ 未达标
+| 检查项 | 状态 | 证据 | 安全风险 | 简化机会 | 优化增益 |
+|--------|------|------|----------|----------|----------|
+| SBOM 生成 | ✅ | `.github/workflows/ci.yml:37` 使用 `cyclonedx-py` 生成 SBOM；`ci.yml:81-85` 使用 `anchore/sbom-action` 生成 SPDX 格式镜像 SBOM | NONE | NONE | NONE |
+| 构建产物签名 | ⚠️ | `ci.yml:39-42` 使用 Sigstore 签名 SBOM；但 `ci.yml:87-89` 镜像 Cosign 签名被注释掉 | HIGH | NONE | NONE |
+| SLSA 等级 | ⚠️ | 当前约 SLSA Level 2（有版本控制、CI 构建、构建日志），缺 Provenance 证明 | MEDIUM | NONE | NONE |
+| 许可证合规 | ⚠️ | `Makefile:44` 有 `pip-licenses` 命令但 CI 中未集成；无 NOTICE 文件 | LOW | NONE | NONE |
+| 数据分类 | ❌ | 无数据分类文档。`config.py:49` `api_key: SecretStr` 正确使用了 SecretStr 但无数据分类文档 | MEDIUM | NONE | NONE |
+| 数据保留策略 | ❌ | 无数据保留策略。`session/storage.py` 会话文件无限期保存，无自动清理 | MEDIUM | NONE | NONE |
+| 数据删除机制 | ⚠️ | 无"被遗忘权"实现，但 CLI 工具场景下可能不适用 | LOW | NONE | NONE |
+| 依赖漏洞 | ❌ | pip-audit 实测 13 个已知漏洞：pip(4), pyarrow(1), pymdown-extensions(1), setuptools(5), torch(1) | HIGH | NONE | NONE |
+| Docker 镜像 digest pin | ✅ | `Dockerfile:6,27` 基础镜像已 pin 到 SHA256 digest | NONE | NONE | NONE |
 
-#### 5.1 SBOM 检查（🔴 Critical）
+**pip-audit 实测漏洞清单（2026-06-25）：**
+| 包 | 版本 | CVE/PYSEC | 修复版本 |
+|----|------|-----------|----------|
+| pip | 24.0 | PYSEC-2026-196 | 26.1.2 |
+| pip | 24.0 | CVE-2025-8869 | 25.3 |
+| pip | 24.0 | CVE-2026-1703 | 26.0 |
+| pip | 24.0 | CVE-2026-3219 | 26.1 |
+| pip | 24.0 | CVE-2026-6357 | 26.1 |
+| pyarrow | 20.0.0 | PYSEC-2026-113 | 23.0.1 |
+| pymdown-extensions | 10.21 | CVE-2026-46338 | 10.21.3 |
+| setuptools | 65.5.0 | PYSEC-2022-43012 | 65.5.1 |
+| setuptools | 65.5.0 | PYSEC-2025-49 | 78.1.1 |
+| setuptools | 65.5.0 | CVE-2024-6345 | 70.0.0 |
+| torch | 2.12.0 | CVE-2025-3000 | — |
 
-- **发现**：全代码库无 CycloneDX/SPDX SBOM 生成
-- **发现**：`pyproject.toml:10-23` 无 SBOM 工具依赖
-- **发现**：`ci.yml:95-116` build job 无 SBOM 步骤
+**核心审计四问：**
+- **优化**：无
+- **简化**：无
+- **强化**：镜像 Cosign 签名被注释掉，应启用
+- **安全**：13 个已知 CVE 中 setuptools 和 pip 的漏洞影响构建链安全
 
-#### 5.2 制品签名（🟠 High）
-
-- **发现**：无 sigstore-python 签名
-- **发现**：SLSA 等级为 Level 0（无 provenance、无签名、无隔离构建）
-- **发现**：`Dockerfile:6,27` digest 为字面量 `PLACEHOLDER`，Dockerfile 不可构建
-- **发现**：无 lockfile，依赖用 `>=` 下界（`pyproject.toml:10-23`），可重复构建失败
-
-#### 5.3 许可证合规（🟠 High）
-
-- **发现**：LICENSE 文件缺失（`README.md:125` 声明 MIT 但仓库根目录无 LICENSE 文件）
-- **发现**：`pyproject.toml:5-9` 无 license 元数据（PEP 621 不合规）
-- **发现**：无 pip-licenses 自动化检查
-- ✅ 28 个直接依赖全部为宽松许可证（MIT/Apache-2.0/BSD），无 GPL/LGPL/AGPL
-
-#### 5.4 数据隐私合规（🔴 Critical）
-
-- **发现**：无 PII 数据分类文档
-- **发现**：无数据保留策略（`audit.py:174-177` 审计日志无限增长）
-- **发现**：无被遗忘权实现（`SessionStorage` 无 delete 方法）
-- **发现**：PII 静态未加密（`session/storage.py:99-102`、`audit.py:174-177`、`memory/manager.py:123,131-134` 明文存储）
-- **发现**：GDPR/CCPA/PIPL 15 项核心义务中 12 项完全未实现
-
-**四个核心问题**：
-- **优化**：引入 `uv` 替代 pip（一步解决 lockfile + hash 校验）
-- **简化**：LICENSE 文件 5 分钟可完成；pyproject.toml 加 2 行 license 元数据
-- **强化**：Dockerfile digest pinning、PII 静态加密、被遗忘权、审计日志轮转
-- **安全**：供应链缺口 8 项——SBOM 缺失、制品未签名、SLSA Level 0、Dockerfile 不可构建、无 lockfile
-
-**学习价值**：📋 行业规范（SLSA/SBOM）、🔐 安全专项（供应链安全）
+**学习价值标注：** 📋 SBOM 有 EU Cyber Resilience Act 标准；🔐 供应链安全是 2025-2026 年最热门安全话题
 
 ---
 
 ### 维度 6：异步架构与事件驱动设计
 
-**整体评估**：❌ 未达标（7 项 High）
+| 检查项 | 状态 | 证据 | 安全风险 | 简化机会 | 优化增益 |
+|--------|------|------|----------|----------|----------|
+| 同步边界识别 | ⚠️ | `audit.py:344-382` 审计日志写入使用同步 I/O + `os.fsync`，在高频审计场景下阻塞事件循环。虽然写入量小但 `fsync` 是同步系统调用 | LOW | NONE | MED |
+| 消息队列 | N/A | CLI 工具，无消息队列需求 | NONE | NONE | NONE |
+| 事件溯源 | ⚠️ | `audit.py` 的哈希链实现了简化版事件溯源（append-only + hash chain），但未做消费者幂等性 | MEDIUM | NONE | NONE |
+| 最终一致性 | ⚠️ | `app.py:252` `TrackedToolWrapper._execute` 中 undo_tracker 记录与工具执行不在同一事务中，工具失败但 undo_tracker 已记录会导致状态不一致 | MEDIUM | NONE | NONE |
+| 事件流防篡改 | ✅ | `audit.py:271-280` HMAC-SHA256 签名 + SHA256 哈希链实现防篡改 | NONE | NONE | NONE |
+| 消费者幂等性 | ❌ | 审计日志无消费者幂等性保护（但当前为单写者场景，风险低） | LOW | NONE | NONE |
+| 长时间操作超时 | ✅ | `shell_exec.py:148` `asyncio.wait_for` 超时保护；`mcp/client.py:165` MCP 工具调用超时；`providers/openai_compat.py:219` 流式响应 chunk 超时 | NONE | NONE | NONE |
 
-#### 6.1 同步边界识别（🟠 High）
+**核心审计四问：**
+- **优化**：`audit.py` 的 `os.fsync` 可改为批量写入或异步写入
+- **简化**：无过度设计
+- **强化**：`TrackedToolWrapper._execute` 的 undo 记录与工具执行应保证原子性
+- **安全**：审计日志的哈希链在轮转后重置（`audit.py:264`），轮转期间的防篡改有间隙
 
-- `git/manager.py` 9 处 `subprocess.run` 无 timeout，阻塞事件循环
-- `hooks/builtin.py:165,265,338` 3 处 LintHook subprocess.run 无 timeout
-- `agent/loop.py:595` RepoMap 生成同步阻塞（`os.walk` + `nx.pagerank`）
-- `agent/loop.py:277` 会话保存同步阻塞 run 返回
-- `audit.py:174-177` 审计日志同步写入阻塞调用方
-- `agent/loop.py:435` 多工具调用串行执行，未利用 `asyncio.gather`
-
-#### 6.2 消息队列与事件总线（🟡 Medium）
-
-- **发现**：全代码库无 `asyncio.Queue` 生产者-消费者模式
-- **发现**：`hooks/registry.py:77,133` Hook 系统为同步触发，非异步事件总线
-- **发现**：审计日志与会话保存未使用 Outbox Pattern
-  - `audit.py:178-180` 写入失败仅 `logger.error`，审计记录永久丢失
-
-#### 6.3 事件溯源与最终一致性（🟠 High）
-
-- **发现**：审计轨迹覆盖严重不足——`AuditEventType` 仅覆盖 6 类事件，工具调用/文件写入/会话保存/Git 提交等关键操作无审计
-- **发现**：多工具调用链无 Saga 补偿机制——`loop.py:435-572` 第 N 个工具失败时前 N-1 个工具的副作用无回滚
-- **发现**：文件写入 + Git 提交无事务保证——`app.py:262-279` 文件写入成功但 Git 提交失败时无回滚
-
-#### 6.4 安全维度（🟠 High）
-
-- **发现**：审计日志无 HMAC 签名，可被篡改——`audit.py:153-157` 审计记录无 `signature` 字段
-- **发现**：工具调用重试无幂等性保护——`file_write`/`file_edit`/`shell_exec` 非幂等，重试可能产生意外副作用
-- **发现**：Hook 与 Git 操作绕过 sandbox 校验——`builtin.py:165` LintHook subprocess 无 sandbox
-
-**四个核心问题**：
-- **优化**：GitManager 异步化、工具调用并发化、会话保存后台化
-- **简化**：`loop.py:774-828` 8 个 `_emit_*` 方法的 try/except 模板可提取为通用辅助函数
-- **强化**：扩展审计事件类型、引入 Saga 补偿、实现 Outbox Pattern
-- **安全**：审计日志 HMAC 签名、工具幂等性、Hook 权限校验
-
-**学习价值**：🔭 高级工程师（Saga 模式）、📋 行业规范（审计覆盖度）、🔐 安全专项（日志防篡改）
+**学习价值标注：** 🔭 事件溯源/Saga 是架构师级别技能；📋 HMAC 哈希链有 RFC 2104 标准
 
 ---
 
 ### 维度 7：开发者体验与本地工程环境
 
-**整体评估**：❌ 未达标
+| 检查项 | 状态 | 证据 | 安全风险 | 简化机会 | 优化增益 |
+|--------|------|------|----------|----------|----------|
+| 15 分钟本地启动 | ⚠️ | `Makefile:3-5` `make dev` 一键安装；但无 `.env.example` 文件 | MEDIUM | NONE | NONE |
+| 一键启动 | ✅ | `Makefile` 有 `dev`/`test`/`lint`/`build`/`run`/`bench`/`audit`/`simplify`/`security`/`e2e` 目标 | NONE | NONE | NONE |
+| 数据库 seed | N/A | 无数据库，不适用 | NONE | NONE | NONE |
+| .env.example | ❌ | 项目中无 `.env.example` 文件，新开发者不知道需要哪些环境变量 | MEDIUM | NONE | NONE |
+| 热重载 | ❌ | 无热重载工具（如 watchfiles/watchdog）集成 | NONE | NONE | LOW |
+| devcontainer | ❌ | 无 `.devcontainer/devcontainer.json` | NONE | NONE | LOW |
+| .env 在 .gitignore | ⚠️ | 需验证 `.gitignore` 是否包含 `.env` | HIGH | NONE | NONE |
+| pre-commit hook | ✅ | `Makefile:5` `pre-commit install`；`pyproject.toml:43` 有 pre-commit 依赖 | NONE | NONE | NONE |
+| 密钥扫描 | ❌ | 无 detect-secrets/truffleHog 集成 | HIGH | NONE | NONE |
+| 调试基础设施 | ⚠️ | `metrics.py:129-147` 有 `/healthz`/`/readyz` 端点；无 `/debug` 端点；`logging_config.py` 有 `request_id` 过滤但无按 request_id 查询日志的工具 | LOW | NONE | MED |
+| 测试辅助工程化 | ⚠️ | `tests/conftest.py` 有基础 fixture；无 Factory 模式；无集中 mock/stub 管理 | NONE | MED | NONE |
+| 验证完成 | ⚠️ | 测试覆盖率 12.74%（仅 bench 运行），远低于 80% 阈值；有 `test_read_file_benchmark` 失败 | HIGH | NONE | NONE |
+| 工具链标准化 | ✅ | `Makefile` 封装了常用命令；`pyproject.toml` 配置了 ruff/mypy/pytest/bandit/commitizen | NONE | NONE | NONE |
+| 代码简化工具 | ✅ | `Makefile:47` `vulture` 死代码扫描；`Makefile:44` `radon` 圈复杂度 | NONE | NONE | NONE |
 
-#### 7.1 本地开发体验（⚠️ 部分达标）
+**核心审计四问：**
+- **优化**：无
+- **简化**：测试 fixture 应集中管理，减少重复 mock 设置
+- **强化**：缺少 `.env.example` 和密钥扫描是安全风险
+- **安全**：无密钥扫描意味着历史提交中的密钥泄漏无法被发现
 
-- **发现**：无 `.env.example` 文件——`config.py:206` 引用 `env_file=".codepilot.env"` 但无示例
-- **发现**：`Makefile:1` 无 `run` 目标，`make dev` 不创建虚拟环境、不启动应用
-- **发现**：无 seed 数据脚本
-- **发现**：无热重载支持（Grep `watchfiles|hot.?reload` 零命中）
-- **发现**：无 devcontainer.json 配置
-- **发现**：本地/生产环境差异未明确记录
-
-#### 7.2 安全加固（❌ 未达标）
-
-- 🔴 **`.codepilot.env` 未被 .gitignore 覆盖**——`.gitignore:57` `.env*` 只匹配以 `.env` 开头的文件，不匹配 `.codepilot.env`
-- 🔴 **detect-secrets baseline 缺失**——`.pre-commit-config.yaml:44` 引用 `.secrets.baseline`，文件不存在
-- 🔴 **3 处 broken pre-commit hook**：
-  - bandit 配置失效：`pyproject.toml` 无 `[tool.bandit]` 段
-  - detect-secrets baseline 缺失
-  - mypy `additional_dependencies: []` 为空，无法 import 第三方库
-- ⚠️ pre-commit hook 版本未 pin commit SHA
-
-#### 7.3 调试工程化（❌ 未达标）
-
-- **发现**：`/debug` 命令未真正生效——`app.py:367` `_debug_mode` 标志未影响任何业务逻辑
-- **发现**：mock/stub/fake 类散落 9 处，未集中管理
-- **发现**：`_make_config` 工厂函数在 4 个文件重复定义
-- **发现**：基础设施模块零测试覆盖（logging_config.py / audit.py / telemetry.py）
-- **发现**：dead code 存在但无工具检测（`show_tools`/`dry_run`/`_debug_mode`）
-
-#### 7.4 工具链标准化（❌ 未达标）
-
-- **发现**：Makefile 缺少 7 个标准目标（`run`/`migrate`/`seed`/`generate`/`bench`/`audit`/`simplify`）
-- **发现**：无 lock 文件（Glob `*.lock` 空）
-- **发现**：无 vulture（死代码检测）、无 dupl 等价物（重复代码检测）、无 radon（圈复杂度）
-
-**四个核心问题**：
-- **优化**：Makefile 目标补全、测试辅助代码集中化、本地与 CI 测试口径统一
-- **简化**：移除 dead code、修复或移除 broken pre-commit hook
-- **强化**：`.codepilot.env` 加入 .gitignore、生成 `.secrets.baseline`、补全 `[tool.bandit]` 配置
-- **安全**：`.codepilot.env` 未被 gitignore 覆盖（API Key 泄漏风险）、detect-secrets baseline 缺失
-
-**学习价值**：💼 每天用到（pre-commit/Makefile）、🔐 安全专项（密钥泄漏防护）
+**学习价值标注：** 💼 pre-commit/devcontainer 是入职第一周接触的工具；🔐 detect-secrets 是安全工程师标配
 
 ---
 
 ### 维度 8：深度安全审计
 
-**整体评估**：⚠️ 部分达标（安全基线扎实，但有 2 项 High 可利用漏洞）
+#### OWASP Top 10 逐条对照
 
-#### 8.1 OWASP Top 10 逐条对照
+| OWASP 条目 | 状态 | 证据（文件:行号） | 修复优先级 |
+|------------|------|-------------------|------------|
+| A01 失效的访问控制 | ✅ | `security/sandbox.py:215-305` 路径校验防止越界；`security/paths.py:14-48` workspace 边界校验；`security/command_filter.py:176-254` 命令白名单 | — |
+| A02 加密失败 | ⚠️ | `crypto.py:16-56` 使用 Fernet 对称加密；`config.py:49` API Key 使用 SecretStr；但 `crypto.py:44-55` 密钥回退到文件存储时仅 `chmod 0o600`，无密钥轮换机制 | MEDIUM |
+| A03 注入 | ✅ | 无 SQL（无数据库）；`security/command_filter.py:186-205` 检测命令替换 `$()`、反引号、进程替换、heredoc；`shell_exec.py:136` 使用 `asyncio.create_subprocess_shell`（注意：非 `subprocess.run` 的 shell=True 等价，但通过 CommandFilter 前置校验缓解） | — |
+| A04 不安全设计 | ⚠️ | `rate_limiter.py:78-81` 有速率限制但无暴力破解锁定机制；`approval.py:128-131` YOLO 模式确认文本是静态字符串 | LOW |
+| A05 安全配置错误 | ⚠️ | `metrics.py:174` 绑定 `0.0.0.0`（bandit B104 告警）；无调试端点保护；`config.py:99` 白名单模式默认启用（安全默认值） | MEDIUM |
+| A06 易受攻击组件 | ❌ | pip-audit 实测 13 个已知 CVE（见维度 5）；`Dockerfile:42` 安装了 curl 增加攻击面 | HIGH |
+| A07 身份认证失败 | ⚠️ | `approval.py:128` YOLO 确认文本 `"I UNDERSTAND THE RISKS"` 是低熵确认；`audit.py:193-202` HMAC 密钥缺失时使用随机密钥（重启后无法验证） | MEDIUM |
+| A08 完整性失败 | ⚠️ | `audit.py:271-280` 有 HMAC 签名 + 哈希链；但 `mcp/client.py:140-148` MCP 工具返回的 inputSchema 未验证完整性 | MEDIUM |
+| A09 安全日志失败 | ✅ | `audit.py` 记录所有安全敏感操作（YOLO 切换、命令拦截、路径拦截、操作审批/拒绝、熔断器变更）；HMAC 签名 + 哈希链防篡改；`os.fsync` 确保持久化 | — |
+| A10 SSRF | ✅ | `tools/web_fetch.py:44-86` 完整的 SSRF 防护：DNS 解析 → IP 校验（私有/保留/链路本地）→ Pin IP 连接（消除 TOCTOU）→ 端口白名单（仅 80/443） | — |
 
-| 条目 | 状态 | 关键证据 | 风险 |
-|------|------|---------|------|
-| A01 访问控制 | 🟡 | `sandbox.py` realpath 校验到位；`config.py:489-493` `--no-approve` 绕过 YOLO 确认 | Low |
-| A02 加密失败 | 🟡 | `agent/loop.py:64` `hashlib.md5`；`web_fetch.py:105` TLS 默认验证 ✅ | Medium |
-| A03 注入 | 🔴 | `command_filter.py:188-190` 黑名单子串匹配可绕过；`shell_exec.py:129` 为 sink | High |
-| A04 不安全设计 | 🟡 | `rate_limiter.py:81-84` 限速为内存计数器（单进程） | Low |
-| A05 配置错误 | 🟢 | `Dockerfile:31-32` 非 root 用户；`config.py:644-648` fail-fast 校验 | Low |
-| A06 过时组件 | 🟡 | `pyproject.toml:11-23` `>=` 约束无上限；`Dockerfile:6,27` PLACEHOLDER digest | Medium |
-| A07 认证失败 | 🟢 | `logging_config.py:121` UUID4 CSPRNG；无 JWT 使用 | Low |
-| A08 完整性失败 | 🟢 | `config.py:272` `yaml.safe_load`；无 pickle/eval | Low |
-| A09 日志监控 | 🟡 | `audit.py:171-177` 审计日志无防篡改；文件无权限设置 | Medium |
-| A10 SSRF | 🔴 | `web_fetch.py:28-42` `_is_private_ip` TOCTOU + fail-open | High |
+#### 三层安全边界系统
 
-#### 8.2 三层安全边界评估
-
-**输入边界**：✅ 良好
-- JSON Schema 参数校验（所有工具）
-- 路径长度限制（`sandbox.py:238-239`）
-- Null byte 注入防护（`sandbox.py:234-235`）
-- URL 编码绕过防护（`sandbox.py:242-244` 双重 unquote）
-- URL 协议白名单（`web_fetch.py:92`）
-
-**处理边界**：⚠️ 部分缺陷
-- ✅ 路径规范化（`sandbox.py:161,251` realpath）
-- ✅ 命令链拆解（`sandbox.py:123,359`）
-- ✅ 命令替换/进程替换/提权拦截（`command_filter.py:107-140`）
-- ✅ 超时控制（`shell_exec.py:141-144`）
-- 🔴 **重定向相对路径未校验 workspace 边界**（`sandbox.py:342-356`）
-
-**输出边界**：✅ 良好
-- ANSI 转义过滤（`shell_exec.py:43`）
-- 文件读取截断（`file_read.py:129-131` 100KB）
-- web_fetch 内容截断（`web_fetch.py:126-127` 50KB）
-- 敏感参数脱敏（`session/manager.py:26-42`）
-
-#### 8.3 安全发现汇总（按风险等级排序）
-
-| # | 类别 | 标题 | 风险 | 置信度 | 位置 |
-|---|------|------|------|--------|------|
-| 1 | ssrf | web_fetch SSRF TOCTOU + fail-open | High | 0.85 | `web_fetch.py:[28,42]`+`[97,113]` |
-| 2 | command_injection | 命令黑名单子串匹配可绕过 | High | 0.82 | `command_filter.py:[188,190]` |
-| 3 | path_traversal | 重定向相对路径逃逸 | Medium | 0.83 | `sandbox.py:[342,356]` |
-| 4 | supply_chain | Docker digest 占位符 + k8s latest tag | Medium | 0.95 | `Dockerfile:[6,27]` |
-| 5 | supply_chain | 无 lock 文件，依赖 `>=` 下限 | Medium | 0.95 | `pyproject.toml:[11,23]` |
-| 6 | weak_crypto | 循环检测使用 hashlib.md5 | Medium | 0.90 | `agent/loop.py:[64,64]` |
-| 7 | log_tamper | 审计日志无防篡改 + 文件权限未设置 | Medium | 0.85 | `audit.py:[171,177]` |
-| 8 | path_traversal | session_id 未校验直接拼接路径 | Low | 0.80 | `storage.py:[137,137]` |
-| 9 | authz_bypass | `--no-approve` 绕过 YOLO 确认文本 | Low | 0.85 | `config.py:[489,493]` |
-
-#### 8.4 密钥管理评估
-
-- ✅ git 历史无真实密钥泄漏（仅测试假密钥 `sk-test-*`）
-- ✅ 源码无硬编码密钥
-- ✅ `SecretStr` 保护 API Key（`config.py:48`）
-- ✅ 环境变量优先级正确（`config.py:427-442`）
-- ✅ 日志密钥脱敏（`session/manager.py:26-42`）
-- ❌ 无密钥轮换机制
-- ⚠️ k8s Secret 管理为占位符（`configmap.yaml:33` `REPLACE_VIA_EXTERNAL_SECRET_MANAGER`）
-
-**四个核心问题**：
-- **优化**：SSRF 防护改为 pin IP + fail-closed
-- **简化**：默认启用白名单模式，从 denylist 转向 allowlist
-- **强化**：重定向相对路径校验、审计日志 HMAC 签名
-- **安全**：前 3 项紧迫修复项见执行摘要
-
-**学习价值**：💼 每天用到（OWASP Top 10）、🔐 安全专项（SSRF/命令注入）
-
----
-
-## 四、学习价值标注汇总
-
-| 维度 | 🎓 面试高频 | 💼 每天用到 | 🔭 高级工程师 | 📋 行业规范 | 🔐 安全专项 |
-|------|-----------|-----------|-------------|-----------|-----------|
-| 1. 领域建模 | ✅ DDD 概念 | | ✅ Bounded Context | | |
-| 2. 性能工程 | ✅ asyncio 反模式 | ✅ 性能优化 | | | |
-| 3. SRE | | | ✅ SRE 实践 | ✅ SLI/SLO | |
-| 4. 代码质量 | ✅ 圈复杂度 | ✅ 静态分析 | | | |
-| 5. 供应链 | | | | ✅ SLSA/SBOM | ✅ 供应链安全 |
-| 6. 异步架构 | | | ✅ Saga 模式 | ✅ 审计覆盖度 | ✅ 日志防篡改 |
-| 7. DX | | ✅ pre-commit/Makefile | | | ✅ 密钥泄漏防护 |
-| 8. 安全 | | ✅ OWASP Top 10 | | | ✅ SSRF/命令注入 |
-
----
-
-## 五、工具选型建议
-
-### 静态分析与代码质量
-
-| 用途 | 推荐工具 | 类型 | 集成方式 |
-|------|---------|------|---------|
-| Lint + Format | ruff | 开源 | `pyproject.toml` + pre-commit |
-| 类型检查 | mypy --strict | 开源 | `pyproject.toml` + pre-commit |
-| 安全扫描 | bandit | 开源 | `pyproject.toml [tool.bandit]` + CI |
-| 死代码检测 | vulture | 开源 | dev 依赖 + pre-commit |
-| 圈复杂度 | radon cc | 开源 | dev 依赖 + Makefile audit 目标 |
-| 重复代码 | pylint duplicate-code | 开源 | dev 依赖 |
-
-### 供应链安全
-
-| 用途 | 推荐工具 | 类型 | 集成方式 |
-|------|---------|------|---------|
-| 依赖锁定 | uv (uv.lock) | 开源 | 替代 pip，`uv lock` + `uv sync --frozen` |
-| 漏洞扫描 | pip-audit | 开源 | CI + Makefile audit 目标 |
-| SBOM 生成 | cyclonedx-py | 开源 | CI build job |
-| 制品签名 | sigstore-python | 开源 | CI build job |
-| 许可证检查 | pip-licenses | 开源 | Makefile audit 目标 |
-| 密钥扫描 | detect-secrets | 开源 | pre-commit + `.secrets.baseline` |
-
-### 可观测性
-
-| 用途 | 推荐工具 | 类型 | 集成方式 |
-|------|---------|------|---------|
-| 指标采集 | prometheus_client | 开源 | 修复 metrics.py + 注入采集点 |
-| 分布式追踪 | opentelemetry-sdk | 开源 | 已集成，补全 span |
-| 结构化日志 | structlog | 开源 | 已集成，添加文件 handler |
-| Profiling | py-spy / pyinstrument | 开源 | Makefile bench 目标 |
-| 基准测试 | pytest-benchmark | 开源 | 已在 dev 依赖，补全测试 |
-
-### SaaS 与标准文档
-
-| 用途 | 推荐 | 类型 |
-|------|------|------|
-| 依赖更新 | Dependabot / Renovate | SaaS（已配置 Dependabot） |
-| 容器扫描 | Trivy / Snyk | 开源 / SaaS |
-| SLSA 框架 | slsa-framework/slsa-github-generator | 开源标准 |
-| OWASP 指南 | OWASP Top 10 / ASVS | 标准文档 |
-| GDPR 合规 | GDPR Article 25/30/32 | 法规文档 |
-
----
-
-## 六、与 Prompt A 的整合建议
-
-本轮审计（8 维度）与并行 Prompt A 审计（系统设计/可观测性/弹性工程/CI-CD/测试策略/API 设计/安全认证/云原生/数据库/工程文化）存在以下依赖关系：
-
-### 6.1 依赖关系标注
-
-| 本轮发现 | 依赖 Prompt A 维度 | 合并执行顺序 |
-|---------|-------------------|-------------|
-| Prometheus 指标系统失效（维度 3） | 可观测性 | 先修复 metrics.py mypy 阻断，再与 Prompt A 可观测性发现合并设计指标体系 |
-| 审计日志无 HMAC（维度 6/8） | 安全认证 | 先实现 HMAC 签名，再与 Prompt A 安全认证发现合并设计审计链 |
-| 无 SLI/SLO（维度 3） | 可观测性 | 与 Prompt A 可观测性发现合并设计 SLI/SLO 体系 |
-| 无 lock 文件（维度 5/7/8） | CI-CD | 与 Prompt A CI-CD 发现合并设计依赖管理流程 |
-| 工具调用串行（维度 2/6） | API 设计 | 与 Prompt A API 设计发现合并设计并发工具执行 |
-| 无 Saga 补偿（维度 6） | 系统设计 | 与 Prompt A 系统设计发现合并设计事务补偿机制 |
-
-### 6.2 建议执行顺序
-
-1. **P0 安全修复**（本轮独立执行）：SSRF TOCTOU、命令黑名单绕过、`.codepilot.env` gitignore
-2. **P0 基础设施修复**（本轮独立执行）：metrics.py mypy 阻断、pre-commit broken hook、app.py 属性名 bug
-3. **P1 供应链加固**（与 Prompt A CI-CD 合并）：lock 文件、Dockerfile digest、SBOM、制品签名
-4. **P1 可观测性体系**（与 Prompt A 可观测性合并）：SLI/SLO、指标采集点、Burn Rate 告警
-5. **P2 异步架构优化**（与 Prompt A 系统设计合并）：GitManager 异步化、Saga 补偿、Outbox Pattern
-6. **P2 DX 改进**（本轮独立执行）：Makefile 目标补全、测试辅助集中化、dead code 移除
-
----
-
-## 七、安全审计摘要
-
-### 7.1 风险计数
-
-| 风险等级 | 数量 | 关键发现 |
-|---------|------|---------|
-| Critical | 4 | SBOM 缺失、PII 未加密、Prometheus 指标失效、数据隐私合规缺口 |
-| High | 14 | SSRF TOCTOU、命令黑名单绕过、GitManager 同步阻塞、审计无 HMAC、Dockerfile 不可构建等 |
-| Medium | 31 | 重定向逃逸、MD5 使用、无 lock 文件、审计日志无轮转等 |
-| Low | 40 | session_id 未校验、--no-approve 绕过、无热重载等 |
-
-### 7.2 前 3 项最紧迫修复项（按利用难度排序）
-
-#### 🥇 SSRF TOCTOU + fail-open（利用难度：中）
-
-- **位置**：`web_fetch.py:[28,42]` + `[97,113]`
-- **攻击路径**：LLM 控制 URL → `_is_private_ip` DNS 解析（首次返回公网 IP）→ `httpx.get` 二次 DNS 解析（DNS rebinding 返回内网 IP）→ 访问云元数据服务
-- **额外缺陷**：`web_fetch.py:32-33` DNS 解析失败时 `return False`（fail-open）
-- **修复方向**：pin IP + fail-closed + 补充 IPv6-mapped IPv4 检查
-
-#### 🥈 命令黑名单子串匹配绕过（利用难度：中低）
-
-- **位置**：`command_filter.py:[188,190]`
-- **攻击路径**：LLM 生成 `rm  -rf  /`（多空格）→ 子串匹配 `"rm -rf /"` 不在 `"rm  -rf  /"` 中 → 绕过 → `create_subprocess_shell` 执行
-- **根因**：`config.py:95` `command_whitelist_mode: False`（默认关闭白名单）
-- **修复方向**：默认启用白名单模式 + 空白归一化 + shlex tokenize
-
-#### 🥉 `.codepilot.env` 未被 .gitignore 覆盖（利用难度：低）
-
-- **位置**：`.gitignore:57` + `config.py:206`
-- **攻击路径**：开发者将 API Key 写入 `.codepilot.env` → `.env*` 不匹配 `.codepilot.env` → 意外提交到 git → API Key 泄漏
-- **修复方向**：`.gitignore` 添加 `.codepilot.env` 条目
-
----
-
-## 八、简化机会摘要
-
-### 8.1 可安全简化（无需确认，直接执行）
-
-| 简化项 | 位置 | 收益 |
+| 边界层 | 状态 | 证据 |
 |--------|------|------|
-| 移除 dead code `show_tools` | `config.py:220` | 减少 1 个未使用配置项 |
-| 移除 dead code `dry_run` | `config.py:221` | 减少 1 个未使用配置项 |
-| 移除/实现 dead code `_debug_mode` | `app.py:367` | 消除误导性调试命令 |
-| 修复 `app.py:829` 属性名 bug | `app.py:829` | 消除运行时 AttributeError |
-| 提取路径解析公共函数 | 5 处 realpath 调用 | 消除重复代码 |
-| 提取 `_emit_*` 通用辅助函数 | `loop.py:774-828` | 消除 8 处 try/except 模板 |
-| 集中 `_make_config` 工厂函数 | 4 个测试文件 | 消除重复测试代码 |
+| 第一层：输入边界 | ⚠️ | `security/sandbox.py:236-246` 有 null byte、URL 编码、路径长度检查；但 `mcp/client.py:140-148` MCP 工具参数未做输入验证；`tools/registry.py:199-204` Pydantic 参数校验仅对设置了 `params_model` 的工具生效 |
+| 第二层：处理边界 | ✅ | `security/sandbox.py:296-302` write 操作敏感路径检查；`config.py:66-78` blocked_paths 默认值；`security/command_filter.py:222-241` 提权/执行器检测；`shell_exec.py:148` 超时保护 |
+| 第三层：输出边界 | ⚠️ | `shell_exec.py:172-176` 输出大小限制（1MB）；`shell_exec.py:212-214` ANSI 转义过滤；但无统一的错误响应过滤（错误信息可能泄露内部路径） |
 
-### 8.2 需确认后简化
+#### 密钥管理深度审计
 
-| 简化项 | 位置 | 需确认原因 |
-|--------|------|-----------|
-| 拆分 `_run_loop`（CC=41） | `agent/loop.py:317` | 拆分后需验证行为一致性 |
-| 拆分 `_handle_slash_command`（CC=27） | `app.py` | 拆分后需验证命令路由完整性 |
-| 默认启用白名单模式 | `config.py:95` | 可能影响现有用户的命令执行 |
-| 移除 `validate_provider` 空实现 | `config.py:224-233` | 需确认是否有外部依赖 |
+| 检查项 | 状态 | 证据 |
+|--------|------|------|
+| 代码中硬编码密钥 | ✅ | 未发现硬编码密钥，全部通过 `os.environ` 或 `SecretStr` 管理 |
+| .env 文件 gitignore | ⚠️ | 需验证 |
+| 日志中密钥泄漏 | ✅ | `config.py:49` SecretStr 防止 repr 泄漏；`logging_config.py` 未记录 api_key |
+| 测试中真实密钥 | ✅ | 测试中使用 mock 值 |
+| 密钥轮换 | ❌ | `crypto.py` 无密钥轮换机制；`audit.py:193-202` HMAC 密钥无轮换 |
+| 密钥最小暴露 | ⚠️ | `config.py:429-444` `CODEPILOT_API_KEY` 覆盖当前 provider 的 api_key，但所有 provider 配置在同一个 Config 对象中 |
 
-### 8.3 保留并文档化
-
-| 保留项 | 位置 | 保留原因 |
-|--------|------|---------|
-| `validate_path` 五重校验 | `sandbox.py:213-293` | 安全关键，不可简化 |
-| YOLO 模式 30 分钟超时 | `approval.py` | 安全关键，需文档化风险 |
-| `LoopDetector` 滚动哈希 | `agent/loop.py:53-78` | 算法合理，仅需 MD5→blake2b |
-| 审计日志 fsync | `audit.py:174-177` | 合规要求，需保留但可异步化 |
-
----
-
-## 九、优先级矩阵（就业价值 × 实施复杂度）
-
+**Bandit 安全扫描实测（2026-06-25）：**
 ```
-高就业价值
-    │
-    │  ┌─────────────────────┐  ┌─────────────────────┐
-    │  │ P0: 安全修复          │  │ P1: 供应链加固        │
-    │  │ • SSRF TOCTOU        │  │ • lock 文件           │
-    │  │ • 命令黑名单绕过      │  │ • Dockerfile digest   │
-    │  │ • .codepilot.env     │  │ • SBOM 生成           │
-    │  │ • metrics.py mypy    │  │ • 制品签名            │
-    │  │ • pre-commit 修复    │  │ • SLSA Level 1        │
-    │  │ 复杂度：低            │  │ 复杂度：中            │
-    │  └─────────────────────┘  └─────────────────────┘
-    │
-    │  ┌─────────────────────┐  ┌─────────────────────┐
-    │  │ P1: DX 改进           │  │ P2: 异步架构          │
-    │  │ • Makefile 目标补全   │  │ • GitManager 异步化   │
-    │  │ • dead code 移除      │  │ • Saga 补偿          │
-    │  │ • 测试辅助集中化      │  │ • Outbox Pattern     │
-    │  │ • .env.example       │  │ • 审计 HMAC 签名      │
-    │  │ 复杂度：低            │  │ 复杂度：高            │
-    │  └─────────────────────┘  └─────────────────────┘
-    │
-    │  ┌─────────────────────┐  ┌─────────────────────┐
-    │  │ P2: 代码质量          │  │ P3: 领域建模          │
-    │  │ • 拆分上帝函数        │  │ • Bounded Context    │
-    │  │ • vulture/radon 集成  │  │ • 充血模型重构        │
-    │  │ • 基础设施测试        │  │ • 依赖倒置修复        │
-    │  │ 复杂度：中            │  │ 复杂度：高            │
-    │  └─────────────────────┘  └─────────────────────┘
-    │
-    └───────────────────────────────────────────────────────
-低就业价值                                    高实施复杂度
+Total issues: 1 Medium
+B104:hardcoded_bind_all_interfaces — metrics.py:174 (binding to 0.0.0.0)
 ```
 
-### 实施优先级排序
+**核心审计四问：**
+- **优化**：`shell_exec.py:98-107` 与 `command_filter.py` 的交互式命令检查重复
+- **简化**：无过度安全复杂度
+- **强化**：MCP 工具返回数据应视为不可信，需验证 inputSchema
+- **安全**：metrics server 绑定 0.0.0.0 无鉴权，在共享环境中可能暴露运行时指标
 
-| 优先级 | 任务 | 就业价值 | 复杂度 | 预期收益 |
-|--------|------|---------|--------|---------|
-| **P0** | SSRF TOCTOU 修复 | 🔐 High | Low | 消除 High 级可利用漏洞 |
-| **P0** | 命令黑名单→白名单 | 🔐 High | Low | 消除 High 级命令注入风险 |
-| **P0** | `.codepilot.env` gitignore | 🔐 High | Low | 消除 API Key 泄漏风险 |
-| **P0** | metrics.py mypy 阻断修复 | 💼 High | Low | 解除 mypy --strict 阻断 |
-| **P0** | pre-commit 3 处 broken hook | 💼 High | Low | 恢复 shift-left 安全扫描 |
-| **P0** | app.py:829 属性名 bug | 💼 High | Low | 消除运行时崩溃 |
-| **P1** | uv lock 文件 | 📋 Medium | Medium | 依赖可重现性 |
-| **P1** | Dockerfile digest pinning | 📋 Medium | Medium | 容器可重现性 |
-| **P1** | SBOM 生成 + 制品签名 | 📋 Medium | Medium | SLSA Level 1 |
-| **P1** | Makefile 目标补全 | 💼 Medium | Low | DX 标准化 |
-| **P1** | dead code 移除 | 💼 Medium | Low | 代码可维护性 |
-| **P1** | Prometheus 指标采集点注入 | 🔭 Medium | Medium | 可观测性生效 |
-| **P2** | GitManager 异步化 | 🔭 Medium | High | 消除事件循环阻塞 |
-| **P2** | 审计日志 HMAC 签名 | 🔐 Medium | Medium | 合规防篡改 |
-| **P2** | 拆分 _run_loop 上帝函数 | 🎓 Medium | Medium | 可维护性 |
-| **P3** | Bounded Context 划分 | 🔭 Low | High | 领域建模成熟度 |
+**学习价值标注：** 🎓 OWASP Top 10 是安全面试必考；🔐 SSRF 防护是安全工程师标志技能；📋 OWASP 有标准文档
 
 ---
 
-## 十、审计结论
+## 2. 学习价值标注汇总
 
-### 10.1 项目亮点（已做好的部分）
-
-- ✅ 路径校验五重防护（null byte / URL 编码 / 长度 / realpath / 子路径校验）
-- ✅ 审批机制（YOLO 模式 30 分钟超时 + 确认文本）
-- ✅ SecretStr 保护 API Key 不入日志/审计/会话存储
-- ✅ TLS 默认验证（httpx/openai/anthropic SDK）
-- ✅ Docker 非 root 用户 + 多阶段构建
-- ✅ 目录权限 0o700（审计日志/会话存储）
-- ✅ `yaml.safe_load` 安全反序列化
-- ✅ 命令替换/进程替换/heredoc 拦截
-- ✅ CI 集成 bandit + pip-audit
-- ✅ Dependabot 已配置
-- ✅ 工具参数敏感字段脱敏
-- ✅ UUID4 CSPRNG 生成 request_id/session_id
-- ✅ 原子文件写入
-- ✅ 28 个直接依赖全部为宽松许可证
-
-### 10.2 核心改进方向
-
-1. **供应链可重现性**：从 SLSA Level 0 提升到 Level 1（lock 文件 + digest pinning + SBOM + 签名）
-2. **异步架构一致性**：消除 13 处同步 subprocess 阻塞，引入 Outbox Pattern 和 Saga 补偿
-3. **可观测性实效性**：修复 Prometheus 指标系统，定义 SLI/SLO，实现 Burn Rate 告警
-4. **安全边界完整性**：修复 SSRF TOCTOU、命令黑名单绕过、重定向逃逸三项可利用漏洞
-5. **开发者体验标准化**：修复 pre-commit broken hook，补全 Makefile 目标，集中化测试辅助代码
-
-### 10.3 审计方法论验证
-
-- ✅ 审计报告每个发现都引用了具体文件名和行号（证据优先，禁止猜测）
-- ✅ 审计报告每个发现都回答了四个核心审计问题（优化/简化/强化/安全）
-- ✅ 审计者完整读取了所有相关代码文件后才得出结论
+| 标注 | 发现项 |
+|------|--------|
+| 🎓 面试高频考点 | 充血/贫血模型、字符串拼接性能、圈复杂度、OWASP Top 10、SSRF 防护 |
+| 💼 工作中每天用到 | ruff/mypy 工具链、pre-commit、pytest、pip-audit |
+| 🔭 高级工程师技能 | DDD 战术设计、SLI/SLO、事件溯源/Saga、供应链安全 |
+| 📋 行业规范标准 | SLI/SLO (Google SRE Book)、SBOM (EU CRA)、HMAC (RFC 2104)、OWASP Top 10 |
+| 🔐 安全专项技能 | SSRF 防护链、审计日志防篡改、密钥管理、供应链安全 |
 
 ---
 
-> **下一步**：等待用户批准本审计报告后，产出实施规划文档（`tasks-vertical-v2.md` + `checklist-vertical-v2.md`），按优先级矩阵排序实施任务。
+## 3. 工具选型建议
+
+| 改造项 | 开源方案 | 企业 SaaS 方案 | 相关标准 |
+|--------|----------|----------------|----------|
+| 性能 profiling | `py-spy`（采样 profiler）+ `memray`（内存 profiler） | Datadog APM / New Relic | — |
+| 密钥扫描 | `detect-secrets` / `trufflehog` | GitGuardian / Snyk | OWASP A07 |
+| 依赖漏洞 | `pip-audit` / `safety` | Snyk / Dependabot | OWASP A06 |
+| 镜像签名 | `cosign` (Sigstore) | Sigstore SaaS / Chainguard | SLSA |
+| 死代码检测 | `vulture` / `unimport` | — | — |
+| 圈复杂度 | `radon` / `mccabe` | SonarQube / CodeClimate | — |
+| 覆盖率 | `pytest-cov` / `coverage.py` | Codecov / Coveralls | — |
+| 热重载 | `watchfiles` / `uvicorn --reload` | — | — |
+
+---
+
+## 4. 与 Prompt A 的整合建议
+
+| 本轮发现 | 依赖的 Prompt A 维度 | 建议执行顺序 |
+|----------|---------------------|--------------|
+| 混沌工程实验（维度 3） | 可观测性三支柱（Prompt A 维度 B） | 先完成可观测性，再做混沌实验 |
+| SLI/SLO 定义（维度 3） | Metrics 端点（Prompt A 维度 B） | 先完善 Metrics，再定义 SLI |
+| 依赖漏洞修复（维度 5） | CI/CD 安全扫描（Prompt A 维度 D） | 在 CI 中集成 pip-audit gate |
+| 密钥扫描（维度 7） | 安全深度（Prompt A 维度 G） | 与威胁建模同步实施 |
+| 输入边界加固（维度 8） | 安全深度（Prompt A 维度 G） | 与认证授权设计同步 |
+| 代码质量修复（维度 4） | 测试策略（Prompt A 维度 E） | 先修复 lint/mypy，再提升覆盖率 |
+
+---
+
+## 5. 安全审计摘要
+
+### 安全审计摘要
+- **Critical: 0** — 无严重漏洞
+- **High: 3** — 
+  1. 13 个已知 CVE 依赖漏洞（pip/setuptools/torch 等）
+  2. MCP 工具返回数据未验证（`mcp/client.py:140-148`）
+  3. 镜像 Cosign 签名被注释掉（`ci.yml:87-89`）
+- **Medium: 5** —
+  1. metrics server 绑定 0.0.0.0 无鉴权（`metrics.py:174`）
+  2. HMAC 密钥缺失时使用随机密钥（`audit.py:193-202`）
+  3. 无密钥轮换机制（`crypto.py`）
+  4. 审计日志哈希链轮转后重置（`audit.py:264`）
+  5. 无 .env.example 文件，新开发者可能误配（维度 7）
+- **Low: 4** —
+  1. UndoTracker 无大小上限（`app.py:85`）
+  2. YOLO 确认文本低熵（`approval.py:128`）
+  3. 无暴力破解锁定（`rate_limiter.py`）
+  4. 无数据保留策略（`session/storage.py`）
+
+### 前 3 项最紧迫修复项（按利用难度排序）
+1. **依赖漏洞修复**（High）— 直接运行 `pip install --upgrade pip setuptools` 即可修复 9/13 个 CVE
+2. **MCP inputSchema 验证**（High）— MCP 服务器是外部信任边界，恶意 inputSchema 可导致 LLM 被操纵
+3. **启用镜像 Cosign 签名**（High）— 取消 `ci.yml:87-89` 注释即可
+
+---
+
+## 6. 简化机会摘要
+
+### 简化机会优先级
+- **可安全简化**（理解原因后确认无副作用）：**8 项**
+  1. `shell_exec.py:98-107` 与 `command_filter.py` 重复的交互式命令检查
+  2. `agent/loop.py:704-716` 与 `740-751` 重复的循环检测逻辑
+  3. `openai_compat.py:203-315` 与 `317-375` 流式/非流式解析重复
+  4. `app.py:746-762` 每次 REPL 循环动态导入 `bind_request_id`
+  5. vulture 发现的 5 个未使用变量
+  6. ruff 发现的 28 个可自动修复的导入问题
+  7. `logging_config.py:56-59` `_filter_stdlib_log_level` 是空函数
+  8. `Makefile:31` seed 目标输出 "not yet implemented"
+
+- **需确认后简化**（原因可疑，先确认业务意图）：**3 项**
+  1. `audit.py:379` `os.fsync` 是否所有场景都需要强制刷盘
+  2. `rate_limiter.py:78` `max_requests=10` 是否经过实测验证
+  3. `agent/loop.py:270` `max_tool_calls_per_turn=25` 是否经过实测验证
+
+- **保留并文档化**（复杂性有合理存在原因）：**4 项**
+  1. `security/sandbox.py:244` URL 双重解码（防绕过攻击，有合理安全原因）
+  2. `security/command_filter.py:78-92` 执行器 token 归一化（防绕过，有合理安全原因）
+  3. `audit.py` 哈希链 + HMAC 双重防篡改（合规要求）
+  4. `tools/web_fetch.py:89-141` Pin DNS IP 的自定义 transport（消除 TOCTOU，有合理安全原因）
+
+---
+
+## 7. 优先级矩阵
+
+| 修复项 | 就业价值 | 实施复杂度 |
+|--------|----------|------------|
+| 修复 48 个 mypy 类型错误 | 🎓🎓🎓 高 | Medium |
+| 修复 64 个 ruff lint 错误 | 🎓🎓 中 | Low |
+| 提升测试覆盖率到 80% | 🎓🎓🎓 高 | High |
+| 拆分 `run_repl` 和 `_execute_tools` 上帝函数 | 🎓🎓 中 | Medium |
+| 修复 13 个依赖 CVE | 🔐🔐 高 | Low |
+| 启用镜像 Cosign 签名 | 🔐🔐 高 | Low |
+| 添加 .env.example 文件 | 💼 中 | Low |
+| 集成密钥扫描（detect-secrets） | 🔐🔐 高 | Low |
+| MCP inputSchema 验证 | 🔐🔐 高 | Medium |
+| metrics server 绑定地址修复 | 🔐 中 | Low |
+| 添加 SLI/SLO 定义 | 🔭🔭 高 | Medium |
+| 流式响应字符串拼接优化 | 🎓 中 | Low |
+| 添加 devcontainer 配置 | 💼 中 | Low |
+| 添加密钥轮换机制 | 🔐 中 | High |
+| 数据保留策略 | 📋 中 | Medium |
+
+---
+
+## 验证门控实测输出
+
+### ruff check（lint）
+```
+Found 64 errors.
+[*] 28 fixable with the --fix option (2 hidden fixes can be enabled with the --unsafe-fixes option).
+```
+
+### ruff format --check
+```
+20 files would be reformatted, 107 files already formatted
+```
+
+### mypy --strict
+```
+Found 48 errors in 13 files (checked 67 source files)
+```
+
+### vulture（死代码）
+```
+src\codepilot\app.py:686: unused variable 'frame' (100% confidence)
+src\codepilot\app.py:686: unused variable 'signum' (100% confidence)
+src\codepilot\logging_config.py:26: unused variable 'method_name' (100% confidence)
+src\codepilot\logging_config.py:40: unused variable 'method_name' (100% confidence)
+src\codepilot\logging_config.py:56: unused variable 'method_name' (100% confidence)
+```
+
+### radon cc（圈复杂度）
+```
+35 blocks (classes, functions, methods) analyzed.
+Average complexity: C (14.71)
+D 级函数: 3 个 (App.run_repl, AnthropicProvider._iter_stream, OpenAICompatProvider._iter_stream)
+C 级函数: 32 个
+```
+
+### pip-audit（依赖漏洞）
+```
+Found 13 known vulnerabilities in 5 packages
+```
+
+### bandit（安全扫描）
+```
+Total issues (by severity): Medium: 1 (B104 hardcoded_bind_all_interfaces)
+```
+
+### pytest --benchmark-only
+```
+6 passed, 1 failed (test_read_file_benchmark)
+Coverage: 12.74% (benchmark-only run)
+```

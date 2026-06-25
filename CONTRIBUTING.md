@@ -179,6 +179,41 @@ security(approval): require confirmation text for YOLO mode
 - **SEV2**：核心功能受损，存在替代方案
 - **SEV3**：非核心功能异常，用户体验降级
 
+## Shift-Left Security（安全左移）
+
+### 为什么安全检查在 CI 而非上线后做？
+
+安全修复成本随发现阶段递增（成本递增原则）：
+
+| 阶段 | 修复成本 | 说明 |
+|------|----------|------|
+| 设计阶段 | $1 | 威胁建模、架构审查 |
+| 开发阶段 | $10 | IDE 提示、pre-commit hook |
+| CI/CD 阶段 | $100 | bandit、pip-audit、Trivy |
+| 测试阶段 | $1,000 | 渗透测试、代码审计 |
+| 生产阶段 | $10,000+ | 事故响应、数据泄露通知、合规罚款 |
+
+### CI 中的安全检查
+
+本项目在 CI 流水线中集成了以下安全检查（`.github/workflows/ci.yml`）：
+
+1. **静态安全扫描**（`bandit`）：检测 Python 代码中的安全漏洞模式
+   - 配置：`pyproject.toml [tool.bandit]`
+   - 跳过规则：B101（assert 使用）、B110（try/pass）、B404/B603（subprocess，已通过沙箱控制）
+
+2. **依赖漏洞扫描**（`pip-audit`）：扫描已知 CVE 的第三方依赖
+   - 基于 PyPI Advisory Database
+
+3. **容器镜像扫描**（`Trivy`）：扫描 Docker 镜像中的漏洞
+   - 阈值：CRITICAL + HIGH 级别阻断流水线
+
+4. **镜像签名**（`Cosign`）：使用 Sigstore keyless 签名验证镜像来源
+
+### 安全相关文档
+
+- [日志级别策略](docs/logging-policy.md)
+- [架构文档](docs/architecture.md)（安全层级说明）
+
 ## Deprecation Policy
 
 - 废弃的 API/CLI 参数在移除前至少保留一个主版本

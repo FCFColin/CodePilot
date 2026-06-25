@@ -13,7 +13,6 @@ import structlog
 
 from codepilot.config import ContextConfig
 from codepilot.context.compressor import ContextCompressor
-from codepilot.context.layered_compressor import LayeredCompressor
 from codepilot.context.token_counter import TokenCounter
 from codepilot.context.types import CompressionStats
 from codepilot.context.utils import split_messages
@@ -69,8 +68,8 @@ class ContextManager:
         self._usage: dict[str, int] = {"input": 0, "output": 0}
         # 压缩次数累计
         self._compression_count: int = 0
-        # 分层压缩器
-        self._layered_compressor = LayeredCompressor()
+        # 无外部 compressor 时，用于 layered 策略的懒创建默认压缩器
+        self._fallback_compressor: ContextCompressor | None = None
 
         # 初始化时计算 system_prompt 的 token
         self._recalculate_tokens()
@@ -203,8 +202,8 @@ class ContextManager:
 
         before_tokens = self.total_tokens
 
-        # 分层压缩路径
-        if self.config.use_layered_compression:
+        # 分层压缩路径（compression_strategy == "layered"，统一开关）
+        if self.config.compression_strategy == "layered":
             stats = await self._do_layered_compress(before_tokens)
             self._compression_count += 1
             return stats
@@ -267,22 +266,31 @@ class ContextManager:
         )
         return stats
 
+    def _get_layered_compressor(self) -> ContextCompressor:
+        """返回用于 layered 策略的压缩器。
+
+        优先复用注入的 self.compressor（其 provider 用于 Layer 2 LLM 摘要）；
+        未注入时懒创建一个默认 ContextCompressor（无 provider，跳过 Layer 2）。
+        """
+        if self.compressor is not None:
+            return self.compressor
+        if self._fallback_compressor is None:
+            self._fallback_compressor = ContextCompressor(
+                token_counter=self.token_counter
+            )
+        return self._fallback_compressor
+
     async def _do_layered_compress(self, before_tokens: int) -> CompressionStats:
-        """使用 LayeredCompressor 执行分层压缩（调用方已持有锁）。"""
-        # 将 Message 对象转为 dict 格式供 LayeredCompressor 使用
+        """执行分层压缩（调用方已持有锁），委托单一压缩器的 layered 策略。"""
+        # 将 Message 对象转为 dict 格式供 layered 策略使用
         dict_messages = [{"role": m.role, "content": m.content} for m in self.messages]
 
-        # 获取 provider（用于 Layer 2 LLM 摘要）
-        provider = None
-        if self.compressor is not None and hasattr(self.compressor, "provider"):
-            provider = self.compressor.provider
-
-        compressed, layered_stats = await self._layered_compressor.compress(
+        layered = self._get_layered_compressor()
+        compressed, layered_stats = await layered.compress_layered(
             messages=dict_messages,
             system_prompt=self.system_prompt,
             current_tokens=self.total_tokens,
             max_tokens=self.config.max_tokens,
-            provider=provider,
         )
 
         # 将 dict 消息转回 Message 对象

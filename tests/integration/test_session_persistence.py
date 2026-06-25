@@ -62,7 +62,7 @@ class TestSessionSave:
         manager.add_message("user", "Hello")
         manager.add_message("assistant", "Hi there")
         manager.record_tool_call("read_file", {"path": "test.txt"}, "content", 100)
-        manager.save()
+        await manager.save()
 
         # 验证文件存在
         file_path = tmp_path / "sessions" / f"{session_id}.json"
@@ -91,7 +91,7 @@ class TestSessionSave:
         manager.start_session()
         manager.add_message("user", "A" * 40)  # ~10 tokens
         manager.add_message("assistant", "B" * 80)  # ~20 tokens
-        manager.save()
+        await manager.save()
 
         record = manager.get_record()
         assert record["token_usage"]["input_tokens"] > 0
@@ -120,7 +120,7 @@ class TestSessionSave:
             "output",
             50,
         )
-        manager.save()
+        await manager.save()
 
         record = manager.get_record()
         tool_call = record["tool_calls"][0]
@@ -150,9 +150,9 @@ class TestSessionLoad:
         session_id = manager.start_session()
         manager.add_message("user", "Question")
         manager.add_message("assistant", "Answer")
-        manager.save()
+        await manager.save()
 
-        messages = manager.load_history(session_id)
+        messages = await manager.load_history(session_id)
         assert len(messages) == 2
         assert messages[0] == {"role": "user", "content": "Question"}
         assert messages[1] == {"role": "assistant", "content": "Answer"}
@@ -161,7 +161,7 @@ class TestSessionLoad:
         """加载不存在的会话抛出 SessionError。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         with pytest.raises(SessionError, match="会话不存在"):
-            storage.load("nonexistent_id")
+            await storage.load("nonexistent_id")
 
     async def test_storage_load_returns_full_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -172,9 +172,9 @@ class TestSessionLoad:
 
         session_id = manager.start_session()
         manager.add_message("user", "Hello")
-        manager.save()
+        await manager.save()
 
-        record: SessionRecord = manager.storage.load(session_id)
+        record: SessionRecord = await manager.storage.load(session_id)
         assert record["session_id"] == session_id
         assert record["provider"] == "test_provider"
         assert len(record["messages"]) == 1
@@ -202,14 +202,14 @@ class TestSessionRecovery:
         for i in range(4):
             manager1.add_message("user", f"User message {i}")
             manager1.add_message("assistant", f"Assistant response {i}")
-        manager1.save()
+        await manager1.save()
 
         # 模拟崩溃：创建全新的 manager（不共享内存状态）
         manager2 = _make_manager(tmp_path, provider="prov1", model="model1")
         _suppress_auto_export(manager2, monkeypatch)
 
         # 新 manager 加载旧会话历史
-        messages = manager2.load_history(session_id)
+        messages = await manager2.load_history(session_id)
         assert len(messages) == 8
         assert messages[0] == {"role": "user", "content": "User message 0"}
         assert messages[7] == {"role": "assistant", "content": "Assistant response 3"}
@@ -230,11 +230,11 @@ class TestSessionRecovery:
             "File written",
             80,
         )
-        manager1.save()
+        await manager1.save()
 
         # 新 manager 加载
         storage2 = SessionStorage(sessions_dir=tmp_path / "sessions")
-        record = storage2.load(session_id)
+        record = await storage2.load(session_id)
         assert len(record["tool_calls"]) == 2
         assert record["tool_calls"][0]["tool_name"] == "read_file"
         assert record["tool_calls"][1]["tool_name"] == "write_file"
@@ -250,7 +250,7 @@ class TestSessionRecovery:
             _suppress_auto_export(manager, monkeypatch)
             manager.start_session()
             manager.add_message("user", f"message_{i}")
-            manager.save()
+            await manager.save()
 
         # 新 storage 列出会话
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")

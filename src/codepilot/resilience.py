@@ -76,6 +76,7 @@ class CircuitBreakerWrapper:
         self._state = CircuitState.CLOSED
         self._failure_count = 0
         self._last_failure_time: float = 0.0
+        self._trial_in_progress: bool = False
 
     @property
     def state(self) -> CircuitState:
@@ -115,6 +116,24 @@ class CircuitBreakerWrapper:
 
         if current_state == CircuitState.OPEN:
             raise CircuitOpenError(f"熔断器 [{self.name}] 处于 OPEN 状态，拒绝请求")
+
+        if current_state == CircuitState.HALF_OPEN:
+            if self._trial_in_progress:
+                raise CircuitOpenError(
+                    f"熔断器 [{self.name}] 处于 HALF_OPEN 状态，"
+                    "试探请求进行中，拒绝并发请求"
+                )
+            self._trial_in_progress = True
+            try:
+                result = await func(*args, **kwargs)
+            except Exception:
+                self._on_failure()
+                raise
+            else:
+                self._on_success()
+                return result
+            finally:
+                self._trial_in_progress = False
 
         try:
             result = await func(*args, **kwargs)

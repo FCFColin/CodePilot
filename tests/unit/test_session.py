@@ -15,7 +15,7 @@ import stat
 import sys
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import structlog
@@ -66,7 +66,7 @@ def _make_record(
 class TestSessionStorage:
     """SessionStorage 持久化测试。"""
 
-    def test_session_storage_save_load(self, tmp_path: Path) -> None:
+    async def test_session_storage_save_load(self, tmp_path: Path) -> None:
         """保存后加载数据一致（SessionRecord 各字段一致）。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         record = _make_record(
@@ -84,10 +84,10 @@ class TestSessionStorage:
         # TypedDict 在运行时是 dict
         assert isinstance(record, dict)
 
-        saved_path = storage.save(record)
+        saved_path = await storage.save(record)
         assert saved_path.exists()
 
-        loaded = storage.load(record["session_id"])
+        loaded = await storage.load(record["session_id"])
         assert isinstance(loaded, dict)
         # 各字段一致
         assert loaded["session_id"] == record["session_id"]
@@ -100,16 +100,16 @@ class TestSessionStorage:
         assert loaded["provider"] == record["provider"]
         assert loaded["model"] == record["model"]
 
-    def test_session_storage_list_sorted(self, tmp_path: Path) -> None:
+    async def test_session_storage_list_sorted(self, tmp_path: Path) -> None:
         """多个会话按 start_time 降序排列。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         # 创建 3 个会话，start_time 乱序
         r1 = _make_record(session_id="s1", start_time="2026-01-01T10:00:00")
         r2 = _make_record(session_id="s2", start_time="2026-01-03T10:00:00")
         r3 = _make_record(session_id="s3", start_time="2026-01-02T10:00:00")
-        storage.save(r1)
-        storage.save(r2)
-        storage.save(r3)
+        await storage.save(r1)
+        await storage.save(r2)
+        await storage.save(r3)
 
         sessions = storage.list_sessions()
         assert len(sessions) == 3
@@ -137,13 +137,13 @@ class TestSessionStorage:
             mode = stat.S_IMODE(sessions_dir.stat().st_mode)
             assert (mode & 0o700) == 0o700
 
-    def test_session_storage_load_not_found(self, tmp_path: Path) -> None:
+    async def test_session_storage_load_not_found(self, tmp_path: Path) -> None:
         """加载不存在的会话抛出 SessionError。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         with pytest.raises(SessionError):
-            storage.load("nonexistent-session-id")
+            await storage.load("nonexistent-session-id")
 
-    def test_session_storage_get_latest(self, tmp_path: Path) -> None:
+    async def test_session_storage_get_latest(self, tmp_path: Path) -> None:
         """get_latest 返回最近一个会话，无则返回 None。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         # 空目录
@@ -151,8 +151,8 @@ class TestSessionStorage:
 
         r1 = _make_record(session_id="s1", start_time="2026-01-01T10:00:00")
         r2 = _make_record(session_id="s2", start_time="2026-01-02T10:00:00")
-        storage.save(r1)
-        storage.save(r2)
+        await storage.save(r1)
+        await storage.save(r2)
 
         latest = storage.get_latest()
         assert latest is not None
@@ -167,7 +167,7 @@ class TestSessionStorage:
 class TestSessionManager:
     """SessionManager 会话管理测试。"""
 
-    def test_session_manager_records_tool_call(self, tmp_path: Path) -> None:
+    async def test_session_manager_records_tool_call(self, tmp_path: Path) -> None:
         """record_tool_call 后 save 再 load，工具调用记录完整。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         manager = SessionManager(
@@ -185,8 +185,8 @@ class TestSessionManager:
             duration_ms=42,
         )
 
-        manager.save()
-        loaded = storage.load(session_id)
+        await manager.save()
+        loaded = await storage.load(session_id)
         assert isinstance(loaded, dict)
         assert len(loaded["tool_calls"]) == 1
         tc = loaded["tool_calls"][0]
@@ -198,7 +198,7 @@ class TestSessionManager:
         assert isinstance(tc["timestamp"], str)
         assert "T" in tc["timestamp"]
 
-    def test_session_manager_add_thinking(self, tmp_path: Path) -> None:
+    async def test_session_manager_add_thinking(self, tmp_path: Path) -> None:
         """add_thinking 后 save 再 load，thinking 内容完整。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         manager = SessionManager(
@@ -210,14 +210,16 @@ class TestSessionManager:
         session_id = manager.start_session()
         manager.add_message("assistant", "回答内容")
         manager.add_thinking("深度思考过程")
-        manager.save()
+        await manager.save()
 
-        loaded = storage.load(session_id)
+        loaded = await storage.load(session_id)
         msgs = loaded["messages"]
         assert len(msgs) == 1
         assert msgs[0]["thinking"] == "深度思考过程"
 
-    def test_session_manager_add_thinking_no_assistant(self, tmp_path: Path) -> None:
+    async def test_session_manager_add_thinking_no_assistant(
+        self, tmp_path: Path
+    ) -> None:
         """没有 assistant 消息时 add_thinking 自动创建。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         manager = SessionManager(
@@ -228,16 +230,16 @@ class TestSessionManager:
         )
         session_id = manager.start_session()
         manager.add_thinking("独立思考")
-        manager.save()
+        await manager.save()
 
-        loaded = storage.load(session_id)
+        loaded = await storage.load(session_id)
         msgs = loaded["messages"]
         assert len(msgs) == 1
         assert msgs[0]["role"] == "assistant"
         assert msgs[0]["thinking"] == "独立思考"
         assert msgs[0]["content"] == ""
 
-    def test_session_auto_export_log(
+    async def test_session_auto_export_log(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """save 后 ~/.codepilot/logs/ 目录存在 codepilot-log-{session_id}.md 文件。"""
@@ -254,14 +256,14 @@ class TestSessionManager:
         )
         session_id = manager.start_session()
         manager.add_message("user", "hello")
-        manager.save()
+        await manager.save()
 
         log_path = tmp_path / ".codepilot" / "logs" / f"codepilot-log-{session_id}.md"
         assert log_path.exists()
         content = log_path.read_text(encoding="utf-8")
         assert "hello" in content
 
-    def test_session_auto_export_log_failure_silent(self, tmp_path: Path) -> None:
+    async def test_session_auto_export_log_failure_silent(self, tmp_path: Path) -> None:
         """workspace_root 不可写时 _auto_export_log 不抛异常。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         # 使用一个不存在的深层路径作为 workspace_root，写入会失败
@@ -275,7 +277,7 @@ class TestSessionManager:
         manager.start_session()
         manager.add_message("user", "test")
         # _auto_export_log 内部写入失败应被捕获，不抛异常
-        manager.save()
+        await manager.save()
 
     def test_session_export_markdown_thinking(self) -> None:
         """导出 Markdown 时 assistant 消息的 thinking 字段用 <details> 折叠块显示。"""
@@ -311,7 +313,7 @@ class TestSessionManager:
         assert "main.py" in md
         assert "file content here" in md
 
-    def test_session_save_fails_silently(self, tmp_path: Path) -> None:
+    async def test_session_save_fails_silently(self, tmp_path: Path) -> None:
         """storage 写入失败时 save 不抛异常只 log warning。
 
         使用 structlog.testing.capture_logs() 验证 warning 日志。
@@ -331,12 +333,12 @@ class TestSessionManager:
             patch.object(
                 storage,
                 "save",
-                side_effect=PermissionError("denied"),
+                new=AsyncMock(side_effect=PermissionError("denied")),
             ),
             structlog.testing.capture_logs() as cap_logs,
         ):
             # 不应抛异常
-            manager.save()
+            await manager.save()
 
         # 应有 warning 级别日志
         warnings = [e for e in cap_logs if e["log_level"] == "warning"]
@@ -400,7 +402,7 @@ class TestResumeSession:
         session_id = manager1.start_session()
         manager1.add_message("user", "历史问题")
         manager1.add_message("assistant", "历史回答")
-        manager1.save()
+        await manager1.save()
 
         # 第二个 manager：加载历史并注入 context_manager
         manager2 = SessionManager(
@@ -409,7 +411,7 @@ class TestResumeSession:
             model="astron-code-latest",
             workspace_root=tmp_path,
         )
-        history = manager2.load_history(session_id)
+        history = await manager2.load_history(session_id)
         assert len(history) == 2
         assert history[0]["role"] == "user"
         assert history[0]["content"] == "历史问题"
@@ -445,14 +447,14 @@ class TestSessionManagerEdgeCases:
         with pytest.raises(SessionError):
             manager.get_record()
 
-    def test_add_message_without_start_session(self, tmp_path: Path) -> None:
+    async def test_add_message_without_start_session(self, tmp_path: Path) -> None:
         """未开始会话时 add_message 不抛异常（静默忽略）。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         manager = SessionManager(storage=storage)
         # 不应抛异常
         manager.add_message("user", "test")
         manager.record_tool_call("tool", {}, "result", 10)
-        manager.save()
+        await manager.save()
 
     def test_get_record_returns_record(self, tmp_path: Path) -> None:
         """start_session 后 get_record 返回当前记录。"""
@@ -467,12 +469,12 @@ class TestSessionManagerEdgeCases:
         assert record["provider"] == "deepseek"
         assert record["model"] == "test-model"
 
-    def test_load_history_not_found(self, tmp_path: Path) -> None:
+    async def test_load_history_not_found(self, tmp_path: Path) -> None:
         """加载不存在的会话历史抛出 SessionError。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         manager = SessionManager(storage=storage)
         with pytest.raises(SessionError):
-            manager.load_history("nonexistent-id")
+            await manager.load_history("nonexistent-id")
 
 
 # ============================================================================
@@ -532,18 +534,18 @@ class TestSessionExporterEdgeCases:
 class TestSessionStorageIntegrity:
     """SessionStorage 写入完整性测试：flush+fsync、写入失败降级、文件大小限制。"""
 
-    def test_save_uses_flush_fsync(self, tmp_path: Path) -> None:
+    async def test_save_uses_flush_fsync(self, tmp_path: Path) -> None:
         """save 方法写入后调用 flush + fsync，数据应正确落盘。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         record = _make_record(messages=[{"role": "user", "content": "hello"}])
-        saved_path = storage.save(record)
+        saved_path = await storage.save(record)
         # 文件应存在且内容正确
         assert saved_path.exists()
-        loaded = storage.load(record["session_id"])
+        loaded = await storage.load(record["session_id"])
         assert loaded["session_id"] == record["session_id"]
         assert loaded["messages"] == record["messages"]
 
-    def test_save_failure_raises_oserror(self, tmp_path: Path) -> None:
+    async def test_save_failure_raises_oserror(self, tmp_path: Path) -> None:
         """写入失败时 save 抛出 OSError。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         record = _make_record()
@@ -555,9 +557,9 @@ class TestSessionStorageIntegrity:
             ),
             pytest.raises(OSError, match="disk full"),
         ):
-            storage.save(record)
+            await storage.save(record)
 
-    def test_large_file_warning(self, tmp_path: Path) -> None:
+    async def test_large_file_warning(self, tmp_path: Path) -> None:
         """JSON 文件超过 50MB 时记录警告日志。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         # 构造一个超大 messages 列表（模拟 >50MB 的会话）
@@ -565,7 +567,7 @@ class TestSessionStorageIntegrity:
         messages = [{"role": "user", "content": big_content}] * 60000  # ~60MB
         record = _make_record(messages=messages)
         with structlog.testing.capture_logs() as cap_logs:
-            storage.save(record)
+            await storage.save(record)
         # 检查是否有警告日志（文件超过 50MB）
         warnings = [
             e
@@ -573,3 +575,162 @@ class TestSessionStorageIntegrity:
             if e["log_level"] == "warning" and "50MB" in str(e.get("event", ""))
         ]
         assert len(warnings) >= 1
+
+
+# ============================================================================
+# 扩展测试：脱敏、token 计数、导出、删除、损坏恢复、断点续跑
+# ============================================================================
+
+
+class TestSessionExtended:
+    """SessionManager 扩展测试：脱敏、边界、导出、损坏恢复。"""
+
+    def test_sensitive_arguments_redaction_extended(self, tmp_path: Path) -> None:
+        """工具参数中敏感字段被脱敏，嵌套字典也脱敏。"""
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        manager = SessionManager(
+            storage=storage,
+            provider="deepseek",
+            model="astron-code-latest",
+            workspace_root=tmp_path,
+        )
+        manager.start_session()
+        manager.record_tool_call(
+            tool_name="shell_exec",
+            arguments={
+                "command": "echo hi",
+                "api_key": "sk-secret",
+                "config": {"password": "pw"},
+            },
+            result="ok",
+            duration_ms=10,
+        )
+        record = manager.get_record()
+        tc = record["tool_calls"][0]
+        assert tc["arguments"]["api_key"] == "***REDACTED***"
+        assert tc["arguments"]["config"]["password"] == "***REDACTED***"
+        assert tc["arguments"]["command"] == "echo hi"
+
+    def test_assistant_message_token_count_extended(self, tmp_path: Path) -> None:
+        """assistant 消息累加 output_tokens，total 正确。"""
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        manager = SessionManager(storage=storage, workspace_root=tmp_path)
+        manager.start_session()
+        manager.add_message("user", "hello world")
+        manager.add_message("assistant", "hi there friend")
+        record = manager.get_record()
+        assert record["token_usage"]["input_tokens"] > 0
+        assert record["token_usage"]["output_tokens"] > 0
+        assert record["token_usage"]["total"] == (
+            record["token_usage"]["input_tokens"]
+            + record["token_usage"]["output_tokens"]
+        )
+
+    def test_add_thinking_without_session_extended(self, tmp_path: Path) -> None:
+        """未开始会话时 add_thinking 静默忽略。"""
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        manager = SessionManager(storage=storage)
+        # 不应抛异常
+        manager.add_thinking("思考内容")
+        assert manager._record is None
+
+    def test_auto_export_log_no_record_extended(self, tmp_path: Path) -> None:
+        """_record 为 None 时 _auto_export_log 直接返回。"""
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        manager = SessionManager(storage=storage)
+        # _record is None，不应抛异常
+        manager._auto_export_log()
+
+    async def test_auto_export_log_failure_extended(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """_auto_export_log 导出失败时记录警告但不影响 save。"""
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(
+            "os.path.expanduser", lambda p: str(tmp_path) if p == "~" else p
+        )
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        manager = SessionManager(
+            storage=storage,
+            provider="deepseek",
+            model="astron-code-latest",
+            workspace_root=tmp_path,
+        )
+        manager.start_session()
+        manager.add_message("user", "test")
+
+        with (
+            patch(
+                "codepilot.session.export.SessionExporter.to_markdown",
+                side_effect=RuntimeError("export error"),
+            ),
+            structlog.testing.capture_logs() as cap_logs,
+        ):
+            result = await manager.save()
+        # save 仍应成功（storage.save 成功）
+        assert result is True
+        # 应记录警告
+        warnings = [e for e in cap_logs if e["log_level"] == "warning"]
+        assert any("自动导出对话日志失败" in str(e.get("event", "")) for e in warnings)
+
+    def test_session_list_no_sessions_extended(self, tmp_path: Path) -> None:
+        """无会话时 list_sessions 返回空列表，get_latest 返回 None。"""
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        sessions = storage.list_sessions()
+        assert sessions == []
+        assert storage.get_latest() is None
+
+    def test_session_export_json_extended(self) -> None:
+        """导出 JSON 包含完整会话数据。"""
+        record = _make_record(
+            messages=[{"role": "user", "content": "hi"}],
+            tool_calls=[
+                {
+                    "tool_name": "read_file",
+                    "arguments": {"path": "a.py"},
+                    "result": "ok",
+                    "duration_ms": 5,
+                    "timestamp": "2026-01-01T00:00:01",
+                }
+            ],
+        )
+        exporter = SessionExporter()
+        json_str = exporter.to_json(record)
+        parsed = json.loads(json_str)
+        assert parsed["session_id"] == record["session_id"]
+        assert parsed["messages"] == record["messages"]
+        assert len(parsed["tool_calls"]) == 1
+
+    async def test_session_deletion_extended(self, tmp_path: Path) -> None:
+        """删除会话文件后 list_sessions 不再包含该会话。"""
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        record = _make_record(
+            session_id="del-test",
+            messages=[{"role": "user", "content": "hi"}],
+        )
+        await storage.save(record)
+        assert len(storage.list_sessions()) == 1
+        # 删除会话文件
+        file_path = tmp_path / "sessions" / "del-test.json"
+        file_path.unlink()
+        assert storage.list_sessions() == []
+
+    async def test_session_corrupted_storage_extended(self, tmp_path: Path) -> None:
+        """list_sessions 跳过损坏的会话文件。"""
+        sessions_dir = tmp_path / "sessions"
+        sessions_dir.mkdir(parents=True, exist_ok=True)
+        storage = SessionStorage(sessions_dir=sessions_dir)
+        await storage.save(_make_record(session_id="good"))
+        # 写入损坏的会话文件
+        (sessions_dir / "corrupt.json").write_text("{invalid json", encoding="utf-8")
+        sessions = storage.list_sessions()
+        # 损坏文件被跳过，只返回正常会话
+        assert len(sessions) == 1
+        assert sessions[0]["session_id"] == "good"
+
+    async def test_session_resume_missing_file_extended(self, tmp_path: Path) -> None:
+        """恢复不存在的会话抛出 SessionError。"""
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        manager = SessionManager(storage=storage)
+        with pytest.raises(SessionError):
+            await manager.load_history("nonexistent-session-id")

@@ -15,6 +15,7 @@ dist/
 .pytest_cache/
 .ruff_cache/
 .cache/
+.hypothesis/
 
 # Coverage
 .coverage
@@ -51,6 +52,12 @@ flask_demo/
 portfolio_site/
 pytest_out.txt
 pytest_cov.txt
+
+# Lint / typecheck / test 临时输出产物
+mypy_out*.txt
+ruff_out.txt
+ruff_errors.txt
+test_write_tmp*.txt
 
 # 环境变量文件（可能包含 API 密钥）
 *.env

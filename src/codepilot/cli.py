@@ -59,6 +59,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--dry-run", action="store_true", help="模拟运行（不实际执行）")
     parser.add_argument(
+        "--api-version",
+        dest="api_version",
+        default="v1",
+        choices=["v1", "v2"],
+        help="CLI 接口版本（默认 v1）。v2 引入 streaming API 和多 agent 协作",
+    )
+    parser.add_argument(
         "-c",
         "--continue",
         dest="continue_last",
@@ -113,6 +120,14 @@ def main(argv: list[str] | None = None) -> None:
     # 企业理由：Prometheus /metrics 端点是 K8s 生态监控标准接口；默认关闭保持轻量
     if os.getenv("CODEPILOT_METRICS_ENABLED", "").strip() == "1":
         start_metrics_server(port=int(os.environ.get("CODEPILOT_METRICS_PORT", "9100")))
+
+    # 企业理由：版本化策略确保 CLI 接口向后兼容演进。
+    # v1 命令和参数保持不变，v2 新功能通过 --api-version v2 启用。
+    # slash 命令的 v2 新命令使用 /v2: 前缀机制。
+    api_version = getattr(args, "api_version", "v1")
+    if api_version not in ("v1", "v2"):
+        sys.stderr.write(f"不支持的 API 版本: {api_version}\n")
+        sys.exit(1)
 
     # 加载配置（fail-fast 校验 API Key）
     try:

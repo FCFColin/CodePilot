@@ -126,6 +126,22 @@ else:
     MCP_CONNECTION_STATUS = _NoOpMetric()  # type: ignore[assignment]
 
 
+def _get_security_headers() -> list[tuple[str, str]]:
+    """返回安全 HTTP 响应头。
+
+    企业理由：OWASP Top 10 A05（安全配置错误）要求所有 HTTP 端点
+    设置安全响应头。/metrics 和 /healthz 端点虽非业务 API，
+    但仍需防护点击劫持和 MIME 类型嗅探攻击。
+    """
+    return [
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Cache-Control", "no-store"),
+        ("X-XSS-Protection", "1; mode=block"),
+        ("Referrer-Policy", "no-referrer"),
+    ]
+
+
 def _healthz_app(
     environ: dict[str, Any],
     start_response: Any,
@@ -136,13 +152,13 @@ def _healthz_app(
     exec 探针（codepilot --version）开销大且无法反映运行时健康状态。
     """
     path = environ.get("PATH_INFO", "")
-    if path == "/healthz":
-        body = json.dumps({"status": "healthy"}).encode("utf-8")
-        start_response("200 OK", [("Content-Type", "application/json")])
-        return [body]
-    elif path == "/readyz":
-        body = json.dumps({"status": "ready"}).encode("utf-8")
-        start_response("200 OK", [("Content-Type", "application/json")])
+    status_map = {"/healthz": "healthy", "/readyz": "ready"}
+    if path in status_map:
+        body = json.dumps({"status": status_map[path]}).encode("utf-8")
+        start_response(
+            "200 OK",
+            [("Content-Type", "application/json"), *_get_security_headers()],
+        )
         return [body]
     return []
 
@@ -163,15 +179,23 @@ def _make_combined_app() -> Any:
     return app
 
 
-def start_metrics_server(port: int = 9100) -> None:
+# 默认绑定地址：127.0.0.1（仅本地访问，OWASP A05 安全配置）
+_DEFAULT_METRICS_BIND = "127.0.0.1"
+
+
+def start_metrics_server(
+    port: int = 9100,
+    bind_address: str = _DEFAULT_METRICS_BIND,
+) -> None:
     """启动 Prometheus metrics + 健康检查 HTTP server。
 
     企业理由：/metrics 端点是 Prometheus 抓取指标的标准接口。
     /healthz 和 /readyz 供 K8s liveness/readiness probe 使用。
+    默认绑定 127.0.0.1 防止共享环境中暴露 metrics 无鉴权（OWASP A05）。
     """
     if _PROMETHEUS_AVAILABLE:
         app = _make_combined_app()
-        httpd = make_server("0.0.0.0", port, app)
+        httpd = make_server(bind_address, port, app)
         t = threading.Thread(target=httpd.serve_forever, daemon=True)
         t.start()
     # else: no-op

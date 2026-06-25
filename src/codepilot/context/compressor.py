@@ -1,10 +1,13 @@
 """上下文压缩器。
 
-提供 summary / truncate / hybrid 三种压缩策略：
+单一可配置压缩子系统，提供四种策略：
 - summary：调用 provider.chat 用结构化提示压缩可压缩区
 - truncate：直接丢弃可压缩区，生成简短摘要
 - hybrid：工具输出截断 + 对话部分 summary/truncate
+- layered：四层渐进压缩（40/60/75/88），由内部持有的 LayeredCompressor 执行
 
+策略统一由 config.context.compression_strategy 选择。LayeredCompressor 作为本压缩器
+的一种内部策略由 compress_layered 暴露，调用方（ContextManager）只依赖单一压缩器对象。
 压缩前将完整历史追加写入 history_file（JSONL 格式）。
 """
 
@@ -17,6 +20,7 @@ from typing import Any, Literal
 
 import structlog
 
+from codepilot.context.layered_compressor import LayeredCompressor
 from codepilot.context.token_counter import TokenCounter
 from codepilot.context.types import CompressionStats
 from codepilot.context.utils import split_messages
@@ -26,8 +30,8 @@ from codepilot.telemetry import get_tracer
 
 logger = structlog.get_logger(__name__)
 
-# 压缩策略类型
-CompressionStrategy = Literal["summary", "truncate", "hybrid"]
+# 压缩策略类型（单一配置开关 compression_strategy 的取值集合）
+CompressionStrategy = Literal["summary", "truncate", "hybrid", "layered"]
 
 
 # 摘要提示模板：要求 LLM 保留关键信息并按结构化格式输出
@@ -81,6 +85,8 @@ class ContextCompressor:
         self.strategy: CompressionStrategy = strategy
         self.save_full_history = save_full_history
         self.history_file = history_file
+        # 分层压缩作为本压缩器的一种内部策略
+        self._layered = LayeredCompressor()
         logger.debug(
             "压缩器已初始化",
             strategy=strategy,
@@ -194,6 +200,26 @@ class ContextCompressor:
             messages_compressed=len(compressible),
         )
         return summary, stats, summary_message
+
+    async def compress_layered(
+        self,
+        messages: list[dict[str, Any]],
+        system_prompt: str,
+        current_tokens: int,
+        max_tokens: int,
+    ) -> tuple[list[dict[str, Any]], CompressionStats]:
+        """layered 策略入口：委托内部 LayeredCompressor 执行四层渐进压缩。
+
+        provider 取自本压缩器（用于 Layer 2 LLM 摘要），调用方无需自行提取。
+        返回 (压缩后的消息列表, 统计)。
+        """
+        return await self._layered.compress(
+            messages=messages,
+            system_prompt=system_prompt,
+            current_tokens=current_tokens,
+            max_tokens=max_tokens,
+            provider=self.provider,
+        )
 
     # ------------------------------------------------------------------
     # 策略实现
@@ -403,7 +429,7 @@ class ContextCompressor:
                             f"{tail}"
                         )
                         if isinstance(msg, dict):
-                            result.append({**msg, "content": truncated_content})
+                            result.append({**msg, "content": truncated_content})  # type: ignore[arg-type]
                         else:
                             result.append(
                                 Message(role=msg.role, content=truncated_content)

@@ -23,7 +23,7 @@ class TestDiagnoseTool:
 
     async def test_file_not_exists(self, tmp_path: Path) -> None:
         """文件不存在时返回不存在提示。"""
-        tool = DiagnoseTool()
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
         fake_path = str(tmp_path / "nonexistent.py")
         result = await tool.execute(
             {
@@ -38,7 +38,7 @@ class TestDiagnoseTool:
         """文件存在且可读时返回文件状态信息。"""
         file_path = tmp_path / "test_file.py"
         file_path.write_text("line1\nline2\nline3\n", encoding="utf-8")
-        tool = DiagnoseTool()
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
         result = await tool.execute(
             {
                 "error_description": "test error",
@@ -55,7 +55,7 @@ class TestDiagnoseTool:
         # 使用一个 .py 文件触发 ruff 检测，但 ruff 可能未安装
         file_path = tmp_path / "test_linter.py"
         file_path.write_text("x = 1\n", encoding="utf-8")
-        tool = DiagnoseTool()
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
         result = await tool.execute(
             {
                 "error_description": "test error",
@@ -83,7 +83,7 @@ class TestDiagnoseTool:
         """检测到 UTF-8 BOM 时给出警告。"""
         file_path = tmp_path / "bom_file.py"
         file_path.write_bytes(b"\xef\xbb\xbfprint('hello')\n")
-        tool = DiagnoseTool()
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
         result = await tool.execute(
             {
                 "error_description": "encoding issue",
@@ -97,7 +97,7 @@ class TestDiagnoseTool:
         """空文件检测。"""
         file_path = tmp_path / "empty.py"
         file_path.write_bytes(b"")
-        tool = DiagnoseTool()
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
         result = await tool.execute(
             {
                 "error_description": "empty file",
@@ -111,7 +111,7 @@ class TestDiagnoseTool:
         """CRLF 行尾检测。"""
         file_path = tmp_path / "crlf_file.py"
         file_path.write_bytes(b"line1\r\nline2\r\n")
-        tool = DiagnoseTool()
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
         result = await tool.execute(
             {
                 "error_description": "line ending issue",
@@ -162,7 +162,7 @@ class TestDiagnoseTool:
         file_path = tmp_path / "long_file.py"
         lines = [f"line_{i}" for i in range(30)]
         file_path.write_text("\n".join(lines), encoding="utf-8")
-        tool = DiagnoseTool()
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
         result = await tool.execute(
             {
                 "error_description": "test",

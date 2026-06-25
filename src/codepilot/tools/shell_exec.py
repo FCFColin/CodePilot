@@ -22,6 +22,7 @@ from codepilot.security.command_filter import (
     _INTERACTIVE_COMMANDS as _FORBIDDEN_INTERACTIVE,
 )
 from codepilot.tools.registry import (
+    DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
@@ -71,7 +72,7 @@ class ShellExecTool(BaseTool):
         self.require_approval_for = (
             require_approval_for
             if require_approval_for is not None
-            else ["file_write", "file_edit", "shell_exec"]
+            else list(DEFAULT_APPROVAL_OPS)
         )
 
     async def _execute(
@@ -131,7 +132,7 @@ class ShellExecTool(BaseTool):
         start_time = time.monotonic()
         try:
             # Windows 不支持 os.setsid 和 os.killpg，需要条件处理
-            preexec_fn = os.setsid if os.name != "nt" else None
+            preexec_fn = os.setsid if os.name != "nt" else None  # type: ignore[attr-defined]
             process = await asyncio.create_subprocess_shell(
                 command,
                 stdout=asyncio.subprocess.PIPE,
@@ -152,7 +153,7 @@ class ShellExecTool(BaseTool):
             # 超时杀进程：Unix 使用进程组，Windows 使用 process.kill
             if os.name != "nt" and process.pid:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+                    os.killpg(os.getpgid(process.pid), signal.SIGKILL)  # type: ignore[attr-defined]
             else:
                 process.kill()
             await process.wait()
@@ -186,7 +187,7 @@ class ShellExecTool(BaseTool):
         stdout_truncated, stdout_was_truncated = self._truncate_output(stdout_text)
         stderr_truncated, stderr_was_truncated = self._truncate_output(stderr_text)
 
-        result = (
+        output_text = (
             f"Command: {command}\n"
             f"Exit code: {exit_code}\n"
             f"Duration: {duration_ms}ms\n"
@@ -194,7 +195,7 @@ class ShellExecTool(BaseTool):
             f"--- stderr ---\n{stderr_truncated}"
         )
         if stdout_was_truncated or stderr_was_truncated:
-            result += "\n[output truncated]"
+            output_text += "\n[output truncated]"
         logger.info(
             "命令执行完成",
             command=command,
@@ -202,7 +203,7 @@ class ShellExecTool(BaseTool):
             duration_ms=duration_ms,
         )
         return ToolResult.ok(
-            result,
+            output_text,
             command=command,
             exit_code=exit_code,
             duration_ms=duration_ms,

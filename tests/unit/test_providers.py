@@ -11,15 +11,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
+import anthropic
 import httpx
 import openai
 import pytest
 import respx
 from pydantic import SecretStr
 
-from codepilot.config import ProviderConfig
+from codepilot.config import ProviderConfig, ThinkingConfig
 from codepilot.exceptions import ProviderError
 from codepilot.providers.anthropic import AnthropicProvider
 from codepilot.providers.base import (
@@ -31,6 +33,7 @@ from codepilot.providers.base import (
     Usage,
 )
 from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.resilience import CircuitOpenError, circuit_breaker_registry
 
 # ============================================================================
 # 常量与辅助函数
@@ -109,6 +112,11 @@ def _json_response(data: dict[str, Any]) -> httpx.Response:
         json=data,
         headers={"content-type": "application/json"},
     )
+
+
+async def _no_sleep(_s: float) -> None:
+    """异步 no-op sleep，用于跳过 tenacity 重试等待。"""
+    pass
 
 
 # ============================================================================
@@ -1724,3 +1732,1861 @@ class TestFinishReasonLength:
         assert "truncated" in text_deltas[1].text
         done_events = [e for e in events if isinstance(e, Done)]
         assert done_events[0].stop_reason == "length"
+
+
+# ============================================================================
+# TestRetryBehavior：tenacity 重试行为测试
+# ============================================================================
+
+
+class TestRetryBehavior:
+    """覆盖 _create_completion 的 tenacity 重试逻辑（lines 152-153, 172-173）。
+
+    验证 wait_exponential_jitter + retry_if_exception_type 行为：
+    - 可重试异常（RateLimitError/InternalServerError）触发重试
+    - 不可重试异常（BadRequestError）立即传播
+    - 重试 3 次后仍失败则抛出原始异常
+    """
+
+    async def test_openai_retry_on_rate_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """RateLimitError 触发重试，3 次后抛出 ProviderError（覆盖 retry 逻辑）。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=httpx.Response(
+                    429,
+                    json={"error": {"message": "Rate limited", "type": "rate_limit"}},
+                )
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            with pytest.raises(ProviderError, match="OpenAI 兼容"):
+                await _collect(
+                    provider.chat([Message(role="user", content="hi")], stream=False)
+                )
+            # 3 次重试
+            assert respx.calls.call_count == 3
+
+    async def test_openai_retry_on_internal_server_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """InternalServerError 触发重试，3 次后抛出 ProviderError。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=httpx.Response(
+                    500,
+                    json={
+                        "error": {"message": "Internal error", "type": "server_error"}
+                    },
+                )
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            with pytest.raises(ProviderError, match="OpenAI 兼容"):
+                await _collect(
+                    provider.chat([Message(role="user", content="hi")], stream=False)
+                )
+            assert respx.calls.call_count == 3
+
+    async def test_openai_non_retryable_exception_no_retry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """BadRequestError 不可重试，立即抛出（覆盖 retry_if_exception_type 过滤）。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": "Bad request",
+                            "type": "invalid_request_error",
+                        }
+                    },
+                )
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            with pytest.raises(ProviderError, match="OpenAI 兼容"):
+                await _collect(
+                    provider.chat([Message(role="user", content="hi")], stream=False)
+                )
+            # 不可重试异常只调用 1 次
+            assert respx.calls.call_count == 1
+
+    async def test_openai_retry_succeeds_on_second_attempt(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """第一次 RateLimitError，第二次成功，验证重试后恢复。"""
+        sleep_calls: list[float] = []
+
+        async def _record_sleep(s: float) -> None:
+            sleep_calls.append(s)
+
+        monkeypatch.setattr(asyncio, "sleep", _record_sleep)
+
+        resp = {
+            "id": "c1",
+            "object": "chat.completion",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "恢复成功"},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        }
+
+        with respx.mock:
+            route = respx.post(_DEEPSEEK_URL).mock(
+                side_effect=[
+                    httpx.Response(
+                        429,
+                        json={
+                            "error": {"message": "Rate limited", "type": "rate_limit"}
+                        },
+                    ),
+                    _json_response(resp),
+                ]
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
+            )
+            assert route.call_count == 2
+            # 验证有重试 sleep 调用（wait_exponential_jitter）
+            assert len(sleep_calls) >= 1
+            assert isinstance(events[1], TextDelta)
+            assert events[1].text == "恢复成功"
+
+    async def test_anthropic_retry_on_rate_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic RateLimitError 触发重试，3 次后抛出 ProviderError。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=httpx.Response(
+                    429,
+                    json={
+                        "type": "error",
+                        "error": {
+                            "type": "rate_limit_error",
+                            "message": "Rate limited",
+                        },
+                    },
+                )
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            with pytest.raises(ProviderError, match="Anthropic"):
+                await _collect(
+                    provider.chat([Message(role="user", content="hi")], stream=False)
+                )
+            assert respx.calls.call_count == 3
+
+    async def test_anthropic_non_retryable_exception_no_retry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic BadRequestError 不可重试，立即抛出。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=httpx.Response(
+                    400,
+                    json={
+                        "type": "error",
+                        "error": {
+                            "type": "invalid_request_error",
+                            "message": "Bad request",
+                        },
+                    },
+                )
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            with pytest.raises(ProviderError, match="Anthropic"):
+                await _collect(
+                    provider.chat([Message(role="user", content="hi")], stream=False)
+                )
+            assert respx.calls.call_count == 1
+
+
+# ============================================================================
+# TestCircuitBreakerIntegration：熔断器集成测试
+# ============================================================================
+
+
+class TestCircuitBreakerIntegration:
+    """覆盖 CircuitOpenError → ProviderError 转换（lines 152-153, 135-137）。"""
+
+    async def test_openai_circuit_open_raises_provider_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """熔断器开启时抛出 ProviderError（覆盖 152-153）。"""
+        provider = OpenAICompatProvider(_provider_config())
+
+        async def _raise_circuit_open(*args: Any, **kwargs: Any) -> Any:
+            raise CircuitOpenError("熔断器开启")
+
+        monkeypatch.setattr(provider._circuit_breaker, "call", _raise_circuit_open)
+
+        with pytest.raises(ProviderError, match="熔断器"):
+            await _collect(provider.chat([Message(role="user", content="hi")]))
+
+    async def test_anthropic_circuit_open_raises_provider_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic 熔断器开启时抛出 ProviderError（覆盖 135-137）。"""
+        provider = AnthropicProvider(_anthropic_config())
+
+        async def _raise_circuit_open(*args: Any, **kwargs: Any) -> Any:
+            raise CircuitOpenError("熔断器开启")
+
+        monkeypatch.setattr(provider._circuit_breaker, "call", _raise_circuit_open)
+
+        with pytest.raises(ProviderError, match="熔断器"):
+            await _collect(provider.chat([Message(role="user", content="hi")]))
+
+    def test_circuit_breaker_registry_returns_same_instance(self) -> None:
+        """circuit_breaker_registry.get() 同名返回同一实例。"""
+        cb1 = circuit_breaker_registry.get("test-provider-same")
+        cb2 = circuit_breaker_registry.get("test-provider-same")
+        assert cb1 is cb2
+
+    def test_circuit_breaker_registry_different_names(self) -> None:
+        """circuit_breaker_registry.get() 不同名返回不同实例。"""
+        cb1 = circuit_breaker_registry.get("test-provider-a")
+        cb2 = circuit_breaker_registry.get("test-provider-b")
+        assert cb1 is not cb2
+
+    def test_openai_provider_creates_circuit_breaker(self) -> None:
+        """OpenAICompatProvider 初始化时创建熔断器。"""
+        provider = OpenAICompatProvider(_provider_config())
+        assert provider._circuit_breaker is not None
+        assert "provider-openai-" in provider._circuit_breaker.name
+
+    def test_anthropic_provider_creates_circuit_breaker(self) -> None:
+        """AnthropicProvider 初始化时创建熔断器。"""
+        provider = AnthropicProvider(_anthropic_config())
+        assert provider._circuit_breaker is not None
+        assert "provider-anthropic-" in provider._circuit_breaker.name
+
+
+# ============================================================================
+# TestStreamingStallProtection：流式响应 stall 保护
+# ============================================================================
+
+
+class _SlowStreamResponse:
+    """模拟慢速流式响应，__anext__ 延迟返回触发 TimeoutError。"""
+
+    def __init__(
+        self, delay: float, chunks: list[dict[str, Any]] | None = None
+    ) -> None:
+        self._delay = delay
+        self._chunks = chunks or []
+
+    def __aiter__(self) -> _SlowStreamResponse:
+        return self
+
+    async def __anext__(self) -> Any:
+        await asyncio.sleep(self._delay)
+        if not self._chunks:
+            raise StopAsyncIteration
+        chunk_data = self._chunks.pop(0)
+        chunk = _MockStreamChunk(chunk_data)
+        raw_choices = chunk_data.get("choices", [])
+        chunk._data["choices"] = [_MockStreamChoice(c) for c in raw_choices]
+        return chunk
+
+
+class _SlowAnthropicStreamResponse:
+    """模拟慢速 Anthropic 流式响应。"""
+
+    def __init__(self, delay: float) -> None:
+        self._delay = delay
+
+    def __aiter__(self) -> _SlowAnthropicStreamResponse:
+        return self
+
+    async def __anext__(self) -> Any:
+        await asyncio.sleep(self._delay)
+        raise StopAsyncIteration
+
+
+class TestStreamingStallProtection:
+    """覆盖流式响应 stall 保护（TimeoutError → ProviderError）。"""
+
+    async def test_openai_streaming_stall_raises_provider_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OpenAI 流式响应 stall 触发 TimeoutError → ProviderError（覆盖 224-228）。"""
+        config = _provider_config()
+        config.request_timeout = 0.05
+        provider = OpenAICompatProvider(config)
+
+        async def _mock_create_completion(**kwargs: Any) -> Any:
+            return _SlowStreamResponse(delay=1.0)
+
+        monkeypatch.setattr(provider, "_create_completion", _mock_create_completion)
+
+        with pytest.raises(ProviderError, match="stall"):
+            await _collect(provider.chat([Message(role="user", content="hi")]))
+
+    async def test_anthropic_streaming_stall_raises_provider_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic 流式 stall 触发 TimeoutError → ProviderError。"""
+        config = _anthropic_config()
+        config.request_timeout = 0.05
+        provider = AnthropicProvider(config)
+
+        async def _mock_create_message(**kwargs: Any) -> Any:
+            return _SlowAnthropicStreamResponse(delay=1.0)
+
+        monkeypatch.setattr(provider, "_create_message", _mock_create_message)
+
+        with pytest.raises(ProviderError, match="stall"):
+            await _collect(provider.chat([Message(role="user", content="hi")]))
+
+
+# ============================================================================
+# TestToolCallJsonRepair：工具调用 JSON 修复测试
+# ============================================================================
+
+
+class TestToolCallJsonRepair:
+    """覆盖工具调用参数 JSON 修复逻辑（lines 280-299, 338-361）。"""
+
+    async def test_openai_streaming_tool_call_trailing_comma_repaired(
+        self, tmp_path: Path
+    ) -> None:
+        """OpenAI 流式 tool_call 参数含尾随逗号，repair_json 修复。"""
+        chunks = [
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "edit_file",
+                                        "arguments": "",
+                                    },
+                                }
+                            ]
+                        },
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "function": {
+                                        "arguments": '{"path": "a.py", "content": "hi",}',  # noqa: E501
+                                    },
+                                }
+                            ]
+                        },
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+            },
+        ]
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=_sse_response(_openai_sse(chunks))
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="编辑文件")])
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        # 尾随逗号被修复
+        assert tool_calls[0].arguments == {"path": "a.py", "content": "hi"}
+
+    async def test_openai_streaming_tool_call_invalid_json_handled(
+        self, tmp_path: Path
+    ) -> None:
+        """OpenAI 流式 tool_call 参数完全无效，降级为 _error dict（覆盖 291-299）。"""
+        chunks = [
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "bad_tool",
+                                        "arguments": "",
+                                    },
+                                }
+                            ]
+                        },
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "function": {
+                                        "arguments": "<<<completely invalid json>>>",
+                                    },
+                                }
+                            ]
+                        },
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+            },
+        ]
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=_sse_response(_openai_sse(chunks))
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="bad json")])
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        # 无效 JSON 降级为 _error dict
+        assert "_error" in tool_calls[0].arguments
+        assert "_raw" in tool_calls[0].arguments
+
+    async def test_openai_non_stream_tool_call_trailing_comma_repaired(
+        self, tmp_path: Path
+    ) -> None:
+        """OpenAI 非流式 tool_call 参数含尾随逗号，repair_json 修复（覆盖 338-361）。"""
+        resp = {
+            "id": "c1",
+            "object": "chat.completion",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": "edit_file",
+                                    "arguments": '{"path": "a.py", "content": "hi",}',
+                                },
+                            }
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        }
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(return_value=_json_response(resp))
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="编辑")], stream=False)
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert tool_calls[0].arguments == {"path": "a.py", "content": "hi"}
+
+    async def test_openai_non_stream_tool_call_invalid_json_handled(
+        self, tmp_path: Path
+    ) -> None:
+        """OpenAI 非流式 tool_call 参数完全无效，降级为 _error dict（覆盖 352-360）。"""
+        resp = {
+            "id": "c1",
+            "object": "chat.completion",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": "bad_tool",
+                                    "arguments": "<<<invalid>>>",
+                                },
+                            }
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        }
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(return_value=_json_response(resp))
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="bad")], stream=False)
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert "_error" in tool_calls[0].arguments
+
+    async def test_anthropic_streaming_tool_call_trailing_comma_repaired(
+        self, tmp_path: Path
+    ) -> None:
+        """Anthropic 流式 tool_call 参数含尾随逗号，repair_json 修复。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 5, "output_tokens": 0},
+                    },
+                },
+            ),
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "edit_file",
+                        "input": {},
+                    },
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {
+                        "type": "input_json_delta",
+                        "partial_json": '{"path": "a.py", "content": "hi",}',
+                    },
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use"},
+                    "usage": {"output_tokens": 10},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="编辑")])
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert tool_calls[0].arguments == {"path": "a.py", "content": "hi"}
+
+    async def test_anthropic_streaming_tool_call_invalid_json_handled(
+        self, tmp_path: Path
+    ) -> None:
+        """Anthropic 流式 tool_call 参数完全无效，降级为 _error dict。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 5, "output_tokens": 0},
+                    },
+                },
+            ),
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "bad_tool",
+                        "input": {},
+                    },
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {
+                        "type": "input_json_delta",
+                        "partial_json": "<<<completely invalid>>>",
+                    },
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use"},
+                    "usage": {"output_tokens": 10},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="bad")])
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert "_error" in tool_calls[0].arguments
+
+
+class _MockAnthropicStreamResponse:
+    """模拟 Anthropic 流式响应异步迭代器。
+
+    接收事件列表（可为空），按顺序 yield。每个事件应有 `.type` 属性
+    以匹配 Anthropic SDK 的 event 对象接口。
+    """
+
+    def __init__(self, events: list[Any] | None = None) -> None:
+        self._events = list(events) if events else []
+
+    def __aiter__(self) -> _MockAnthropicStreamResponse:
+        return self
+
+    async def __anext__(self) -> Any:
+        if not self._events:
+            raise StopAsyncIteration
+        return self._events.pop(0)
+
+
+# ============================================================================
+# TestConfigEdgeCases：配置边界用例
+# ============================================================================
+
+
+class TestConfigEdgeCases:
+    """覆盖配置边界用例（lines 111, 126, 135, 117, 122）。"""
+
+    async def test_openai_system_prompt_added_to_messages(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """system_prompt 非空时添加为 system 消息（覆盖 line 111）。"""
+        provider = OpenAICompatProvider(_provider_config())
+        captured_kwargs: dict[str, Any] = {}
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            captured_kwargs.update(kwargs)
+            return _mock_stream_response(
+                [
+                    {
+                        "id": "c1",
+                        "object": "chat.completion.chunk",
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"content": "OK"},
+                                "finish_reason": None,
+                            }
+                        ],
+                    },
+                    {
+                        "id": "c1",
+                        "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    },
+                ]
+            )
+
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+        await _collect(
+            provider.chat(
+                [Message(role="user", content="hi")],
+                system_prompt="You are helpful",
+            )
+        )
+        # 第一条消息应为 system
+        assert captured_kwargs["messages"][0] == {
+            "role": "system",
+            "content": "You are helpful",
+        }
+
+    async def test_openai_no_system_prompt_when_empty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """system_prompt 为空时不添加 system 消息。"""
+        provider = OpenAICompatProvider(_provider_config())
+        captured_kwargs: dict[str, Any] = {}
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            captured_kwargs.update(kwargs)
+            return _mock_stream_response(
+                [
+                    {
+                        "id": "c1",
+                        "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    },
+                ]
+            )
+
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+        await _collect(provider.chat([Message(role="user", content="hi")]))
+        # 无 system 消息，第一条为 user
+        assert captured_kwargs["messages"][0]["role"] == "user"
+
+    async def test_openai_tools_added_to_kwargs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """tools 非空时添加到 kwargs（覆盖 line 126）。"""
+        provider = OpenAICompatProvider(_provider_config())
+        captured_kwargs: dict[str, Any] = {}
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            captured_kwargs.update(kwargs)
+            return _mock_stream_response(
+                [
+                    {
+                        "id": "c1",
+                        "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    },
+                ]
+            )
+
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+        tools = [{"type": "function", "function": {"name": "test", "parameters": {}}}]
+        await _collect(provider.chat([Message(role="user", content="hi")], tools=tools))
+        assert "tools" in captured_kwargs
+        assert captured_kwargs["tools"] == tools
+
+    async def test_openai_thinking_enabled_adds_extra_body(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """thinking.enabled 时添加 extra_body（覆盖 line 135）。"""
+        config = _provider_config()
+        config.thinking = ThinkingConfig(enabled=True)
+        provider = OpenAICompatProvider(config)
+        captured_kwargs: dict[str, Any] = {}
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            captured_kwargs.update(kwargs)
+            return _mock_stream_response(
+                [
+                    {
+                        "id": "c1",
+                        "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    },
+                ]
+            )
+
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+        await _collect(provider.chat([Message(role="user", content="hi")]))
+        assert "extra_body" in captured_kwargs
+        assert captured_kwargs["extra_body"] == {"thinking": {"type": "enabled"}}
+
+    async def test_openai_thinking_disabled_no_extra_body(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """thinking.disabled 时不添加 extra_body。"""
+        config = _provider_config()
+        config.thinking = ThinkingConfig(enabled=False)
+        provider = OpenAICompatProvider(config)
+        captured_kwargs: dict[str, Any] = {}
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            captured_kwargs.update(kwargs)
+            return _mock_stream_response(
+                [
+                    {
+                        "id": "c1",
+                        "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    },
+                ]
+            )
+
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+        await _collect(provider.chat([Message(role="user", content="hi")]))
+        assert "extra_body" not in captured_kwargs
+
+    async def test_anthropic_system_prompt_added_to_kwargs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic system_prompt 非空时添加到 kwargs（覆盖 line 117）。"""
+        provider = AnthropicProvider(_anthropic_config())
+        captured_kwargs: dict[str, Any] = {}
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            captured_kwargs.update(kwargs)
+            return _MockAnthropicStreamResponse([])
+
+        monkeypatch.setattr(provider, "_create_message", _mock_create)
+        await _collect(
+            provider.chat(
+                [Message(role="user", content="hi")],
+                system_prompt="You are Claude",
+            )
+        )
+        assert captured_kwargs["system"] == "You are Claude"
+
+    async def test_anthropic_no_system_prompt_when_empty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic system_prompt 为空时不添加 system 参数。"""
+        provider = AnthropicProvider(_anthropic_config())
+        captured_kwargs: dict[str, Any] = {}
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            captured_kwargs.update(kwargs)
+            return _MockAnthropicStreamResponse([])
+
+        monkeypatch.setattr(provider, "_create_message", _mock_create)
+        await _collect(provider.chat([Message(role="user", content="hi")]))
+        assert "system" not in captured_kwargs
+
+    async def test_anthropic_tools_added_to_kwargs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic tools 非空时添加到 kwargs（覆盖 line 122）。"""
+        provider = AnthropicProvider(_anthropic_config())
+        captured_kwargs: dict[str, Any] = {}
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            captured_kwargs.update(kwargs)
+            return _MockAnthropicStreamResponse([])
+
+        monkeypatch.setattr(provider, "_create_message", _mock_create)
+        tools = [{"name": "test", "description": "test tool", "input_schema": {}}]
+        await _collect(provider.chat([Message(role="user", content="hi")], tools=tools))
+        assert "tools" in captured_kwargs
+        assert captured_kwargs["tools"] == tools
+
+
+# ============================================================================
+# TestErrorResponses：错误响应处理
+# ============================================================================
+
+
+class TestErrorResponses:
+    """覆盖错误响应处理（429/500/overloaded_error）。"""
+
+    @pytest.mark.parametrize(
+        "status_code,error_body",
+        [
+            pytest.param(
+                429,
+                {"error": {"message": "Rate limited", "type": "rate_limit"}},
+                id="rate_limit_429",
+            ),
+            pytest.param(
+                500,
+                {"error": {"message": "Internal error", "type": "server_error"}},
+                id="server_error_500",
+            ),
+            pytest.param(
+                503,
+                {"error": {"message": "Service unavailable", "type": "server_error"}},
+                id="service_unavailable_503",
+            ),
+        ],
+    )
+    async def test_openai_error_responses_raise_provider_error(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        status_code: int,
+        error_body: dict[str, Any],
+    ) -> None:
+        """OpenAI 各种错误状态码包装为 ProviderError。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=httpx.Response(status_code, json=error_body)
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            with pytest.raises(ProviderError, match="OpenAI 兼容"):
+                await _collect(
+                    provider.chat([Message(role="user", content="hi")], stream=False)
+                )
+
+    @pytest.mark.parametrize(
+        "status_code,error_type",
+        [
+            pytest.param(429, "rate_limit_error", id="rate_limit"),
+            pytest.param(529, "overloaded_error", id="overloaded"),
+            pytest.param(500, "api_error", id="server_error"),
+        ],
+    )
+    async def test_anthropic_error_responses_raise_provider_error(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        status_code: int,
+        error_type: str,
+    ) -> None:
+        """Anthropic 各种错误类型包装为 ProviderError。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=httpx.Response(
+                    status_code,
+                    json={
+                        "type": "error",
+                        "error": {"type": error_type, "message": "Error occurred"},
+                    },
+                )
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            with pytest.raises(ProviderError, match="Anthropic"):
+                await _collect(
+                    provider.chat([Message(role="user", content="hi")], stream=False)
+                )
+
+    async def test_openai_api_error_without_stream_options(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """非流式请求 APIError 不走 stream_options 回退（覆盖 172-173）。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=httpx.Response(
+                    401,
+                    json={
+                        "error": {
+                            "message": "Invalid API key",
+                            "type": "authentication_error",
+                        }
+                    },
+                )
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            with pytest.raises(ProviderError, match="OpenAI 兼容"):
+                await _collect(
+                    provider.chat([Message(role="user", content="hi")], stream=False)
+                )
+            # 401 不可重试，只调用 1 次
+            assert respx.calls.call_count == 1
+
+
+# ============================================================================
+# TestMalformedSSE：畸形 SSE 数据处理
+# ============================================================================
+
+
+class _ErrorStreamResponse:
+    """模拟流式响应，迭代中抛出 openai.APIError。"""
+
+    def __aiter__(self) -> _ErrorStreamResponse:
+        return self
+
+    async def __anext__(self) -> Any:
+        raise openai.APIError(
+            message="stream error during iteration",
+            request=None,
+            body=None,
+        )
+
+
+class _AnthropicErrorStreamResponse:
+    """模拟 Anthropic 流式响应，迭代中抛出 anthropic.APIError。"""
+
+    def __aiter__(self) -> _AnthropicErrorStreamResponse:
+        return self
+
+    async def __anext__(self) -> Any:
+        raise anthropic.APIError(
+            message="stream error during iteration",
+            request=None,
+            body=None,
+        )
+
+
+class TestMalformedSSE:
+    """覆盖畸形 SSE 数据处理（adversarial）。"""
+
+    async def test_openai_malformed_sse_handled_gracefully(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OpenAI 畸形 SSE 数据被优雅处理，不抛出异常（adversarial）。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            # 返回非 SSE 格式的响应体
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=httpx.Response(
+                    200,
+                    content=b"this is not valid SSE data\n",
+                    headers={"content-type": "text/event-stream"},
+                )
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            # 畸形 SSE 数据不导致崩溃，流式迭代正常结束（可能无事件）
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+            # 无 ProviderError 抛出即通过；事件列表可能为空
+            assert isinstance(events, list)
+
+    async def test_openai_stream_api_error_during_iteration(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OpenAI 流式迭代中 APIError → ProviderError（覆盖 313-315）。"""
+        provider = OpenAICompatProvider(_provider_config())
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            return _ErrorStreamResponse()
+
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+
+        with pytest.raises(ProviderError, match="流式解析失败"):
+            await _collect(provider.chat([Message(role="user", content="hi")]))
+
+    async def test_anthropic_malformed_sse_handled_gracefully(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic 畸形 SSE 数据被优雅处理，不抛出异常（adversarial）。"""
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=httpx.Response(
+                    200,
+                    content=b"invalid sse data without proper format\n",
+                    headers={"content-type": "text/event-stream"},
+                )
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            # 畸形 SSE 数据不导致崩溃，流式迭代正常结束（可能无事件）
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+            # 无 ProviderError 抛出即通过；事件列表可能为空
+            assert isinstance(events, list)
+
+    async def test_anthropic_stream_api_error_during_iteration(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Anthropic 流式迭代中 APIError → ProviderError（覆盖 299-301）。"""
+        provider = AnthropicProvider(_anthropic_config())
+
+        async def _mock_create(**kwargs: Any) -> Any:
+            return _AnthropicErrorStreamResponse()
+
+        monkeypatch.setattr(provider, "_create_message", _mock_create)
+
+        with pytest.raises(ProviderError, match="流式解析失败"):
+            await _collect(provider.chat([Message(role="user", content="hi")]))
+
+
+# ============================================================================
+# TestAnthropicStreamingEvents：Anthropic 流式事件专项测试
+# ============================================================================
+
+
+class TestAnthropicStreamingEvents:
+    """覆盖 Anthropic 流式事件处理（thinking delta, tool_use, message_stop）。"""
+
+    async def test_thinking_delta_event(self) -> None:
+        """Anthropic thinking_delta 事件 → ThinkingDelta（覆盖 233-234）。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 5, "output_tokens": 0},
+                    },
+                },
+            ),
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "thinking", "thinking": ""},
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "thinking_delta", "thinking": "深度思考中..."},
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "thinking_delta", "thinking": "继续思考"},
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn"},
+                    "usage": {"output_tokens": 10},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="思考")])
+            )
+        thinking_deltas = [e for e in events if isinstance(e, ThinkingDelta)]
+        assert len(thinking_deltas) == 2
+        assert thinking_deltas[0].text == "深度思考中..."
+        assert thinking_deltas[1].text == "继续思考"
+
+    async def test_message_stop_event(self) -> None:
+        """Anthropic message_stop 事件 → Done（覆盖 296-297）。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 5, "output_tokens": 0},
+                    },
+                },
+            ),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn"},
+                    "usage": {"output_tokens": 3},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        done_events = [e for e in events if isinstance(e, Done)]
+        assert len(done_events) == 1
+        assert done_events[0].stop_reason == "end_turn"
+
+    async def test_message_stop_default_stop_reason(self) -> None:
+        """message_stop 无 stop_reason 时默认为 'stop'（覆盖 297）。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 5, "output_tokens": 0},
+                    },
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        done_events = [e for e in events if isinstance(e, Done)]
+        assert len(done_events) == 1
+        assert done_events[0].stop_reason == "stop"
+
+    async def test_message_delta_usage(self) -> None:
+        """message_delta 携带 output_tokens → Usage（覆盖 290-294）。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 10, "output_tokens": 0},
+                    },
+                },
+            ),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn"},
+                    "usage": {"output_tokens": 42},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        usage_events = [e for e in events if isinstance(e, Usage)]
+        # message_start 的 usage + message_delta 的 usage
+        assert len(usage_events) == 2
+        assert usage_events[0].input_tokens == 10
+        assert usage_events[1].output_tokens == 42
+
+    async def test_tool_use_event_parsing(self) -> None:
+        """Anthropic tool_use 事件完整解析（覆盖 220-281）。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 5, "output_tokens": 0},
+                    },
+                },
+            ),
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "search",
+                        "input": {},
+                    },
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "input_json_delta", "partial_json": '{"q": '},
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "input_json_delta", "partial_json": '"test"}'},
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use"},
+                    "usage": {"output_tokens": 8},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="搜索")])
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert tool_calls[0].id == "toolu_1"
+        assert tool_calls[0].name == "search"
+        assert tool_calls[0].arguments == {"q": "test"}
+
+    async def test_multiple_tool_use_blocks(self) -> None:
+        """Anthropic 多个 tool_use 块按 index 分别解析。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 5, "output_tokens": 0},
+                    },
+                },
+            ),
+            # 第一个 tool_use 块
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "search",
+                        "input": {},
+                    },
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "input_json_delta", "partial_json": '{"q": "a"}'},
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            # 第二个 tool_use 块
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 1,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_2",
+                        "name": "run",
+                        "input": {},
+                    },
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 1,
+                    "delta": {
+                        "type": "input_json_delta",
+                        "partial_json": '{"cmd": "ls"}',
+                    },
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 1}),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use"},
+                    "usage": {"output_tokens": 15},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="两个工具")])
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 2
+        assert tool_calls[0].id == "toolu_1"
+        assert tool_calls[0].name == "search"
+        assert tool_calls[0].arguments == {"q": "a"}
+        assert tool_calls[1].id == "toolu_2"
+        assert tool_calls[1].name == "run"
+        assert tool_calls[1].arguments == {"cmd": "ls"}
+
+    async def test_empty_tool_use_arguments(self) -> None:
+        """Anthropic tool_use 空参数 → 空 dict（覆盖 275-276）。"""
+        events_data = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-3",
+                        "stop_reason": None,
+                        "usage": {"input_tokens": 5, "output_tokens": 0},
+                    },
+                },
+            ),
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "noop",
+                        "input": {},
+                    },
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use"},
+                    "usage": {"output_tokens": 3},
+                },
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(
+                return_value=_sse_response(_anthropic_sse(events_data))
+            )
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="空参数")])
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert tool_calls[0].arguments == {}
+
+
+# ============================================================================
+# TestAnthropicNonStreamBlocks：Anthropic 非流式 content blocks 测试
+# ============================================================================
+
+
+class TestAnthropicNonStreamBlocks:
+    """覆盖 Anthropic 非流式 content blocks 解析（lines 314-335）。"""
+
+    async def test_non_stream_thinking_block(self) -> None:
+        """Anthropic 非流式 thinking block → ThinkingDelta（覆盖 316-317）。"""
+        resp = {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "content": [
+                {"type": "thinking", "thinking": "让我想想..."},
+                {"type": "text", "text": "答案是 42"},
+            ],
+            "model": "claude-3",
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 5, "output_tokens": 10},
+        }
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(return_value=_json_response(resp))
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
+            )
+        thinking_events = [e for e in events if isinstance(e, ThinkingDelta)]
+        assert len(thinking_events) == 1
+        assert thinking_events[0].text == "让我想想..."
+        text_events = [e for e in events if isinstance(e, TextDelta)]
+        assert len(text_events) == 1
+        assert text_events[0].text == "答案是 42"
+
+    async def test_non_stream_tool_use_block(self) -> None:
+        """Anthropic 非流式 tool_use block → ToolCall（覆盖 318-335）。"""
+        resp = {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "search",
+                    "input": {"q": "test"},
+                }
+            ],
+            "model": "claude-3",
+            "stop_reason": "tool_use",
+            "usage": {"input_tokens": 5, "output_tokens": 10},
+        }
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(return_value=_json_response(resp))
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert tool_calls[0].id == "toolu_1"
+        assert tool_calls[0].name == "search"
+        assert tool_calls[0].arguments == {"q": "test"}
+
+    async def test_non_stream_tool_use_string_input_repaired(self) -> None:
+        """Anthropic 非流式 tool_use input 为字符串时尝试修复（覆盖 322-330）。"""
+        resp = {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "search",
+                    "input": '{"q": "test",}',
+                }
+            ],
+            "model": "claude-3",
+            "stop_reason": "tool_use",
+            "usage": {"input_tokens": 5, "output_tokens": 10},
+        }
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(return_value=_json_response(resp))
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        # 字符串 input 被 repair_json 修复
+        assert tool_calls[0].arguments == {"q": "test"}
+
+    async def test_non_stream_tool_use_invalid_string_input(self) -> None:
+        """Anthropic 非流式 tool_use input 为无效字符串 → 空 dict（覆盖 329-330）。"""
+        resp = {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "bad",
+                    "input": "<<<invalid>>>",
+                }
+            ],
+            "model": "claude-3",
+            "stop_reason": "tool_use",
+            "usage": {"input_tokens": 5, "output_tokens": 10},
+        }
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(return_value=_json_response(resp))
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
+            )
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert tool_calls[0].arguments == {}
+
+    async def test_non_stream_mixed_blocks(self) -> None:
+        """Anthropic 非流式混合 blocks：thinking + text + tool_use。"""
+        resp = {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "content": [
+                {"type": "thinking", "thinking": "分析中..."},
+                {"type": "text", "text": "执行搜索"},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "search",
+                    "input": {"q": "test"},
+                },
+            ],
+            "model": "claude-3",
+            "stop_reason": "tool_use",
+            "usage": {"input_tokens": 5, "output_tokens": 15},
+        }
+        with respx.mock:
+            respx.post(_ANTHROPIC_URL).mock(return_value=_json_response(resp))
+            provider = AnthropicProvider(_anthropic_config())
+            events = await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
+            )
+        assert isinstance(events[0], Usage)
+        assert isinstance(events[1], ThinkingDelta)
+        assert isinstance(events[2], TextDelta)
+        assert isinstance(events[3], ToolCall)
+        assert isinstance(events[-1], Done)
+
+
+# ============================================================================
+# TestOpenAIStreamingEdgeCases：OpenAI 流式边界用例
+# ============================================================================
+
+
+class TestOpenAIStreamingEdgeCases:
+    """覆盖 OpenAI 流式解析边界用例（lines 224-226, 235, 245-251, 307-312）。"""
+
+    async def test_chunk_with_usage_no_choices(self) -> None:
+        """chunk 仅含 usage 无 choices → 仅发出 Usage（覆盖 235-237 continue）。"""
+        chunks = [
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 5,
+                    "total_tokens": 15,
+                },
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            },
+        ]
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=_sse_response(_openai_sse(chunks))
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        usage_events = [e for e in events if isinstance(e, Usage)]
+        assert len(usage_events) == 1
+        assert usage_events[0].input_tokens == 10
+        assert isinstance(events[-1], Done)
+
+    async def test_reasoning_content_delta(self) -> None:
+        """delta.reasoning_content → ThinkingDelta（覆盖 245-251）。"""
+        chunks = [
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"reasoning_content": "推理中..."},
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {"index": 0, "delta": {"content": "答案"}, "finish_reason": "stop"}
+                ],
+            },
+        ]
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=_sse_response(_openai_sse(chunks))
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        thinking_events = [e for e in events if isinstance(e, ThinkingDelta)]
+        assert len(thinking_events) == 1
+        assert thinking_events[0].text == "推理中..."
+        text_events = [e for e in events if isinstance(e, TextDelta)]
+        assert len(text_events) == 1
+        assert text_events[0].text == "答案"
+
+    async def test_finish_reason_length_truncation_streaming(self) -> None:
+        """finish_reason=length → 截断提示 + Done（覆盖 307-312）。"""
+        chunks = [
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"content": "部分"},
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "length"}],
+            },
+        ]
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=_sse_response(_openai_sse(chunks))
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        text_deltas = [e for e in events if isinstance(e, TextDelta)]
+        assert len(text_deltas) == 2
+        assert text_deltas[0].text == "部分"
+        assert "truncated" in text_deltas[1].text
+        done_events = [e for e in events if isinstance(e, Done)]
+        assert done_events[0].stop_reason == "length"
+
+    async def test_tool_call_no_id_uses_index(self) -> None:
+        """tool_call 无 id 时按 index 累积（覆盖 255-256）。"""
+        chunks = [
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "function": {
+                                        "name": "test",
+                                        "arguments": '{"a": 1}',
+                                    },
+                                }
+                            ]
+                        },
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+            },
+        ]
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=_sse_response(_openai_sse(chunks))
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert tool_calls[0].name == "test"
+        assert tool_calls[0].arguments == {"a": 1}
+
+    async def test_empty_tool_call_arguments(self) -> None:
+        """tool_call 空参数 → 空 dict（覆盖 300-301）。"""
+        chunks = [
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": "noop", "arguments": ""},
+                                }
+                            ]
+                        },
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+            },
+        ]
+        with respx.mock:
+            respx.post(_DEEPSEEK_URL).mock(
+                return_value=_sse_response(_openai_sse(chunks))
+            )
+            provider = OpenAICompatProvider(_provider_config())
+            events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        tool_calls = [e for e in events if isinstance(e, ToolCall)]
+        assert len(tool_calls) == 1
+        assert tool_calls[0].arguments == {}

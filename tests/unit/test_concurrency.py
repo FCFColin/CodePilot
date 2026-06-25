@@ -49,7 +49,7 @@ class TestSessionStorageConcurrency:
                     session_id=f"session-{i}",
                     messages=[{"role": "user", "content": f"msg-{i}"}],
                 )
-                storage.save(record)
+                asyncio.run(storage.save(record))
             except Exception as e:
                 errors.append(e)
 
@@ -68,21 +68,21 @@ class TestSessionStorageConcurrency:
         """同时读写同一会话不应崩溃。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         record = _make_record(session_id="concurrent-session")
-        storage.save(record)
+        asyncio.run(storage.save(record))
         errors: list[Exception] = []
 
         def writer() -> None:
             for i in range(5):
                 try:
                     record["messages"] = [{"role": "user", "content": f"msg-{i}"}]
-                    storage.save(record)
+                    asyncio.run(storage.save(record))
                 except Exception as e:
                     errors.append(e)
 
         def reader() -> None:
             for _ in range(5):
                 try:
-                    storage.load("concurrent-session")
+                    asyncio.run(storage.load("concurrent-session"))
                 except Exception as e:
                     errors.append(e)
 

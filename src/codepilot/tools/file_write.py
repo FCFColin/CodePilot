@@ -18,6 +18,7 @@ import structlog
 from codepilot.exceptions import ToolError
 from codepilot.security.paths import resolve_workspace_path
 from codepilot.tools.registry import (
+    DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
@@ -31,7 +32,9 @@ class WriteFileTool(BaseTool):
     """写入文件，支持创建/覆写，生成 diff 预览。"""
 
     name = "write_file"
-    idempotent = True
+    # 企业理由：file_write 是非幂等操作——重试可能覆盖其他进程在两次调用间写入的内容。
+    # 标记为 idempotent=False 意味着超时后不会自动重试，需手动确认。
+    idempotent = False
     description = (
         "写入文件内容（UTF-8 编码）。路径相对于工作区根目录。"
         "自动创建父目录。若文件已存在则覆写。操作前需审批确认。"
@@ -46,7 +49,7 @@ class WriteFileTool(BaseTool):
         self.require_approval_for = (
             require_approval_for
             if require_approval_for is not None
-            else ["file_write", "file_edit", "shell_exec"]
+            else list(DEFAULT_APPROVAL_OPS)
         )
 
     def get_parameters(self) -> dict[str, Any]:

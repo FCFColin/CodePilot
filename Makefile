@@ -1,4 +1,4 @@
-.PHONY: dev test lint typecheck build clean run seed bench audit simplify security e2e
+.PHONY: dev test lint typecheck build clean run seed bench audit simplify security e2e secrets-scan watch
 
 dev:
 	pip install -e ".[dev]"
@@ -45,3 +45,9 @@ audit:
 
 simplify:
 	vulture src/ --min-confidence 80
+
+secrets-scan: ## 扫描密钥泄漏
+	detect-secrets scan --baseline .secrets.baseline
+
+watch: ## 热重载开发模式
+	watchfiles "python -m codepilot" src/

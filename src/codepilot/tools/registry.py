@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Protocol, TypedDict, runtime_checkable
+from typing import Any, Final, Protocol, TypedDict, runtime_checkable
 
 import structlog
 from pydantic import BaseModel, ValidationError
@@ -21,6 +21,8 @@ from codepilot.security.sandbox import ValidationResult
 
 logger = structlog.get_logger(__name__)
 
+# 需审批的默认操作类型
+DEFAULT_APPROVAL_OPS: Final[list[str]] = ["file_write", "file_edit", "shell_exec"]
 
 # ============================================================================
 # Provider 工具定义 TypedDict
@@ -146,6 +148,12 @@ class ToolResult:
 # ============================================================================
 
 
+# 幂等性 Key 缓存（工具级，进程内）
+# 企业理由：相同 idempotency_key 的重复操作返回缓存结果，
+# 防止网络重试导致重复写入。参考 Stripe Idempotency-Key 设计。
+_idempotency_cache: dict[str, ToolResult] = {}
+
+
 class BaseTool(ABC):
     """工具抽象基类。
 
@@ -153,6 +161,10 @@ class BaseTool(ABC):
     子类需设置 name 和 description 类属性。
     可选设置 params_model 为 pydantic BaseModel 子类，
     以启用自动参数校验和 JSON Schema 生成。
+
+    幂等性支持：
+    - idempotent 属性标记工具是否天然幂等（如 read_file）
+    - idempotency_key 参数实现显式幂等性（如 write_file 带相同 key 返回缓存结果）
     """
 
     name: str = ""
@@ -186,6 +198,11 @@ class BaseTool(ABC):
         若子类设置了 params_model，自动校验参数；
         否则需子类自行处理参数校验。
 
+        幂等性 Key：如果 arguments 中包含 idempotency_key，
+        则相同 key 的重复调用返回缓存结果（参考 Stripe Idempotency-Key）。
+        这解决了网络重试导致重复写入的问题——LLM 可能因超时重试
+        write_file 调用，如果没有幂等性保护，同一文件会被写入两次。
+
         Args:
             arguments: 工具参数字典（动态结构，无法用单一 TypedDict 描述）。
             sandbox: 可选的沙箱校验器，None 时跳过路径/命令校验。
@@ -194,13 +211,30 @@ class BaseTool(ABC):
         Returns:
             ToolResult 结构化结果。出错时 success 为 False。
         """
+        # 幂等性 Key 检查：相同 key 的重复操作返回缓存结果
+        idempotency_key = arguments.pop("idempotency_key", None)
+        if idempotency_key is not None:
+            cache_key = f"{self.name}:{idempotency_key}"
+            cached = _idempotency_cache.get(cache_key)
+            if cached is not None:
+                logger.debug("幂等性缓存命中", tool=self.name, key=idempotency_key)
+                return cached
+
         if self.params_model is not None:
             try:
                 params = self.params_model(**arguments)
                 arguments = params.model_dump()
             except ValidationError as e:
                 return ToolResult.fail(f"参数校验失败: {e}")
-        return await self._execute(arguments, sandbox, approval)
+        result = await self._execute(arguments, sandbox, approval)
+
+        # 缓存幂等性结果
+        if idempotency_key is not None and result.success:
+            cache_key = f"{self.name}:{idempotency_key}"
+            _idempotency_cache[cache_key] = result
+            logger.debug("幂等性结果已缓存", tool=self.name, key=idempotency_key)
+
+        return result
 
     @abstractmethod
     async def _execute(
@@ -363,7 +397,7 @@ class ToolRegistry:
         rap = (
             require_approval_for
             if require_approval_for is not None
-            else ["file_write", "file_edit", "shell_exec"]
+            else list(DEFAULT_APPROVAL_OPS)
         )
 
         registry = ToolRegistry()

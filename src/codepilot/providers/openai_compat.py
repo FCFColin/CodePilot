@@ -465,7 +465,4 @@ class OpenAICompatProvider(BaseProvider):
         }
 
 
-# 向后兼容别名
-DeepSeekProvider = OpenAICompatProvider
-
-__all__ = ["OpenAICompatProvider", "DeepSeekProvider"]
+__all__ = ["OpenAICompatProvider"]

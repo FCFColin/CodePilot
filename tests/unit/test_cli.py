@@ -262,3 +262,116 @@ class TestMain:
         with pytest.raises(SystemExit) as exc_info:
             main([])
         assert exc_info.value.code == 1
+
+
+# ============================================================================
+# 扩展测试：版本、帮助、废弃警告、metrics、断点续跑
+# ============================================================================
+
+
+class TestCliExtended:
+    """CLI 扩展测试：版本/帮助输出、废弃警告、metrics server、断点续跑。"""
+
+    def test_version_flag_extended(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """--version 输出包含版本号。"""
+        with pytest.raises(SystemExit) as exc_info:
+            parse_args(["--version"])
+        assert exc_info.value.code == 0
+        captured = capsys.readouterr()
+        assert "CodePilot" in captured.out
+        from codepilot import __version__
+
+        assert __version__ in captured.out
+
+    def test_help_flag_extended(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """--help 打印帮助信息并以 exit code 0 退出。"""
+        with pytest.raises(SystemExit) as exc_info:
+            parse_args(["--help"])
+        assert exc_info.value.code == 0
+        captured = capsys.readouterr()
+        assert "CodePilot" in captured.out
+
+    def test_invalid_argument_extended(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """无效参数以 exit code 2 退出。"""
+        with pytest.raises(SystemExit) as exc_info:
+            parse_args(["--invalid-flag-xyz"])
+        assert exc_info.value.code == 2
+
+    def test_show_tools_deprecation_extended(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """--show-tools 触发 DeprecationWarning。"""
+        mock_config = _make_mock_config()
+        monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
+        mock_app = MagicMock()
+        mock_app.run_repl = AsyncMock()
+        mock_app.run_single = AsyncMock()
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
+        with pytest.warns(DeprecationWarning, match="show-tools"):
+            main(["--show-tools"])
+
+    def test_metrics_server_enabled_extended(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """CODEPILOT_METRICS_ENABLED=1 时启动 metrics server。"""
+        monkeypatch.setenv("CODEPILOT_METRICS_ENABLED", "1")
+        mock_config = _make_mock_config()
+        monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
+        mock_app = MagicMock()
+        mock_app.run_repl = AsyncMock()
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
+        mock_start = MagicMock()
+        monkeypatch.setattr("codepilot.cli.start_metrics_server", mock_start)
+        main([])
+        mock_start.assert_called_once()
+
+    def test_metrics_server_disabled_extended(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """未设置 CODEPILOT_METRICS_ENABLED 时不启动 metrics server。"""
+        monkeypatch.delenv("CODEPILOT_METRICS_ENABLED", raising=False)
+        mock_config = _make_mock_config()
+        monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
+        mock_app = MagicMock()
+        mock_app.run_repl = AsyncMock()
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
+        mock_start = MagicMock()
+        monkeypatch.setattr("codepilot.cli.start_metrics_server", mock_start)
+        main([])
+        mock_start.assert_not_called()
+
+    def test_resume_session_extended(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """-r SESSION_ID 触发 resume_from_history。"""
+        mock_config = _make_mock_config()
+        monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
+        mock_app = MagicMock()
+        mock_app.run_repl = AsyncMock()
+        mock_app.run_single = AsyncMock()
+        mock_app.resume_from_history = AsyncMock()
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
+        main(["-r", "session-123"])
+        mock_app.resume_from_history.assert_called_once_with("session-123")
+
+    def test_continue_last_extended(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """-c 触发 resume_from_history（无参数）。"""
+        mock_config = _make_mock_config()
+        monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
+        mock_app = MagicMock()
+        mock_app.run_repl = AsyncMock()
+        mock_app.run_single = AsyncMock()
+        mock_app.resume_from_history = AsyncMock()
+        monkeypatch.setattr(
+            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
+        )
+        main(["-c"])
+        mock_app.resume_from_history.assert_called_once_with()

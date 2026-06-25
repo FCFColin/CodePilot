@@ -147,7 +147,7 @@ def setup_telemetry(
 
     # 选择导出器
     if otlp_endpoint and OTLPSpanExporter is not None:
-        exporter = OTLPSpanExporter(endpoint=otlp_endpoint, insecure=True)
+        exporter: Any = OTLPSpanExporter(endpoint=otlp_endpoint, insecure=True)
         processor = BatchSpanProcessor(exporter)
         logger.info("遥测已启用，使用 OTLP 导出器", endpoint=otlp_endpoint)
     else:

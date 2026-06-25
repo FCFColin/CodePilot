@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -87,11 +88,14 @@ class SessionStorage:
         with contextlib.suppress(OSError):
             os.chmod(self.sessions_dir, 0o700)
 
-    def save(self, record: SessionRecord) -> Path:
+    async def save(self, record: SessionRecord) -> Path:
         """将 record 序列化为 JSON 原子写入文件，返回文件路径。
 
         使用 tempfile + os.replace 实现原子写入，确保进程崩溃时不会留下
         损坏的文件。写入失败时抛出 OSError，调用方可据此感知失败。
+
+        FileLock 是同步阻塞锁，通过 asyncio.to_thread 在独立线程中执行，
+        避免阻塞事件循环。
 
         Args:
             record: 会话记录。
@@ -108,8 +112,12 @@ class SessionStorage:
             file_path = self.sessions_dir / f"{record['session_id']}.json"
             content = json.dumps(record, ensure_ascii=False, indent=2)
             lock_path = str(file_path) + ".lock"
-            with FileLock(lock_path):
-                atomic_write(file_path, content)
+
+            def _save() -> None:
+                with FileLock(lock_path):
+                    atomic_write(file_path, content)
+
+            await asyncio.to_thread(_save)
             # 检查文件大小：超过 50MB 记录警告
             file_size = file_path.stat().st_size
             if file_size > 50 * 1024 * 1024:
@@ -126,8 +134,11 @@ class SessionStorage:
             )
             return file_path
 
-    def load(self, session_id: str) -> SessionRecord:
+    async def load(self, session_id: str) -> SessionRecord:
         """读取并反序列化会话记录。
+
+        FileLock 是同步阻塞锁，通过 asyncio.to_thread 在独立线程中执行，
+        避免阻塞事件循环。
 
         Args:
             session_id: 会话 ID。
@@ -142,12 +153,16 @@ class SessionStorage:
         if not file_path.exists():
             raise SessionError(f"会话不存在: {session_id}")
         lock_path = str(file_path) + ".lock"
-        with FileLock(lock_path):
-            content = file_path.read_text(encoding="utf-8")
-        record: SessionRecord = json.loads(content)
+
+        def _load() -> str:
+            with FileLock(lock_path):
+                return file_path.read_text(encoding="utf-8")
+
+        content = await asyncio.to_thread(_load)
+        record: dict[str, Any] = json.loads(content)
         # v0 → v1 迁移：缺少 schema_version 时自动补全
         record = migrate(record, SESSION_MIGRATIONS)
-        return record
+        return record  # type: ignore[return-value]  # TypedDict is structurally compatible
 
     def list_sessions(self, limit: int = 20) -> list[SessionRecord]:
         """列出最近 limit 个会话，按 start_time 降序排列。
@@ -180,6 +195,80 @@ class SessionStorage:
         """返回最近一个会话，无则返回 None。"""
         records = self.list_sessions(limit=1)
         return records[0] if records else None
+
+    def cleanup_old_sessions(
+        self,
+        max_age_days: int = 30,
+        max_count: int = 100,
+    ) -> int:
+        """T21：数据保留策略——清理过期或超量会话文件。
+
+        企业理由：GDPR/CCPA 数据最小化原则要求定期清理过期用户数据。
+        同时防止本地存储无限增长。
+
+        Args:
+            max_age_days: 最大保留天数，超过此天数的会话删除。
+            max_count: 最大保留会话数，超出时按时间升序删除最旧的。
+
+        Returns:
+            删除的会话文件数量。
+        """
+        import time
+
+        if not self.sessions_dir.exists():
+            return 0
+
+        now = time.time()
+        max_age_seconds = max_age_days * 86400
+        deleted_count = 0
+
+        # 收集所有会话文件及其修改时间
+        session_files: list[tuple[float, Path]] = []
+        for json_file in self.sessions_dir.glob("*.json"):
+            try:
+                mtime = json_file.stat().st_mtime
+                session_files.append((mtime, json_file))
+            except OSError:
+                continue
+
+        # 按修改时间降序排列（最新在前）
+        session_files.sort(reverse=True)
+
+        for idx, (mtime, file_path) in enumerate(session_files):
+            should_delete = False
+
+            # 检查年龄
+            if (now - mtime) > max_age_seconds:
+                should_delete = True
+
+            # 检查数量上限（保留最新的 max_count 个）
+            if idx >= max_count:
+                should_delete = True
+
+            if should_delete:
+                try:
+                    file_path.unlink()
+                    deleted_count += 1
+                    logger.info(
+                        "已清理过期会话文件",
+                        path=str(file_path),
+                        age_days=round((now - mtime) / 86400, 1),
+                    )
+                except OSError as e:
+                    logger.warning(
+                        "清理会话文件失败",
+                        path=str(file_path),
+                        error=str(e),
+                    )
+
+        if deleted_count:
+            logger.info(
+                "数据保留策略执行完成",
+                deleted=deleted_count,
+                remaining=len(session_files) - deleted_count,
+            )
+
+        return deleted_count
 
 
 __all__ = ["SessionError", "SessionRecord", "SessionStorage"]

@@ -212,11 +212,8 @@ class ApprovalManager:
                     )
                     APPROVAL_TOTAL.labels(decision="approved").inc()
                     return True
-                else:
-                    self._console.print(
-                        "[yellow]确认文本不匹配，YOLO 模式未开启[/yellow]"
-                    )
-                    continue
+                self._console.print("[yellow]确认文本不匹配，YOLO 模式未开启[/yellow]")
+                continue
             # 无效输入，重新提示
             self._console.print("[yellow]无效选择，请输入 y/n/a/! [/yellow]")
 
@@ -259,14 +256,7 @@ class ApprovalManager:
                     border_style="blue",
                     padding=(0, 1),
                 )
-                self._console.print(
-                    Panel(
-                        self._compose_content(lines),
-                        title="审批请求",
-                        border_style="yellow",
-                        padding=(0, 1),
-                    )
-                )
+                self._print_approval_header(lines)
                 self._console.print(diff_panel)
                 return
             # 无 diff 时显示 content（file_write 新文件场景）
@@ -283,14 +273,7 @@ class ApprovalManager:
                     border_style="blue",
                     padding=(0, 1),
                 )
-                self._console.print(
-                    Panel(
-                        self._compose_content(lines),
-                        title="审批请求",
-                        border_style="yellow",
-                        padding=(0, 1),
-                    )
-                )
+                self._print_approval_header(lines)
                 self._console.print(content_panel)
                 return
 
@@ -299,14 +282,7 @@ class ApprovalManager:
             command = details.get("command", "")
             if command:
                 lines.append(Text("命令:", style="cyan"))
-                self._console.print(
-                    Panel(
-                        self._compose_content(lines),
-                        title="审批请求",
-                        border_style="yellow",
-                        padding=(0, 1),
-                    )
-                )
+                self._print_approval_header(lines)
                 # 用 Syntax 高亮 shell 命令
                 syntax = Syntax(command, "bash", theme="monokai", word_wrap=True)
                 cmd_panel = Panel(
@@ -319,6 +295,10 @@ class ApprovalManager:
                 return
 
         # 兜底：仅显示操作信息
+        self._print_approval_header(lines)
+
+    def _print_approval_header(self, lines: list[Text]) -> None:
+        """打印审批请求头面板（操作信息）。"""
         self._console.print(
             Panel(
                 self._compose_content(lines),

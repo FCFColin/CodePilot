@@ -23,11 +23,19 @@ def workspace(tmp_path: Path) -> Path:
 
 def test_read_file_benchmark(benchmark, workspace: Path) -> None:
     """基准：读取文件。"""
-    tool = ReadFileTool()
-    benchmark(lambda: asyncio.run(tool.execute({"path": str(workspace / "file1.py")})))
+    tool = ReadFileTool(workspace_root=str(workspace))
+
+    def _run_sync() -> object:
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(tool.execute({"path": "file1.py"}))
+        finally:
+            loop.close()
+
+    benchmark(_run_sync)
 
 
 def test_list_files_benchmark(benchmark, workspace: Path) -> None:
     """基准：列出文件。"""
-    tool = ListFilesTool()
-    benchmark(lambda: asyncio.run(tool.execute({"path": str(workspace)})))
+    tool = ListFilesTool(workspace_root=str(workspace))
+    benchmark(lambda: asyncio.run(tool.execute({"path": "."})))

@@ -3,6 +3,11 @@
 终端 AI 编码智能体。在终端中与 LLM 协作完成代码阅读、编写、编辑、搜索与命令执行，
 内置安全沙箱、审批机制与上下文压缩。
 
+## 项目定位
+
+CodePilot 是一个**单用户、单进程的本地终端编码智能体 CLI**。它专注把本地编码
+助手做到可靠、好用、跨平台一致。详见 [docs/roadmap.md](docs/roadmap.md)。
+
 ## 安装
 
 ```bash
@@ -27,8 +32,8 @@ codepilot
 # 单次执行模式
 codepilot "解释 src/codepilot/cli.py 的入口逻辑"
 
-# 指定 provider 与模型
-codepilot --provider anthropic --model astron-code-latest "重构这个函数"
+# 指定 provider 与模型（默认 provider 为 xunfei）
+codepilot --provider xunfei --model astron-code-latest "重构这个函数"
 
 # 禁用审批（YOLO 模式，自动批准所有操作）
 codepilot --no-approve "运行测试"
@@ -46,7 +51,7 @@ CodePilot 支持三级配置覆盖（优先级从高到低）：
 
 ```bash
 export CODEPILOT_API_KEY="your-api-key"
-export CODEPILOT_PROVIDER="deepseek"   # deepseek | anthropic
+export CODEPILOT_PROVIDER="xunfei"   # 见 .codepilot.yml 中 providers 配置
 ```
 
 ### 配置文件 `.codepilot.yml`
@@ -70,7 +75,7 @@ API Key 通过 `${CODEPILOT_API_KEY}` 引用环境变量，避免硬编码。
 | 参数 | 说明 |
 | --- | --- |
 | `prompt` | 可选位置参数，单次执行模式的提示词；省略则进入交互 REPL |
-| `--provider` | LLM provider，可选 `deepseek` / `anthropic` |
+| `--provider` | LLM provider 名称（需在配置文件 `providers` 段中定义，默认 `xunfei`） |
 | `--model` | 模型名 |
 | `--api-key` | 直接传入 API Key |
 | `--workspace` | 工作目录 |
@@ -110,6 +115,7 @@ make build       # 构建分发包
 src/codepilot/        # src layout 主包
 ├── cli.py            # CLI 入口（argparse）
 ├── app.py            # 依赖注入组合根
+├── app_commands.py   # REPL slash 命令处理器
 ├── config.py         # Pydantic v2 配置
 ├── exceptions.py     # 自定义异常体系
 ├── agent/            # Agent 循环

@@ -260,8 +260,7 @@ class TestConcurrentWrites:
                 logger.log_command_blocked(f"cmd_{idx}", "test")
 
         threads = [
-            threading.Thread(target=write_one, args=(i,))
-            for i in range(n_threads)
+            threading.Thread(target=write_one, args=(i,)) for i in range(n_threads)
         ]
         for t in threads:
             t.start()

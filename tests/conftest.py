@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+import pytest
 from pydantic import SecretStr
 
 from codepilot.config import (
@@ -17,6 +18,15 @@ from codepilot.config import (
     ProviderConfig,
     SecurityConfig,
 )
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiters() -> None:
+    """每个测试前重置模块级速率限制器，防止单例状态跨测试污染。"""
+    from codepilot.rate_limiter import llm_rate_limiter, tool_rate_limiter
+
+    llm_rate_limiter.reset()
+    tool_rate_limiter.reset()
 
 
 def _clear_codepilot_env() -> None:

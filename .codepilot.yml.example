@@ -80,7 +80,7 @@ context:
   critical_threshold: 0.85            # 达到85%时强制压缩
   preserve_recent_turns: 4            # 始终保留最近的N轮对话（不压缩）
   preserve_system_prompt: true        # 始终保留system prompt
-  compression_strategy: "summary"     # summary | truncate | hybrid
+  compression_strategy: "summary"     # summary | truncate | hybrid | layered
   save_full_history: true             # 将完整对话历史保存到文件
   history_file: ".codepilot_history.jsonl"
 

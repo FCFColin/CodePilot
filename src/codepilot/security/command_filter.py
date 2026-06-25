@@ -58,6 +58,9 @@ _COMMAND_EXECUTOR_PREFIXES: frozenset[str] = frozenset(
 # 无条件禁止的命令执行器（eval/exec 本身就是代码执行）
 _UNCONDITIONAL_EXECUTOR_PREFIXES: frozenset[str] = frozenset({"eval", "exec"})
 
+# 破坏性 rm 的危险目标（递归删除这些目标会造成灾难性后果）
+_DANGEROUS_RM_TARGETS: frozenset[str] = frozenset({"/", "~", "/*", "~/*", "~/"})
+
 
 def _first_token(command: str) -> str:
     """提取命令第一个 token（原始大小写），用于前缀匹配。
@@ -70,6 +73,81 @@ def _first_token(command: str) -> str:
     # 按空白拆分取第一个 token
     parts = re.split(r"\s+", stripped, maxsplit=1)
     return parts[0] if parts else ""
+
+
+def _normalize_executor_token(token: str) -> str:
+    """归一化执行器 token：去除路径前缀与版本后缀。
+
+    用于检测命令执行器前缀，防止通过绝对路径或版本后缀绕过。
+    例：/usr/bin/python -> python, python3.12 -> python, \\bash -> bash
+    """
+    # 去除前导反斜杠（bash 转义）
+    token = token.lstrip("\\")
+    # 提取 basename（兼容 / 与 \\ 分隔符）
+    basename = token.replace("\\", "/").rsplit("/", 1)[-1]
+    # 去除版本后缀：python3.12 -> python, python3 -> python
+    m = re.match(r"^([a-zA-Z]+)[\d.]*$", basename)
+    if m:
+        return m.group(1).lower()
+    return basename.lower()
+
+
+def _find_executor_token(command: str) -> str | None:
+    """在命令所有 token 中查找执行器，返回原始 token 或 None。
+
+    扫描所有 token（不只是第一个）以捕获 env/nice/timeout 等包装器命令。
+    对每个 token 归一化（去路径、去版本后缀）后与执行器前缀集合比较。
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = re.split(r"\s+", command.strip())
+    for tok in tokens:
+        if _normalize_executor_token(tok) in _COMMAND_EXECUTOR_PREFIXES:
+            return tok
+    return None
+
+
+def _is_destructive_rm(command: str) -> bool:
+    """检测破坏性 rm 命令（递归标志 + 危险目标）。
+
+    捕获 rm -fr /, rm -Rf /, rm --recursive --force / 等变体，
+    这些可能被字面量黑名单遗漏（黑名单仅匹配 rm -rf / 的固定顺序）。
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return False
+    if not tokens:
+        return False
+    # 第一个 token 必须是 rm（或路径到 rm）
+    first = tokens[0].lstrip("\\").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if first != "rm":
+        return False
+    has_recursive = False
+    has_dangerous_target = False
+    options_ended = False
+    for tok in tokens[1:]:
+        if options_ended:
+            if tok in _DANGEROUS_RM_TARGETS:
+                has_dangerous_target = True
+            continue
+        if tok == "--":
+            options_ended = True
+            continue
+        if tok.startswith("--"):
+            if tok == "--recursive":
+                has_recursive = True
+        elif tok.startswith("-") and len(tok) > 1:
+            # 短标志（可能组合：-rf, -fr, -Rf 等）
+            stripped = tok[1:]
+            if "r" in stripped or "R" in stripped:
+                has_recursive = True
+        else:
+            # 位置参数（目标路径）
+            if tok in _DANGEROUS_RM_TARGETS:
+                has_dangerous_target = True
+    return has_recursive and has_dangerous_target
 
 
 class CommandFilter:
@@ -132,6 +210,15 @@ class CommandFilter:
             logger.warning("命令命中黑名单", command=command, pattern=pattern)
             return False, f"blacklisted command matches pattern: {pattern}"
 
+        # 1.5 破坏性 rm 命令检测（补充黑名单遗漏的 -fr/-Rf/--recursive 变体）
+        if _is_destructive_rm(command):
+            logger.warning("拒绝破坏性 rm 命令", command=command)
+            return (
+                False,
+                "destructive rm command not allowed: "
+                "recursive flag with dangerous target",
+            )
+
         # 2. 提权命令（sudo / su）
         first = _first_token(command)
         # Strip leading backslashes (in bash, \eval is equivalent to eval)
@@ -144,13 +231,15 @@ class CommandFilter:
         if first_stripped.lower() in _UNCONDITIONAL_EXECUTOR_PREFIXES:
             logger.warning("拒绝命令执行器", command=command, prefix=first)
             return False, f"command executor not allowed: {first}"
-        if first_stripped.lower() in _COMMAND_EXECUTOR_PREFIXES and re.search(
-            r"-[ce]\b", command
-        ):
-            logger.warning("拒绝命令执行器代码执行", command=command, prefix=first)
+        executor_tok = _find_executor_token(command)
+        if executor_tok is not None and re.search(r"-[ce]\b", command):
+            logger.warning(
+                "拒绝命令执行器代码执行", command=command, prefix=executor_tok
+            )
             return (
                 False,
-                f"command executor with code execution not allowed: {first} -c/-e",
+                f"command executor with code execution "
+                f"not allowed: {executor_tok} -c/-e",
             )
 
         # 3. 交互式命令

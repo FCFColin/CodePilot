@@ -150,13 +150,16 @@ class GitManager:
                 )
                 return None
 
-            # git commit
+            # git commit --only 限制只提交指定路径，避免提交其他已暂存文件
             commit_proc = await asyncio.wait_for(
                 asyncio.create_subprocess_exec(
                     "git",
                     "commit",
+                    "--only",
                     "-m",
                     commit_message,
+                    "--",
+                    *str_paths,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     cwd=self.workspace_root,

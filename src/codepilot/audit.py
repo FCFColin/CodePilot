@@ -77,6 +77,14 @@ _DIR_PERMISSIONS = 0o700
 _MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 _MAX_BACKUP_COUNT = 5
 
+# fsync 策略：默认开启确保审计记录不丢失；
+# 高吞吐场景可设为 false 以牺牲持久性换取性能（T16）
+_FSYNC_ENABLED = os.environ.get("CODEPILOT_AUDIT_FSYNC", "true").lower() not in (
+    "false",
+    "0",
+    "no",
+)
+
 
 # ============================================================================
 # 辅助函数
@@ -370,13 +378,15 @@ class AuditLogger:
             self._last_hash = self._compute_hash(record)
 
             # 原子写入：append 模式 + 即时 flush
+            # fsync 确保数据落盘，可通过 CODEPILOT_AUDIT_FSYNC=false 禁用
             try:
                 _ensure_audit_dir()
                 self._rotate_if_needed()
                 with self._audit_file.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
                     f.flush()
-                    os.fsync(f.fileno())
+                    if _FSYNC_ENABLED:
+                        os.fsync(f.fileno())
             except OSError:
                 # 审计日志写入失败不应中断业务流程，仅通过 logger 报警
                 self._logger.error("审计日志写入失败", event_type=event_type.value)

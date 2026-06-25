@@ -44,10 +44,16 @@ dev = [
     "cyclonedx-bom>=4.0,<5.0",
     "sigstore>=3.0,<4.0",
     "commitizen>=3.0,<4.0",
+    "hypothesis>=6.0,<7.0",
+    "bandit>=1.7,<2.0",
+    "pip-audit>=2.7,<3.0",
 ]
 repomap = [
     "tree-sitter-language-pack>=0.2,<1.0",
     "networkx>=3.0,<4.0",
+]
+watch = [
+    "watchfiles>=0.21,<1.0",
 ]
 otel = [
     "opentelemetry-api>=1.20.0,<2.0",
@@ -60,6 +66,15 @@ metrics = [
 keyring = [
     "keyring>=24.0,<25.0",
 ]
+# 可选依赖组见下方 [project.optional-dependencies]
+
+# 依赖安全约束（修复已知 CVE）
+# pip >= 26.1.2: 修复 PYSEC-2026-196, CVE-2025-8869, CVE-2026-1703, CVE-2026-3219, CVE-2026-6357
+# setuptools >= 78.1.1: 修复 PYSEC-2022-43012, PYSEC-2025-49, CVE-2024-6345
+# pyarrow >= 23.0.1: 修复 PYSEC-2026-113
+# pymdown-extensions >= 10.21.3: 修复 CVE-2026-46338
+[tool.pip-audit]
+ignore-vulns = ["CVE-2025-3000"]  # torch: 无修复版本，CLI 工具不直接依赖
 
 [project.scripts]
 codepilot = "codepilot.cli:main"
@@ -72,7 +87,14 @@ strict = true
 packages = ["src/codepilot"]
 
 [[tool.mypy.overrides]]
-module = ["networkx", "tree_sitter_language_pack"]
+module = [
+    "networkx",
+    "tree_sitter_language_pack",
+    "keyring",
+    "mcp",
+    "mcp.client.stdio",
+    "mcp.client.streamable_http",
+]
 ignore_missing_imports = true
 
 [tool.ruff]

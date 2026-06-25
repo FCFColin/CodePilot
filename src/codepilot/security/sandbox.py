@@ -48,49 +48,65 @@ class ValidationResult(NamedTuple):
 # 默认值（与 config.py 中 SecurityConfig 默认值保持一致）
 # ============================================================================
 
-_DEFAULT_BLOCKED_PATHS: list[str] = [
-    "/",
-    "/etc",
-    "/usr",
-    "/var",
-    "/sys",
-    "/proc",
-    "/boot",
-    "/root",
-    "~",
-]
 
-_DEFAULT_COMMAND_BLACKLIST: list[str] = [
-    "rm -rf /",
-    "rm -rf ~",
-    "rm -rf /*",
-    "mkfs",
-    "dd if=",
-    ":(){:|:&};:",
-    "chmod -R 777 /",
-    "wget * | bash",
-    "curl * | sh",
-    "shutdown",
-    "reboot",
-    "init 0",
-    "systemctl",
-]
+def _default_blocked_paths() -> list[str]:
+    """平台感知的默认禁止路径（与 config.SecurityConfig 保持一致）。"""
+    paths = ["/", "/etc", "/usr", "/var", "/sys", "/proc", "/boot", "/root", "~"]
+    if os.name == "nt":
+        for env in (
+            "SystemRoot",
+            "windir",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+        ):
+            val = os.environ.get(env)
+            if val and val not in paths:
+                paths.append(val)
+    return paths
 
-_DEFAULT_COMMAND_WHITELIST: list[str] = [
-    "ls",
-    "cat",
-    "grep",
-    "find",
-    "echo",
-    "python",
-    "node",
-    "npm",
-    "pip",
-    "git",
-    "make",
-    "cargo",
-    "go",
-]
+
+def _default_command_blacklist() -> list[str]:
+    """平台感知的默认命令黑名单（与 config.SecurityConfig 保持一致）。"""
+    common = [
+        "rm -rf /",
+        "rm -rf ~",
+        "rm -rf /*",
+        "mkfs",
+        "dd if=",
+        ":(){:|:&};:",
+        "chmod -R 777 /",
+        "wget * | bash",
+        "curl * | sh",
+        "shutdown",
+        "reboot",
+        "init 0",
+        "systemctl",
+    ]
+    if os.name == "nt":
+        common += [
+            "format ",
+            "del /s",
+            "del /f",
+            "del /q",
+            "rd /s",
+            "rmdir /s",
+            "diskpart",
+            "remove-item -recurse",
+            "ri -recurse",
+            "format-volume",
+            "clear-disk",
+        ]
+    return common
+
+
+def _default_command_whitelist() -> list[str]:
+    """平台感知的默认命令白名单（与 config.SecurityConfig 保持一致）。"""
+    common = ["echo", "python", "python3", "node", "npm", "pip", "git", "go", "cargo"]
+    if os.name == "nt":
+        return common + ["dir", "type", "findstr", "where", "cd", "more"]
+    return common + ["ls", "cat", "grep", "find", "make"]
+
 
 # write 操作禁止的敏感路径组件/文件名
 _SENSITIVE_DIR_COMPONENTS: frozenset[str] = frozenset(
@@ -174,7 +190,7 @@ class Sandbox:
 
         # blocked_paths：展开 ~ 为 home 目录，realpath 解析符号链接
         raw_blocked = (
-            blocked_paths if blocked_paths is not None else _DEFAULT_BLOCKED_PATHS
+            blocked_paths if blocked_paths is not None else _default_blocked_paths()
         )
         self.blocked_paths: list[str] = []
         for p in raw_blocked:
@@ -188,12 +204,12 @@ class Sandbox:
         raw_blacklist = (
             command_blacklist
             if command_blacklist is not None
-            else _DEFAULT_COMMAND_BLACKLIST
+            else _default_command_blacklist()
         )
         raw_whitelist = (
             command_whitelist
             if command_whitelist is not None
-            else _DEFAULT_COMMAND_WHITELIST
+            else _default_command_whitelist()
         )
         self.command_filter: CommandFilter = CommandFilter(
             blacklist=raw_blacklist,

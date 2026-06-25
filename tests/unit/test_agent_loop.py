@@ -178,19 +178,19 @@ class TestCancelAndHelpers:
         loop._record_tool_call("read_file", {"path": "a.py"}, "result", 100)
         mock_session.record_tool_call.assert_called_once()
 
-    def test_save_session_no_session(self) -> None:
+    async def test_save_session_no_session(self) -> None:
         """_save_session 无 session_manager 时不抛异常。"""
         loop = _make_loop()
         loop.session_manager = None
-        loop._save_session()  # 不抛异常
+        await loop._save_session()  # 不抛异常
 
-    def test_save_session_failure_silent(self) -> None:
+    async def test_save_session_failure_silent(self) -> None:
         """_save_session 失败时静默处理。"""
         loop = _make_loop()
         mock_session = MagicMock()
-        mock_session.save.side_effect = RuntimeError("boom")
+        mock_session.save = AsyncMock(side_effect=RuntimeError("boom"))
         loop.session_manager = mock_session
-        loop._save_session()  # 不抛异常
+        await loop._save_session()  # 不抛异常
 
     def test_build_effective_system_prompt_no_mapper(self) -> None:
         """_build_effective_system_prompt 无 repo_mapper 时返回原始提示。"""

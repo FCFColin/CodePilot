@@ -30,7 +30,7 @@ _SLASH_COMMANDS = "/help  /config  /clear  /compact  /stats  /undo  /history  /q
 
 
 def _get_provider_display(config: Config) -> str:
-    """获取 Provider 显示文本，如 "DeepSeek (deepseek-reasoner)"。"""
+    """获取 Provider 显示文本，如 "Xunfei (astron-code-latest)"。"""
     prov_cfg = config.providers[config.provider]
     # 常见 provider 名称映射（首字母大写或特殊大小写）
     _display_names: dict[str, str] = {

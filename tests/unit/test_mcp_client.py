@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from contextlib import AsyncExitStack
 from types import SimpleNamespace
@@ -18,7 +17,6 @@ import pytest
 
 from codepilot.mcp.client import MCPClientManager
 from codepilot.tools.registry import ToolResult
-
 
 # ============================================================================
 # 辅助函数
@@ -83,7 +81,7 @@ def _build_mock_mcp_modules(tools: list[Any] | None = None) -> dict[str, MagicMo
         tools: session.list_tools() 返回的工具列表（MagicMock 对象）。
 
     Returns:
-        模块名字到 MagicMock 的映射，包含 mcp、mcp.client.stdio、mcp.client.streamable_http。
+        模块名字到 MagicMock 的映射，包含 mcp 等。
     """
     if tools is None:
         tools = []
@@ -111,7 +109,9 @@ def _build_mock_mcp_modules(tools: list[Any] | None = None) -> dict[str, MagicMo
     }
 
 
-def _make_mock_tool(name: str = "search", description: str = "Search tool") -> MagicMock:
+def _make_mock_tool(
+    name: str = "search", description: str = "Search tool"
+) -> MagicMock:
     """构造模拟 MCP 工具定义。"""
     tool = MagicMock()
     tool.name = name
@@ -242,9 +242,7 @@ class TestCallTool:
         manager._sessions["srv"] = _make_mock_session()
         manager._connected = True
 
-        async def raise_runtime(
-            session: Any, name: str, args: dict[str, Any]
-        ) -> Any:
+        async def raise_runtime(session: Any, name: str, args: dict[str, Any]) -> Any:
             raise RuntimeError("unexpected error")
 
         manager._call_tool_with_retry = raise_runtime  # type: ignore[method-assign]
@@ -260,9 +258,7 @@ class TestCallTool:
         manager._sessions["srv"] = _make_mock_session()
         manager._connected = True
 
-        async def raise_timeout(
-            session: Any, name: str, args: dict[str, Any]
-        ) -> Any:
+        async def raise_timeout(session: Any, name: str, args: dict[str, Any]) -> Any:
             raise TimeoutError()
 
         manager._call_tool_with_retry = raise_timeout  # type: ignore[method-assign]
@@ -583,9 +579,9 @@ class TestConnectServerTransport:
             assert tools[0]["original_name"] == "fetch"
             assert "srv" in manager._sessions
             # 验证 streamablehttp_client 被调用
-            modules["mcp.client.streamable_http"].streamablehttp_client.assert_called_once_with(
-                "http://localhost:8080"
-            )
+            modules[
+                "mcp.client.streamable_http"
+            ].streamablehttp_client.assert_called_once_with("http://localhost:8080")
         finally:
             await manager._exit_stack.__aexit__(None, None, None)
 
@@ -598,9 +594,11 @@ class TestConnectServerTransport:
         await manager._exit_stack.__aenter__()
 
         try:
-            with patch.dict(sys.modules, modules):
-                with pytest.raises(ValueError, match="缺少 command 或 url"):
-                    await manager._connect_server("srv", {})
+            with (
+                patch.dict(sys.modules, modules),
+                pytest.raises(ValueError, match="缺少 command 或 url"),
+            ):
+                await manager._connect_server("srv", {})
         finally:
             await manager._exit_stack.__aexit__(None, None, None)
 

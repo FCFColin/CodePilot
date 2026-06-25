@@ -39,7 +39,7 @@ _SENSITIVE_KEY_PATTERNS = frozenset(
 
 def _sanitize_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     """对工具参数中的敏感字段进行脱敏。"""
-    sanitized = {}
+    sanitized: dict[str, Any] = {}
     for key, value in arguments.items():
         if key.lower() in _SENSITIVE_KEY_PATTERNS:
             sanitized[key] = "***REDACTED***"
@@ -188,7 +188,7 @@ class SessionManager:
             }
         )
 
-    def save(self) -> bool:
+    async def save(self) -> bool:
         """调用 storage.save()，返回是否保存成功。
 
         写入失败时记录警告日志并返回 False，调用方可据此感知失败。
@@ -200,7 +200,7 @@ class SessionManager:
             logger.warning("未开始会话，save 被忽略")
             return False
         try:
-            self.storage.save(self._record)
+            await self.storage.save(self._record)
         except OSError as e:
             # 写入失败记录警告，返回 False 让调用方感知
             logger.warning(
@@ -247,7 +247,7 @@ class SessionManager:
             raise SessionError("未开始会话")
         return self._record
 
-    def load_history(self, session_id: str) -> list[dict[str, Any]]:
+    async def load_history(self, session_id: str) -> list[dict[str, Any]]:
         """加载指定会话的 messages 历史。
 
         Args:
@@ -256,7 +256,7 @@ class SessionManager:
         Returns:
             消息列表（每条含 role/content）。
         """
-        record = self.storage.load(session_id)
+        record = await self.storage.load(session_id)
         return list(record.get("messages", []))
 
 

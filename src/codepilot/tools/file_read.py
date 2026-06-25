@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from codepilot.exceptions import ToolError
 from codepilot.security.paths import resolve_workspace_path
 from codepilot.tools.registry import (
+    DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
@@ -56,7 +57,7 @@ class ReadFileTool(BaseTool):
         self.require_approval_for = (
             require_approval_for
             if require_approval_for is not None
-            else ["file_write", "file_edit", "shell_exec"]
+            else list(DEFAULT_APPROVAL_OPS)
         )
 
     async def _execute(
@@ -88,8 +89,8 @@ class ReadFileTool(BaseTool):
         abs_path = str(resolve_workspace_path(path, self.workspace_root))
 
         try:
-            result = await asyncio.to_thread(self._read_file, path, abs_path)
-            return ToolResult.ok(result, path=path)
+            content = await asyncio.to_thread(self._read_file, path, abs_path)
+            return ToolResult.ok(content, path=path)
         except ToolError as e:
             return ToolResult.fail(f"reading file: {e}")
         except OSError as e:
@@ -108,15 +109,12 @@ class ReadFileTool(BaseTool):
         try:
             file_size = os.path.getsize(abs_path)
 
-            # 二进制检测：读取前 8KB 检查是否含 \x00
             with open(abs_path, "rb") as f:
-                chunk = f.read(_BINARY_CHECK_SIZE)
-            if b"\x00" in chunk:
+                raw = f.read()
+            if b"\x00" in raw[:_BINARY_CHECK_SIZE]:
                 raise ToolError(f"binary file detected, skipped: {rel_path}")
 
-            # 读取文本内容
-            with open(abs_path, encoding="utf-8", errors="replace") as f:
-                content = f.read()
+            content = raw.decode("utf-8", errors="replace")
         except OSError as e:
             raise ToolError(f"读取文件失败: {e}") from e
 

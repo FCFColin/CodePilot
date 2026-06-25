@@ -255,7 +255,7 @@ def count_string_tokens(text: str) -> int:
     return _default_counter.count_text(text)
 
 
-def count_message_tokens(message: dict) -> int:
+def count_message_tokens(message: dict[str, Any]) -> int:
     """精确计算单条消息的 token 数，处理所有 content block 类型。"""
     total = 4  # 每条消息固定开销
     content = message.get("content", "")
@@ -283,7 +283,7 @@ def count_message_tokens(message: dict) -> int:
     return total
 
 
-def count_messages_tokens(messages: list[dict]) -> int:
+def count_messages_tokens(messages: list[dict[str, Any]]) -> int:
     """精确计算消息列表的总 token 数，使用 count_message_tokens。"""
     return sum(count_message_tokens(msg) for msg in messages)
 

@@ -15,7 +15,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import uuid
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -24,7 +27,7 @@ from structlog.types import EventDict, Processor
 
 def _add_request_id_from_contextvars(
     logger: Any,
-    method_name: str,
+    _method_name: str,
     event_dict: EventDict,
 ) -> EventDict:
     """从 contextvars 中提取 request_id 并注入日志事件。
@@ -40,7 +43,7 @@ def _add_request_id_from_contextvars(
 
 def _add_trace_id_from_contextvars(
     logger: Any,
-    method_name: str,
+    _method_name: str,
     event_dict: EventDict,
 ) -> EventDict:
     """从 contextvars 中提取 trace_id 并注入日志事件。
@@ -56,16 +59,11 @@ def _add_trace_id_from_contextvars(
     return event_dict
 
 
-def _filter_stdlib_log_level(
-    logger: Any,
-    method_name: str,
-    event_dict: EventDict,
-) -> EventDict:
-    """将 structlog 的日志级别名称映射回 stdlib 级别名称，确保兼容性。"""
-    return event_dict
-
-
-def setup_logging(verbose: bool = False, json_logs: bool = True) -> None:
+def setup_logging(
+    verbose: bool = False,
+    json_logs: bool = True,
+    log_file: str | None = None,
+) -> None:
     """初始化 structlog 和标准库 logging 的全局配置。
 
     应在应用启动时尽早调用（如 __init__.py 或 app.py 入口处），
@@ -76,6 +74,11 @@ def setup_logging(verbose: bool = False, json_logs: bool = True) -> None:
                  并将日志级别设为 DEBUG；否则使用 JSONRenderer，级别为 INFO。
         json_logs: 为 True 时使用 JSONRenderer；为 False 时使用 ConsoleRenderer。
                    当 verbose=True 时，此参数被忽略，强制使用 ConsoleRenderer。
+        log_file: 为非空字符串时启用日志文件轮转。
+                  企业理由：生产环境中日志文件无限增长会导致磁盘占满，
+                  RotatingFileHandler 自动按大小轮转并保留备份。
+                  可通过 CODEPILOT_LOG_FILE 环境变量配置。
+                  默认 10MB × 5 个备份。
     """
     # 确定渲染器
     use_json = json_logs and not verbose
@@ -121,12 +124,29 @@ def setup_logging(verbose: bool = False, json_logs: bool = True) -> None:
     )
 
     # 配置标准库 logging，使第三方库的日志也经过 structlog 处理
+    # 企业理由：主日志需要轮转策略，防止日志文件无限增长导致磁盘占满。
+    # 审计日志已有独立轮转（audit.py），这里为主日志添加可选的 RotatingFileHandler。
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+
+    # 如果指定了日志文件路径，启用 RotatingFileHandler
+    resolved_log_file = log_file or os.environ.get("CODEPILOT_LOG_FILE", "")
+    if resolved_log_file:
+        log_path = Path(resolved_log_file)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            filename=str(log_path),
+            maxBytes=10 * 1024 * 1024,  # 10 MB
+            backupCount=5,
+            encoding="utf-8",
+        )
+        file_handler.setFormatter(logging.Formatter("%(message)s"))
+        handlers.append(file_handler)
+
     logging.basicConfig(
         format="%(message)s",
         level=logging.DEBUG if verbose else logging.INFO,
-        handlers=[
-            logging.StreamHandler(),
-        ],
+        handlers=handlers,
+        force=True,
     )
 
 

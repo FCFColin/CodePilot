@@ -22,39 +22,8 @@ from rich.text import Text
 
 from codepilot.config import Config, UIConfig
 from codepilot.context.manager import ContextStats
+from codepilot.cost.tracker import estimate_cost
 from codepilot.providers.base import Message
-
-# ============================================================================
-# 费用估算（每百万 token 美元价格）
-# ============================================================================
-
-# DeepSeek 定价（参考官方公开价格）
-_DEEPSEEK_PRICING: dict[str, float] = {"input": 0.14, "output": 0.28}
-# Anthropic Claude 定价（参考官方公开价格）
-_ANTHROPIC_PRICING: dict[str, float] = {"input": 3.0, "output": 15.0}
-
-
-def _estimate_cost(
-    input_tokens: int,
-    output_tokens: int,
-    provider_name: str,
-) -> float:
-    """根据 provider 类型估算费用（美元）。
-
-    Args:
-        input_tokens: 输入 token 数。
-        output_tokens: 输出 token 数。
-        provider_name: provider 名称（deepseek/anthropic）。
-
-    Returns:
-        估算费用（美元）。
-    """
-    pricing = _ANTHROPIC_PRICING if provider_name == "anthropic" else _DEEPSEEK_PRICING
-    cost = (
-        input_tokens * pricing["input"] / 1_000_000
-        + output_tokens * pricing["output"] / 1_000_000
-    )
-    return cost
 
 
 def _format_arguments(arguments: dict[str, Any]) -> str:
@@ -111,14 +80,15 @@ class DisplayManager:
     def __init__(
         self,
         config: UIConfig,
-        provider_name: str = "deepseek",
+        provider_name: str = "",
+        model_name: str = "",
         context_manager: Any = None,
     ) -> None:
         self.config = config
         self.provider_name = provider_name
+        self.model_name = model_name
         self.context_manager = context_manager
         self.console = Console()
-        self._is_tty: bool = self.console.is_terminal
 
         # 流式文本累积状态
         self._live: Live | None = None
@@ -129,6 +99,11 @@ class DisplayManager:
         # 累计 input/output token 用量（来自 on_usage 事件）
         self._cumulative_input: int = 0
         self._cumulative_output: int = 0
+
+    @property
+    def _is_tty(self) -> bool:
+        """当前 console 是否为 TTY（测试可替换 console 后自动生效）。"""
+        return self.console.is_terminal
 
     # ------------------------------------------------------------------
     # 流式文本管理
@@ -321,10 +296,10 @@ class DisplayManager:
         # 费用估算
         cost = 0.0
         if self.config.show_cost_estimate:
-            cost = _estimate_cost(
+            cost = estimate_cost(
+                self.model_name,
                 self._cumulative_input,
                 self._cumulative_output,
-                self.provider_name,
             )
 
         # 构建状态栏文本
@@ -468,7 +443,7 @@ class DisplayManager:
         input_tokens = self._cumulative_input
         output_tokens = self._cumulative_output
 
-        cost = _estimate_cost(input_tokens, output_tokens, self.provider_name)
+        cost = estimate_cost(self.model_name, input_tokens, output_tokens)
 
         content = Text()
         content.append(Text("=== 会话统计 ===\n\n", style="bold cyan"))
@@ -668,7 +643,7 @@ class DisplayManager:
             ("/compact", "手动触发上下文压缩"),
             ("/history", "显示对话历史概要"),
             ("/model <name>", "切换模型"),
-            ("/provider <p>", "切换 provider（deepseek/anthropic）"),
+            ("/provider <p>", "切换 provider（见 /providers）"),
             ("/providers", "显示所有已配置的 provider"),
             ("/approve", "切换自动批准模式（YOLO 模式）"),
             ("/undo", "撤销最近的文件操作（可连续执行多步）"),

@@ -33,9 +33,7 @@ def _make_user_assistant_turns(n_turns: int, content_size: int = 5) -> list[dict
     """
     messages: list[dict] = []
     for i in range(n_turns):
-        messages.append(
-            {"role": "user", "content": f"用户消息 {i} " * content_size}
-        )
+        messages.append({"role": "user", "content": f"用户消息 {i} " * content_size})
         messages.append(
             {"role": "assistant", "content": f"助手回复 {i} " * content_size}
         )
@@ -49,9 +47,7 @@ def _make_large_tool_result(n_lines: int = 500) -> str:
     )
 
 
-def _make_messages_with_tool_results(
-    n_turns: int, tool_lines: int = 500
-) -> list[dict]:
+def _make_messages_with_tool_results(n_turns: int, tool_lines: int = 500) -> list[dict]:
     """生成含大型工具输出的消息列表。"""
     messages: list[dict] = []
     for i in range(n_turns):
@@ -197,9 +193,7 @@ class TestBoundaryCases:
     async def test_empty_message_list(self) -> None:
         """空消息列表不触发压缩，返回空列表。"""
         compressor = LayeredCompressor()
-        compressed, stats = await compressor.compress(
-            [], "system", 0, 1000
-        )
+        compressed, stats = await compressor.compress([], "system", 0, 1000)
 
         assert compressed == []
         assert stats.layers_applied == []
@@ -273,9 +267,7 @@ class TestMultipleCompressionLayers:
     async def test_compression_reduces_token_count(self) -> None:
         """压缩后 token 数减少（大型工具输出被折叠/截断）。"""
         compressor = LayeredCompressor()
-        messages = _make_messages_with_tool_results(
-            n_turns=10, tool_lines=500
-        )
+        messages = _make_messages_with_tool_results(n_turns=10, tool_lines=500)
         current_tokens = count_messages_tokens(messages)
         # ratio = 2.0，触发压缩
         max_tokens = int(current_tokens * 0.5)

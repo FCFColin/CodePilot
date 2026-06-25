@@ -12,7 +12,8 @@ WORKDIR /build
 COPY pyproject.toml ./
 
 # 安装构建依赖
-RUN pip install --no-cache-dir --upgrade pip hatchling && \
+# 企业理由：升级 pip/setuptools 修复已知 CVE（pip>=26.1.2, setuptools>=78.1.1）
+RUN pip install --no-cache-dir --upgrade "pip>=26.1.2" "setuptools>=78.1.1" hatchling && \
     pip install --no-cache-dir .
 
 # 复制源码并构建 wheel

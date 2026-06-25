@@ -5,7 +5,11 @@ import time
 
 import pytest
 
-from codepilot.rate_limiter import RateLimiter, llm_rate_limiter, tool_rate_limiter
+from codepilot.rate_limiter import (
+    RateLimiter,
+    llm_rate_limiter,
+    tool_rate_limiter,
+)
 
 
 class TestRateLimiter:
@@ -78,6 +82,27 @@ class TestRateLimiter:
         assert tool_rate_limiter is not None
         assert llm_rate_limiter._max_requests == 10
         assert tool_rate_limiter._max_requests == 60
+
+    def test_get_stats(self):
+        """get_stats() 返回限速统计信息。"""
+        limiter = RateLimiter(max_requests=5, window_seconds=60)
+        limiter.check("key_a")
+        limiter.check("key_a")
+        stats = limiter.get_stats("key_a")
+        assert stats["key"] == "key_a"
+        assert stats["current"] == 2
+        assert stats["max"] == 5
+
+    def test_get_stats_all_keys(self):
+        """get_stats(None) 返回所有 key 的统计。"""
+        limiter = RateLimiter(max_requests=5, window_seconds=60)
+        limiter.check("key_a")
+        limiter.check("key_b")
+        stats = limiter.get_stats()
+        assert "key_a" in stats
+        assert "key_b" in stats
+        assert stats["key_a"]["current"] == 1
+        assert stats["key_b"]["current"] == 1
 
 
 class TestRateLimiterConcurrency:

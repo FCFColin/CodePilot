@@ -18,6 +18,7 @@ import structlog
 from codepilot.exceptions import ToolError
 from codepilot.security.paths import resolve_workspace_path
 from codepilot.tools.registry import (
+    DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
@@ -31,6 +32,9 @@ class EditFileTool(BaseTool):
     """搜索替换编辑文件，要求 old_string 唯一匹配。"""
 
     name = "edit_file"
+    # 企业理由：file_edit 是非幂等操作——重试可能因文件已被修改
+    # 导致 old_string 不匹配或匹配到错误位置。
+    idempotent = False
     description = (
         "编辑文件：将文件中唯一匹配的 old_string 替换为 new_string。"
         "路径相对于工作区根目录。要求 old_string 在文件中唯一存在。"
@@ -46,7 +50,7 @@ class EditFileTool(BaseTool):
         self.require_approval_for = (
             require_approval_for
             if require_approval_for is not None
-            else ["file_write", "file_edit", "shell_exec"]
+            else list(DEFAULT_APPROVAL_OPS)
         )
 
     def get_parameters(self) -> dict[str, Any]:

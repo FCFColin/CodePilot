@@ -13,6 +13,8 @@ from typing import Any
 
 import structlog
 
+from codepilot.exceptions import SecurityError
+from codepilot.security.paths import resolve_workspace_path
 from codepilot.tools.registry import BaseTool, SandboxProtocol, ToolResult
 
 logger = structlog.get_logger(__name__)
@@ -111,7 +113,14 @@ class DiagnoseTool(BaseTool):
         """检查文件状态。"""
         lines = [f"## 文件状态: {file_path}"]
 
-        path = Path(file_path)
+        # 解析路径（相对 workspace_root），防止路径穿越
+        try:
+            resolved = resolve_workspace_path(file_path, self.workspace_root)
+        except SecurityError as e:
+            lines.append(f"❌ 路径校验失败: {e}")
+            return "\n".join(lines)
+
+        path = Path(resolved)
         if not path.exists():
             lines.append("❌ 文件不存在")
             return "\n".join(lines)
@@ -139,17 +148,25 @@ class DiagnoseTool(BaseTool):
         """运行 linter。"""
         lines = ["## Linter 检查"]
 
+        # 解析路径（相对 workspace_root），防止路径穿越
+        resolved = ""
+        if file_path:
+            try:
+                resolved = resolve_workspace_path(file_path, self.workspace_root)
+            except SecurityError as e:
+                lines.append(f"❌ 路径校验失败: {e}")
+                return "\n".join(lines)
+
         # 检测项目类型并运行对应 linter
         linters: list[tuple[str, list[str]]] = []
 
         # Python: ruff
-        if (
-            file_path.endswith(".py")
-            or (Path(self.workspace_root) / "pyproject.toml").exists()
-        ):
+        if (resolved and resolved.endswith(".py")) or (
+            Path(self.workspace_root) / "pyproject.toml"
+        ).exists():
             cmd = ["ruff", "check"]
-            if file_path and file_path.endswith(".py"):
-                cmd.append(file_path)
+            if resolved and resolved.endswith(".py"):
+                cmd.append(resolved)
             linters.append(("ruff", cmd))
 
         # 如果没有检测到 linter，跳过

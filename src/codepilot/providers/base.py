@@ -177,7 +177,7 @@ class AnthropicAssistantMessage(TypedDict):
 class BaseProvider(ABC):
     """Provider 抽象基类。
 
-    统一不同 LLM 后端（DeepSeek、Anthropic）的交互接口，
+    统一不同 LLM 后端（OpenAI 兼容、Anthropic）的交互接口，
     通过 async chat 方法返回 AgentEvent 流。
     """
 

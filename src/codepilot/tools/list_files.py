@@ -14,6 +14,7 @@ import structlog
 
 from codepilot.exceptions import ToolError
 from codepilot.tools.registry import (
+    DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
@@ -47,7 +48,7 @@ class ListFilesTool(BaseTool):
         self.require_approval_for = (
             require_approval_for
             if require_approval_for is not None
-            else ["file_write", "file_edit", "shell_exec"]
+            else list(DEFAULT_APPROVAL_OPS)
         )
 
     def get_parameters(self) -> dict[str, Any]:
