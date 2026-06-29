@@ -972,7 +972,7 @@ class TestSlashCommandsExtended:
         """/debug on 启用调试模式。"""
         config = _make_config(tmp_path)
         app = App(config)
-        with patch("codepilot.app_commands.setup_logging") as mock_setup:
+        with patch("codepilot.commands.debug.setup_logging") as mock_setup:
             result = await app._handle_slash_command("/debug on")
         assert result is False
         mock_setup.assert_called_once_with(verbose=True)
@@ -981,7 +981,7 @@ class TestSlashCommandsExtended:
         """/debug off 禁用调试模式。"""
         config = _make_config(tmp_path)
         app = App(config)
-        with patch("codepilot.app_commands.setup_logging") as mock_setup:
+        with patch("codepilot.commands.debug.setup_logging") as mock_setup:
             result = await app._handle_slash_command("/debug off")
         assert result is False
         mock_setup.assert_called_once_with(verbose=False)
