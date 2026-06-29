@@ -31,6 +31,7 @@ class AuditEventType(StrEnum):
     PATH_BLOCKED = "PATH_BLOCKED"
     OPERATION_APPROVED = "OPERATION_APPROVED"
     OPERATION_REJECTED = "OPERATION_REJECTED"
+    SSRF_BLOCKED = "SSRF_BLOCKED"
 
 
 # 审计日志目录与文件路径
@@ -141,6 +142,15 @@ class AuditLogger:
     def log_operation_rejected(self, operation: str, **details: Any) -> None:
         """记录操作审批拒绝事件。"""
         self.log(AuditEventType.OPERATION_REJECTED, operation=operation, **details)
+
+    def log_ssrf_blocked(self, url: str, reason: str, **details: Any) -> None:
+        """记录 SSRF 防护拦截事件。"""
+        self.log(
+            AuditEventType.SSRF_BLOCKED,
+            user_input=url,
+            reason=reason,
+            **details,
+        )
 
 
 # 模块级审计日志单例

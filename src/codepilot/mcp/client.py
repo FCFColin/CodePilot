@@ -133,6 +133,11 @@ class MCPClientManager:
                     url=config["url"][:200],
                     error=str(e),
                 )
+                from codepilot.audit import audit_logger
+
+                audit_logger.log_ssrf_blocked(
+                    url=config["url"][:200], reason="mcp_server_url"
+                )
                 raise ValueError(
                     f"MCP server '{name}' URL failed SSRF validation: {e}"
                 ) from e

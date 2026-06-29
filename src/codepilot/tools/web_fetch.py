@@ -14,6 +14,7 @@ import structlog
 from markdownify import markdownify as md
 from pydantic import BaseModel, Field
 
+from codepilot.audit import audit_logger
 from codepilot.security.ssrf import (
     SSRFProtectionError,
 )
@@ -158,12 +159,14 @@ class WebFetchTool(BaseTool):
             resolved_ips = _resolve_host(hostname)
         except SSRFProtectionError as exc:
             logger.warning("web_fetch DNS 解析失败", hostname=hostname, error=str(exc))
+            audit_logger.log_ssrf_blocked(url=url[:200], reason="dns_resolution_failed")
             return ToolResult.fail(f"DNS 解析失败，拒绝请求: {hostname}")
 
         # Step 2: 校验所有解析到的 IP（fail-closed，任一为私有地址则拒绝）
         for ip_str in resolved_ips:
             if _is_private_ip(ip_str):
                 logger.warning("web_fetch SSRF 防护拦截", hostname=hostname, ip=ip_str)
+                audit_logger.log_ssrf_blocked(url=url[:200], reason="private_ip", ip=ip_str)
                 return ToolResult.fail("不允许访问内网或保留地址")
 
         # Step 3: Pin IP — 使用自定义 transport 直接连接解析到的 IP
