@@ -485,7 +485,7 @@ class TestUndoTracker:
     def test_read_file_not_exist(self, tmp_path: Path) -> None:
         """_read_file 读取不存在的文件返回 None。"""
         tracker = UndoTracker()
-        result = tracker._read_file(str(tmp_path / "nonexistent.txt"))
+        result = tracker.read_file(str(tmp_path / "nonexistent.txt"))
         assert result is None
 
     def test_read_file_with_content(self, tmp_path: Path) -> None:
@@ -493,7 +493,7 @@ class TestUndoTracker:
         tracker = UndoTracker()
         file_path = tmp_path / "file.txt"
         file_path.write_text("hello world", encoding="utf-8")
-        result = tracker._read_file(str(file_path))
+        result = tracker.read_file(str(file_path))
         assert result == "hello world"
 
     def test_read_file_os_error(
@@ -512,7 +512,7 @@ class TestUndoTracker:
             return original_open(*args, **kwargs)
 
         monkeypatch.setattr("builtins.open", _mock_open)
-        result = tracker._read_file(str(file_path))
+        result = tracker.read_file(str(file_path))
         assert result is None
 
     def test_mark_turn_start(self) -> None:

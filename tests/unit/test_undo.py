@@ -18,14 +18,14 @@ class TestUndoStackCap:
         """未超上限时全部保留。"""
         tracker = UndoTracker()
         for i in range(10):
-            tracker._push(f"/p/{i}", None)
+            tracker.push(f"/p/{i}", None)
         assert len(tracker._stack) == 10
 
     def test_push_at_cap_does_not_discard(self) -> None:
         """恰好达到上限不丢弃。"""
         tracker = UndoTracker()
         for i in range(UndoTracker._MAX_STACK_SIZE):
-            tracker._push(f"/p/{i}", None)
+            tracker.push(f"/p/{i}", None)
         assert len(tracker._stack) == UndoTracker._MAX_STACK_SIZE
 
     def test_push_over_cap_discards_oldest(self) -> None:
@@ -33,7 +33,7 @@ class TestUndoStackCap:
         tracker = UndoTracker()
         total = UndoTracker._MAX_STACK_SIZE + 25
         for i in range(total):
-            tracker._push(f"/p/{i}", None)
+            tracker.push(f"/p/{i}", None)
         assert len(tracker._stack) == UndoTracker._MAX_STACK_SIZE
         # 最早的 25 条应被丢弃，栈顶仍是最新一条
         assert tracker._stack[-1][0] == f"/p/{total - 1}"
@@ -45,12 +45,12 @@ class TestUndoStackCap:
         tracker = UndoTracker()
         # 填满到上限
         for i in range(UndoTracker._MAX_STACK_SIZE):
-            tracker._push(f"/p/{i}", None)
+            tracker.push(f"/p/{i}", None)
         # 记录两个轮次边界：一个在 0（会被夹到 0），一个在中部
         tracker._turn_boundaries = [0, 100]
         # 再压入 3 条，触发 3 次溢出丢弃
         for j in range(3):
-            tracker._push(f"/extra/{j}", None)
+            tracker.push(f"/extra/{j}", None)
         # 边界整体减 3：0 -> max(0, -3)=0；100 -> 97
         assert tracker._turn_boundaries == [0, 97]
         assert len(tracker._stack) == UndoTracker._MAX_STACK_SIZE
@@ -61,15 +61,15 @@ class TestUndoStackCap:
         # 第 1 轮：填满到上限（全部为新建占位，撤销时因文件不存在直接成功）
         tracker.mark_turn_start()
         for i in range(UndoTracker._MAX_STACK_SIZE):
-            tracker._push(f"{tmp_path}/p_{i}.txt", None)
+            tracker.push(f"{tmp_path}/p_{i}.txt", None)
         # 第 2 轮：真实创建两个文件并入栈
         tracker.mark_turn_start()
         f1 = tmp_path / "real1.txt"
         f1.write_text("x", encoding="utf-8")
-        tracker._push(str(f1), None)
+        tracker.push(str(f1), None)
         f2 = tmp_path / "real2.txt"
         f2.write_text("y", encoding="utf-8")
-        tracker._push(str(f2), None)
+        tracker.push(str(f2), None)
         # 此时发生过 2 次溢出（上限后又压入 2 条），第 1 轮边界 0 不变，第 2 轮边界左移
         # 回退到第 1 轮：撤销第 2 轮的两个真实文件
         undone, failed = tracker.undo_to_turn(1)

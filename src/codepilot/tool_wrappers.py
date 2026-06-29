@@ -100,9 +100,9 @@ class TrackedToolWrapper(BaseTool):
             except OSError:
                 abs_path = path
             # 记录原内容到撤销追踪器
-            old_content = self._undo_tracker._read_file(abs_path)
+            old_content = self._undo_tracker.read_file(abs_path)
             is_new_file = old_content is None
-            self._undo_tracker._push(abs_path, old_content)
+            self._undo_tracker.push(abs_path, old_content)
 
         # 委托给原始工具执行（通过 execute 以获得参数校验）
         result = await self._tool.execute(arguments, sandbox, approval)

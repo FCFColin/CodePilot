@@ -28,7 +28,7 @@ class UndoTracker:
         # 即 _stack[:_turn_boundaries[i]] 的操作属于第 i 轮之前
         self._turn_boundaries: list[int] = []
 
-    def _push(self, abs_path: str, old_content: str | None) -> None:
+    def push(self, abs_path: str, old_content: str | None) -> None:
         """压入一条撤销记录，超出上限时丢弃最早的记录。"""
         self._stack.append((abs_path, old_content))
         if len(self._stack) > self._MAX_STACK_SIZE:
@@ -117,7 +117,7 @@ class UndoTracker:
 
         return undone_count, failed_count
 
-    def _read_file(self, abs_path: str) -> str | None:
+    def read_file(self, abs_path: str) -> str | None:
         """读取文件内容，不存在返回 None。
 
         Args:
