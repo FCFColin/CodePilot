@@ -23,6 +23,7 @@ import structlog
 from codepilot.config import ContextConfig
 from codepilot.context.manager import ContextManager
 from codepilot.context.token_counter import TokenCounter
+from codepilot.security.defaults import REDACTED_PLACEHOLDER
 from codepilot.session import (
     SessionError,
     SessionExporter,
@@ -111,7 +112,7 @@ class TestSessionStorage:
         await storage.save(r2)
         await storage.save(r3)
 
-        sessions = storage.list_sessions()
+        sessions = await storage.list_sessions()
         assert len(sessions) == 3
         # 降序：s2 > s3 > s1
         assert sessions[0]["session_id"] == "s2"
@@ -147,14 +148,14 @@ class TestSessionStorage:
         """get_latest 返回最近一个会话，无则返回 None。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
         # 空目录
-        assert storage.get_latest() is None
+        assert await storage.get_latest() is None
 
         r1 = _make_record(session_id="s1", start_time="2026-01-01T10:00:00")
         r2 = _make_record(session_id="s2", start_time="2026-01-02T10:00:00")
         await storage.save(r1)
         await storage.save(r2)
 
-        latest = storage.get_latest()
+        latest = await storage.get_latest()
         assert latest is not None
         assert latest["session_id"] == "s2"
 
@@ -607,8 +608,8 @@ class TestSessionExtended:
         )
         record = manager.get_record()
         tc = record["tool_calls"][0]
-        assert tc["arguments"]["api_key"] == "***REDACTED***"
-        assert tc["arguments"]["config"]["password"] == "***REDACTED***"
+        assert tc["arguments"]["api_key"] == REDACTED_PLACEHOLDER
+        assert tc["arguments"]["config"]["password"] == REDACTED_PLACEHOLDER
         assert tc["arguments"]["command"] == "echo hi"
 
     def test_assistant_message_token_count_extended(self, tmp_path: Path) -> None:
@@ -673,12 +674,12 @@ class TestSessionExtended:
         warnings = [e for e in cap_logs if e["log_level"] == "warning"]
         assert any("自动导出对话日志失败" in str(e.get("event", "")) for e in warnings)
 
-    def test_session_list_no_sessions_extended(self, tmp_path: Path) -> None:
+    async def test_session_list_no_sessions_extended(self, tmp_path: Path) -> None:
         """无会话时 list_sessions 返回空列表，get_latest 返回 None。"""
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
-        sessions = storage.list_sessions()
+        sessions = await storage.list_sessions()
         assert sessions == []
-        assert storage.get_latest() is None
+        assert await storage.get_latest() is None
 
     def test_session_export_json_extended(self) -> None:
         """导出 JSON 包含完整会话数据。"""
@@ -709,11 +710,11 @@ class TestSessionExtended:
             messages=[{"role": "user", "content": "hi"}],
         )
         await storage.save(record)
-        assert len(storage.list_sessions()) == 1
+        assert len(await storage.list_sessions()) == 1
         # 删除会话文件
         file_path = tmp_path / "sessions" / "del-test.json"
         file_path.unlink()
-        assert storage.list_sessions() == []
+        assert await storage.list_sessions() == []
 
     async def test_session_corrupted_storage_extended(self, tmp_path: Path) -> None:
         """list_sessions 跳过损坏的会话文件。"""
@@ -723,7 +724,7 @@ class TestSessionExtended:
         await storage.save(_make_record(session_id="good"))
         # 写入损坏的会话文件
         (sessions_dir / "corrupt.json").write_text("{invalid json", encoding="utf-8")
-        sessions = storage.list_sessions()
+        sessions = await storage.list_sessions()
         # 损坏文件被跳过，只返回正常会话
         assert len(sessions) == 1
         assert sessions[0]["session_id"] == "good"
@@ -734,3 +735,145 @@ class TestSessionExtended:
         manager = SessionManager(storage=storage)
         with pytest.raises(SessionError):
             await manager.load_history("nonexistent-session-id")
+
+
+# ============================================================================
+# SessionStorage - session_id validation (adversarial)
+# ============================================================================
+
+
+class TestSessionIdValidation:
+    async def test_reject_dotdot(self, tmp_path):
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        with pytest.raises(SessionError, match="invalid session_id"):
+            await storage.save(_make_record(session_id="../../../etc/passwd"))
+
+    async def test_reject_slash(self, tmp_path):
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        with pytest.raises(SessionError):
+            await storage.save(_make_record(session_id="a/b"))
+
+    async def test_reject_backslash(self, tmp_path):
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        with pytest.raises(SessionError):
+            await storage.save(_make_record(session_id="a\b"))
+
+    async def test_reject_empty(self, tmp_path):
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        with pytest.raises(SessionError):
+            await storage.save(_make_record(session_id=""))
+
+    async def test_reject_dot(self, tmp_path):
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        with pytest.raises(SessionError):
+            await storage.save(_make_record(session_id="."))
+
+    async def test_load_rejects_bad(self, tmp_path):
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        with pytest.raises(SessionError):
+            await storage.load("../../secret")
+
+    async def test_valid_id(self, tmp_path):
+        storage = SessionStorage(sessions_dir=tmp_path / "sessions")
+        record = _make_record(session_id="valid-123_test")
+        await storage.save(record)
+        assert (tmp_path / "sessions" / "valid-123_test.json").exists()
+
+
+class TestCleanup:
+    def test_empty(self, tmp_path):
+        s = SessionStorage(sessions_dir=tmp_path / "s")
+        assert s.cleanup_old_sessions() == 0
+
+    def test_nonexist(self, tmp_path):
+        import shutil
+
+        d = tmp_path / "deleted"
+        s = SessionStorage(sessions_dir=d)
+        shutil.rmtree(d)
+        assert s.cleanup_old_sessions() == 0
+
+    async def test_deletes_old(self, tmp_path):
+        s = SessionStorage(sessions_dir=tmp_path / "s")
+        await s.save(_make_record(session_id="old1"))
+        await s.save(_make_record(session_id="old2"))
+        import os
+        import time
+
+        old = time.time() - (60 * 86400)
+        for f in (tmp_path / "s").glob("*.json"):
+            os.utime(f, (old, old))
+        assert s.cleanup_old_sessions(max_age_days=30) == 2
+
+    async def test_keeps_recent(self, tmp_path):
+        s = SessionStorage(sessions_dir=tmp_path / "s")
+        await s.save(_make_record(session_id="r1"))
+        assert s.cleanup_old_sessions(max_age_days=30) == 0
+
+    async def test_count_limit(self, tmp_path):
+        s = SessionStorage(sessions_dir=tmp_path / "s")
+        for i in range(5):
+            await s.save(_make_record(session_id="s" + str(i)))
+        assert s.cleanup_old_sessions(max_age_days=999, max_count=2) == 3
+
+    async def test_unlink_fail(self, tmp_path):
+        s = SessionStorage(sessions_dir=tmp_path / "s")
+        await s.save(_make_record(session_id="t1"))
+        import os
+        import time
+
+        old = time.time() - (60 * 86400)
+        f = tmp_path / "s" / "t1.json"
+        os.utime(f, (old, old))
+        from unittest.mock import patch
+
+        with patch("pathlib.Path.unlink", side_effect=OSError()):
+            assert s.cleanup_old_sessions(max_age_days=30) == 0
+
+    async def test_stat_fail(self, tmp_path):
+        s = SessionStorage(sessions_dir=tmp_path / "s")
+        await s.save(_make_record(session_id="ok1"))
+        from unittest.mock import patch
+
+        orig_stat = Path.stat
+
+        def mock_stat(self):
+            if self.suffix == ".json" and self.stem == "ok1":
+                raise OSError("denied")
+            return orig_stat(self)
+
+        with patch("pathlib.Path.stat", mock_stat):
+            assert s.cleanup_old_sessions() == 0
+
+
+class TestListSessionsEdge:
+    async def test_nonexist_dir(self, tmp_path):
+        import shutil
+
+        d = tmp_path / "gone"
+        s = SessionStorage(sessions_dir=d)
+        shutil.rmtree(d)
+        assert await s.list_sessions() == []
+
+    async def test_limit(self, tmp_path):
+        s = SessionStorage(sessions_dir=tmp_path / "s")
+        for i in range(5):
+            await s.save(
+                _make_record(
+                    session_id="s" + str(i),
+                    start_time="2026-01-0" + str(i + 1) + "T10:00:00",
+                )
+            )
+        assert len(await s.list_sessions(limit=3)) == 3
+
+    async def test_oserror_skipped(self, tmp_path):
+        d = tmp_path / "s"
+        s = SessionStorage(sessions_dir=d)
+        await s.save(_make_record(session_id="good"))
+        # Create a file that causes OSError on read
+        bad = d / "bad.json"
+        bad.write_bytes(b"\x00\x01\x02")
+        # Should skip the bad file and return only good
+        sessions = await s.list_sessions()
+        assert len(sessions) == 1
+        assert sessions[0]["session_id"] == "good"

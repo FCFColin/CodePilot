@@ -32,7 +32,7 @@ class EditFileTool(BaseTool):
     """搜索替换编辑文件，要求 old_string 唯一匹配。"""
 
     name = "edit_file"
-    # 企业理由：file_edit 是非幂等操作——重试可能因文件已被修改
+    # 设计理由：file_edit 是非幂等操作——重试可能因文件已被修改
     # 导致 old_string 不匹配或匹配到错误位置。
     idempotent = False
     description = (
@@ -108,8 +108,13 @@ class EditFileTool(BaseTool):
                 logger.warning("路径校验失败", path=path, reason=result.reason)
                 return ToolResult.fail(f"path validation failed: {result.reason}")
 
-        # 解析绝对路径
-        abs_path = str(resolve_workspace_path(path, self.workspace_root))
+        # 解析绝对路径（H-02: 传入 allowed_dirs 与 sandbox 语义一致）
+        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
+        abs_path = str(
+            resolve_workspace_path(
+                path, self.workspace_root, allowed_dirs=_allowed_dirs
+            )
+        )
 
         try:
             # 读取原文件内容

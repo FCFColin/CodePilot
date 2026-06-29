@@ -16,8 +16,6 @@ from typing import Any, TypedDict
 
 import structlog
 
-from codepilot.telemetry import get_tracer
-
 logger = structlog.get_logger(__name__)
 
 
@@ -129,10 +127,7 @@ class HookRegistry:
         Returns:
             所有 Hook 的结果列表（按注册顺序）。
         """
-        tracer = get_tracer(__name__)
-        with tracer.start_as_current_span("hooks.trigger") as span:
-            span.set_attribute("hooks.hook_name", event.value)
-            return await self._trigger_impl(event, context)
+        return await self._trigger_impl(event, context)
 
     async def _trigger_impl(
         self,
@@ -185,22 +180,18 @@ class HookRegistry:
             "path": path,
             "result": result,
         }
-        tracer = get_tracer(__name__)
-        with tracer.start_as_current_span("hooks.trigger_tool_after") as span:
-            span.set_attribute("hooks.tool_name", tool_name)
-            for hook in self._hooks:
-                try:
-                    r = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
-                    if r["should_retry"]:
-                        span.set_attribute("hooks.retry_hook", hook.name())
-                        return r
-                except Exception as e:
-                    logger.warning(
-                        "Hook 执行异常",
-                        hook_name=hook.name(),
-                        error=str(e),
-                    )
-            return None
+        for hook in self._hooks:
+            try:
+                r = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+                if r["should_retry"]:
+                    return r
+            except Exception as e:
+                logger.warning(
+                    "Hook 执行异常",
+                    hook_name=hook.name(),
+                    error=str(e),
+                )
+        return None
 
 
 __all__ = ["HookEvent", "HookResult", "BaseHook", "HookRegistry"]

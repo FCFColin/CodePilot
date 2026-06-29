@@ -361,3 +361,365 @@ class TestRepoMapperEdgeCases:
         # 不应抛异常
         scores = mapper._rank_files(file_symbols)
         assert len(scores) >= 1
+
+
+@pytest.mark.skipif(not _REPO_MAPPER_AVAILABLE, reason=_SKIP_REASON)
+class TestRepoMapperIncrementalCache:
+    """RepoMapper 工作区级增量缓存测试。"""
+
+    def test_workspace_signature_consistent(self, tmp_path: Path) -> None:
+        """同一工作区两次计算签名结果一致。"""
+        (tmp_path / "a.py").write_text("def a():\n    pass\n", encoding="utf-8")
+        mapper = RepoMapper(tmp_path, max_tokens=1024)
+        sig1 = mapper._compute_workspace_signature()
+        sig2 = mapper._compute_workspace_signature()
+        assert sig1 == sig2
+
+    def test_incremental_cache_hit_on_second_build(self, tmp_path: Path) -> None:
+        """同一工作区连续两次 build，第二次命中增量缓存不重新解析。"""
+        (tmp_path / "mod.py").write_text(
+            "def hello():\n    return 1\n", encoding="utf-8"
+        )
+        mapper = RepoMapper(tmp_path, max_tokens=1024)
+        first = mapper.build()
+        parse_count_after_first = mapper._parse_call_count
+        second = mapper.build()
+        assert mapper._parse_call_count == parse_count_after_first
+        assert first == second
+
+    def test_incremental_cache_invalidated_on_file_change(self, tmp_path: Path) -> None:
+        """文件修改后增量缓存失效，重新解析。"""
+        file_path = tmp_path / "changing.py"
+        file_path.write_text("def original():\n    pass\n", encoding="utf-8")
+        mapper = RepoMapper(tmp_path, max_tokens=1024)
+        first = mapper.build()
+        assert "original" in first
+        parse_count_after_first = mapper._parse_call_count
+        file_path.write_text("def updated():\n    pass\n", encoding="utf-8")
+        future = time.time() + 2
+        os.utime(file_path, (future, future))
+        second = mapper.build()
+        assert mapper._parse_call_count > parse_count_after_first
+        assert "updated" in second
+        assert "original" not in second
+
+    def test_incremental_cache_with_different_queries(self, tmp_path: Path) -> None:
+        """不同 query 连续调用 build_for_query，第二次复用缓存的 file_symbols。"""
+        (tmp_path / "auth.py").write_text(
+            "class AuthManager:\n    def login(self):\n        pass\n", encoding="utf-8"
+        )
+        (tmp_path / "db.py").write_text(
+            "class Database:\n    def connect(self):\n        pass\n", encoding="utf-8"
+        )
+        mapper = RepoMapper(tmp_path, max_tokens=1024)
+        result1 = mapper.build_for_query("auth")
+        parse_count_after_first = mapper._parse_call_count
+        result2 = mapper.build_for_query("database")
+        assert mapper._parse_call_count == parse_count_after_first
+        assert result1
+        assert result2
+
+
+# ============================================================================
+# tree-sitter 兼容层测试（不需要 tree-sitter 安装，使用 mock 对象）
+# ============================================================================
+
+
+class _MockPythonBindingNode:
+    """模拟 tree-sitter Python binding 的节点对象。
+
+    Python binding 特征：
+    - node.type 为字符串属性
+    - node.children 为列表属性
+    - node.start_point 为 (row, col) 元组
+    - node.text 为 bytes/str 属性
+    - node.child_by_field_name(name) 方法
+    """
+
+    def __init__(
+        self,
+        type_name: str,
+        text: str = "",
+        children: list[Any] | None = None,
+        start_point: tuple[int, int] = (0, 0),
+    ) -> None:
+        self.type = type_name
+        self.text = text.encode("utf-8")
+        self.children = children or []
+        self.start_point = start_point
+
+    def child_by_field_name(self, name: str) -> Any:
+        for child in self.children:
+            if getattr(child, "_field_name", None) == name:
+                return child
+        return None
+
+
+class _MockPythonBindingTree:
+    """模拟 Python binding 的 Tree 对象。"""
+
+    def __init__(self, root: Any) -> None:
+        self.root_node = root
+
+
+class _MockCBindingNode:
+    """模拟 tree-sitter C binding 的节点对象。
+
+    C binding 特征：
+    - node.kind() 返回类型名字符串
+    - node.child_count() 返回子节点数
+    - node.child(i) 返回第 i 个子节点
+    - node.start_position() 返回 Point 对象
+    - node.start_byte() / end_byte() 返回字节偏移
+    - node.child_by_field_name(name) 方法
+    """
+
+    def __init__(
+        self,
+        kind_name: str,
+        source: str = "",
+        children: list[Any] | None = None,
+        start_byte: int = 0,
+        end_byte: int = 0,
+        start_row: int = 0,
+    ) -> None:
+        self._kind = kind_name
+        self._source = source
+        self._children = children or []
+        self._start_byte = start_byte
+        self._end_byte = end_byte
+        self._start_row = start_row
+
+    def kind(self) -> str:
+        return self._kind
+
+    def child_count(self) -> int:
+        return len(self._children)
+
+    def child(self, i: int) -> Any:
+        return self._children[i]
+
+    def start_byte(self) -> int:
+        return self._start_byte
+
+    def end_byte(self) -> int:
+        return self._end_byte
+
+    def start_position(self) -> Any:
+        class _Point:
+            def __init__(self, row: int) -> None:
+                self.row = row
+
+        return _Point(self._start_row)
+
+    def child_by_field_name(self, name: str) -> Any:
+        for child in self._children:
+            if getattr(child, "_field_name", None) == name:
+                return child
+        return None
+
+
+class _MockCBindingTree:
+    """模拟 C binding 的 Tree 对象（root_node 为方法）。"""
+
+    def __init__(self, root: Any) -> None:
+        self._root = root
+
+    def root_node(self) -> Any:
+        return self._root
+
+
+class TestTreeSitterCompatLayer:
+    """tree-sitter 节点兼容层测试。
+
+    验证 _node_kind / _node_children / _node_start_row / _node_text /
+    _tree_root / _field_child 在 Python binding 和 C binding 两种模式下均正确工作。
+    不需要 tree-sitter 安装，使用 mock 对象模拟。
+    """
+
+    def test_node_kind_python_binding(self) -> None:
+        """Python binding: node.type 属性返回类型名。"""
+        node = _MockPythonBindingNode("function_definition")
+        assert RepoMapper._node_kind(node) == "function_definition"
+
+    def test_node_kind_c_binding(self) -> None:
+        """C binding: node.kind() 方法返回类型名。"""
+        node = _MockCBindingNode("class_definition")
+        assert RepoMapper._node_kind(node) == "class_definition"
+
+    def test_node_kind_unknown_returns_empty(self) -> None:
+        """无 type 属性和 kind() 方法的节点返回空字符串。"""
+        node = object()
+        assert RepoMapper._node_kind(node) == ""
+
+    def test_node_children_python_binding(self) -> None:
+        """Python binding: node.children 属性返回子节点列表。"""
+        c1 = _MockPythonBindingNode("child1")
+        c2 = _MockPythonBindingNode("child2")
+        parent = _MockPythonBindingNode("parent", children=[c1, c2])
+        children = RepoMapper._node_children(parent)
+        assert len(children) == 2
+        assert RepoMapper._node_kind(children[0]) == "child1"
+
+    def test_node_children_c_binding(self) -> None:
+        """C binding: child_count() + child(i) 返回子节点列表。"""
+        c1 = _MockCBindingNode("child1")
+        c2 = _MockCBindingNode("child2")
+        parent = _MockCBindingNode("parent", children=[c1, c2])
+        children = RepoMapper._node_children(parent)
+        assert len(children) == 2
+        assert RepoMapper._node_kind(children[0]) == "child1"
+
+    def test_node_children_no_children_attr(self) -> None:
+        """无 children 属性和 child_count/child 方法的节点返回空列表。"""
+        node = object()
+        assert RepoMapper._node_children(node) == []
+
+    def test_node_start_row_python_binding(self) -> None:
+        """Python binding: start_point 元组的第一个元素为行号。"""
+        node = _MockPythonBindingNode("def", start_point=(5, 10))
+        assert RepoMapper._node_start_row(node) == 5
+
+    def test_node_start_row_c_binding(self) -> None:
+        """C binding: start_position() 返回 Point 对象的 row 属性。"""
+        node = _MockCBindingNode("def", start_row=7)
+        assert RepoMapper._node_start_row(node) == 7
+
+    def test_node_start_row_defaults_zero(self) -> None:
+        """无 start_point 和 start_position 的节点返回 0。"""
+        node = object()
+        assert RepoMapper._node_start_row(node) == 0
+
+    def test_node_text_python_binding(self) -> None:
+        """Python binding: node.text 属性返回 bytes，解码为 str。"""
+        node = _MockPythonBindingNode("identifier", text="my_func")
+        # _node_text 优先用 start_byte/end_byte（C binding），
+        # Python binding 无此方法时回退到 text 属性
+        result = RepoMapper._node_text(node, "source code")
+        assert result == "my_func"
+
+    def test_node_text_c_binding(self) -> None:
+        """C binding: start_byte/end_byte 从 source 切片。"""
+        source = "def my_function():\n    pass"
+        node = _MockCBindingNode(
+            "identifier",
+            source=source,
+            start_byte=4,
+            end_byte=15,
+        )
+        result = RepoMapper._node_text(node, source)
+        assert result == "my_function"
+
+    def test_node_text_empty_source(self) -> None:
+        """空 source 时返回空字符串。"""
+        node = _MockCBindingNode("identifier", start_byte=0, end_byte=0)
+        result = RepoMapper._node_text(node, "")
+        assert result == ""
+
+    def test_tree_root_python_binding(self) -> None:
+        """Python binding: root_node 为属性。"""
+        root = _MockPythonBindingNode("module")
+        tree = _MockPythonBindingTree(root)
+        result = RepoMapper._tree_root(tree)
+        assert result is root
+
+    def test_tree_root_c_binding(self) -> None:
+        """C binding: root_node 为方法。"""
+        root = _MockCBindingNode("module")
+        tree = _MockCBindingTree(root)
+        result = RepoMapper._tree_root(tree)
+        assert result is root
+
+    def test_tree_root_none(self) -> None:
+        """无 root_node 的 tree 返回 None。"""
+        tree = object()
+        assert RepoMapper._tree_root(tree) is None
+
+    def test_field_child_python_binding(self) -> None:
+        """Python binding: child_by_field_name 方法。"""
+        name_node = _MockPythonBindingNode("identifier", text="foo")
+        name_node._field_name = "name"
+        parent = _MockPythonBindingNode("function_definition", children=[name_node])
+        result = RepoMapper._field_child(parent, "name")
+        assert result is name_node
+
+    def test_field_child_c_binding(self) -> None:
+        """C binding: child_by_field_name 方法（两种 binding 共用）。"""
+        name_node = _MockCBindingNode("identifier")
+        name_node._field_name = "name"
+        parent = _MockCBindingNode("function_definition", children=[name_node])
+        result = RepoMapper._field_child(parent, "name")
+        assert result is name_node
+
+    def test_field_child_not_found(self) -> None:
+        """字段不存在时返回 None。"""
+        node = _MockPythonBindingNode("def")
+        assert RepoMapper._field_child(node, "nonexistent") is None
+
+    def test_field_child_no_method(self) -> None:
+        """无 child_by_field_name 方法的节点返回 None。"""
+        node = object()
+        assert RepoMapper._field_child(node, "name") is None
+
+    def test_walk_extracts_symbols_python_binding(self, tmp_path: Path) -> None:
+        """_walk 在 Python binding 节点上正确提取符号。"""
+        mapper = RepoMapper(tmp_path, max_tokens=1024)
+        source = "def my_func():\n    pass\n"
+
+        # 构造模拟 AST
+        name_node = _MockPythonBindingNode("identifier", text="my_func")
+        name_node._field_name = "name"
+        params_node = _MockPythonBindingNode("parameters", text="()")
+        params_node._field_name = "parameters"
+        func_node = _MockPythonBindingNode(
+            "function_definition",
+            text=source,
+            children=[name_node, params_node],
+            start_point=(0, 0),
+        )
+        root = _MockPythonBindingNode("module", children=[func_node])
+
+        symbols: list[Any] = []
+        mapper._walk(root, symbols, source)
+        assert len(symbols) == 1
+        assert symbols[0].name == "my_func"
+        assert symbols[0].kind == "def"
+        assert symbols[0].line == 1
+
+    def test_walk_extracts_symbols_c_binding(self, tmp_path: Path) -> None:
+        """_walk 在 C binding 节点上正确提取符号。"""
+        mapper = RepoMapper(tmp_path, max_tokens=1024)
+        source = "class MyClass(Base):\n    pass\n"
+
+        # 构造模拟 C binding AST
+        name_node = _MockCBindingNode("identifier", start_byte=6, end_byte=13)
+        name_node._field_name = "name"
+        supers_node = _MockCBindingNode("superclasses", start_byte=13, end_byte=20)
+        supers_node._field_name = "superclasses"
+        class_node = _MockCBindingNode(
+            "class_definition",
+            source=source,
+            children=[name_node, supers_node],
+            start_byte=0,
+            end_byte=len(source),
+            start_row=0,
+        )
+        root = _MockCBindingNode("module", children=[class_node])
+
+        symbols: list[Any] = []
+        mapper._walk(root, symbols, source)
+        assert len(symbols) == 1
+        assert symbols[0].name == "MyClass"
+        assert symbols[0].kind == "class"
+        assert symbols[0].line == 1
+        # 签名应包含基类
+        assert "Base" in symbols[0].signature
+
+    def test_close_context_manager(self, tmp_path: Path) -> None:
+        """__enter__/__exit__ 正确管理 SQLite 连接。"""
+        mapper = RepoMapper(tmp_path, max_tokens=1024)
+        with mapper as m:
+            assert m is mapper
+            assert m._conn is not None
+        # 退出后连接应已关闭
+        assert mapper._conn is None

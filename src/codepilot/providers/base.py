@@ -183,6 +183,30 @@ class BaseProvider(ABC):
 
     api_version: str = "v1"
 
+    def native_tools(self, registry: Any) -> list[dict[str, Any]]:
+        """返回该 provider 原生格式的工具定义列表。
+
+        由各 provider 自行决定工具 schema 方言，使 AgentLoop 无需对具体
+        provider 类型做判断。默认采用 OpenAI function 方言（最常见），
+        Anthropic 等非 OpenAI 协议的 provider 应覆盖此方法。
+
+        Args:
+            registry: ToolRegistry，提供 to_openai_format / to_anthropic_format。
+
+        Returns:
+            provider 原生格式的工具定义列表。
+        """
+        return list(registry.to_openai_format())
+
+    @property
+    def tool_result_role(self) -> str:
+        """工具结果消息在该 provider 协议中的角色。
+
+        默认 "tool"（OpenAI 兼容）；Anthropic 覆盖为 "user"
+        （tool_result 作为 user 消息的 content block）。
+        """
+        return "tool"
+
     @abstractmethod
     def chat(
         self,

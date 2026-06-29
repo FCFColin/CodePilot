@@ -1,7 +1,9 @@
 """跨会话持久记忆系统单元测试。
 
 覆盖：保存/加载项目记忆、保存/加载全局记忆、删除记忆、
-格式化输出、空记忆。
+格式化输出、空记忆、Markdown 迁移。
+
+项目级和用户级记忆统一使用 JSON 格式存储。
 """
 
 from __future__ import annotations
@@ -21,28 +23,42 @@ class TestSaveAndLoadProjectMemory:
     """项目级记忆保存与加载测试。"""
 
     def test_save_project_memory(self, tmp_path: Any) -> None:
-        """保存项目级记忆到文件。"""
+        """保存项目级记忆到 JSON 文件。"""
         manager = MemoryManager(str(tmp_path))
         manager.save_project_memory("使用 pytest 进行测试")
-        # 验证文件已创建
-        mem_file = tmp_path / ".codepilot" / "memories.md"
+        mem_file = tmp_path / ".codepilot" / "memories.json"
         assert mem_file.is_file()
-        content = mem_file.read_text(encoding="utf-8")
-        assert "使用 pytest 进行测试" in content
+        data = json.loads(mem_file.read_text(encoding="utf-8"))
+        assert len(data) == 1
+        assert data[0]["text"] == "使用 pytest 进行测试"
 
     def test_load_project_memory_on_init(self, tmp_path: Any) -> None:
-        """初始化时加载已有项目记忆。"""
-        # 先创建记忆文件
-        mem_file = tmp_path / ".codepilot" / "memories.md"
+        """初始化时加载已有项目记忆（JSON 格式）。"""
+        mem_file = tmp_path / ".codepilot" / "memories.json"
         mem_file.parent.mkdir(parents=True, exist_ok=True)
         mem_file.write_text(
-            "# Project Memories\n\n- 记忆1\n- 记忆2",
+            json.dumps(
+                [
+                    {
+                        "text": "记忆1",
+                        "scope": "project",
+                        "created_at": "2024-01-01",
+                        "schema_version": 1,
+                    },
+                    {
+                        "text": "记忆2",
+                        "scope": "project",
+                        "created_at": "2024-01-02",
+                        "schema_version": 1,
+                    },
+                ]
+            ),
             encoding="utf-8",
         )
-        # 重新创建 manager
         manager = MemoryManager(str(tmp_path))
-        assert "记忆1" in manager._project_memories
-        assert "记忆2" in manager._project_memories
+        assert len(manager._project_memories) == 2
+        assert manager._project_memories[0]["text"] == "记忆1"
+        assert manager._project_memories[1]["text"] == "记忆2"
 
     def test_save_multiple_project_memories(self, tmp_path: Any) -> None:
         """保存多条项目记忆。"""
@@ -50,11 +66,11 @@ class TestSaveAndLoadProjectMemory:
         manager.save_project_memory("第一条")
         manager.save_project_memory("第二条")
         assert len(manager._project_memories) == 2
-        # 验证持久化
-        mem_file = tmp_path / ".codepilot" / "memories.md"
-        content = mem_file.read_text(encoding="utf-8")
-        assert "第一条" in content
-        assert "第二条" in content
+        mem_file = tmp_path / ".codepilot" / "memories.json"
+        data = json.loads(mem_file.read_text(encoding="utf-8"))
+        assert len(data) == 2
+        assert data[0]["text"] == "第一条"
+        assert data[1]["text"] == "第二条"
 
 
 class TestSaveAndLoadGlobalMemory:
@@ -64,7 +80,6 @@ class TestSaveAndLoadGlobalMemory:
         self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """保存用户级记忆到文件。"""
-        # 将全局记忆路径重定向到临时目录
         global_dir = tmp_path / "home" / ".codepilot"
         global_dir.mkdir(parents=True, exist_ok=True)
         global_file = global_dir / "memories.json"
@@ -223,6 +238,39 @@ class TestEmptyMemories:
         assert manager._global_memories == []
 
 
+class TestMarkdownMigration:
+    """旧版 Markdown 格式迁移测试。"""
+
+    def test_migrate_markdown_to_json(self, tmp_path: Any) -> None:
+        """旧版 memories.md 自动迁移为 memories.json。"""
+        md_file = tmp_path / ".codepilot" / "memories.md"
+        md_file.parent.mkdir(parents=True, exist_ok=True)
+        md_file.write_text(
+            "# Project Memories\n\n- 旧记忆1\n- 旧记忆2",
+            encoding="utf-8",
+        )
+
+        manager = MemoryManager(str(tmp_path))
+        # 迁移后应加载到内存
+        assert len(manager._project_memories) == 2
+        assert manager._project_memories[0]["text"] == "旧记忆1"
+        assert manager._project_memories[1]["text"] == "旧记忆2"
+        # 新 JSON 文件应已创建
+        json_file = tmp_path / ".codepilot" / "memories.json"
+        assert json_file.is_file()
+        # 旧 Markdown 文件应已删除
+        assert not md_file.is_file()
+
+    def test_migrate_empty_markdown(self, tmp_path: Any) -> None:
+        """空的 memories.md 迁移后返回空列表。"""
+        md_file = tmp_path / ".codepilot" / "memories.md"
+        md_file.parent.mkdir(parents=True, exist_ok=True)
+        md_file.write_text("# Project Memories\n\n", encoding="utf-8")
+
+        manager = MemoryManager(str(tmp_path))
+        assert manager._project_memories == []
+
+
 # ============================================================================
 # 扩展测试：schema 迁移、并发写入、损坏恢复、空文件、保存失败
 # ============================================================================
@@ -236,7 +284,6 @@ class TestMemoryExtended:
         global_dir = tmp_path / "home" / ".codepilot"
         global_dir.mkdir(parents=True, exist_ok=True)
         global_file = global_dir / "memories.json"
-        # v0 格式：无 schema_version 字段
         global_file.write_text(
             json.dumps(
                 [
@@ -256,7 +303,6 @@ class TestMemoryExtended:
         manager._load_memories()
 
         assert len(manager._global_memories) == 1
-        # 迁移后应有 schema_version=1
         assert manager._global_memories[0]["schema_version"] == 1
         assert manager._global_memories[0]["text"] == "旧记忆"
 
@@ -270,14 +316,11 @@ class TestMemoryExtended:
         manager = MemoryManager(str(tmp_path))
         manager._global_memories_path = global_file
         manager._global_memories = []
-        # 不应抛异常
         with structlog.testing.capture_logs() as cap_logs:
             manager._load_memories()
-        # 损坏时降级为空列表
         assert manager._global_memories == []
-        # 应记录警告
         warnings = [e for e in cap_logs if e["log_level"] == "warning"]
-        assert any("加载全局记忆失败" in str(e.get("event", "")) for e in warnings)
+        assert any("加载记忆文件失败" in str(e.get("event", "")) for e in warnings)
 
     def test_concurrent_writes_extended(self, tmp_path: Any) -> None:
         """多线程并发写入项目记忆不丢失数据。"""
@@ -298,16 +341,13 @@ class TestMemoryExtended:
             t.join()
 
         assert errors == []
-        # 4 线程 × 10 条 = 40 条
         assert len(manager._project_memories) == 40
 
     def test_empty_memory_file_extended(self, tmp_path: Any) -> None:
         """空记忆文件加载不报错，返回空列表。"""
-        # 空的项目记忆文件
-        mem_file = tmp_path / ".codepilot" / "memories.md"
+        mem_file = tmp_path / ".codepilot" / "memories.json"
         mem_file.parent.mkdir(parents=True, exist_ok=True)
-        mem_file.write_text("", encoding="utf-8")
-        # 空的全局记忆文件
+        mem_file.write_text("[]", encoding="utf-8")
         global_dir = tmp_path / "home" / ".codepilot"
         global_dir.mkdir(parents=True, exist_ok=True)
         global_file = global_dir / "memories.json"
@@ -336,9 +376,10 @@ class TestMemoryExtended:
         manager.clear_all_memories()
         assert manager._project_memories == []
         assert manager._global_memories == []
-        # 验证文件已持久化为空
-        project_content = manager._project_memories_path.read_text(encoding="utf-8")
-        assert "项目记忆" not in project_content
+        project_content = json.loads(
+            manager._project_memories_path.read_text(encoding="utf-8")
+        )
+        assert project_content == []
         global_content = json.loads(global_file.read_text(encoding="utf-8"))
         assert global_content == []
 
@@ -354,10 +395,9 @@ class TestMemoryExtended:
         monkeypatch.setattr("codepilot.memory.manager.atomic_write", raise_oserror)
         with structlog.testing.capture_logs() as cap_logs:
             manager.save_project_memory("测试")
-        # 不应抛异常，但记录 exception 日志（structlog exception 级别为 error）
         errors = [e for e in cap_logs if e["log_level"] == "error"]
         assert len(errors) >= 1
-        assert any("保存项目记忆失败" in str(e.get("event", "")) for e in errors)
+        assert any("保存记忆文件失败" in str(e.get("event", "")) for e in errors)
 
     def test_save_global_memory_oserror(
         self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
@@ -378,15 +418,15 @@ class TestMemoryExtended:
             manager.save_global_memory("测试")
         errors = [e for e in cap_logs if e["log_level"] == "error"]
         assert len(errors) >= 1
-        assert any("保存全局记忆失败" in str(e.get("event", "")) for e in errors)
+        assert any("保存记忆文件失败" in str(e.get("event", "")) for e in errors)
 
     def test_load_project_memory_oserror_extended(
         self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """项目记忆读取 OSError 时记录警告并优雅降级。"""
-        mem_file = tmp_path / ".codepilot" / "memories.md"
+        mem_file = tmp_path / ".codepilot" / "memories.json"
         mem_file.parent.mkdir(parents=True, exist_ok=True)
-        mem_file.write_text("- 记忆1", encoding="utf-8")
+        mem_file.write_text("[]", encoding="utf-8")
 
         def raise_oserror(self: Path, *args: Any, **kwargs: Any) -> str:
             raise OSError("permission denied")
@@ -395,5 +435,9 @@ class TestMemoryExtended:
         with structlog.testing.capture_logs() as cap_logs:
             manager = MemoryManager(str(tmp_path))
         warnings = [e for e in cap_logs if e["log_level"] == "warning"]
-        assert any("加载项目记忆失败" in str(e.get("event", "")) for e in warnings)
+        assert any(
+            "加载记忆文件失败" in str(e.get("event", ""))
+            or "读取旧版记忆文件失败" in str(e.get("event", ""))
+            for e in warnings
+        )
         assert manager._project_memories == []

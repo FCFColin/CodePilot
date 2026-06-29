@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,33 +19,78 @@ from uuid import uuid4
 
 import structlog
 
+from codepilot.security.defaults import REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS
 from codepilot.session.storage import SessionRecord, SessionStorage
 
 logger = structlog.get_logger(__name__)
 
-# 需要脱敏的参数名模式（不区分大小写）
-_SENSITIVE_KEY_PATTERNS = frozenset(
-    {
-        "api_key",
-        "apikey",
-        "secret",
-        "password",
-        "token",
-        "authorization",
-        "credential",
-        "private_key",
-    }
-)
+# 需要脱敏的参数名模式（从 security.defaults 共享）
+_SENSITIVE_KEY_PATTERNS = SENSITIVE_KEY_PATTERNS
+
+# 值级别脱敏正则：匹配 sensitive_keyword=值 / sensitive_keyword: 值 / "key": "值" 格式
+_VALUE_REDACT_PATTERNS = [
+    re.compile(
+        rf"({kw})['\"]?\s*[:=]\s*\S+",
+        re.IGNORECASE,
+    )
+    for kw in SENSITIVE_KEY_PATTERNS
+]
+
+
+def _redact_sensitive_in_text(text: str) -> str:
+    """对文本中匹配 sensitive pattern 的 value 做 redact。
+
+    匹配 password=xxx、api_key: xxx、"token": "xxx" 等格式，
+    将值替换为 REDACTED_PLACEHOLDER。
+    """
+    result = text
+    for pattern in _VALUE_REDACT_PATTERNS:
+        result = pattern.sub(
+            lambda m: m.group(1) + "=" + REDACTED_PLACEHOLDER,
+            result,
+        )
+    return result
+
+
+def _redact_message_content(content: Any) -> Any:
+    """对 message content 中的敏感 value 做 redact。
+
+    - str: 扫描并 redact 敏感模式
+    - list: 递归处理每个 block 的 text/content 字段
+    - 其他类型: 原样返回
+    """
+    if isinstance(content, str):
+        return _redact_sensitive_in_text(content)
+    if isinstance(content, list):
+        redacted: list[Any] = []
+        for block in content:
+            if isinstance(block, dict):
+                new_block = dict(block)
+                for field in ("text", "content", "thinking"):
+                    if field in new_block and isinstance(new_block[field], str):
+                        new_block[field] = _redact_sensitive_in_text(new_block[field])
+                redacted.append(new_block)
+            elif isinstance(block, str):
+                redacted.append(_redact_sensitive_in_text(block))
+            else:
+                redacted.append(block)
+        return redacted
+    return content
 
 
 def _sanitize_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
-    """对工具参数中的敏感字段进行脱敏。"""
+    """对工具参数中的敏感字段进行脱敏。
+
+    M-07: 对 value 中匹配 sensitive pattern 的内容也做 redact。
+    """
     sanitized: dict[str, Any] = {}
     for key, value in arguments.items():
         if key.lower() in _SENSITIVE_KEY_PATTERNS:
-            sanitized[key] = "***REDACTED***"
+            sanitized[key] = REDACTED_PLACEHOLDER
         elif isinstance(value, dict):
             sanitized[key] = _sanitize_arguments(value)
+        elif isinstance(value, str):
+            sanitized[key] = _redact_sensitive_in_text(value)
         else:
             sanitized[key] = value
     return sanitized
@@ -120,7 +166,9 @@ class SessionManager:
         if self._record is None:
             logger.warning("未开始会话，add_message 被忽略")
             return
-        self._record["messages"].append({"role": role, "content": content})
+        self._record["messages"].append(
+            {"role": role, "content": _redact_message_content(content)}
+        )
         # 粗略估算 token：每 4 字符约 1 token
         estimated_tokens = max(1, len(content) // 4)
         if role == "user":

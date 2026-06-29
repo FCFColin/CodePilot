@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -21,13 +22,31 @@ from filelock import FileLock
 
 from codepilot.exceptions import CodePilotError
 from codepilot.migrations import SESSION_MIGRATIONS, migrate
-from codepilot.telemetry import get_tracer
 from codepilot.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 
 # 默认会话存储目录（模块级常量，避免在函数签名默认值中调用 Path.home()）
 _DEFAULT_SESSIONS_DIR = Path.home() / ".codepilot" / "sessions"
+
+# session_id 合法字符正则：仅允许字母、数字、连字符、下划线
+_SESSION_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9\-_]*$")
+
+
+def _validate_session_id(session_id: str) -> None:
+    """校验 session_id 是否安全（拒绝路径遍历尝试）。
+
+    Args:
+        session_id: 会话 ID。
+
+    Raises:
+        SessionError: session_id 含非法字符或路径分隔符时抛出。
+    """
+    if not session_id or not _SESSION_ID_PATTERN.match(session_id):
+        raise SessionError(
+            f"invalid session_id: {session_id!r} "
+            "(only alphanumeric characters and hyphens are allowed)"
+        )
 
 
 class SessionError(CodePilotError):
@@ -95,7 +114,7 @@ class SessionStorage:
         损坏的文件。写入失败时抛出 OSError，调用方可据此感知失败。
 
         FileLock 是同步阻塞锁，通过 asyncio.to_thread 在独立线程中执行，
-        避免阻塞事件循环。
+        避免阻塞事件循环。写入后设置文件权限为 0o600（仅所有者可读写）。
 
         Args:
             record: 会话记录。
@@ -105,34 +124,36 @@ class SessionStorage:
 
         Raises:
             OSError: 写入失败时抛出。
+            SessionError: session_id 非法时抛出。
         """
-        tracer = get_tracer(__name__)
-        with tracer.start_as_current_span("session.save") as span:
-            span.set_attribute("session.id", record["session_id"])
-            file_path = self.sessions_dir / f"{record['session_id']}.json"
-            content = json.dumps(record, ensure_ascii=False, indent=2)
-            lock_path = str(file_path) + ".lock"
+        _validate_session_id(record["session_id"])
+        file_path = self.sessions_dir / f"{record['session_id']}.json"
+        content = json.dumps(record, ensure_ascii=False, indent=2)
+        lock_path = str(file_path) + ".lock"
 
-            def _save() -> None:
-                with FileLock(lock_path):
-                    atomic_write(file_path, content)
+        def _save() -> None:
+            with FileLock(lock_path):
+                atomic_write(file_path, content)
+                # H-08: 设置文件权限为 0o600（仅所有者可读写）
+                with contextlib.suppress(OSError):
+                    os.chmod(file_path, 0o600)
 
-            await asyncio.to_thread(_save)
-            # 检查文件大小：超过 50MB 记录警告
-            file_size = file_path.stat().st_size
-            if file_size > 50 * 1024 * 1024:
-                logger.warning(
-                    "会话文件超过 50MB",
-                    session_id=record["session_id"],
-                    file_size_mb=round(file_size / (1024 * 1024), 2),
-                    path=str(file_path),
-                )
-            logger.debug(
-                "会话已保存",
+        await asyncio.to_thread(_save)
+        # 检查文件大小：超过 50MB 记录警告
+        file_size = file_path.stat().st_size
+        if file_size > 50 * 1024 * 1024:
+            logger.warning(
+                "会话文件超过 50MB",
                 session_id=record["session_id"],
+                file_size_mb=round(file_size / (1024 * 1024), 2),
                 path=str(file_path),
             )
-            return file_path
+        logger.debug(
+            "会话已保存",
+            session_id=record["session_id"],
+            path=str(file_path),
+        )
+        return file_path
 
     async def load(self, session_id: str) -> SessionRecord:
         """读取并反序列化会话记录。
@@ -147,8 +168,9 @@ class SessionStorage:
             会话记录。
 
         Raises:
-            SessionError: 文件不存在时抛出。
+            SessionError: 文件不存在或 session_id 非法时抛出。
         """
+        _validate_session_id(session_id)
         file_path = self.sessions_dir / f"{session_id}.json"
         if not file_path.exists():
             raise SessionError(f"会话不存在: {session_id}")
@@ -164,8 +186,10 @@ class SessionStorage:
         record = migrate(record, SESSION_MIGRATIONS)
         return record  # type: ignore[return-value]  # TypedDict is structurally compatible
 
-    def list_sessions(self, limit: int = 20) -> list[SessionRecord]:
+    async def list_sessions(self, limit: int = 20) -> list[SessionRecord]:
         """列出最近 limit 个会话，按 start_time 降序排列。
+
+        通过 asyncio.to_thread 在独立线程中执行文件 I/O，避免阻塞事件循环。
 
         Args:
             limit: 最多返回的会话数。
@@ -173,27 +197,30 @@ class SessionStorage:
         Returns:
             会话记录列表（按 start_time 降序）。
         """
-        if not self.sessions_dir.exists():
-            return []
-        records: list[SessionRecord] = []
-        for json_file in self.sessions_dir.glob("*.json"):
-            try:
-                content = json_file.read_text(encoding="utf-8")
-                record: SessionRecord = json.loads(content)
-                records.append(record)
-            except (OSError, json.JSONDecodeError) as e:
-                logger.warning(
-                    "跳过无法读取的会话文件",
-                    path=str(json_file),
-                    error=str(e),
-                )
-        # 按 start_time 降序排列
-        records.sort(key=lambda r: r.get("start_time", ""), reverse=True)
-        return records[:limit]
 
-    def get_latest(self) -> SessionRecord | None:
+        def _list() -> list[SessionRecord]:
+            if not self.sessions_dir.exists():
+                return []
+            records: list[SessionRecord] = []
+            for json_file in self.sessions_dir.glob("*.json"):
+                try:
+                    content = json_file.read_text(encoding="utf-8")
+                    record: SessionRecord = json.loads(content)
+                    records.append(record)
+                except (OSError, json.JSONDecodeError) as e:
+                    logger.warning(
+                        "跳过无法读取的会话文件",
+                        path=str(json_file),
+                        error=str(e),
+                    )
+            records.sort(key=lambda r: r.get("start_time", ""), reverse=True)
+            return records[:limit]
+
+        return await asyncio.to_thread(_list)
+
+    async def get_latest(self) -> SessionRecord | None:
         """返回最近一个会话，无则返回 None。"""
-        records = self.list_sessions(limit=1)
+        records = await self.list_sessions(limit=1)
         return records[0] if records else None
 
     def cleanup_old_sessions(
@@ -203,8 +230,7 @@ class SessionStorage:
     ) -> int:
         """T21：数据保留策略——清理过期或超量会话文件。
 
-        企业理由：GDPR/CCPA 数据最小化原则要求定期清理过期用户数据。
-        同时防止本地存储无限增长。
+        设计理由：定期清理过期或超量数据，防止本地存储无限增长。
 
         Args:
             max_age_days: 最大保留天数，超过此天数的会话删除。

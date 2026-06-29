@@ -43,11 +43,7 @@ from codepilot.providers.base import (
     Usage,
     repair_json,
 )
-from codepilot.resilience import (
-    CircuitOpenError,
-    circuit_breaker_registry,
-)
-from codepilot.telemetry import get_tracer
+from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
 
 logger = structlog.get_logger(__name__)
 
@@ -75,9 +71,18 @@ class OpenAICompatProvider(BaseProvider):
                 pool=5.0,
             ),
         )
-        self._circuit_breaker = circuit_breaker_registry.get(
+        self._circuit_breaker = make_circuit_breaker(
             f"provider-openai-{config.base_url or 'default'}"
         )
+
+    def native_tools(self, registry: Any) -> list[dict[str, Any]]:
+        """OpenAI 兼容 provider 使用 OpenAI function 工具格式。"""
+        return list(registry.to_openai_format())
+
+    @property
+    def tool_result_role(self) -> str:
+        """OpenAI 协议工具结果消息角色为 "tool"。"""
+        return "tool"
 
     async def chat(
         self,
@@ -91,11 +96,8 @@ class OpenAICompatProvider(BaseProvider):
         Raises:
             ProviderError: API 调用或流式解析失败时抛出。
         """
-        tracer = get_tracer(__name__)
-        with tracer.start_as_current_span("llm.chat.openai") as span:
-            span.set_attribute("llm.model", self.config.model)
-            async for event in self._chat_impl(messages, tools, system_prompt, stream):
-                yield event
+        async for event in self._chat_impl(messages, tools, system_prompt, stream):
+            yield event
 
     async def _chat_impl(
         self,
@@ -145,10 +147,10 @@ class OpenAICompatProvider(BaseProvider):
         # 发起请求（带重试+熔断保护），失败包装为 ProviderError
         # 部分兼容端点不支持 stream_options，若失败则去掉此参数重试
         try:
-            response = await self._circuit_breaker.call(
+            response = await self._circuit_breaker.call_async(
                 self._create_completion, **kwargs
             )
-        except CircuitOpenError as e:
+        except CircuitBreakerError as e:
             logger.exception("熔断器开启，请求被快速拒绝")
             raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
         except openai.APIError as e:
@@ -162,7 +164,7 @@ class OpenAICompatProvider(BaseProvider):
                     k: v for k, v in kwargs.items() if k != "stream_options"
                 }
                 try:
-                    response = await self._circuit_breaker.call(
+                    response = await self._circuit_breaker.call_async(
                         self._create_completion, **kwargs_fallback
                     )
                 except openai.APIError as e2:

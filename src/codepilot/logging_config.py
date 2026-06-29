@@ -1,7 +1,7 @@
-"""企业级 structlog 日志配置模块。
+"""structlog 日志配置模块。
 
 为什么使用 JSON 日志？
-    在企业环境中，日志通常被采集到 ELK / Loki / Datadog 等集中式平台。
+    在日志采集场景中，日志通常被采集到 ELK / Loki / Datadog 等集中式平台。
     JSON 格式是这些平台的原生摄入格式，可被结构化查询和聚合，
     避免正则解析带来的性能损耗和解析错误。开发调试时可切换为
     ConsoleRenderer 以获得人类可读的彩色输出。
@@ -41,24 +41,6 @@ def _add_request_id_from_contextvars(
     return event_dict
 
 
-def _add_trace_id_from_contextvars(
-    logger: Any,
-    _method_name: str,
-    event_dict: EventDict,
-) -> EventDict:
-    """从 contextvars 中提取 trace_id 并注入日志事件。
-
-    trace_id 由 telemetry 模块的 _inject_trace_id() 注入 contextvars，
-    与 OpenTelemetry span 关联，实现日志与分布式追踪的联动。
-    如果上下文中存在 trace_id，则将其写入日志事件；
-    否则不添加该字段，避免输出无意义的 null 值。
-    """
-    trace_id = structlog.contextvars.get_contextvars().get("trace_id")
-    if trace_id is not None:
-        event_dict["trace_id"] = trace_id
-    return event_dict
-
-
 def setup_logging(
     verbose: bool = False,
     json_logs: bool = True,
@@ -75,7 +57,7 @@ def setup_logging(
         json_logs: 为 True 时使用 JSONRenderer；为 False 时使用 ConsoleRenderer。
                    当 verbose=True 时，此参数被忽略，强制使用 ConsoleRenderer。
         log_file: 为非空字符串时启用日志文件轮转。
-                  企业理由：生产环境中日志文件无限增长会导致磁盘占满，
+                  设计理由：日志文件无限增长会导致磁盘占满，
                   RotatingFileHandler 自动按大小轮转并保留备份。
                   可通过 CODEPILOT_LOG_FILE 环境变量配置。
                   默认 10MB × 5 个备份。
@@ -88,8 +70,6 @@ def setup_logging(
         structlog.contextvars.merge_contextvars,
         # 从 contextvars 中提取 request_id 注入日志事件
         _add_request_id_from_contextvars,
-        # 从 contextvars 中提取 trace_id 注入日志事件（与 OpenTelemetry 追踪联动）
-        _add_trace_id_from_contextvars,
         # ISO 8601 时间戳
         structlog.processors.TimeStamper(fmt="iso"),
         # 添加日志级别字段
@@ -124,7 +104,7 @@ def setup_logging(
     )
 
     # 配置标准库 logging，使第三方库的日志也经过 structlog 处理
-    # 企业理由：主日志需要轮转策略，防止日志文件无限增长导致磁盘占满。
+    # 设计理由：主日志需要轮转策略，防止日志文件无限增长导致磁盘占满。
     # 审计日志已有独立轮转（audit.py），这里为主日志添加可选的 RotatingFileHandler。
     handlers: list[logging.Handler] = [logging.StreamHandler()]
 

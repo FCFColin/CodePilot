@@ -32,8 +32,8 @@ MCP 客户端适配（`mcp/client.py`）等。
 | Agent tool-use 循环 | 自研保留（持续评估） | 循环行为、循环检测、审批插入点与本项目安全模型强耦合；迁移成本见 ADR 评估（见下） |
 | 安全沙箱 / 命令过滤 / 审批 | 自研保留 | 这是本工具的核心价值与差异化所在，无直接可替换的等价库 |
 | 上下文压缩 | 自研保留 | 压缩策略与 token 预算、provider 计费强相关 |
-| 熔断器 `resilience.py` | 可替换候选 | 行为与 `pybreaker` 高度重合；若维护负担上升则迁移 |
-| 限流器 `rate_limiter.py` | 可替换候选 | 可用 `aiolimiter` 替代；分布式场景需 Redis 后端（属未来阶段） |
+| 熔断器 `resilience.py` | **已替换 → aiobreaker** | 自研实现已删除，provider 自持 `aiobreaker.CircuitBreaker`（原生异步）；见 ADR-014 |
+| 限流器 `rate_limiter.py` | **已替换 → aiolimiter** | 全局单例已删除，改用 `aiolimiter.AsyncLimiter` 经组合根注入 `AgentLoop`；见 ADR-014 |
 | MCP 客户端 | 跟随官方 `mcp` SDK | 已依赖官方 SDK，仅做 BaseTool 适配 |
 
 ## 理由
@@ -42,7 +42,8 @@ MCP 客户端适配（`mcp/client.py`）等。
    压缩。这些没有现成等价库，自研是合理的，应是打磨重点。
 
 2. **避免重复造通用轮子**：熔断、限流这类通用弹性原语有成熟库，自研只会增加维护面
-   且更易出错。标记为"可替换候选"，在它们成为维护负担时迁移。
+   且更易出错。原标记为"可替换候选"的两项已于精简改造中实际迁移（aiobreaker/aiolimiter，
+   见 ADR-014）。
 
 3. **与上游对齐**：MCP 跟随官方 SDK；provider 适配尽量薄，降低 API 变更的追赶成本。
 

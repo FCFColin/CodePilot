@@ -45,8 +45,7 @@ from codepilot.providers.base import (
     Usage,
     repair_json,
 )
-from codepilot.resilience import CircuitOpenError, circuit_breaker_registry
-from codepilot.telemetry import get_tracer
+from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
 
 logger = structlog.get_logger(__name__)
 
@@ -58,7 +57,7 @@ class AnthropicProvider(BaseProvider):
         self.config = config
         # 创建异步 Anthropic 客户端
         # max_retries=0 禁用 SDK 内置重试，由 tenacity 统一管理重试
-        # 企业理由：显式 timeout 防止网络挂起阻塞 agent，与 OpenAI provider 行为一致
+        # 设计理由：显式 timeout 防止网络挂起阻塞 agent，与 OpenAI provider 行为一致
         self.client = AsyncAnthropic(
             api_key=config.api_key.get_secret_value(),
             base_url=config.base_url,
@@ -70,9 +69,18 @@ class AnthropicProvider(BaseProvider):
                 pool=5.0,
             ),
         )
-        self._circuit_breaker = circuit_breaker_registry.get(
+        self._circuit_breaker = make_circuit_breaker(
             f"provider-anthropic-{config.base_url or 'default'}"
         )
+
+    def native_tools(self, registry: Any) -> list[dict[str, Any]]:
+        """Anthropic provider 使用 Anthropic 原生工具格式。"""
+        return list(registry.to_anthropic_format())
+
+    @property
+    def tool_result_role(self) -> str:
+        """Anthropic 协议工具结果作为 user 消息的 tool_result content block。"""
+        return "user"
 
     async def chat(
         self,
@@ -86,11 +94,8 @@ class AnthropicProvider(BaseProvider):
         Raises:
             ProviderError: API 调用或流式解析失败时抛出。
         """
-        tracer = get_tracer(__name__)
-        with tracer.start_as_current_span("llm.chat.anthropic") as span:
-            span.set_attribute("llm.model", self.config.model)
-            async for event in self._chat_impl(messages, tools, system_prompt, stream):
-                yield event
+        async for event in self._chat_impl(messages, tools, system_prompt, stream):
+            yield event
 
     async def _chat_impl(
         self,
@@ -131,8 +136,10 @@ class AnthropicProvider(BaseProvider):
 
         # 发起请求（带重试+熔断保护），失败包装为 ProviderError
         try:
-            response = await self._circuit_breaker.call(self._create_message, **kwargs)
-        except CircuitOpenError as e:
+            response = await self._circuit_breaker.call_async(
+                self._create_message, **kwargs
+            )
+        except CircuitBreakerError as e:
             logger.exception("熔断器开启，请求被快速拒绝")
             raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
         except anthropic.APIError as e:

@@ -16,8 +16,11 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from codepilot.context.layered_compressor import LayeredCompressor
-from codepilot.context.token_counter import count_messages_tokens
+from codepilot.context.token_counter import TokenCounter
 from codepilot.providers.base import AgentEvent, TextDelta
+
+# 统一使用 TokenCounter 实例进行 token 计数（M02）
+_token_counter = TokenCounter()
 
 # ============================================================================
 # 辅助函数
@@ -91,7 +94,7 @@ class TestCompressionThresholds:
         """使用率低于 40% 时不触发压缩。"""
         compressor = LayeredCompressor()
         messages = _make_user_assistant_turns(5)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # ratio = 0.20 < 0.40
         max_tokens = current_tokens * 5
 
@@ -107,7 +110,7 @@ class TestCompressionThresholds:
         """使用率达到 40% 时触发 Layer 0（observation_masking）。"""
         compressor = LayeredCompressor()
         messages = _make_user_assistant_turns(5)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # ratio = 0.50 >= 0.40，触发 Layer 0
         # Layer 0 后 new_tokens/max_tokens < 0.60，提前返回
         max_tokens = current_tokens * 2
@@ -124,7 +127,7 @@ class TestCompressionThresholds:
         """使用率达到 60% 时触发 Layer 1（tool_result_truncation）。"""
         compressor = LayeredCompressor()
         messages = _make_user_assistant_turns(5)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # ratio = 0.65 >= 0.60，触发 Layer 0 + Layer 1
         # 但无工具消息，两层均不改变内容；new_tokens/max_tokens < 0.75 提前返回
         max_tokens = int(current_tokens / 0.65)
@@ -150,7 +153,7 @@ class TestPreservesKeyInformation:
         """强制截断后最近的对话轮次被保留。"""
         compressor = LayeredCompressor()
         messages = _make_user_assistant_turns(30, content_size=20)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # 高比例触发 force_truncation
         max_tokens = int(current_tokens * 0.35)
 
@@ -170,7 +173,7 @@ class TestPreservesKeyInformation:
         """system_prompt 作为独立参数，不混入消息列表。"""
         compressor = LayeredCompressor()
         messages = [{"role": "user", "content": "hello"}]
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         max_tokens = current_tokens * 2  # ratio = 0.50
 
         compressed, _ = await compressor.compress(
@@ -203,7 +206,7 @@ class TestBoundaryCases:
         """单条消息在低压缩比下完整保留。"""
         compressor = LayeredCompressor()
         messages = [{"role": "user", "content": "single message"}]
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # ratio = 0.50，触发 Layer 0 但不改变内容，提前返回
         max_tokens = current_tokens * 2
 
@@ -223,7 +226,7 @@ class TestBoundaryCases:
             {"role": "user", "content": "user message 1"},
             {"role": "user", "content": "user message 2"},
         ]
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # ratio = 0.33 < 0.40
         max_tokens = current_tokens * 3
 
@@ -247,7 +250,7 @@ class TestMultipleCompressionLayers:
         """大上下文触发多层压缩（无 provider 时跳过 LLM 摘要）。"""
         compressor = LayeredCompressor()
         messages = _make_user_assistant_turns(50, content_size=20)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # ratio 远超 0.88，触发所有层（Layer 2 因无 provider 跳过）
         max_tokens = int(current_tokens * 0.4)
 
@@ -268,7 +271,7 @@ class TestMultipleCompressionLayers:
         """压缩后 token 数减少（大型工具输出被折叠/截断）。"""
         compressor = LayeredCompressor()
         messages = _make_messages_with_tool_results(n_turns=10, tool_lines=500)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # ratio = 2.0，触发压缩
         max_tokens = int(current_tokens * 0.5)
 
@@ -295,7 +298,7 @@ class TestLLMSummarization:
         compressor = LayeredCompressor()
         provider = _MockSummaryProvider(summary="对话历史摘要文本")
         messages = _make_user_assistant_turns(50, content_size=20)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         # ratio = 2.5 >= 0.75，触发 Layer 2
         max_tokens = int(current_tokens * 0.4)
 
@@ -316,7 +319,7 @@ class TestLLMSummarization:
         compressor = LayeredCompressor()
         provider = _MockSummaryProvider(summary="摘要")
         messages = _make_user_assistant_turns(30, content_size=10)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         max_tokens = int(current_tokens * 0.4)
 
         compressed, _ = await compressor.compress(
@@ -333,11 +336,11 @@ class TestLLMSummarization:
         class _ErrorProvider:
             async def chat(self, **kwargs: Any) -> AsyncIterator[AgentEvent]:
                 raise RuntimeError("provider unavailable")
-                yield  # noqa: unreachable - 使函数成为 async generator
+                yield  # noqa: F841 - 使函数成为 async generator
 
         provider = _ErrorProvider()
         messages = _make_user_assistant_turns(50, content_size=20)
-        current_tokens = count_messages_tokens(messages)
+        current_tokens = _token_counter.count_messages(messages)
         max_tokens = int(current_tokens * 0.4)
 
         compressed, stats = await compressor.compress(

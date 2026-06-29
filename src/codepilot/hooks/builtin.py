@@ -12,6 +12,7 @@ GitCommitHook 在 TOOL_CALL_AFTER 事件中对 write_file/edit_file 操作
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -121,14 +122,15 @@ class LintHook(BaseHook):
             )
 
         # 按扩展名分发
+        # H-06: 使用 asyncio.to_thread 避免同步 subprocess 阻塞事件循环
         ext = os.path.splitext(path)[1].lower()
         try:
             if ext in _PY_EXTENSIONS:
-                return self._lint_python(path)
+                return await asyncio.to_thread(self._lint_python, path)
             if ext in _JS_TS_EXTENSIONS:
-                return self._lint_js_ts(path)
+                return await asyncio.to_thread(self._lint_js_ts, path)
             if ext in _GO_EXTENSIONS:
-                return self._lint_go(path)
+                return await asyncio.to_thread(self._lint_go, path)
         except Exception as e:
             logger.warning(
                 "LintHook 异常",

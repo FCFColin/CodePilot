@@ -8,11 +8,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from codepilot.agent.tool_executor import ToolExecutor
+from codepilot.providers.base import ToolCall
+from codepilot.security.approval import ApprovalManager
+from codepilot.security.sandbox import Sandbox
 from codepilot.tools.file_edit import EditFileTool
 from codepilot.tools.file_read import ReadFileTool
 from codepilot.tools.file_write import WriteFileTool
 from codepilot.tools.list_files import ListFilesTool
-from codepilot.tools.registry import ToolResult
+from codepilot.tools.registry import ToolRegistry, ToolResult
 from codepilot.tools.shell_exec import ShellExecTool
 
 
@@ -148,3 +152,67 @@ class TestToolExecution:
         assert "debug=true" in read_result.data
         assert "debug=false" not in read_result.data
         assert "port=8080" in read_result.data
+
+
+class TestSecurityChainIntegration:
+    """Integration test: real Sandbox + ApprovalManager security chain."""
+
+    async def test_sandbox_blocks_absolute_path_outside_workspace(
+        self, tmp_path: Path
+    ) -> None:
+        """Sandbox blocks /etc/passwd access."""
+        sandbox = Sandbox(workspace_root=str(tmp_path), blocked_paths=[])
+        approval = ApprovalManager(auto_approve_read=True)
+        approval.enable_yolo_mode()
+        registry = ToolRegistry()
+        registry.register(ReadFileTool(workspace_root=str(tmp_path)))
+        executor = ToolExecutor(registry, sandbox=sandbox, approval=approval)
+        tool_call = ToolCall(
+            id="tc1", name="read_file", arguments={"path": "/etc/passwd"}
+        )
+        result = await executor.execute(tool_call)
+        assert not result.success
+
+    async def test_sandbox_blocks_parent_traversal(self, tmp_path: Path) -> None:
+        """Sandbox blocks ../../../etc/passwd traversal."""
+        sandbox = Sandbox(workspace_root=str(tmp_path), blocked_paths=[])
+        approval = ApprovalManager(auto_approve_read=True)
+        approval.enable_yolo_mode()
+        registry = ToolRegistry()
+        registry.register(ReadFileTool(workspace_root=str(tmp_path)))
+        executor = ToolExecutor(registry, sandbox=sandbox, approval=approval)
+        tool_call = ToolCall(
+            id="tc2", name="read_file", arguments={"path": "../../../etc/passwd"}
+        )
+        result = await executor.execute(tool_call)
+        assert not result.success
+
+    async def test_sandbox_allows_workspace_internal(self, tmp_path: Path) -> None:
+        """Sandbox allows reading files within workspace."""
+        (tmp_path / "safe.txt").write_text("hello world", encoding="utf-8")
+        sandbox = Sandbox(workspace_root=str(tmp_path), blocked_paths=[])
+        approval = ApprovalManager(auto_approve_read=True)
+        registry = ToolRegistry()
+        registry.register(ReadFileTool(workspace_root=str(tmp_path)))
+        executor = ToolExecutor(registry, sandbox=sandbox, approval=approval)
+        tool_call = ToolCall(id="tc3", name="read_file", arguments={"path": "safe.txt"})
+        result = await executor.execute(tool_call)
+        assert result.success
+        assert "hello" in result.data
+
+    async def test_write_with_yolo_approval(self, tmp_path: Path) -> None:
+        """Write succeeds with YOLO mode auto-approval."""
+        sandbox = Sandbox(workspace_root=str(tmp_path), blocked_paths=[])
+        approval = ApprovalManager(require_approval_for=["file_write"])
+        approval.enable_yolo_mode()
+        registry = ToolRegistry()
+        registry.register(WriteFileTool(workspace_root=str(tmp_path)))
+        executor = ToolExecutor(registry, sandbox=sandbox, approval=approval)
+        tool_call = ToolCall(
+            id="tc4",
+            name="write_file",
+            arguments={"path": "out.txt", "content": "test"},
+        )
+        result = await executor.execute(tool_call)
+        assert result.success
+        assert (tmp_path / "out.txt").read_text(encoding="utf-8") == "test"

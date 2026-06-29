@@ -164,7 +164,7 @@ class TestSummaryStrategy:
             save_full_history=False,
         )
         config = ContextConfig(
-            max_tokens=500,
+            max_tokens=3000,
             compression_threshold=0.5,
             preserve_recent_turns=3,
         )

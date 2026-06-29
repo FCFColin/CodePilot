@@ -24,9 +24,7 @@ from codepilot.context.layered_compressor import LayeredCompressor
 from codepilot.context.token_counter import TokenCounter
 from codepilot.context.types import CompressionStats
 from codepilot.context.utils import split_messages
-from codepilot.metrics import COMPRESSION_TOTAL
 from codepilot.providers.base import BaseProvider, Done, Message, TextDelta
-from codepilot.telemetry import get_tracer
 
 logger = structlog.get_logger(__name__)
 
@@ -115,11 +113,7 @@ class ContextCompressor:
             - strategy: 实际使用的策略名
             summary_message 为带 _compressed 标记的摘要消息 dict，无摘要时为 None。
         """
-        tracer = get_tracer(__name__)
-        with tracer.start_as_current_span("context.compress"):
-            return await self._compress_impl(
-                messages, preserve_recent_turns, max_tokens
-            )
+        return await self._compress_impl(messages, preserve_recent_turns, max_tokens)
 
     async def _compress_impl(
         self,
@@ -191,7 +185,6 @@ class ContextCompressor:
             messages_compressed=len(compressible),
             strategy=strategy,
         )
-        COMPRESSION_TOTAL.labels(method=strategy).inc()
         logger.info(
             "压缩完成",
             strategy=strategy,

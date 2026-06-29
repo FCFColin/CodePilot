@@ -38,16 +38,7 @@ WORKDIR /app
 COPY --from=builder /build/dist/*.whl /tmp/
 RUN pip install --no-cache-dir /tmp/*.whl && rm -rf /tmp/*.whl
 
-# 安装 curl 用于 HEALTHCHECK
-# 企业理由：Docker HEALTHCHECK 需要 curl 访问 /healthz 端点
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
-
 # 切换到非 root 用户
 USER codepilot
-
-# 健康检查
-# 企业理由：K8s liveness probe 依赖此端点判断容器是否存活
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:9100/healthz || exit 1
 
 ENTRYPOINT ["codepilot"]

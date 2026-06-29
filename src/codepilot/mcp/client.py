@@ -20,9 +20,8 @@ from tenacity import (
     wait_exponential,
 )
 
-from codepilot.metrics import MCP_CONNECTION_STATUS
-from codepilot.resilience import CircuitOpenError, circuit_breaker_registry
-from codepilot.telemetry import get_tracer
+from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
+from codepilot.security.ssrf import SSRFProtectionError, validate_url_against_ssrf
 from codepilot.tools.registry import ToolResult
 
 logger = structlog.get_logger(__name__)
@@ -40,7 +39,9 @@ class MCPClientManager:
         self._exit_stack: AsyncExitStack | None = None
         self._connected = False
         self._failed_servers: set[str] = set()
-        # 企业理由：MCP 工具调用超时阈值，防止外部服务挂起阻塞 agent 主循环
+        # 每个 MCP 服务器一个熔断器（aiobreaker），按需创建
+        self._breakers: dict[str, Any] = {}
+        # 设计理由：MCP 工具调用超时阈值，防止外部服务挂起阻塞 agent 主循环
         self.call_timeout = call_timeout
 
     async def connect_all(self) -> dict[str, list[dict[str, Any]]]:
@@ -72,11 +73,9 @@ class MCPClientManager:
                 tools = await self._connect_server(server_name, server_config)
                 self._tools[server_name] = tools
                 self._failed_servers.discard(server_name)
-                MCP_CONNECTION_STATUS.labels(server=server_name).set(1)
                 logger.info("MCP 服务器连接成功", server=server_name, tools=len(tools))
             except Exception as e:
                 self._failed_servers.add(server_name)
-                MCP_CONNECTION_STATUS.labels(server=server_name).set(0)
                 logger.warning(f"MCP 服务器连接失败: {server_name}", error=str(e))
 
         self._connected = True
@@ -120,6 +119,24 @@ class MCPClientManager:
             )
         elif "url" in config:
             # HTTP 传输
+            # H-04: SSRF 防护——连接前校验 URL，拒绝私有/保留地址
+            try:
+                validate_url_against_ssrf(
+                    config["url"],
+                    # MCP 服务器可能使用自定义端口，允许常见 Web 端口
+                    allowed_ports={80, 443, 3000, 8000, 8080, 8443, 8888},
+                )
+            except SSRFProtectionError as e:
+                logger.warning(
+                    "MCP HTTP SSRF 防护拦截",
+                    server=name,
+                    url=config["url"][:200],
+                    error=str(e),
+                )
+                raise ValueError(
+                    f"MCP server '{name}' URL failed SSRF validation: {e}"
+                ) from e
+
             try:
                 from mcp.client.streamable_http import streamablehttp_client
             except ImportError:
@@ -182,7 +199,7 @@ class MCPClientManager:
     ) -> Any:
         """带超时与重试的工具调用（由 call_tool 调用）。
 
-        企业理由：外部 MCP 服务器可能网络抖动或暂时不可用，
+        设计理由：外部 MCP 服务器可能网络抖动或暂时不可用，
         指数退避重试可提升鲁棒性；asyncio.wait_for 超时防止 agent 无限阻塞。
         """
         return await asyncio.wait_for(
@@ -194,17 +211,14 @@ class MCPClientManager:
         self, prefixed_name: str, arguments: dict[str, Any]
     ) -> ToolResult:
         """调用 MCP 工具。"""
-        tracer = get_tracer(__name__)
-        with tracer.start_as_current_span("mcp.call_tool") as span:
-            span.set_attribute("mcp.tool", prefixed_name)
-            return await self._call_tool_impl(prefixed_name, arguments)
+        return await self._call_tool_impl(prefixed_name, arguments)
 
     async def _call_tool_impl(
         self, prefixed_name: str, arguments: dict[str, Any]
     ) -> ToolResult:
         """call_tool 的实际实现（由 call_tool 调用，call_tool 负责 span 包装）。
 
-        企业理由：MCP 工具调用通过熔断器保护——当 MCP 服务器持续不可用时，
+        设计理由：MCP 工具调用通过熔断器保护——当 MCP 服务器持续不可用时，
         熔断器快速失败避免超时堆积，防止级联故障扩散到 Agent 主循环。
         """
         if "__" not in prefixed_name:
@@ -215,16 +229,18 @@ class MCPClientManager:
         if session is None:
             return ToolResult.fail(f"MCP server '{server_name}' not connected")
 
-        # 企业理由：为每个 MCP 服务器创建独立的熔断器，
-        # 一个服务器故障不影响其他服务器的调用。
-        breaker = circuit_breaker_registry.get(
-            f"mcp-{server_name}",
-            fail_max=3,
-            reset_timeout=30.0,
-        )
+        # 为每个 MCP 服务器创建独立的熔断器，一个服务器故障不影响其他服务器。
+        breaker = self._breakers.get(server_name)
+        if breaker is None:
+            breaker = make_circuit_breaker(
+                f"mcp-{server_name}",
+                fail_max=3,
+                reset_timeout=30.0,
+            )
+            self._breakers[server_name] = breaker
 
         try:
-            result = await breaker.call(
+            result = await breaker.call_async(
                 self._call_tool_with_retry, session, original_name, arguments
             )
             if result.content:
@@ -237,7 +253,7 @@ class MCPClientManager:
                 server=server_name,
                 tool=original_name,
             )
-        except CircuitOpenError:
+        except CircuitBreakerError:
             # 熔断器开启：快速失败，不等待超时
             logger.warning(
                 "MCP 熔断器开启，快速失败",
@@ -249,7 +265,7 @@ class MCPClientManager:
                 f"(tool: {prefixed_name})"
             )
         except TimeoutError:
-            # 企业理由：超时后返回失败结果而非抛异常，避免中断 agent 主循环
+            # 设计理由：超时后返回失败结果而非抛异常，避免中断 agent 主循环
             logger.exception(
                 "MCP 工具调用超时",
                 tool=prefixed_name,
@@ -291,8 +307,6 @@ class MCPClientManager:
         if self._exit_stack:
             await self._exit_stack.__aexit__(None, None, None)
             self._exit_stack = None
-        for server_name in self._sessions:
-            MCP_CONNECTION_STATUS.labels(server=server_name).set(0)
         self._sessions.clear()
         self._tools.clear()
         self._failed_servers.clear()

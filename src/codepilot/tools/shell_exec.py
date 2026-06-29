@@ -21,6 +21,9 @@ from codepilot.audit import audit_logger
 from codepilot.security.command_filter import (
     _INTERACTIVE_COMMANDS as _FORBIDDEN_INTERACTIVE,
 )
+from codepilot.security.command_filter import (
+    _redact_command_for_log,
+)
 from codepilot.tools.registry import (
     DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
@@ -97,7 +100,10 @@ class ShellExecTool(BaseTool):
         # 额外检查：禁止交互式命令（检查命令开头）
         first_token = command.strip().split()[0] if command.strip() else ""
         if first_token in _FORBIDDEN_INTERACTIVE:
-            logger.warning("拒绝交互式命令", command=command)
+            logger.warning(
+                "拒绝交互式命令",
+                command=_redact_command_for_log(command),
+            )
             audit_logger.log_command_blocked(
                 command=command,
                 reason=f"interactive command '{first_token}' is not allowed",
@@ -110,7 +116,11 @@ class ShellExecTool(BaseTool):
         if sandbox is not None:
             result = sandbox.validate_command(command)
             if not result.is_safe:
-                logger.warning("命令校验失败", command=command, reason=result.reason)
+                logger.warning(
+                    "命令校验失败",
+                    command=_redact_command_for_log(command),
+                    reason=result.reason,
+                )
                 audit_logger.log_command_blocked(command=command, reason=result.reason)
                 return ToolResult.fail(f"command validation failed: {result.reason}")
 
@@ -120,7 +130,10 @@ class ShellExecTool(BaseTool):
                 "shell_exec", {"command": command}
             )
             if not approved:
-                logger.info("命令执行被拒绝", command=command)
+                logger.info(
+                    "命令执行被拒绝",
+                    command=_redact_command_for_log(command),
+                )
                 audit_logger.log_operation_rejected(
                     operation="shell_exec", command=command
                 )
@@ -141,7 +154,10 @@ class ShellExecTool(BaseTool):
                 preexec_fn=preexec_fn,
             )
         except OSError as e:
-            logger.exception("启动命令失败", command=command)
+            logger.exception(
+                "启动命令失败",
+                command=_redact_command_for_log(command),
+            )
             return ToolResult.fail(f"starting command: {e}")
 
         try:
@@ -158,7 +174,11 @@ class ShellExecTool(BaseTool):
                 process.kill()
             await process.wait()
             duration_ms = int((time.monotonic() - start_time) * 1000)
-            logger.warning("命令超时", command=command, timeout=timeout)
+            logger.warning(
+                "命令超时",
+                command=_redact_command_for_log(command),
+                timeout=timeout,
+            )
             return ToolResult.fail(
                 f"command timed out after {timeout}s",
                 command=command,
@@ -198,7 +218,7 @@ class ShellExecTool(BaseTool):
             output_text += "\n[output truncated]"
         logger.info(
             "命令执行完成",
-            command=command,
+            command=_redact_command_for_log(command),
             exit_code=exit_code,
             duration_ms=duration_ms,
         )

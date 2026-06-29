@@ -207,7 +207,7 @@ ui:
 2.2 配置优先级
 配置加载优先级从高到低：
 
-命令行参数 --provider, --model, --api-key, --workspace, --no-approve, --no-auto-commit, --show-tools, --dry-run
+命令行参数 --provider, --model, --api-key, --workspace, --no-approve, --no-auto-commit, --show-tools
 环境变量 CODEPILOT_PROVIDER, CODEPILOT_API_KEY, DEEPSEEK_API_KEY, ANTHROPIC_API_KEY, XUNFEI_API_KEY
 当前目录 .codepilot.yml
 用户目录 ~/.config/codepilot/config.yml
@@ -1021,7 +1021,6 @@ codepilot --no-auto-commit          # 禁用 Git 自动提交
 codepilot --config path/to/config   # 指定配置文件
 codepilot --verbose                 # 详细日志模式
 codepilot --show-tools              # 显示工具调用的完整参数和结果
-codepilot --dry-run                 # 模拟运行（不实际执行）
 codepilot -c / --continue           # 继续最近一次会话（断点续跑）
 codepilot -r / --resume SESSION_ID  # 恢复指定 session_id 的会话
 codepilot --version                 # 显示版本

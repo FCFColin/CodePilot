@@ -15,7 +15,6 @@
 | `--no-auto-commit` | — | flag | 禁用 Git 自动提交 |
 | `--config` | — | string | 配置文件路径 |
 | `--verbose` | — | flag | 详细日志（ConsoleRenderer + DEBUG 级别） |
-| `--dry-run` | — | flag | 模拟运行（不实际执行工具） |
 | `--continue` | `-c` | flag | 继续最近一次会话（断点续跑） |
 | `--resume` | `-r` | string | 恢复指定 session_id 的会话 |
 | `--api-version` | — | string | API 版本（默认 `v1`，支持 `v1`/`v2`） |
@@ -124,10 +123,6 @@ codepilot
 | `CODEPILOT_PROVIDER` | 默认 provider | `xunfei` |
 | `CODEPILOT_MODEL` | 默认模型 | `astron-code-latest` |
 | `CODEPILOT_WORKSPACE` | 工作目录 | `.` |
-| `CODEPILOT_METRICS_ENABLED` | 启用 Prometheus 指标端点 | `0` |
-| `CODEPILOT_METRICS_PORT` | 指标端点端口 | `9100` |
-| `CODEPILOT_OTEL_ENABLED` | 启用 OpenTelemetry 链路追踪 | `0` |
-| `CODEPILOT_AUDIT_HMAC_KEY` | 审计日志 HMAC 签名密钥 | 随机生成 |
 | `CODEPILOT_LOG_FILE` | 日志文件路径（启用文件日志轮转） | — |
 
 ## 版本化策略

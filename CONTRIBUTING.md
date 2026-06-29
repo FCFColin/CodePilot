@@ -165,20 +165,6 @@ security(approval): require confirmation text for YOLO mode
 - **测试覆盖**：新增代码是否有测试？边界条件是否覆盖？
 - **文档**：公共 API 是否有 docstring？ADR 是否需要更新？
 
-## 事故复盘流程
-
-当发生线上事故（SEV1/SEV2/SEV3）时，须在 48 小时内完成事故复盘：
-
-1. **指定负责人**：由 oncall 或事故响应者担任
-2. **填写复盘文档**：复制 [`docs/postmortem-template.md`](docs/postmortem-template.md) 到 `docs/postmortem/YYYY-MM-DD-简述.md`
-3. **召开复盘会议**：邀请相关方参与，聚焦于过程和系统改进，而非追责
-4. **跟踪行动项**：每个行动项须指定负责人和截止日期，并在后续迭代中验证完成
-
-严重等级定义：
-- **SEV1**：服务完全不可用或数据丢失
-- **SEV2**：核心功能受损，存在替代方案
-- **SEV3**：非核心功能异常，用户体验降级
-
 ## Shift-Left Security（安全左移）
 
 ### 为什么安全检查在 CI 而非上线后做？

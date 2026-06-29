@@ -265,12 +265,12 @@ class TestMain:
 
 
 # ============================================================================
-# 扩展测试：版本、帮助、废弃警告、metrics、断点续跑
+# 扩展测试：版本、帮助、废弃警告、断点续跑
 # ============================================================================
 
 
 class TestCliExtended:
-    """CLI 扩展测试：版本/帮助输出、废弃警告、metrics server、断点续跑。"""
+    """CLI 扩展测试：版本/帮助输出、废弃警告、断点续跑。"""
 
     def test_version_flag_extended(self, capsys: pytest.CaptureFixture[str]) -> None:
         """--version 输出包含版本号。"""
@@ -313,40 +313,6 @@ class TestCliExtended:
         )
         with pytest.warns(DeprecationWarning, match="show-tools"):
             main(["--show-tools"])
-
-    def test_metrics_server_enabled_extended(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """CODEPILOT_METRICS_ENABLED=1 时启动 metrics server。"""
-        monkeypatch.setenv("CODEPILOT_METRICS_ENABLED", "1")
-        mock_config = _make_mock_config()
-        monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
-        mock_app = MagicMock()
-        mock_app.run_repl = AsyncMock()
-        monkeypatch.setattr(
-            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
-        )
-        mock_start = MagicMock()
-        monkeypatch.setattr("codepilot.cli.start_metrics_server", mock_start)
-        main([])
-        mock_start.assert_called_once()
-
-    def test_metrics_server_disabled_extended(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """未设置 CODEPILOT_METRICS_ENABLED 时不启动 metrics server。"""
-        monkeypatch.delenv("CODEPILOT_METRICS_ENABLED", raising=False)
-        mock_config = _make_mock_config()
-        monkeypatch.setattr("codepilot.cli.load_config", lambda args: mock_config)
-        mock_app = MagicMock()
-        mock_app.run_repl = AsyncMock()
-        monkeypatch.setattr(
-            "codepilot.cli.create_app", AsyncMock(return_value=mock_app)
-        )
-        mock_start = MagicMock()
-        monkeypatch.setattr("codepilot.cli.start_metrics_server", mock_start)
-        main([])
-        mock_start.assert_not_called()
 
     def test_resume_session_extended(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """-r SESSION_ID 触发 resume_from_history。"""

@@ -17,11 +17,10 @@ from codepilot.config import (
     Config,
     ContextConfig,
     ProviderConfig,
-    _load_yaml_config,
-    _substitute_env_vars,
     load_config,
     validate_config,
 )
+from codepilot.config._loader import _load_yaml_config, _substitute_env_vars
 from codepilot.exceptions import ConfigError
 
 # ============================================================================
@@ -59,7 +58,7 @@ def _clear_codepilot_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _mock_no_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
     """模拟无 YAML 配置文件加载。"""
-    monkeypatch.setattr("codepilot.config._load_yaml_config", lambda path: {})
+    monkeypatch.setattr("codepilot.config._loader._load_yaml_config", lambda path: {})
 
 
 # ============================================================================

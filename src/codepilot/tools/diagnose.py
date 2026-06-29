@@ -85,6 +85,8 @@ class DiagnoseTool(BaseTool):
         sections.append(f"## 错误描述\n{error_desc}")
 
         # sandbox 路径校验，防止路径穿越
+        # H-02: 提取 allowed_dirs 供子方法使用，与 sandbox 语义一致
+        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
         if file_path and sandbox is not None:
             result = sandbox.validate_path(file_path, "read")
             if not result.is_safe:
@@ -97,11 +99,15 @@ class DiagnoseTool(BaseTool):
 
         # 2. 文件状态检查
         if file_path:
-            sections.append(self._check_file_status(file_path))
+            sections.append(
+                self._check_file_status(file_path, allowed_dirs=_allowed_dirs)
+            )
 
         # 3. 运行 linter
         if run_linter:
-            linter_result = await self._run_linter(file_path)
+            linter_result = await self._run_linter(
+                file_path, allowed_dirs=_allowed_dirs
+            )
             sections.append(linter_result)
 
         # 4. 检查常见问题
@@ -109,13 +115,17 @@ class DiagnoseTool(BaseTool):
 
         return ToolResult.ok("\n\n".join(sections))
 
-    def _check_file_status(self, file_path: str) -> str:
+    def _check_file_status(
+        self, file_path: str, *, allowed_dirs: list[str] | None = None
+    ) -> str:
         """检查文件状态。"""
         lines = [f"## 文件状态: {file_path}"]
 
         # 解析路径（相对 workspace_root），防止路径穿越
         try:
-            resolved = resolve_workspace_path(file_path, self.workspace_root)
+            resolved = resolve_workspace_path(
+                file_path, self.workspace_root, allowed_dirs=allowed_dirs
+            )
         except SecurityError as e:
             lines.append(f"❌ 路径校验失败: {e}")
             return "\n".join(lines)
@@ -144,7 +154,9 @@ class DiagnoseTool(BaseTool):
 
         return "\n".join(lines)
 
-    async def _run_linter(self, file_path: str) -> str:
+    async def _run_linter(
+        self, file_path: str, *, allowed_dirs: list[str] | None = None
+    ) -> str:
         """运行 linter。"""
         lines = ["## Linter 检查"]
 
@@ -152,7 +164,9 @@ class DiagnoseTool(BaseTool):
         resolved = ""
         if file_path:
             try:
-                resolved = resolve_workspace_path(file_path, self.workspace_root)
+                resolved = resolve_workspace_path(
+                    file_path, self.workspace_root, allowed_dirs=allowed_dirs
+                )
             except SecurityError as e:
                 lines.append(f"❌ 路径校验失败: {e}")
                 return "\n".join(lines)

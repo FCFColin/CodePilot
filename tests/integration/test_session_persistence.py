@@ -124,9 +124,9 @@ class TestSessionSave:
 
         record = manager.get_record()
         tool_call = record["tool_calls"][0]
-        assert tool_call["arguments"]["api_key"] == "***REDACTED***"
-        assert tool_call["arguments"]["password"] == "***REDACTED***"
-        assert tool_call["arguments"]["token"] == "***REDACTED***"
+        assert tool_call["arguments"]["api_key"] == "[REDACTED]"
+        assert tool_call["arguments"]["password"] == "[REDACTED]"
+        assert tool_call["arguments"]["token"] == "[REDACTED]"
         # 非敏感字段保留
         assert tool_call["arguments"]["command"] == "echo"
 
@@ -254,9 +254,9 @@ class TestSessionRecovery:
 
         # 新 storage 列出会话
         storage = SessionStorage(sessions_dir=tmp_path / "sessions")
-        sessions = storage.list_sessions()
+        sessions = await storage.list_sessions()
         assert len(sessions) == 3
 
-        latest = storage.get_latest()
+        latest = await storage.get_latest()
         assert latest is not None
         assert latest["messages"][0]["content"] == "message_2"

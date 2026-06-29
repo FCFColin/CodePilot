@@ -10,6 +10,7 @@ sandbox 和 approval 作为可选依赖注入，传入 None 时跳过校验。
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Final, Protocol, TypedDict, runtime_checkable
 
@@ -22,7 +23,12 @@ from codepilot.security.sandbox import ValidationResult
 logger = structlog.get_logger(__name__)
 
 # 需审批的默认操作类型
-DEFAULT_APPROVAL_OPS: Final[list[str]] = ["file_write", "file_edit", "shell_exec"]
+DEFAULT_APPROVAL_OPS: Final[list[str]] = [
+    "file_write",
+    "file_edit",
+    "shell_exec",
+    "mcp_tool",
+]
 
 # ============================================================================
 # Provider 工具定义 TypedDict
@@ -108,9 +114,8 @@ class ApprovalProtocol(Protocol):
 class ToolResult:
     """工具执行结果的结构化类型。
 
-    企业理由：字符串前缀判断（result.startswith("Error")）是脆弱的，
-    结构化类型是类型安全和可维护性的基础。企业级系统中所有函数
-    返回值都应有明确的数据结构，而非依赖字符串约定。
+    设计理由：字符串前缀判断（result.startswith("Error")）是脆弱的，
+    结构化类型比字符串约定更安全、更可维护。
 
     Attributes:
         success: 操作是否成功。
@@ -149,9 +154,11 @@ class ToolResult:
 
 
 # 幂等性 Key 缓存（工具级，进程内）
-# 企业理由：相同 idempotency_key 的重复操作返回缓存结果，
+# 相同 idempotency_key 的重复操作返回缓存结果，
 # 防止网络重试导致重复写入。参考 Stripe Idempotency-Key 设计。
-_idempotency_cache: dict[str, ToolResult] = {}
+# 使用 OrderedDict 实现 LRU 淘汰，避免长会话中内存无限增长。
+_IDEMPOTENCY_CACHE_MAX_SIZE = 500
+_idempotency_cache: OrderedDict[str, ToolResult] = OrderedDict()
 
 
 class BaseTool(ABC):
@@ -232,6 +239,9 @@ class BaseTool(ABC):
         if idempotency_key is not None and result.success:
             cache_key = f"{self.name}:{idempotency_key}"
             _idempotency_cache[cache_key] = result
+            # LRU 淘汰：超过上限时删除最旧（头部）
+            while len(_idempotency_cache) > _IDEMPOTENCY_CACHE_MAX_SIZE:
+                _idempotency_cache.popitem(last=False)
             logger.debug("幂等性结果已缓存", tool=self.name, key=idempotency_key)
 
         return result

@@ -1,8 +1,7 @@
 """统一错误响应过滤模块。
 
-企业理由：OWASP Top 10 A05（安全配置错误）要求错误响应不泄露内部实现细节。
-错误信息中可能包含文件路径、堆栈追踪、数据库错误等敏感信息，
-需要统一过滤后再返回给用户/LLM。
+对工具执行结果和错误响应中的敏感信息进行脱敏，
+防止文件路径、环境变量、密钥等泄露到 LLM 上下文和 session 文件。
 """
 
 from __future__ import annotations
@@ -11,6 +10,8 @@ import re
 import traceback
 
 import structlog
+
+from codepilot.security.defaults import REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS
 
 logger = structlog.get_logger(__name__)
 
@@ -25,20 +26,10 @@ _PATH_PATTERNS = [
 # 匹配环境变量名的正则
 _ENV_VAR_PATTERN = re.compile(r"\b[A-Z][A-Z0-9_]{2,}\b")
 
-# 敏感关键词
-_SENSITIVE_KEYWORDS = frozenset(
-    {
-        "password",
-        "secret",
-        "token",
-        "api_key",
-        "apikey",
-        "credential",
-        "private_key",
-    }
-)
+# 敏感关键词（从 security.defaults 共享）
+_SENSITIVE_KEYWORDS = SENSITIVE_KEY_PATTERNS
 
-_REDACTED = "[REDACTED]"
+_REDACTED = REDACTED_PLACEHOLDER
 
 
 def sanitize_error_response(

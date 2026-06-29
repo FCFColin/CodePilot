@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import os
 import sys
 import warnings
 
@@ -18,8 +17,6 @@ from codepilot.app import create_app
 from codepilot.config import load_config
 from codepilot.exceptions import CodePilotError, ConfigError
 from codepilot.logging_config import setup_logging
-from codepilot.metrics import start_metrics_server
-from codepilot.telemetry import setup_telemetry
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -57,7 +54,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="[已废弃] 请使用配置项 ui.show_tool_calls 代替",
     )
-    parser.add_argument("--dry-run", action="store_true", help="模拟运行（不实际执行）")
     parser.add_argument(
         "--api-version",
         dest="api_version",
@@ -107,21 +103,10 @@ def main(argv: list[str] | None = None) -> None:
             stacklevel=2,
         )
 
-    # 企业理由：JSON 日志是 ELK/Splunk 索引的前提；
-    # verbose 模式切换 ConsoleRenderer 便于开发调试
+    # 结构化日志：verbose 模式切换 ConsoleRenderer 便于本地调试
     setup_logging(verbose=args.verbose)
 
-    # 企业理由：分布式追踪是跨服务链路可视化与瓶颈定位的基础；默认关闭保持轻量
-    setup_telemetry(
-        enabled=os.environ.get("CODEPILOT_OTEL_ENABLED", "").lower()
-        in ("1", "true", "yes")
-    )
-
-    # 企业理由：Prometheus /metrics 端点是 K8s 生态监控标准接口；默认关闭保持轻量
-    if os.getenv("CODEPILOT_METRICS_ENABLED", "").strip() == "1":
-        start_metrics_server(port=int(os.environ.get("CODEPILOT_METRICS_PORT", "9100")))
-
-    # 企业理由：版本化策略确保 CLI 接口向后兼容演进。
+    # 版本化策略确保 CLI 接口向后兼容演进。
     # v1 命令和参数保持不变，v2 新功能通过 --api-version v2 启用。
     # slash 命令的 v2 新命令使用 /v2: 前缀机制。
     api_version = getattr(args, "api_version", "v1")

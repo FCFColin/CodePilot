@@ -1,0 +1,190 @@
+"""应用组件工厂。
+
+从 app.py 提取的组件创建逻辑，降低 App 类的体积。
+包含 provider、tool registry、hook registry、repo mapper 的创建函数，
+以及系统提示构建和 provider 重建逻辑。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import cast
+
+import structlog
+from aiolimiter import AsyncLimiter
+
+from codepilot.agent.loop import DEFAULT_SYSTEM_PROMPT, AgentLoop
+from codepilot.config import Config
+from codepilot.context.compressor import CompressionStrategy, ContextCompressor
+from codepilot.context.manager import ContextManager
+from codepilot.context.token_counter import TokenCounter
+from codepilot.cost.tracker import CostTracker
+from codepilot.exceptions import CodePilotError
+from codepilot.git import GitManager
+from codepilot.hooks import GitCommitHook, HookRegistry, LintHook
+from codepilot.memory.manager import MemoryManager
+from codepilot.providers.anthropic import AnthropicProvider
+from codepilot.providers.base import BaseProvider
+from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.repomap import RepoMapper
+from codepilot.tool_wrappers import TrackedToolWrapper, _UICallbackWithCost
+from codepilot.tools.registry import ToolRegistry
+from codepilot.undo import UndoTracker
+
+logger = structlog.get_logger(__name__)
+
+
+def create_provider(config: Config) -> BaseProvider:
+    """根据 config.provider 创建对应的 provider 实例。"""
+    if config.provider not in config.providers:
+        raise CodePilotError(
+            f"未知的 provider: {config.provider}，"
+            f"可选值: {', '.join(config.providers.keys())}"
+        )
+
+    prov_config = config.providers[config.provider]
+    if prov_config.type == "anthropic":
+        return AnthropicProvider(prov_config)
+    return OpenAICompatProvider(prov_config)
+
+
+def create_compressor(
+    config: Config,
+    provider: BaseProvider,
+    token_counter: TokenCounter,
+) -> ContextCompressor:
+    """创建上下文压缩器。"""
+    ctx_strategy = config.context.compression_strategy
+    inner_strategy = "summary" if ctx_strategy == "layered" else ctx_strategy
+    return ContextCompressor(
+        provider=provider,
+        token_counter=token_counter,
+        strategy=cast(CompressionStrategy, inner_strategy),
+        save_full_history=config.context.save_full_history,
+        history_file=config.context.history_file,
+    )
+
+
+def create_context_manager(
+    config: Config,
+    token_counter: TokenCounter,
+    compressor: ContextCompressor,
+) -> ContextManager:
+    """创建上下文管理器。"""
+    return ContextManager(
+        config=config.context,
+        token_counter=token_counter,
+        compressor=compressor,
+        system_prompt=DEFAULT_SYSTEM_PROMPT,
+    )
+
+
+def create_tool_registry(
+    config: Config,
+    context_manager: ContextManager,
+    undo_tracker: UndoTracker,
+    git_manager: GitManager,
+) -> ToolRegistry:
+    """创建工具注册表，对文件操作工具添加撤销追踪与 Git 自动提交。"""
+    registry = ToolRegistry.create_default_registry(
+        context_manager=context_manager,
+        workspace_root=config.security.workspace_root,
+        require_approval_for=config.security.require_approval_for,
+    )
+
+    workspace_root = config.security.workspace_root
+    auto_commit_enabled = config.git.auto_commit
+    for tool_name in ("write_file", "edit_file"):
+        original_tool = registry.get(tool_name)
+        if original_tool is not None:
+            wrapped_tool = TrackedToolWrapper(
+                original_tool,
+                undo_tracker,
+                workspace_root,
+                git_manager=git_manager,
+                auto_commit_enabled=auto_commit_enabled,
+            )
+            registry.register(wrapped_tool)
+
+    return registry
+
+
+def create_hook_registry(
+    config: Config,
+    git_manager: GitManager,
+) -> HookRegistry:
+    """创建 HookRegistry，根据 config.hooks 注册内置钩子。"""
+    registry = HookRegistry()
+    if config.hooks.auto_lint:
+        registry.register(LintHook())
+    if config.hooks.auto_git_commit and config.git.auto_commit:
+        registry.register(GitCommitHook(git_manager))
+    return registry
+
+
+def create_repo_mapper(config: Config) -> RepoMapper | None:
+    """创建 RepoMapper（可选功能）。
+
+    tree-sitter 不可用或 repomap.enabled 为 False 时返回 None。
+    """
+    if not config.repomap.enabled:
+        return None
+    try:
+        mapper = RepoMapper(
+            workspace_root=Path(config.security.workspace_root),
+            max_tokens=config.repomap.max_tokens,
+        )
+        if not mapper.is_available():
+            return None
+        return mapper
+    except Exception:
+        return None
+
+
+def build_system_prompt(
+    project_instructions: str,
+    memory_manager: MemoryManager | None,
+) -> str:
+    """构建含项目指令和记忆的系统提示。"""
+    prompt = DEFAULT_SYSTEM_PROMPT
+    if project_instructions:
+        prompt = f"{prompt}\n\n## Project Instructions\n{project_instructions}"
+    if memory_manager is not None:
+        memories_text = memory_manager.get_all_memories_text()
+        if memories_text:
+            prompt = f"{prompt}\n\n## Memories\n{memories_text}"
+    return prompt
+
+
+def recreate_agent_loop(
+    config: Config,
+    provider: BaseProvider,
+    context_manager: ContextManager,
+    tool_registry: ToolRegistry,
+    sandbox: object,
+    approval: object,
+    display: object,
+    cost_tracker: CostTracker,
+    system_prompt: str,
+    session_manager: object,
+    hook_registry: HookRegistry,
+    repo_mapper: RepoMapper | None,
+    llm_limiter: AsyncLimiter,
+    tool_limiter: AsyncLimiter,
+) -> AgentLoop:
+    """重新创建 provider 和 agent_loop（/model 和 /provider 命令使用）。"""
+    return AgentLoop(
+        provider=provider,
+        context_manager=context_manager,
+        tool_registry=tool_registry,
+        sandbox=sandbox,
+        approval=approval,
+        ui_callback=_UICallbackWithCost(display, cost_tracker, config),
+        system_prompt=system_prompt,
+        session_manager=session_manager,
+        hook_registry=hook_registry,
+        max_lint_retries=config.hooks.max_lint_retries,
+        repo_mapper=repo_mapper,
+        llm_limiter=llm_limiter,
+        tool_limiter=tool_limiter,
+    )

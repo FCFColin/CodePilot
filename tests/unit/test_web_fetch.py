@@ -218,7 +218,7 @@ class TestSSRFProtection:
 
         with (
             patch(
-                "codepilot.tools.web_fetch.socket.getaddrinfo",
+                "codepilot.security.ssrf.socket.getaddrinfo",
                 side_effect=socket.gaierror,
             ),
             pytest.raises(SSRFProtectionError),
@@ -261,7 +261,7 @@ class TestSSRFProtection:
             ),
         ]
         with patch(
-            "codepilot.tools.web_fetch.socket.getaddrinfo",
+            "codepilot.security.ssrf.socket.getaddrinfo",
             return_value=fake_addr_info,
         ):
             resolved_ips = _resolve_host("dns.google")

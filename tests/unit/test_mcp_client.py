@@ -569,7 +569,10 @@ class TestConnectServerTransport:
         await manager._exit_stack.__aenter__()
 
         try:
-            with patch.dict(sys.modules, modules):
+            with (
+                patch.dict(sys.modules, modules),
+                patch("codepilot.mcp.client.validate_url_against_ssrf"),
+            ):
                 tools = await manager._connect_server(
                     "srv", {"url": "http://localhost:8080"}
                 )

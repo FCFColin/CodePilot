@@ -6,8 +6,6 @@ I/O 异常包装为 ToolError，由 execute 捕获并转为错误字符串。
 
 from __future__ import annotations
 
-import ipaddress
-import socket
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
@@ -16,6 +14,15 @@ import structlog
 from markdownify import markdownify as md
 from pydantic import BaseModel, Field
 
+from codepilot.security.ssrf import (
+    SSRFProtectionError,
+)
+from codepilot.security.ssrf import (
+    is_private_ip as _is_private_ip,
+)
+from codepilot.security.ssrf import (
+    resolve_host as _resolve_host,
+)
 from codepilot.tools.registry import (
     ApprovalProtocol,
     BaseTool,
@@ -37,53 +44,8 @@ class WebFetchParams(BaseModel):
     url: str = Field(description="要抓取的网页 URL（必须以 http:// 或 https:// 开头）")
 
 
-class SSRFProtectionError(Exception):
-    """SSRF 防护拦截异常。"""
-
-
-def _is_private_ip(ip_str: str) -> bool:
-    """检查 IP 地址是否为内网/保留/链路本地地址。
-
-    覆盖范围：
-    - IPv4: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,
-            127.0.0.0/8, 169.254.0.0/16, 0.0.0.0/8
-    - IPv6: ::1, fe80::/10, 以及 IPv6-mapped IPv4 地址
-    """
-    try:
-        ip = ipaddress.ip_address(ip_str)
-    except ValueError:
-        return True  # 无法解析的 IP 视为不安全（fail-closed）
-
-    # 处理 IPv6-mapped IPv4（如 ::ffff:127.0.0.1）
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-
-    return ip.is_private or ip.is_link_local or ip.is_loopback or ip.is_reserved
-
-
-def _resolve_host(hostname: str) -> list[str]:
-    """解析 hostname，返回 IP 地址列表。
-
-    DNS 解析失败时抛出 SSRFProtectionError（fail-closed）。
-    """
-    try:
-        addr_infos = socket.getaddrinfo(hostname, None)
-    except (socket.gaierror, OSError) as exc:
-        raise SSRFProtectionError(f"DNS 解析失败: {hostname} ({exc})") from exc
-
-    resolved_ips: list[str] = []
-    for info in addr_infos:
-        ip_str = str(info[4][0])
-        try:
-            ipaddress.ip_address(ip_str)
-        except ValueError:
-            continue
-        resolved_ips.append(ip_str)
-
-    if not resolved_ips:
-        raise SSRFProtectionError(f"DNS 解析无有效结果: {hostname}")
-
-    return resolved_ips
+# 向后兼容：SSRFProtectionError、_is_private_ip、_resolve_host
+# 已提取至 codepilot.security.ssrf 模块，此处通过 import 别名保持兼容。
 
 
 class _PinnedDNSResolver(httpx.AsyncBaseTransport):

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from codepilot.config import Config
 from codepilot.cost.tracker import CostTracker
@@ -23,6 +23,10 @@ from codepilot.tools.registry import (
     SandboxProtocol,
     ToolResult,
 )
+
+if TYPE_CHECKING:
+    from codepilot.mcp.sandbox_proxy import MCPSandboxProxy
+
 from codepilot.undo import UndoTracker
 
 
@@ -71,16 +75,30 @@ class TrackedToolWrapper(BaseTool):
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
     ) -> ToolResult:
-        """执行工具操作，在执行前记录文件原内容，成功后自动提交。"""
+        """执行工具操作，在执行前记录文件原内容，成功后自动提交。
+
+        安全：在读取文件做 undo 追踪前，先通过 sandbox 校验路径，
+        确保 workspace 外的绝对路径不会被探测/读取。
+        """
         path = arguments.get("path", "")
         abs_path = ""
         is_new_file = False
         if path:
-            # 解析绝对路径
-            if os.path.isabs(path):
-                abs_path = os.path.realpath(path)
-            else:
-                abs_path = os.path.realpath(os.path.join(self._workspace_root, path))
+            # 先通过 sandbox 校验路径安全性
+            if sandbox is not None:
+                vr = sandbox.validate_path(path, operation="write")
+                if not vr.is_safe:
+                    return ToolResult.fail(f"path validation failed: {vr.reason}")
+            # sandbox 校验通过后再解析绝对路径并记录原内容
+            try:
+                if os.path.isabs(path):
+                    abs_path = os.path.realpath(path)
+                else:
+                    abs_path = os.path.realpath(
+                        os.path.join(self._workspace_root, path)
+                    )
+            except OSError:
+                abs_path = path
             # 记录原内容到撤销追踪器
             old_content = self._undo_tracker._read_file(abs_path)
             is_new_file = old_content is None
@@ -120,9 +138,15 @@ class TrackedToolWrapper(BaseTool):
 class MCPToolWrapper(BaseTool):
     """MCP 工具包装器，将 MCP 服务器工具适配为 BaseTool 接口。"""
 
-    def __init__(self, mcp_tool: dict[str, Any], mcp_manager: MCPClientManager) -> None:
+    def __init__(
+        self,
+        mcp_tool: dict[str, Any],
+        mcp_manager: MCPClientManager,
+        sandbox_proxy: MCPSandboxProxy | None = None,
+    ) -> None:
         self._mcp_tool = mcp_tool
         self._mcp_manager = mcp_manager
+        self._sandbox_proxy = sandbox_proxy
         self.name: str = mcp_tool["name"]
         self.description: str = mcp_tool.get("description", "")
 
@@ -145,11 +169,32 @@ class MCPToolWrapper(BaseTool):
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
     ) -> ToolResult:
-        """调用 MCP 工具，将结果包装为 ToolResult。"""
-        result_str = await self._mcp_manager.call_tool(self.name, arguments)
-        if isinstance(result_str, str) and result_str.startswith("Error"):
+        """调用 MCP 工具，将结果包装为 ToolResult。
+
+        MCPClientManager.call_tool 已返回 ToolResult 对象，直接透传。
+        对 str 返回值做向后兼容处理（旧版或 mock 场景）。
+
+        安全：若 approval 可用，调用前需请求用户确认（默认操作类型 mcp_tool）。
+        """
+        # 审批检查：MCP 工具默认需用户确认
+        if approval is not None:
+            approved = await approval.request_approval(
+                "mcp_tool",
+                {"tool_name": self.name, "arguments": arguments},
+            )
+            if not approved:
+                return ToolResult.fail(
+                    f"MCP tool '{self.name}' execution was not approved"
+                )
+
+        result = await self._mcp_manager.call_tool(self.name, arguments)
+        if isinstance(result, ToolResult):
+            return result
+        # 向后兼容：str 返回值（旧版或测试 mock）
+        result_str = str(result)
+        if result_str.startswith("Error"):
             return ToolResult.fail(result_str)
-        return ToolResult.ok(str(result_str))
+        return ToolResult.ok(result_str)
 
 
 class _UICallbackWithCost:

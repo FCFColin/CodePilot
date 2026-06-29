@@ -94,8 +94,7 @@ audit_logger.log_circuit_breaker_change(old_state=old_state.value, new_state=new
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `request_id` | str | 请求唯一标识（自动注入） |
-| `trace_id` | str | OpenTelemetry 追踪 ID（自动注入） |
+| `request_id` | str | 请求唯一标识（自动注入，用于关联同一请求的日志） |
 | `provider` | str | LLM Provider 名称 |
 | `model` | str | 模型名称 |
 | `tool_name` | str | 工具名称 |

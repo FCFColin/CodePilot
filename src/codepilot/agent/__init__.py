@@ -1,5 +1,21 @@
 """Agent 循环子包。"""
 
-from codepilot.agent.loop import AgentLoop, UICallback
+from codepilot.agent.events import UIEventService, UICallback
+from codepilot.agent.loop import AgentLoop, DEFAULT_SYSTEM_PROMPT, MAX_LINT_RETRIES
+from codepilot.agent.lint_retry import LintRetryService
+from codepilot.agent.rate_guard import READONLY_TOOL_NAMES, ToolExecService
+from codepilot.agent.session_recorder import SessionRecorderService
+from codepilot.agent.tool_executor import ToolExecutor
 
-__all__ = ["AgentLoop", "UICallback"]
+__all__ = [
+    "AgentLoop",
+    "DEFAULT_SYSTEM_PROMPT",
+    "MAX_LINT_RETRIES",
+    "READONLY_TOOL_NAMES",
+    "UIEventService",
+    "UICallback",
+    "LintRetryService",
+    "ToolExecService",
+    "SessionRecorderService",
+    "ToolExecutor",
+]

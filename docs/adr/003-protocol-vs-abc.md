@@ -30,7 +30,7 @@ CodePilot 的 AgentLoop 需要与多个组件交互：Sandbox（路径/命令校
 
 5. **UICallback Protocol**：`UICallback` 定义了 7 个异步方法（`on_text_delta`、`on_tool_call` 等），由 `DisplayManager` 实现。Protocol 使得 UI 层可独立替换（如 Web UI、API Server），无需修改 AgentLoop。
 
-6. **与 ABC 的共存**：`BaseProvider` 和 `BaseTool` 仍使用 ABC，因为它们需要 `@abstractmethod` 强制子类实现，且继承层次固定（OpenAI/Anthropic 两种 Provider，10+ 种 Tool）。Protocol 用于"横切关注点"的依赖注入，ABC 用于"纵向继承"的抽象。
+6. **与 ABC 的共存**：`BaseProvider` 和 `BaseTool` 仍使用 ABC，因为它们需要 `@abstractmethod` 强制子类实现，且继承层次固定（OpenAI/Anthropic 两种 Provider，10+ 种 Tool）。Protocol 用于"横切关注点"的依赖注入，ABC 用于"纵向继承"的抽象。详细理由参见 ADR-020（工具系统保留 ABC）。
 
 ## 后果
 

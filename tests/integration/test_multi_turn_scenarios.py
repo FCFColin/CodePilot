@@ -40,6 +40,13 @@ class MockProvider:
         self.event_sequences = event_sequences
         self.call_count: int = 0
 
+    def native_tools(self, registry: Any) -> list[dict[str, Any]]:
+        return list(registry.to_openai_format())
+
+    @property
+    def tool_result_role(self) -> str:
+        return "tool"
+
     async def chat(
         self,
         messages: list[Any],

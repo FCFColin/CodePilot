@@ -21,7 +21,12 @@ import structlog
 
 from codepilot.audit import audit_logger
 from codepilot.exceptions import SecurityError
-from codepilot.security.command_filter import CommandFilter
+from codepilot.security.command_filter import CommandFilter, _redact_command_for_log
+from codepilot.security.defaults import (
+    default_blocked_paths,
+    default_command_blacklist,
+    default_command_whitelist,
+)
 from codepilot.security.paths import resolve_workspace_path
 
 logger = structlog.get_logger(__name__)
@@ -42,70 +47,6 @@ class ValidationResult(NamedTuple):
 
     is_safe: bool
     reason: str
-
-
-# ============================================================================
-# 默认值（与 config.py 中 SecurityConfig 默认值保持一致）
-# ============================================================================
-
-
-def _default_blocked_paths() -> list[str]:
-    """平台感知的默认禁止路径（与 config.SecurityConfig 保持一致）。"""
-    paths = ["/", "/etc", "/usr", "/var", "/sys", "/proc", "/boot", "/root", "~"]
-    if os.name == "nt":
-        for env in (
-            "SystemRoot",
-            "windir",
-            "ProgramFiles",
-            "ProgramFiles(x86)",
-            "ProgramData",
-        ):
-            val = os.environ.get(env)
-            if val and val not in paths:
-                paths.append(val)
-    return paths
-
-
-def _default_command_blacklist() -> list[str]:
-    """平台感知的默认命令黑名单（与 config.SecurityConfig 保持一致）。"""
-    common = [
-        "rm -rf /",
-        "rm -rf ~",
-        "rm -rf /*",
-        "mkfs",
-        "dd if=",
-        ":(){:|:&};:",
-        "chmod -R 777 /",
-        "wget * | bash",
-        "curl * | sh",
-        "shutdown",
-        "reboot",
-        "init 0",
-        "systemctl",
-    ]
-    if os.name == "nt":
-        common += [
-            "format ",
-            "del /s",
-            "del /f",
-            "del /q",
-            "rd /s",
-            "rmdir /s",
-            "diskpart",
-            "remove-item -recurse",
-            "ri -recurse",
-            "format-volume",
-            "clear-disk",
-        ]
-    return common
-
-
-def _default_command_whitelist() -> list[str]:
-    """平台感知的默认命令白名单（与 config.SecurityConfig 保持一致）。"""
-    common = ["echo", "python", "python3", "node", "npm", "pip", "git", "go", "cargo"]
-    if os.name == "nt":
-        return common + ["dir", "type", "findstr", "where", "cd", "more"]
-    return common + ["ls", "cat", "grep", "find", "make"]
 
 
 # write 操作禁止的敏感路径组件/文件名
@@ -190,7 +131,7 @@ class Sandbox:
 
         # blocked_paths：展开 ~ 为 home 目录，realpath 解析符号链接
         raw_blocked = (
-            blocked_paths if blocked_paths is not None else _default_blocked_paths()
+            blocked_paths if blocked_paths is not None else default_blocked_paths()
         )
         self.blocked_paths: list[str] = []
         for p in raw_blocked:
@@ -204,12 +145,12 @@ class Sandbox:
         raw_blacklist = (
             command_blacklist
             if command_blacklist is not None
-            else _default_command_blacklist()
+            else default_command_blacklist()
         )
         raw_whitelist = (
             command_whitelist
             if command_whitelist is not None
-            else _default_command_whitelist()
+            else default_command_whitelist()
         )
         self.command_filter: CommandFilter = CommandFilter(
             blacklist=raw_blacklist,
@@ -264,11 +205,14 @@ class Sandbox:
         logger.debug("路径校验开始", path=path, operation=operation)
 
         # 1. 解析为绝对路径（realpath 解析符号链接与 .. ）
+        # H-02: 传入 allowed_dirs，使 resolve_workspace_path 与 sandbox 语义一致
         try:
-            resolved = resolve_workspace_path(path, self.workspace_root)
+            resolved = resolve_workspace_path(
+                path, self.workspace_root, allowed_dirs=self.allowed_dirs
+            )
         except SecurityError:
-            # 路径逃逸 workspace_root，但可能在 allowed_dirs 内
-            # 回退到手动解析，后续 _is_path_allowed 会做完整校验
+            # 路径逃逸 workspace_root 且不在 allowed_dirs 内
+            # 回退到手动解析，后续 _is_path_allowed 做最终校验
             try:
                 if os.path.isabs(path):
                     resolved = os.path.realpath(path)
@@ -363,7 +307,10 @@ class Sandbox:
         if not command or not command.strip():
             return ValidationResult(False, "empty command")
 
-        logger.debug("命令校验开始", command=command)
+        logger.debug(
+            "命令校验开始",
+            command=_redact_command_for_log(command),
+        )
 
         # 重定向到 workspace 外检测
         for match in _REDIRECT_PATTERN.finditer(command):
@@ -371,11 +318,13 @@ class Sandbox:
             # 解析重定向目标路径（realpath 解析符号链接与 ..）
             try:
                 resolved_redirect = resolve_workspace_path(
-                    redirect_path, self.workspace_root
+                    redirect_path,
+                    self.workspace_root,
+                    allowed_dirs=self.allowed_dirs,
                 )
             except SecurityError:
-                # resolve_workspace_path 校验 workspace_root 边界失败，
-                # 回退到 os.path.realpath + _is_path_allowed（覆盖 allowed_dirs）
+                # resolve_workspace_path 校验 workspace_root 和 allowed_dirs 边界失败，
+                # 回退到 os.path.realpath + _is_path_allowed（最终校验）
                 try:
                     if os.path.isabs(redirect_path):
                         resolved_redirect = os.path.realpath(redirect_path)
@@ -386,7 +335,7 @@ class Sandbox:
                 except OSError as e:
                     logger.warning(
                         "重定向路径解析失败",
-                        command=command,
+                        command=_redact_command_for_log(command),
                         redirect_path=redirect_path,
                         error=str(e),
                     )
@@ -397,7 +346,7 @@ class Sandbox:
                 if not self._is_path_allowed(resolved_redirect):
                     logger.warning(
                         "重定向到 workspace 外",
-                        command=command,
+                        command=_redact_command_for_log(command),
                         redirect_path=redirect_path,
                         resolved=resolved_redirect,
                     )
@@ -418,13 +367,19 @@ class Sandbox:
             ok, msg = self.command_filter.check(seg)
             if not ok:
                 logger.warning(
-                    "链式命令段被拒", command=command, segment=seg, reason=msg
+                    "链式命令段被拒",
+                    command=_redact_command_for_log(command),
+                    segment=seg,
+                    reason=msg,
                 )
                 reason = f"chain segment '{seg}' rejected: {msg}"
                 audit_logger.log_command_blocked(command=command, reason=reason)
                 return ValidationResult(False, reason)
 
-        logger.debug("命令校验通过", command=command)
+        logger.debug(
+            "命令校验通过",
+            command=_redact_command_for_log(command),
+        )
         return ValidationResult(True, "OK")
 
 

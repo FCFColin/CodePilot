@@ -228,14 +228,16 @@ class TestCancelAndHelpers:
         assert result == loop.system_prompt
 
     def test_get_tools_format_openai(self) -> None:
-        """_get_tools_format 默认返回 OpenAI 格式。"""
+        """_get_tools_format 委托 provider.native_tools，返回列表。"""
         loop = _make_loop()
+        loop.provider.native_tools = lambda registry: list(registry.to_openai_format())
         result = loop._get_tools_format()
         assert isinstance(result, list)
 
     def test_get_tool_result_role_openai(self) -> None:
-        """_get_tool_result_role 默认返回 'tool'。"""
+        """_get_tool_result_role 委托 provider.tool_result_role。"""
         loop = _make_loop()
+        loop.provider.tool_result_role = "tool"
         assert loop._get_tool_result_role() == "tool"
 
 

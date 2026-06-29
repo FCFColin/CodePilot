@@ -32,7 +32,7 @@ class WriteFileTool(BaseTool):
     """写入文件，支持创建/覆写，生成 diff 预览。"""
 
     name = "write_file"
-    # 企业理由：file_write 是非幂等操作——重试可能覆盖其他进程在两次调用间写入的内容。
+    # 设计理由：file_write 是非幂等操作——重试可能覆盖其他进程在两次调用间写入的内容。
     # 标记为 idempotent=False 意味着超时后不会自动重试，需手动确认。
     idempotent = False
     description = (
@@ -98,8 +98,13 @@ class WriteFileTool(BaseTool):
                 logger.warning("路径校验失败", path=path, reason=result.reason)
                 return ToolResult.fail(f"path validation failed: {result.reason}")
 
-        # 解析绝对路径
-        abs_path = str(resolve_workspace_path(path, self.workspace_root))
+        # 解析绝对路径（H-02: 传入 allowed_dirs 与 sandbox 语义一致）
+        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
+        abs_path = str(
+            resolve_workspace_path(
+                path, self.workspace_root, allowed_dirs=_allowed_dirs
+            )
+        )
 
         # 生成 diff 预览
         old_content = await asyncio.to_thread(self._read_existing, abs_path)

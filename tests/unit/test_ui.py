@@ -17,6 +17,12 @@ from codepilot.config import (
     UIConfig,
 )
 from codepilot.providers.base import Message
+from codepilot.ui._panels import (
+    format_arguments as _format_arguments,
+)
+from codepilot.ui._panels import (
+    mask_api_key as _mask_api_key,
+)
 from codepilot.ui.banner import (
     _get_context_display,
     _get_provider_display,
@@ -24,7 +30,7 @@ from codepilot.ui.banner import (
     show_banner,
 )
 from codepilot.ui.diff_view import render_diff, render_new_file
-from codepilot.ui.display import DisplayManager, _format_arguments, _mask_api_key
+from codepilot.ui.display import DisplayManager
 
 # ============================================================================
 # 辅助函数

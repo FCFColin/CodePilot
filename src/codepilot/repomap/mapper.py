@@ -15,9 +15,11 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import sqlite3
+import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -83,6 +85,11 @@ class RepoMapper:
         # 解析调用计数（用于测试验证缓存命中）
         self._parse_call_count: int = 0
         self._conn: sqlite3.Connection | None = None
+        # 工作区级增量缓存（M05）：缓存 file_symbols + scores，
+        # 仅在 workspace 变更时 rebuild
+        self._cached_signature: str | None = None
+        self._cached_file_symbols: dict[Path, list[Symbol]] | None = None
+        self._cached_scores: dict[Path, float] | None = None
         self._init_db()
 
     # ------------------------------------------------------------------
@@ -146,6 +153,44 @@ class RepoMapper:
     # 内部构建实现
     # ------------------------------------------------------------------
 
+    def _compute_workspace_signature(self) -> str:
+        """计算工作区状态签名（用于增量缓存）。
+
+        优先使用 git HEAD hash + 工作区脏状态；
+        git 不可用时回退到所有 .py 文件的路径+mtime 哈希。
+        """
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=self.workspace_root,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if result.returncode == 0:
+                head_hash = result.stdout.strip()
+                result2 = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    cwd=self.workspace_root,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                dirty = result2.stdout.strip() if result2.returncode == 0 else ""
+                dirty_hash = hashlib.sha256(dirty.encode()).hexdigest()[:16]
+                return f"git:{head_hash}:{dirty_hash}"
+        except Exception:
+            pass
+        h = hashlib.sha256()
+        files = self._discover_files()
+        for f in sorted(files):
+            try:
+                mtime = f.stat().st_mtime
+                h.update(f"{f}|{mtime}".encode())
+            except OSError:
+                pass
+        return f"files:{h.hexdigest()[:16]}"
+
     def _build_impl(
         self,
         relevant_files: list[Path] | None,
@@ -153,33 +198,57 @@ class RepoMapper:
     ) -> str:
         """实际构建逻辑。
 
+        当 relevant_files 为 None 时使用工作区级增量缓存：
+        首次调用解析所有文件并计算 PageRank 排序；后续调用若工作区未变更
+        （git HEAD + dirty 状态，或文件 mtime），则跳过解析与排序，
+        仅重新执行 query 相关的排序与渲染。
+
         Args:
-            relevant_files: 指定文件列表；为 None 时遍历工作区。
+            relevant_files: 指定文件列表；为 None 时遍历工作区（启用缓存）。
             query: 查询关键词；非 None 时按相关性排序。
 
         Returns:
             紧凑文本表示。
         """
-        # 1. 发现文件
+        # 1. 获取文件符号与排序（带工作区级增量缓存）
         if relevant_files is not None:
+            # 显式文件列表：不走缓存，逐个解析
             files = [f for f in relevant_files if f.suffix == ".py" and f.exists()]
+            file_symbols: dict[Path, list[Symbol]] = {}
+            for f in files:
+                syms = self._get_symbols(f)
+                if syms is not None:
+                    file_symbols[f] = syms
+            if not file_symbols:
+                return ""
+            scores = self._rank_files(file_symbols)
         else:
-            files = self._discover_files()
+            # 工作区扫描：使用增量缓存
+            sig = self._compute_workspace_signature()
+            if (
+                sig == self._cached_signature
+                and self._cached_file_symbols is not None
+                and self._cached_scores is not None
+            ):
+                file_symbols = self._cached_file_symbols
+                scores = self._cached_scores
+                logger.debug("RepoMap 缓存命中", signature=sig)
+            else:
+                files = self._discover_files()
+                file_symbols = {}
+                for f in files:
+                    syms = self._get_symbols(f)
+                    if syms is not None:
+                        file_symbols[f] = syms
+                if not file_symbols:
+                    return ""
+                scores = self._rank_files(file_symbols)
+                self._cached_signature = sig
+                self._cached_file_symbols = file_symbols
+                self._cached_scores = scores
+                logger.debug("RepoMap 缓存重建", signature=sig, files=len(files))
 
-        # 2. 解析每个文件（带缓存）
-        file_symbols: dict[Path, list[Symbol]] = {}
-        for f in files:
-            syms = self._get_symbols(f)
-            if syms is not None:
-                file_symbols[f] = syms
-
-        if not file_symbols:
-            return ""
-
-        # 3. 构建引用图并排序
-        scores = self._rank_files(file_symbols)
-
-        # 4. 文件排序
+        # 2. 文件排序
         if query:
             ordered = self._order_for_query(file_symbols, scores, query)
         else:
@@ -189,7 +258,7 @@ class RepoMapper:
                 reverse=True,
             )
 
-        # 5. 生成紧凑文本（受 token 预算约束）
+        # 3. 生成紧凑文本（受 token 预算约束）
         return self._render(ordered, file_symbols)
 
     def _discover_files(self) -> list[Path]:
@@ -595,6 +664,14 @@ class RepoMapper:
             with contextlib.suppress(Exception):
                 self._conn.close()
             self._conn = None
+
+    def __enter__(self) -> RepoMapper:
+        """进入上下文管理器。"""
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        """退出上下文管理器，确保 SQLite 连接被关闭。"""
+        self.close()
 
 
 __all__ = ["RepoMapper", "Symbol"]

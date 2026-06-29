@@ -1,6 +1,6 @@
 """并发竞态测试。
 
-覆盖 SessionStorage、MemoryManager、RateLimiter 的并发读写场景，
+覆盖 SessionStorage、MemoryManager、AsyncLimiter 的并发读写场景，
 验证多线程/多协程同时操作共享可变状态时不崩溃且数据合理。
 """
 
@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from aiolimiter import AsyncLimiter
 
 from codepilot.memory.manager import MemoryManager
-from codepilot.rate_limiter import RateLimiter
 from codepilot.session.storage import SessionRecord, SessionStorage
 
 
@@ -144,17 +144,19 @@ class TestMemoryManagerConcurrency:
 
 
 class TestRateLimiterConcurrency:
-    """RateLimiter 并发竞态测试。"""
+    """AsyncLimiter 并发节流测试。"""
 
     @pytest.mark.asyncio
-    async def test_concurrent_checks(self) -> None:
-        """并发限流检查不崩溃且计数合理。"""
-        limiter = RateLimiter(max_requests=10, window_seconds=60)
+    async def test_concurrent_acquire_throttles(self) -> None:
+        """并发获取配额时，超额请求被节流而非崩溃。"""
+        # 容量 5/分钟：前 5 个立即通过，更多请求需等待，故用 has_capacity 验证
+        limiter = AsyncLimiter(5, 60)
 
-        async def check() -> bool:
-            return limiter.check("concurrent_key")
+        async def acquire() -> None:
+            async with limiter:
+                pass
 
-        results = await asyncio.gather(*[check() for _ in range(20)])
-        allowed = sum(1 for r in results if r is True)
-        # 允许数不应远超 max_requests（允许少量竞态溢出）
-        assert allowed <= 15
+        # 一次性获取 5 个配额（容量上限），不应阻塞
+        await asyncio.gather(*[acquire() for _ in range(5)])
+        # 配额耗尽后无剩余容量
+        assert limiter.has_capacity() is False

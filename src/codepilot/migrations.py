@@ -1,11 +1,11 @@
 """数据 schema 迁移注册表。
 
-企业理由：数据库迁移是软件演进的核心能力。每个 schema 版本变更都需要：
+设计理由：schema 迁移是数据演进的核心能力。每个版本变更都需要：
 1. 向前迁移（Up）：将数据从旧版本升级到新版本
 2. 回滚迁移（Down）：将数据从新版本回退到旧版本（修复有问题的迁移）
 
-回滚能力是企业级数据库工程的标配——当迁移引入 bug 时，
-能快速回退到上一版本，而非在生产环境手动修复数据。
+回滚能力确保迁移引入 bug 时能快速回退到上一版本，
+而非手动修复数据。
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def migrate(
 ) -> dict[str, Any]:
     """Apply migration chain to bring data to target version.
 
-    企业理由：向前迁移链式应用，每个版本迁移函数接收上一版本的数据，
+    设计理由：向前迁移链式应用，每个版本迁移函数接收上一版本的数据，
     返回新版本的数据。版本号通过 schema_version 字段追踪。
     """
     current_version = data.get("schema_version", 0)
@@ -71,7 +71,7 @@ def rollback(
 ) -> dict[str, Any]:
     """Apply rollback chain to bring data to target version (Down migration).
 
-    企业理由：回滚能力是数据库迁移的安全网。当迁移引入 bug 时，
+    设计理由：回滚能力是迁移的安全网。当迁移引入 bug 时，
     能快速回退到上一版本。每个版本有对应的回滚函数，
     反向应用迁移链。
 

@@ -1,14 +1,13 @@
 """AgentLoop 单元测试：覆盖未覆盖的错误处理、工具执行分发、UI 回调路径。
 
 覆盖范围（对应 coverage 报告中的未覆盖行）：
-- _execute_tool：超时重试（幂等/非幂等）、指标记录、异常处理
-- _inject_trace_id：有效/无效 span 场景
+- _execute_tool：超时重试（幂等/非幂等）、异常处理
 - _execute_tools：并发（只读）vs 串行（非幂等）分发、取消检查
 - max_tool_calls_per_turn 上限触发错误通知
 - ProviderError / 通用异常的错误传播
 - _emit_* 回调：ui_callback=None（no-op）与 ui_callback 设置
 - 多轮上下文累积
-- COST_TOTAL 指标记录（_call_provider 中 Usage 事件触发）
+- Usage 事件转发给 UI 回调（成本统一计价输入）
 """
 
 from __future__ import annotations
@@ -17,10 +16,10 @@ import asyncio
 import json
 import time
 from typing import Any
-from unittest.mock import MagicMock, patch
 
 import pytest
 import structlog
+from aiolimiter import AsyncLimiter
 
 from codepilot.agent.loop import AgentLoop
 from codepilot.config import ContextConfig
@@ -33,8 +32,6 @@ from codepilot.providers.base import (
     ToolCall,
     Usage,
 )
-from codepilot.rate_limiter import llm_rate_limiter, tool_rate_limiter
-from codepilot.telemetry import _inject_trace_id
 from codepilot.tools.registry import ToolRegistry, ToolResult
 
 # ============================================================================
@@ -96,6 +93,15 @@ class _ScriptedProvider:
         self._raise_on_call = raise_on_call
         self.call_count: int = 0
         self.captured_system_prompts: list[str] = []
+
+    def native_tools(self, registry: Any) -> list[dict[str, Any]]:
+        """返回 OpenAI 风格工具定义（测试 double）。"""
+        return list(registry.to_openai_format())
+
+    @property
+    def tool_result_role(self) -> str:
+        """OpenAI 风格工具结果角色。"""
+        return "tool"
 
     async def chat(
         self,
@@ -244,16 +250,6 @@ class _TimingTool:
 # ============================================================================
 
 
-@pytest.fixture(autouse=True)
-def _reset_rate_limiters() -> Any:
-    """每个测试前后重置速率限制器，避免跨测试状态污染。"""
-    llm_rate_limiter.reset()
-    tool_rate_limiter.reset()
-    yield
-    llm_rate_limiter.reset()
-    tool_rate_limiter.reset()
-
-
 @pytest.fixture
 def clear_contextvars() -> Any:
     """每个测试前后清理 structlog contextvars。"""
@@ -283,6 +279,9 @@ def _make_loop(
         provider = _ScriptedProvider(
             sequences=[[TextDelta(text="ok"), Done(stop_reason="end_turn")]]
         )
+    # 注入高容量限流器，避免默认 10/min LLM 配额在多次调用测试中阻塞
+    kwargs.setdefault("llm_limiter", AsyncLimiter(100000, 1))
+    kwargs.setdefault("tool_limiter", AsyncLimiter(100000, 1))
     return AgentLoop(
         provider=provider,
         context_manager=context_manager or _make_context_manager(),
@@ -374,8 +373,8 @@ class TestExecuteTool:
         assert result.success is False
         assert "unknown tool" in (result.error or "")
 
-    async def test_records_tool_duration_and_calls_metrics(self) -> None:
-        """_execute_tool 记录 TOOL_DURATION 和 TOOL_CALLS_TOTAL 指标。"""
+    async def test_executes_tool_success(self) -> None:
+        """_execute_tool 成功执行工具并返回成功结果。"""
         tool = _StubTool(name="stub", idempotent=False)
         tool.set_ok(ToolResult.ok("done"))
         registry = ToolRegistry()
@@ -384,19 +383,12 @@ class TestExecuteTool:
         loop = _make_loop(tool_registry=registry)
         tc = ToolCall(id="c1", name="stub", arguments={})
 
-        with (
-            patch("codepilot.agent.tool_executor.TOOL_DURATION") as mock_dur,
-            patch("codepilot.agent.tool_executor.TOOL_CALLS_TOTAL") as mock_calls,
-        ):
-            await loop._execute_tool(tc)
+        result = await loop._execute_tool(tc)
 
-        mock_dur.labels.assert_called_once_with(tool="stub")
-        mock_dur.labels.return_value.observe.assert_called_once()
-        mock_calls.labels.assert_called_once_with(tool="stub", status="success")
-        mock_calls.labels.return_value.inc.assert_called_once()
+        assert result.success is True
 
     async def test_records_error_status_on_exception(self) -> None:
-        """工具异常时 TOOL_CALLS_TOTAL 记录 error 状态。"""
+        """工具异常时返回失败结果而非抛出。"""
         tool = _StubTool(name="stub", idempotent=False)
         tool.set_raise(RuntimeError("fail"))
         registry = ToolRegistry()
@@ -405,13 +397,12 @@ class TestExecuteTool:
         loop = _make_loop(tool_registry=registry)
         tc = ToolCall(id="c1", name="stub", arguments={})
 
-        with patch("codepilot.agent.tool_executor.TOOL_CALLS_TOTAL") as mock_calls:
-            await loop._execute_tool(tc)
+        result = await loop._execute_tool(tc)
 
-        mock_calls.labels.assert_called_with(tool="stub", status="error")
+        assert result.success is False
 
     async def test_records_error_status_on_non_idempotent_timeout(self) -> None:
-        """非幂等工具超时时 TOOL_CALLS_TOTAL 记录 error 状态。"""
+        """非幂等工具超时时返回失败结果。"""
         tool = _StubTool(name="write_file", idempotent=False)
         tool.set_raise(TimeoutError("timed out"))
         registry = ToolRegistry()
@@ -420,52 +411,9 @@ class TestExecuteTool:
         loop = _make_loop(tool_registry=registry)
         tc = ToolCall(id="c1", name="write_file", arguments={"path": "a.py"})
 
-        with patch("codepilot.agent.tool_executor.TOOL_CALLS_TOTAL") as mock_calls:
-            await loop._execute_tool(tc)
+        result = await loop._execute_tool(tc)
 
-        mock_calls.labels.assert_called_with(tool="write_file", status="error")
-
-
-class TestInjectTraceId:
-    """_inject_trace_id 测试：有效/无效 span 场景。"""
-
-    def test_injects_trace_id_with_valid_span(self, clear_contextvars: Any) -> None:
-        """有效 span_context 时将 trace_id 注入 contextvars。"""
-        mock_span_context = MagicMock()
-        mock_span_context.is_valid = True
-        mock_span_context.trace_id = 12345678901234567890
-
-        mock_span = MagicMock()
-        mock_span.get_span_context.return_value = mock_span_context
-
-        with patch("opentelemetry.trace.get_current_span", return_value=mock_span):
-            _inject_trace_id(mock_span)
-
-            ctx = structlog.contextvars.get_contextvars()
-            assert "trace_id" in ctx
-            expected = format(12345678901234567890, "032x")
-            assert ctx["trace_id"] == expected
-
-    def test_noop_with_invalid_span(self, clear_contextvars: Any) -> None:
-        """span_context 无效时不注入 trace_id。"""
-        mock_span_context = MagicMock()
-        mock_span_context.is_valid = False
-        mock_span = MagicMock()
-        mock_span.get_span_context.return_value = mock_span_context
-
-        with patch("opentelemetry.trace.get_current_span", return_value=mock_span):
-            _inject_trace_id(mock_span)
-
-            ctx = structlog.contextvars.get_contextvars()
-            assert "trace_id" not in ctx
-
-    def test_noop_when_otel_unavailable(self, clear_contextvars: Any) -> None:
-        """OTEL 不可用时直接返回，不抛异常。"""
-        with patch("codepilot.telemetry._OTEL_AVAILABLE", False):
-            _inject_trace_id(None)  # type: ignore[arg-type]
-
-            ctx = structlog.contextvars.get_contextvars()
-            assert "trace_id" not in ctx
+        assert result.success is False
 
 
 class TestExecuteToolsDispatch:
@@ -774,10 +722,10 @@ class TestMultiTurnContext:
 
 
 class TestCostMetric:
-    """COST_TOTAL 指标记录测试（_call_provider 中 Usage 事件触发）。"""
+    """Usage 事件传递测试（成本统一由 UI 回调侧的 CostTracker 计算）。"""
 
-    async def test_cost_total_recorded_on_usage_event(self) -> None:
-        """Usage 事件触发 COST_TOTAL 指标记录。"""
+    async def test_usage_event_forwarded_to_ui(self) -> None:
+        """Usage 事件被转发给 UI 回调（唯一计价路径的输入）。"""
         provider = _ScriptedProvider(
             sequences=[
                 [
@@ -790,17 +738,8 @@ class TestCostMetric:
         ui = _MockUICallback()
         loop = _make_loop(provider=provider, ui_callback=ui)
 
-        with patch("codepilot.agent.loop.COST_TOTAL") as mock_cost:
-            await loop.run("test cost")
+        await loop.run("test cost")
 
-        # 验证 COST_TOTAL.labels().inc() 被调用
-        provider_name = type(provider).__name__
-        mock_cost.labels.assert_called_once_with(
-            provider=provider_name, model="test-model"
-        )
-        expected_cost = 1000 * 3e-6 + 500 * 15e-6
-        mock_cost.labels.return_value.inc.assert_called_once_with(expected_cost)
-
-        # Usage 事件也传递给 UI
+        # Usage 事件传递给 UI（loop 不再自行计价）
         assert len(ui.usage_events) == 1
         assert ui.usage_events[0] == (1000, 500)

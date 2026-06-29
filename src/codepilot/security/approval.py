@@ -20,7 +20,6 @@ from rich.syntax import Syntax
 from rich.text import Text
 
 from codepilot.audit import audit_logger
-from codepilot.metrics import APPROVAL_TOTAL
 
 logger = structlog.get_logger(__name__)
 
@@ -29,6 +28,7 @@ _OPERATION_LABELS: dict[str, str] = {
     "file_write": "文件写入",
     "file_edit": "文件编辑",
     "shell_exec": "Shell 执行",
+    "mcp_tool": "MCP 工具调用",
 }
 
 # 内容预览最大长度
@@ -168,18 +168,15 @@ class ApprovalManager:
                 audit_logger.log_operation_rejected(
                     operation=operation, reason="interrupted"
                 )
-                APPROVAL_TOTAL.labels(decision="rejected").inc()
                 return False
 
             if choice in ("y", "yes"):
                 logger.info("用户批准操作", operation=operation)
                 audit_logger.log_operation_approved(operation=operation, decision="yes")
-                APPROVAL_TOTAL.labels(decision="approved").inc()
                 return True
             if choice in ("n", "no"):
                 logger.info("用户拒绝操作", operation=operation)
                 audit_logger.log_operation_rejected(operation=operation, decision="no")
-                APPROVAL_TOTAL.labels(decision="rejected").inc()
                 return False
             if choice == "a":
                 self._auto_approved.add(operation)
@@ -190,7 +187,6 @@ class ApprovalManager:
                 audit_logger.log_operation_approved(
                     operation=operation, decision="always"
                 )
-                APPROVAL_TOTAL.labels(decision="approved").inc()
                 return True
             if choice == "!":
                 self._console.print(
@@ -210,7 +206,6 @@ class ApprovalManager:
                     audit_logger.log_operation_approved(
                         operation=operation, decision="yolo"
                     )
-                    APPROVAL_TOTAL.labels(decision="approved").inc()
                     return True
                 self._console.print("[yellow]确认文本不匹配，YOLO 模式未开启[/yellow]")
                 continue
@@ -292,6 +287,31 @@ class ApprovalManager:
                     padding=(0, 1),
                 )
                 self._console.print(cmd_panel)
+                return
+
+        elif operation == "mcp_tool":
+            # MCP 工具：显示工具名和参数
+            tool_name = details.get("tool_name", "")
+            if tool_name:
+                lines.append(Text(f"MCP 工具: {tool_name}", style="cyan"))
+            args = details.get("arguments", {})
+            if args:
+                import json
+
+                args_str = json.dumps(args, ensure_ascii=False, indent=2)
+                preview = (
+                    args_str
+                    if len(args_str) <= _MAX_CONTENT_PREVIEW
+                    else args_str[:_MAX_CONTENT_PREVIEW] + "\n...[truncated]"
+                )
+                args_panel = Panel(
+                    Text(preview),
+                    title="参数",
+                    border_style="blue",
+                    padding=(0, 1),
+                )
+                self._print_approval_header(lines)
+                self._console.print(args_panel)
                 return
 
         # 兜底：仅显示操作信息

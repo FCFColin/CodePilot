@@ -3,8 +3,8 @@
 所有 CodePilot 内部错误 SHALL 派生自 CodePilotError，
 便于上层统一捕获与处理。禁止裸 except，禁止 except Exception pass。
 
-企业理由：RFC 7807 Problem Details 要求错误有明确的类型标识。
-结构化错误码便于日志分析、监控告警和国际化。
+设计理由：结构化错误码便于日志分析和问题定位。
+所有 CodePilot 内部错误 SHALL 派生自 CodePilotError。
 """
 
 from enum import StrEnum
@@ -13,8 +13,7 @@ from enum import StrEnum
 class ErrorCode(StrEnum):
     """结构化错误码。
 
-    企业理由：RFC 7807 Problem Details 要求错误有明确的类型标识。
-    结构化错误码便于日志分析、监控告警和国际化。
+    设计理由：结构化错误码便于日志分析和问题定位。
     """
 
     CONFIG_MISSING_KEY = "config_missing_key"

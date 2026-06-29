@@ -1,13 +1,20 @@
 """Token 计数器。
 
-使用 tiktoken 精确统计 token 数；tiktoken 不可用时回退到字符数估算。
+使用 tiktoken 统计 token 数；tiktoken 不可用时回退到字符数估算。
 提供文本、单条消息、消息列表的 token 计数能力，并带 LRU 缓存。
+
+.. note::
+    tiktoken 的 ``cl100k_base`` 编码是 OpenAI 模型的精确分词器。对**非 OpenAI 模型**
+    （如 Anthropic、讯飞星火等）而言，本计数仅为**估算**——其真实分词与 cl100k_base
+    存在差异。因此压缩阈值（见 :mod:`codepilot.context.manager`）应保留安全余量，
+    避免因估算偏差导致超出真实上下文窗口。
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import warnings
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
@@ -33,8 +40,11 @@ _ROLE_OVERHEAD_TOKENS = 4
 class TokenCounter:
     """Token 计数器。
 
-    优先使用 tiktoken（cl100k_base 编码）精确计数；不可用时回退到字符数 / 3.5 估算。
+    优先使用 tiktoken（cl100k_base 编码）计数；不可用时回退到字符数 / 3.5 估算。
     内置 LRU 缓存（最多 1000 条），缓存键为文本内容的 sha256 hash。
+
+    注意：cl100k_base 仅对 OpenAI 模型精确，对非 OpenAI 模型为估算（见模块 docstring），
+    压缩阈值需保留安全余量。
     """
 
     def __init__(self) -> None:
@@ -251,41 +261,47 @@ _default_counter = TokenCounter()
 
 
 def count_string_tokens(text: str) -> int:
-    """统计文本 token 数（使用默认全局计数器）。"""
+    """统计文本 token 数（使用默认全局计数器）。
+
+    .. deprecated:: 即将在下个版本移除。
+        请使用 TokenCounter().count_text(text) 代替。
+    """
+    warnings.warn(
+        "count_string_tokens() 已弃用，请使用 TokenCounter().count_text()",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     return _default_counter.count_text(text)
 
 
 def count_message_tokens(message: dict[str, Any]) -> int:
-    """精确计算单条消息的 token 数，处理所有 content block 类型。"""
-    total = 4  # 每条消息固定开销
-    content = message.get("content", "")
-    if isinstance(content, str):
-        total += count_string_tokens(content)
-    elif isinstance(content, list):
-        for block in content:
-            block_type = block.get("type", "")
-            if block_type == "text":
-                total += count_string_tokens(block.get("text", ""))
-            elif block_type == "tool_use":
-                total += count_string_tokens(block.get("name", ""))
-                total += count_string_tokens(json.dumps(block.get("input", {})))
-            elif block_type == "tool_result":
-                rc = block.get("content", "")
-                if isinstance(rc, str):
-                    total += count_string_tokens(rc)
-                elif isinstance(rc, list):
-                    for item in rc:
-                        total += count_string_tokens(item.get("text", ""))
-            elif block_type == "thinking":
-                total += count_string_tokens(block.get("thinking", ""))
-    # role token
-    total += 1
-    return total
+    """精确计算单条消息的 token 数，处理所有 content block 类型。
+
+    .. deprecated:: 即将在下个版本移除。
+        请使用 ``TokenCounter().count_message(message)`` 代替。
+        该方法与 ``TokenCounter.count_message`` 逻辑等价但走不同的代码路径，
+        统一使用 ``TokenCounter`` 可确保计数一致性。
+    """
+    warnings.warn(
+        "count_message_tokens() 已弃用，请使用 TokenCounter().count_message()",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return _default_counter.count_message(message)
 
 
 def count_messages_tokens(messages: list[dict[str, Any]]) -> int:
-    """精确计算消息列表的总 token 数，使用 count_message_tokens。"""
-    return sum(count_message_tokens(msg) for msg in messages)
+    """精确计算消息列表的总 token 数。
+
+    .. deprecated:: 即将在下个版本移除。
+        请使用 ``TokenCounter().count_messages(messages)`` 代替。
+    """
+    warnings.warn(
+        "count_messages_tokens() 已弃用，请使用 TokenCounter().count_messages()",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return _default_counter.count_messages(messages)
 
 
 __all__ = [

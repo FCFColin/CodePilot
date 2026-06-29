@@ -18,6 +18,53 @@ import structlog
 
 logger = structlog.get_logger(__name__)
 
+# H-07: Shell 命令日志脱敏
+# 匹配 password=、token=、key=、secret= 等 pattern 后跟的值
+_SENSITIVE_LOG_PATTERNS = [
+    re.compile(
+        rf"\b({kw})['\"]?\s*[:=]\s*\S+",
+        re.IGNORECASE,
+    )
+    for kw in (
+        "password",
+        "passwd",
+        "pwd",
+        "token",
+        "secret",
+        "api_key",
+        "apikey",
+        "access_key",
+        "private_key",
+        "credential",
+        "authorization",
+    )
+]
+# 环境变量赋值中的敏感 key
+_SENSITIVE_ENV_PATTERN = re.compile(
+    r"\b([A-Z][A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|KEY|CREDENTIAL)[A-Z0-9_]*)=\S+",
+    re.IGNORECASE,
+)
+_LOG_MAX_LENGTH = 200
+_REDACTED = "[REDACTED]"
+
+
+def _redact_command_for_log(command: str) -> str:
+    """脱敏 shell 命令用于日志记录。
+
+    截断至 200 字符，redact 匹配 password=、token=、key= 等敏感 pattern 的值。
+    audit JSONL 不受影响（audit_logger 有独立的截断逻辑）。
+    """
+    if not command:
+        return command
+    result = command
+    for pattern in _SENSITIVE_LOG_PATTERNS:
+        result = pattern.sub(lambda m: m.group(1) + "=" + _REDACTED, result)
+    result = _SENSITIVE_ENV_PATTERN.sub(lambda m: m.group(1) + "=" + _REDACTED, result)
+    if len(result) > _LOG_MAX_LENGTH:
+        result = result[:_LOG_MAX_LENGTH] + "...[truncated]"
+    return result
+
+
 # 交互式命令集合：第一个 token 匹配则视为交互式
 _INTERACTIVE_COMMANDS: frozenset[str] = frozenset(
     {
@@ -207,12 +254,19 @@ class CommandFilter:
         # 1. 黑名单
         blocked, pattern = self.is_blacklisted(command)
         if blocked:
-            logger.warning("命令命中黑名单", command=command, pattern=pattern)
+            logger.warning(
+                "命令命中黑名单",
+                command=_redact_command_for_log(command),
+                pattern=pattern,
+            )
             return False, f"blacklisted command matches pattern: {pattern}"
 
         # 1.5 破坏性 rm 命令检测（补充黑名单遗漏的 -fr/-Rf/--recursive 变体）
         if _is_destructive_rm(command):
-            logger.warning("拒绝破坏性 rm 命令", command=command)
+            logger.warning(
+                "拒绝破坏性 rm 命令",
+                command=_redact_command_for_log(command),
+            )
             return (
                 False,
                 "destructive rm command not allowed: "
@@ -224,17 +278,27 @@ class CommandFilter:
         # Strip leading backslashes (in bash, \eval is equivalent to eval)
         first_stripped = first.lstrip("\\")
         if first_stripped.lower() in _PRIVILEGE_PREFIXES:
-            logger.warning("拒绝提权命令", command=command, prefix=first)
+            logger.warning(
+                "拒绝提权命令",
+                command=_redact_command_for_log(command),
+                prefix=first,
+            )
             return False, f"privilege escalation command not allowed: {first}"
 
         # 2.5 命令执行器检测
         if first_stripped.lower() in _UNCONDITIONAL_EXECUTOR_PREFIXES:
-            logger.warning("拒绝命令执行器", command=command, prefix=first)
+            logger.warning(
+                "拒绝命令执行器",
+                command=_redact_command_for_log(command),
+                prefix=first,
+            )
             return False, f"command executor not allowed: {first}"
         executor_tok = _find_executor_token(command)
         if executor_tok is not None and re.search(r"-[ce]\b", command):
             logger.warning(
-                "拒绝命令执行器代码执行", command=command, prefix=executor_tok
+                "拒绝命令执行器代码执行",
+                command=_redact_command_for_log(command),
+                prefix=executor_tok,
             )
             return (
                 False,
@@ -244,15 +308,23 @@ class CommandFilter:
 
         # 3. 交互式命令
         if self.is_interactive(command):
-            logger.warning("拒绝交互式命令", command=command, prefix=first)
+            logger.warning(
+                "拒绝交互式命令",
+                command=_redact_command_for_log(command),
+                prefix=first,
+            )
             return False, f"interactive command not allowed: {first}"
 
         # 4. 白名单模式
         if self.whitelist_mode and not self.is_whitelisted(command):
-            logger.warning("命令不在白名单", command=command, prefix=first)
+            logger.warning(
+                "命令不在白名单",
+                command=_redact_command_for_log(command),
+                prefix=first,
+            )
             return False, f"command not in whitelist: {first}"
 
-        logger.debug("命令校验通过", command=command)
+        logger.debug("命令校验通过", command=_redact_command_for_log(command))
         return True, "OK"
 
     def is_blacklisted(self, command: str) -> tuple[bool, str]:
@@ -312,4 +384,4 @@ class CommandFilter:
         return first.lower() in _INTERACTIVE_COMMANDS
 
 
-__all__ = ["CommandFilter"]
+__all__ = ["CommandFilter", "_redact_command_for_log"]

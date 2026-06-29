@@ -15,7 +15,7 @@ from typing import Any
 
 import structlog
 
-from codepilot.context.token_counter import count_message_tokens, count_messages_tokens
+from codepilot.context.token_counter import TokenCounter
 from codepilot.context.types import CompressionStats
 from codepilot.providers.base import TextDelta
 
@@ -36,6 +36,9 @@ class LayeredCompressor:
     PRESERVE_RECENT_TURNS = 10
     SUMMARIZE_BATCH_SIZE = 21  # JetBrains: 每次摘要21轮
     PRESERVE_TAIL_RATIO = 0.10  # 最后10%逐字保留
+
+    def __init__(self, token_counter: TokenCounter | None = None) -> None:
+        self._token_counter = token_counter or TokenCounter()
 
     async def compress(
         self,
@@ -59,7 +62,7 @@ class LayeredCompressor:
         if usage_ratio >= self.LAYER_0_THRESHOLD:
             compressed = self._mask_observations(compressed, max_tokens)
             stats.layers_applied.append("observation_masking")
-            new_tokens = count_messages_tokens(compressed)
+            new_tokens = self._token_counter.count_messages(compressed)
             if new_tokens / max_tokens < self.LAYER_1_THRESHOLD:
                 stats.after_tokens = new_tokens
                 return compressed, stats
@@ -68,7 +71,7 @@ class LayeredCompressor:
         if usage_ratio >= self.LAYER_1_THRESHOLD:
             compressed = self._truncate_tool_results(compressed)
             stats.layers_applied.append("tool_result_truncation")
-            new_tokens = count_messages_tokens(compressed)
+            new_tokens = self._token_counter.count_messages(compressed)
             if new_tokens / max_tokens < self.LAYER_2_THRESHOLD:
                 stats.after_tokens = new_tokens
                 return compressed, stats
@@ -79,7 +82,7 @@ class LayeredCompressor:
                 compressed, provider, system_prompt, max_tokens
             )
             stats.layers_applied.append("llm_summarization")
-            new_tokens = count_messages_tokens(compressed)
+            new_tokens = self._token_counter.count_messages(compressed)
             if new_tokens / max_tokens < self.LAYER_3_THRESHOLD:
                 stats.after_tokens = new_tokens
                 return compressed, stats
@@ -87,32 +90,31 @@ class LayeredCompressor:
         # Layer 3: 强制截断
         compressed = self._force_truncate(compressed, max_tokens)
         stats.layers_applied.append("force_truncation")
-        stats.after_tokens = count_messages_tokens(compressed)
+        stats.after_tokens = self._token_counter.count_messages(compressed)
         return compressed, stats
 
-    def _mask_observations(
-        self, messages: list[dict[str, Any]], max_tokens: int
-    ) -> list[dict[str, Any]]:
-        """对大型工具结果进行 head+tail 保留，折叠中间内容。"""
-        preserve_tokens = int(max_tokens * self.PRESERVE_TAIL_RATIO)
-
-        # 从后往前计算保留区的 token 数
+    def _split_preserve_tail(self, messages, preserve_tokens):
         preserved_count = 0
         preserved_tokens = 0
         for i in range(len(messages) - 1, -1, -1):
-            msg_tokens = count_message_tokens(messages[i])
+            msg_tokens = self._token_counter.count_message(messages[i])
             if preserved_tokens + msg_tokens > preserve_tokens:
                 break
             preserved_tokens += msg_tokens
             preserved_count += 1
+        split_idx = len(messages) - preserved_count
+        return messages[:split_idx], messages[split_idx:]
+
+    def _mask_observations(
+        self, messages: list[dict[str, Any]], max_tokens: int
+    ) -> list[dict[str, Any]]:
+        preserve_tokens = int(max_tokens * self.PRESERVE_TAIL_RATIO)
+        old_messages, recent_messages = self._split_preserve_tail(
+            messages, preserve_tokens
+        )
 
         result = []
-        for i, msg in enumerate(messages):
-            if i >= len(messages) - preserved_count:
-                # 保留区：逐字保留
-                result.append(msg)
-                continue
-
+        for msg in old_messages:
             # 非保留区：对工具结果做 observation masking
             if msg.get("role") == "tool" or msg.get("role") == "ipython":
                 content = msg.get("content", "")
@@ -140,6 +142,7 @@ class LayeredCompressor:
                         continue
 
             result.append(msg)
+        result.extend(recent_messages)
         return result
 
     def _truncate_tool_results(
@@ -180,18 +183,9 @@ class LayeredCompressor:
         preserve_tokens = int(max_tokens * self.PRESERVE_TAIL_RATIO)
 
         # 找到保留区分界点
-        preserved_count = 0
-        preserved_tokens = 0
-        for i in range(len(messages) - 1, -1, -1):
-            msg_tokens = count_message_tokens(messages[i])
-            if preserved_tokens + msg_tokens > preserve_tokens:
-                break
-            preserved_tokens += msg_tokens
-            preserved_count += 1
-
-        split_idx = len(messages) - preserved_count
-        old_messages = messages[:split_idx]
-        recent_messages = messages[split_idx:]
+        old_messages, recent_messages = self._split_preserve_tail(
+            messages, preserve_tokens
+        )
 
         if not old_messages:
             return messages
@@ -266,23 +260,14 @@ class LayeredCompressor:
         preserve_tokens = int(max_tokens * self.PRESERVE_TAIL_RATIO)
 
         # 从后往前计算保留区
-        preserved_count = 0
-        preserved_tokens = 0
-        for i in range(len(messages) - 1, -1, -1):
-            msg_tokens = count_message_tokens(messages[i])
-            if preserved_tokens + msg_tokens > preserve_tokens:
-                break
-            preserved_tokens += msg_tokens
-            preserved_count += 1
-
-        split_idx = len(messages) - preserved_count
-        old_messages = messages[:split_idx]
-        recent_messages = messages[split_idx:]
+        old_messages, recent_messages = self._split_preserve_tail(
+            messages, preserve_tokens
+        )
 
         # 从前往后丢弃消息直到满足目标
-        total = count_messages_tokens(messages)
+        total = self._token_counter.count_messages(messages)
         while old_messages and total > target_tokens:
             removed = old_messages.pop(0)
-            total -= count_message_tokens(removed)
+            total -= self._token_counter.count_message(removed)
 
         return old_messages + recent_messages

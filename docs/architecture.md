@@ -73,9 +73,9 @@ graph TB
     subgraph Infra["基础设施层"]
         CONFIG[Config<br/>Pydantic v2 BaseSettings]
         LOG[logging_config<br/>structlog JSON 日志]
-        AUDIT[AuditLogger<br/>合规审计通道]
-        RESILIENCE[resilience.py<br/>熔断器 + tenacity 重试]
-        TELEMETRY[telemetry.py<br/>OpenTelemetry 可选追踪]
+        AUDIT[AuditLogger<br/>轻量本地 JSONL 安全留痕]
+        RESILIENCE[resilience.py<br/>aiobreaker 工厂 + tenacity 重试]
+        LIMITER[aiolimiter<br/>AsyncLimiter 节流（组合根注入）]
         COST[CostTracker<br/>费用追踪]
     end
 
@@ -129,8 +129,8 @@ graph TB
 | Config | `config.py` | Pydantic v2 BaseSettings，三级覆盖：CLI > ENV > YAML |
 | SessionManager | `session/manager.py` | 会话生命周期管理，消息与工具调用持久化 |
 | MCPClientManager | `mcp/client.py` | MCP 服务器连接管理（stdio / HTTP 传输） |
-| CircuitBreakerWrapper | `resilience.py` | 三态熔断器（CLOSED → OPEN → HALF_OPEN） |
-| AuditLogger | `audit.py` | 独立 JSONL 审计通道，SOC2/PCI-DSS 合规 |
+| make_circuit_breaker | `resilience.py` | `aiobreaker.CircuitBreaker` 工厂，provider 自持熔断 |
+| AuditLogger | `audit.py` | 轻量本地 JSONL 安全留痕（单用户本地，无合规链） |
 
 ---
 
@@ -288,8 +288,8 @@ flowchart TD
 | L1 路径沙箱 | Sandbox.validate_path | 路径遍历、符号链接逃逸、敏感文件写入 |
 | L2 命令沙箱 | Sandbox.validate_command + CommandFilter | 危险命令、链式注入、提权、交互式命令 |
 | L3 用户审批 | ApprovalManager | 写文件、编辑文件、执行命令需用户确认 |
-| L4 审计日志 | AuditLogger | 防意外丢失 + 哈希链防篡改（本地 JSONL） |
-| L5 熔断器 | CircuitBreakerWrapper | Provider 不可用时快速失败，防止级联故障 |
+| L4 安全留痕 | AuditLogger | 本地 JSONL 记录敏感操作（单用户本地，无合规防篡改链） |
+| L5 熔断器 | aiobreaker.CircuitBreaker | Provider 不可用时快速失败，防止级联故障 |
 
 ---
 
@@ -301,11 +301,13 @@ flowchart TD
 | ADR-002 | structlog 替代 stdlib logging | 已采纳 | 结构化 JSON 日志、contextvars 自动注入 request_id、开发/生产双渲染器 |
 | ADR-003 | Protocol 替代 ABC 做依赖注入 | 已采纳 | 结构子类型（鸭子类型兼容）、无需显式继承、runtime_checkable 支持运行时检查 |
 | ADR-004 | tenacity 做异步重试 | 已采纳 | 声明式重试策略、指数退避、可组合的停止/重试条件、原生 async 支持 |
-| ADR-005 | OpenTelemetry 做可观测性 | 已采纳 | 行业标准、可选依赖（graceful degradation）、trace_id 与 structlog 联动 |
-| ADR-012 | Agent 核心自研 vs 复用开源框架 | 已采纳 | 差异化能力（沙箱/审批/压缩）自研，通用弹性原语标记为可替换候选 |
+| ADR-005 | OpenTelemetry 做可观测性 | 已废弃 | 被 ADR-014 取代：精简本地 CLI 不需要分布式追踪 |
+| ADR-011 | prometheus_client 指标采集 | 已废弃 | 被 ADR-014 取代：本地单进程不需要常驻指标端口 |
+| ADR-012 | Agent 核心自研 vs 复用开源框架 | 已采纳 | 差异化能力（沙箱/审批/压缩）自研，弹性原语已替换为 aiobreaker/aiolimiter |
 | ADR-013 | AgentLoop 迁移评估 | 调研结论 | 暂不迁移，保持自研；优先内部模块化拆分 |
+| ADR-014 | 精简为本地 CLI，移除企业级设施 | 已采纳 | 移除 Prometheus/OTel/合规审计，自研熔断/限流替换为 aiobreaker/aiolimiter |
 
-> 详细内容见 `docs/adr/` 目录下各 ADR 文件（001-013）。
+> 详细内容见 `docs/adr/` 目录下各 ADR 文件（001-014）。
 
 ---
 
@@ -320,14 +322,14 @@ flowchart TD
 | MCP 同步连接 | 服务器断线需手动重连 | 连接失败时 log warning，不阻塞主流程 |
 | 文件操作无原子性 | 写入中断可能产生半写文件 | UndoTracker 支持撤销，Git 自动提交提供版本回退 |
 | Token 计数为估算 | tiktoken 对非 OpenAI 模型精度有限 | 估算值用于压缩阈值判断，不影响功能正确性 |
-| 审计日志本地存储 | 无远程备份，磁盘满时审计丢失 | append + fsync 原子写入，目录权限 0o700 |
+| 审计日志本地存储 | 无远程备份，无防篡改链 | 单用户本地安全留痕，append JSONL，目录权限 0o700 |
 | Windows 路径兼容 | 部分安全规则针对 Unix 设计 | os.path.normcase 统一大小写，realpath 解析符号链接 |
 
 ### 5.2 未来扩展点
 
 | 扩展点 | 当前状态 | 扩展方式 |
 |--------|---------|---------|
-| 新 Provider 接入 | 仅 OpenAI/Anthropic | 继承 BaseProvider，实现 chat/format_tool_result/format_assistant_message |
+| 新 Provider 接入 | 仅 OpenAI/Anthropic | 继承 BaseProvider，实现 chat/native_tools/tool_result_role 等抽象 |
 | 新工具注册 | 10 个内置 + MCP | 继承 BaseTool，实现 get_parameters/execute，注册到 ToolRegistry |
 | 新压缩策略 | summary/truncate/hybrid/layered | 在 ContextCompressor 中添加新方法，更新 CompressionStrategy Literal |
 | 新 Hook 类型 | LintHook / GitCommitHook | 继承 HookProtocol，注册到 HookRegistry |
@@ -335,3 +337,11 @@ flowchart TD
 | 远程审计后端 | 本地 JSONL | AuditLogger 添加远程 sink（HTTP/gRPC），保持接口不变 |
 | 插件系统 | 无 | 基于 MCP 协议扩展，或引入 Python entry_points 插件机制 |
 
+---
+
+## 6. 相关文档
+
+- [错误处理策略](error-handling-policy.md)
+- [日志策略](logging-policy.md)
+- [架构决策记录 (ADR)](adr/)
+- [产品路线图](roadmap.md)

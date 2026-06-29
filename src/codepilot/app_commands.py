@@ -155,7 +155,7 @@ class SlashCommandHandler:
 
     async def handle_sessions(self, arg: str) -> bool:
         """处理 /sessions 命令。"""
-        sessions = self.app.session_storage.list_sessions(limit=10)
+        sessions = await self.app.session_storage.list_sessions(limit=10)
         self.app.display.show_sessions(cast(list[dict[str, Any]], sessions))
         return False
 

@@ -122,6 +122,13 @@ class TestFullCodingWorkflow:
             def __init__(self) -> None:
                 self.call_count = 0
 
+            def native_tools(self, registry):
+                return list(registry.to_openai_format())
+
+            @property
+            def tool_result_role(self):
+                return "tool"
+
             async def chat(
                 self, messages, tools=None, system_prompt="", stream=True
             ) -> AsyncIterator:
@@ -277,6 +284,13 @@ class TestErrorRecovery:
             def __init__(self):
                 self.call_count = 0
 
+            def native_tools(self, registry):
+                return list(registry.to_openai_format())
+
+            @property
+            def tool_result_role(self):
+                return "tool"
+
             async def chat(
                 self, messages, tools=None, system_prompt="", stream=True
             ) -> AsyncIterator:
@@ -346,3 +360,203 @@ class TestErrorRecovery:
         await loop.run("读取文件")
         # Provider 应被调用至少 2 次（错误 + 恢复）
         assert loop.provider.call_count >= 2  # type: ignore[attr-defined]
+
+
+class TestApprovalFlow:
+    """E2E approval flow test."""
+
+    @pytest.mark.asyncio
+    async def test_write_file_triggers_approval(self, tmp_path: Path) -> None:
+        from codepilot.agent.loop import AgentLoop
+        from codepilot.config import ContextConfig
+        from codepilot.context.manager import ContextManager
+        from codepilot.context.token_counter import TokenCounter
+        from codepilot.providers.base import Done, TextDelta, ToolCall
+        from codepilot.security.approval import ApprovalManager
+        from codepilot.security.sandbox import Sandbox
+        from codepilot.tools.file_write import WriteFileTool
+        from codepilot.tools.registry import ToolRegistry
+
+        class _TrackingApproval(ApprovalManager):
+            def __init__(self):
+                super().__init__(require_approval_for=["file_write"])
+                self.requests = []
+
+            async def request_approval(self, operation, details):
+                self.requests.append(operation)
+                return True
+
+        class _Provider:
+            def __init__(self):
+                self.cc = 0
+
+            def native_tools(self, r):
+                return list(r.to_openai_format())
+
+            @property
+            def tool_result_role(self):
+                return "tool"
+
+            async def chat(self, messages, tools=None, system_prompt="", stream=True):
+                self.cc += 1
+                if self.cc == 1:
+                    yield ToolCall(
+                        id="c1",
+                        name="write_file",
+                        arguments={"path": "out.txt", "content": "test"},
+                    )
+                    yield Done(stop_reason="end_turn")
+                else:
+                    yield TextDelta(text="done")
+                    yield Done(stop_reason="end_turn")
+
+            def format_assistant_message(self, text, tc):
+                return {"role": "assistant", "content": text}
+
+            def format_tool_result(self, role, tcid, content):
+                return {"role": role, "tool_call_id": tcid, "content": content}
+
+        class _UI:
+            async def on_text_delta(self, t):
+                pass
+
+            async def on_thinking_delta(self, t):
+                pass
+
+            async def on_tool_call(self, n, a):
+                pass
+
+            async def on_tool_result(self, n, r, s):
+                pass
+
+            async def on_usage(self, i, o):
+                pass
+
+            async def on_error(self, e):
+                pass
+
+            async def on_turn_end(self):
+                pass
+
+        approval = _TrackingApproval()
+        sandbox = Sandbox(workspace_root=str(tmp_path), blocked_paths=[])
+        registry = ToolRegistry()
+        registry.register(WriteFileTool(workspace_root=str(tmp_path)))
+        cm = ContextManager(
+            config=ContextConfig(),
+            token_counter=TokenCounter(),
+            compressor=None,
+            system_prompt="",
+        )
+        loop = AgentLoop(
+            provider=_Provider(),
+            context_manager=cm,
+            tool_registry=registry,
+            ui_callback=_UI(),
+            system_prompt="test",
+            sandbox=sandbox,
+            approval=approval,
+        )
+        await loop.run("write a file")
+        assert len(approval.requests) > 0
+        assert "file_write" in approval.requests
+        assert (tmp_path / "out.txt").read_text(encoding="utf-8") == "test"
+
+    @pytest.mark.asyncio
+    async def test_approval_rejected_blocks_tool(self, tmp_path: Path) -> None:
+        from codepilot.agent.loop import AgentLoop
+        from codepilot.config import ContextConfig
+        from codepilot.context.manager import ContextManager
+        from codepilot.context.token_counter import TokenCounter
+        from codepilot.providers.base import Done, TextDelta, ToolCall
+        from codepilot.security.approval import ApprovalManager
+        from codepilot.security.sandbox import Sandbox
+        from codepilot.tools.file_write import WriteFileTool
+        from codepilot.tools.registry import ToolRegistry
+
+        class _RejectingApproval(ApprovalManager):
+            def __init__(self):
+                super().__init__(require_approval_for=["file_write"])
+
+            async def request_approval(self, operation, details):
+                return False
+
+        class _Provider:
+            def __init__(self):
+                self.cc = 0
+
+            def native_tools(self, r):
+                return list(r.to_openai_format())
+
+            @property
+            def tool_result_role(self):
+                return "tool"
+
+            async def chat(self, messages, tools=None, system_prompt="", stream=True):
+                self.cc += 1
+                if self.cc == 1:
+                    yield ToolCall(
+                        id="c1",
+                        name="write_file",
+                        arguments={"path": "rejected.txt", "content": "no"},
+                    )
+                    yield Done(stop_reason="end_turn")
+                else:
+                    yield TextDelta(text="denied")
+                    yield Done(stop_reason="end_turn")
+
+            def format_assistant_message(self, text, tc):
+                return {"role": "assistant", "content": text}
+
+            def format_tool_result(self, role, tcid, content):
+                return {"role": role, "tool_call_id": tcid, "content": content}
+
+        class _UI:
+            def __init__(self):
+                self.tool_results = []
+
+            async def on_text_delta(self, t):
+                pass
+
+            async def on_thinking_delta(self, t):
+                pass
+
+            async def on_tool_call(self, n, a):
+                pass
+
+            async def on_tool_result(self, n, r, s):
+                self.tool_results.append((n, s))
+
+            async def on_usage(self, i, o):
+                pass
+
+            async def on_error(self, e):
+                pass
+
+            async def on_turn_end(self):
+                pass
+
+        approval = _RejectingApproval()
+        sandbox = Sandbox(workspace_root=str(tmp_path), blocked_paths=[])
+        registry = ToolRegistry()
+        registry.register(WriteFileTool(workspace_root=str(tmp_path)))
+        cm = ContextManager(
+            config=ContextConfig(),
+            token_counter=TokenCounter(),
+            compressor=None,
+            system_prompt="",
+        )
+        ui = _UI()
+        loop = AgentLoop(
+            provider=_Provider(),
+            context_manager=cm,
+            tool_registry=registry,
+            ui_callback=ui,
+            system_prompt="test",
+            sandbox=sandbox,
+            approval=approval,
+        )
+        await loop.run("write a file")
+        assert not (tmp_path / "rejected.txt").exists()
+        assert len(ui.tool_results) > 0
+        assert any(n == "write_file" and not s for n, s in ui.tool_results)

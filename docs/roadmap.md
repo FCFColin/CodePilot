@@ -31,7 +31,9 @@ CodePilot 是一个 **单用户、单进程的本地终端编码智能体 CLI**�
 | Git 自动提交 / 撤销栈 | 已交付 |
 | 跨会话记忆 / RepoMap | 已交付 |
 | 费用追踪（按模型定价）/ Rich UI | 已交付 |
-| 可观测性（structlog / 可选 metrics / 可选 OTel） | 已交付（opt-in） |
+| 本地结构化日志（structlog + request_id） | 已交付 |
+| 熔断器/限流器替换为成熟库（aiobreaker / aiolimiter，见 ADR-014） | 已交付 |
+| 精简为本地 CLI：移除 Prometheus / OTel / 合规审计（见 ADR-014） | 已交付 |
 
 ---
 
@@ -42,7 +44,6 @@ CodePilot 是一个 **单用户、单进程的本地终端编码智能体 CLI**�
 | Windows/macOS/Linux CI 矩阵门禁 | 规划中 |
 | Windows 沙箱语义与 Unix 对齐 | 持续改进 |
 | AgentLoop / App 模块化拆分 | 进行中 |
-| 熔断器/限流器替换为成熟库（见 ADR-012） | 待评估 |
 
 ---
 

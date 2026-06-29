@@ -2,12 +2,12 @@
 
 覆盖 test_app.py 未覆盖的路径：
 - TrackedToolWrapper._execute 的撤销追踪、git 自动提交、工具失败、git 失败降级
-- --no-approve 审计日志、ACTIVE_SESSIONS 生命周期、shutdown_telemetry
-- 会话恢复、工具注册完整性、create_app 工厂、provider 初始化错误、退出清理
+- --no-approve 审计日志、退出清理
+- 会话恢复、工具注册完整性、create_app 工厂、provider 初始化错误
 - _UICallbackWithCost、MCPToolWrapper、/cost /debug /mcp /memory 命令
 - _build_system_prompt、_recreate_provider_and_loop
 
-使用 mock 隔离 git 操作、audit_logger、telemetry，tmp_path 隔离文件系统。
+使用 mock 隔离 git 操作、audit_logger，tmp_path 隔离文件系统。
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from codepilot.app import (
     _UICallbackWithCost,
     create_app,
 )
+from codepilot.app_factory import build_system_prompt, create_provider
 from codepilot.exceptions import CodePilotError
 from codepilot.tools.registry import BaseTool, ToolResult
 
@@ -423,110 +424,6 @@ class TestNoApproveAuditLog:
 
 
 # ============================================================================
-# TestActiveSessionsLifecycle
-# ============================================================================
-
-
-class TestActiveSessionsLifecycle:
-    """ACTIVE_SESSIONS.inc()/dec() 生命周期测试。"""
-
-    def test_active_sessions_inc_on_init(self, tmp_path: Path) -> None:
-        """App 初始化时调用 ACTIVE_SESSIONS.inc()。"""
-        config = _make_config(tmp_path)
-        with patch("codepilot.app.ACTIVE_SESSIONS") as mock_sessions:
-            App(config)
-        mock_sessions.inc.assert_called_once()
-
-    async def test_active_sessions_dec_on_repl_exit(self, tmp_path: Path) -> None:
-        """run_repl 退出时调用 ACTIVE_SESSIONS.dec()。"""
-        config = _make_config(tmp_path)
-        app = App(config)
-
-        # 模拟非 TTY 模式 + EOF 立即退出
-        with (
-            patch("codepilot.app.show_banner"),
-            patch("signal.signal"),
-            patch("sys.stdin.isatty", return_value=False),
-            patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.app.ACTIVE_SESSIONS") as mock_sessions,
-            patch("codepilot.telemetry.shutdown_telemetry"),
-        ):
-            await app.run_repl()
-
-        mock_sessions.dec.assert_called_once()
-
-    async def test_active_sessions_dec_on_repl_exception(self, tmp_path: Path) -> None:
-        """run_repl 异常退出时也调用 ACTIVE_SESSIONS.dec()。"""
-        config = _make_config(tmp_path)
-        app = App(config)
-
-        # 使 readline 抛出非预期异常（在 try 块内，触发 finally）
-        with (
-            patch("codepilot.app.show_banner"),
-            patch("signal.signal"),
-            patch("sys.stdin.isatty", return_value=False),
-            patch(
-                "sys.stdin.readline",
-                side_effect=RuntimeError("unexpected crash"),
-            ),
-            patch("codepilot.app.ACTIVE_SESSIONS") as mock_sessions,
-            patch("codepilot.telemetry.shutdown_telemetry"),
-            pytest.raises(RuntimeError, match="unexpected crash"),
-        ):
-            await app.run_repl()
-
-        mock_sessions.dec.assert_called_once()
-
-
-# ============================================================================
-# TestShutdownTelemetry
-# ============================================================================
-
-
-class TestShutdownTelemetry:
-    """shutdown_telemetry 在 finally 块中调用测试。"""
-
-    async def test_shutdown_telemetry_called_on_normal_exit(
-        self, tmp_path: Path
-    ) -> None:
-        """run_repl 正常退出时调用 shutdown_telemetry。"""
-        config = _make_config(tmp_path)
-        app = App(config)
-
-        with (
-            patch("codepilot.app.show_banner"),
-            patch("signal.signal"),
-            patch("sys.stdin.isatty", return_value=False),
-            patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.telemetry.shutdown_telemetry") as mock_shutdown,
-        ):
-            await app.run_repl()
-
-        mock_shutdown.assert_called_once()
-
-    async def test_shutdown_telemetry_called_on_exception(self, tmp_path: Path) -> None:
-        """run_repl 异常退出时也调用 shutdown_telemetry。"""
-        config = _make_config(tmp_path)
-        app = App(config)
-
-        # 使 readline 抛出非预期异常（在 try 块内，触发 finally）
-        with (
-            patch("codepilot.app.show_banner"),
-            patch("signal.signal"),
-            patch("sys.stdin.isatty", return_value=False),
-            patch(
-                "sys.stdin.readline",
-                side_effect=RuntimeError("crash in loop"),
-            ),
-            patch("codepilot.telemetry.shutdown_telemetry") as mock_shutdown,
-            pytest.raises(RuntimeError, match="crash in loop"),
-        ):
-            await app.run_repl()
-
-        mock_shutdown.assert_called_once()
-
-
-# ============================================================================
 # TestSessionResumeFromHistory
 # ============================================================================
 
@@ -739,7 +636,7 @@ class TestProviderInitializationError:
         config = _make_config(tmp_path)
         config.provider = "unknown_provider"
         with pytest.raises(CodePilotError, match="未知的 provider"):
-            App._create_provider(config)
+            create_provider(config)
 
     def test_app_init_with_unknown_provider_raises(self, tmp_path: Path) -> None:
         """App 初始化时未知 provider 抛出 CodePilotError。"""
@@ -755,7 +652,7 @@ class TestProviderInitializationError:
         config = _make_config(tmp_path)
         config.provider = "invalid"
         with pytest.raises(CodePilotError) as exc_info:
-            App._create_provider(config)
+            create_provider(config)
         error_msg = str(exc_info.value)
         assert "xunfei" in error_msg
         assert "deepseek" in error_msg
@@ -781,7 +678,6 @@ class TestCleanupOnExit:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             await app.run_repl()
 
@@ -800,7 +696,6 @@ class TestCleanupOnExit:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             await app.run_repl()
 
@@ -823,13 +718,12 @@ class TestCleanupOnExit:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.telemetry.shutdown_telemetry") as mock_shutdown,
         ):
             # 不应抛异常
             await app.run_repl()
 
-        # 即使 mcp disconnect 失败，shutdown_telemetry 仍被调用
-        mock_shutdown.assert_called_once()
+        # 即使 mcp disconnect 失败，清理流程仍尝试断开连接
+        app.mcp_manager.disconnect_all.assert_called_once()
 
     async def test_session_save_failure_handled_gracefully(
         self, tmp_path: Path
@@ -844,12 +738,11 @@ class TestCleanupOnExit:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.telemetry.shutdown_telemetry") as mock_shutdown,
         ):
             # 不应抛异常
             await app.run_repl()
 
-        mock_shutdown.assert_called_once()
+        app.session_manager.save.assert_called_once()
 
     async def test_no_mcp_manager_skip_disconnect(self, tmp_path: Path) -> None:
         """mcp_manager 为 None 时跳过 disconnect。"""
@@ -862,7 +755,6 @@ class TestCleanupOnExit:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             # 不应抛异常
             await app.run_repl()
@@ -1266,8 +1158,9 @@ class TestBuildSystemPrompt:
         """有项目指令时系统提示包含 Project Instructions 段。"""
         config = _make_config(tmp_path)
         app = App(config)
-        app._project_instructions = "Always use type hints"
-        prompt = app._build_system_prompt()
+        prompt = build_system_prompt(
+            "Always use type hints", app.memory_manager
+        )
         assert "## Project Instructions" in prompt
         assert "Always use type hints" in prompt
 
@@ -1275,20 +1168,18 @@ class TestBuildSystemPrompt:
         """无项目指令时系统提示不含 Project Instructions 段。"""
         config = _make_config(tmp_path)
         app = App(config)
-        app._project_instructions = None
-        prompt = app._build_system_prompt()
+        prompt = build_system_prompt("", app.memory_manager)
         assert "## Project Instructions" not in prompt
 
     def test_build_prompt_with_memories(self, tmp_path: Path) -> None:
         """有记忆时系统提示包含 Memories 段。"""
         config = _make_config(tmp_path)
         app = App(config)
-        app._project_instructions = None
         app.memory_manager = MagicMock()
         app.memory_manager.get_all_memories_text = MagicMock(
             return_value="记住要写测试"
         )
-        prompt = app._build_system_prompt()
+        prompt = build_system_prompt("", app.memory_manager)
         assert "## Memories" in prompt
         assert "记住要写测试" in prompt
 
@@ -1296,22 +1187,22 @@ class TestBuildSystemPrompt:
         """无记忆时系统提示不含 Memories 段。"""
         config = _make_config(tmp_path)
         app = App(config)
-        app._project_instructions = None
         app.memory_manager = MagicMock()
         app.memory_manager.get_all_memories_text = MagicMock(return_value="")
-        prompt = app._build_system_prompt()
+        prompt = build_system_prompt("", app.memory_manager)
+        assert "## Memories" not in prompt
+        prompt = build_system_prompt("", app.memory_manager)
         assert "## Memories" not in prompt
 
     def test_build_prompt_with_instructions_and_memories(self, tmp_path: Path) -> None:
         """同时有项目指令和记忆时系统提示包含两段。"""
         config = _make_config(tmp_path)
         app = App(config)
-        app._project_instructions = "Use black formatter"
         app.memory_manager = MagicMock()
         app.memory_manager.get_all_memories_text = MagicMock(
             return_value="项目用 4 空格缩进"
         )
-        prompt = app._build_system_prompt()
+        prompt = build_system_prompt("Use black formatter", app.memory_manager)
         assert "## Project Instructions" in prompt
         assert "## Memories" in prompt
         assert "Use black formatter" in prompt
@@ -1321,9 +1212,8 @@ class TestBuildSystemPrompt:
         """memory_manager 为 None 时不含 Memories 段。"""
         config = _make_config(tmp_path)
         app = App(config)
-        app._project_instructions = None
         app.memory_manager = None
-        prompt = app._build_system_prompt()
+        prompt = build_system_prompt("", app.memory_manager)
         assert "## Memories" not in prompt
 
 
@@ -1426,34 +1316,6 @@ class TestUndoToTurnEdgeCases:
 
 
 # ============================================================================
-# TestMetricsServerStart
-# ============================================================================
-
-
-class TestMetricsServerStart:
-    """metrics server 启动测试。"""
-
-    def test_metrics_server_start_failure_handled(self, tmp_path: Path) -> None:
-        """metrics server 启动失败时不影响 App 初始化。"""
-        config = _make_config(tmp_path)
-        with patch(
-            "codepilot.app.start_metrics_server",
-            side_effect=OSError("port in use"),
-        ):
-            # 不应抛异常
-            app = App(config)
-        assert app is not None
-
-    def test_metrics_server_start_success(self, tmp_path: Path) -> None:
-        """metrics server 启动成功时不影响 App 初始化。"""
-        config = _make_config(tmp_path)
-        with patch("codepilot.app.start_metrics_server") as mock_start:
-            app = App(config)
-        mock_start.assert_called_once()
-        assert app is not None
-
-
-# ============================================================================
 # TestRunReplEdgeCases
 # ============================================================================
 
@@ -1482,7 +1344,6 @@ class TestRunReplEdgeCases:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", side_effect=_readline),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             await app.run_repl()
 
@@ -1503,7 +1364,6 @@ class TestRunReplEdgeCases:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", side_effect=_readline),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             await app.run_repl()
 
@@ -1523,7 +1383,6 @@ class TestRunReplEdgeCases:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", side_effect=_readline),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             await app.run_repl()
 
@@ -1543,7 +1402,6 @@ class TestRunReplEdgeCases:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", side_effect=_readline),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             await app.run_repl()
 
@@ -1566,7 +1424,6 @@ class TestRunReplEdgeCases:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", side_effect=_readline),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             await app.run_repl()
 
@@ -1598,7 +1455,6 @@ class TestRunReplMCPIntegration:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             await app.run_repl()
 
@@ -1621,7 +1477,6 @@ class TestRunReplMCPIntegration:
             patch("signal.signal"),
             patch("sys.stdin.isatty", return_value=False),
             patch("sys.stdin.readline", return_value=""),
-            patch("codepilot.telemetry.shutdown_telemetry"),
         ):
             # 不应抛异常
             await app.run_repl()

@@ -101,8 +101,13 @@ class SearchCodeTool(BaseTool):
                 logger.warning("路径校验失败", path=path, reason=result.reason)
                 return ToolResult.fail(f"path validation failed: {result.reason}")
 
-        # 解析绝对路径
-        abs_path = str(resolve_workspace_path(path, self.workspace_root))
+        # 解析绝对路径（H-02: 传入 allowed_dirs 与 sandbox 语义一致）
+        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
+        abs_path = str(
+            resolve_workspace_path(
+                path, self.workspace_root, allowed_dirs=_allowed_dirs
+            )
+        )
 
         # 编译正则
         try:

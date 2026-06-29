@@ -226,7 +226,7 @@ class TestPathResolutionFallback:
         """resolve_workspace_path 抛 OSError 时包装为 SecurityError（覆盖 264-266）。"""
         sandbox = _make_sandbox(tmp_path)
 
-        def _raise_oserror(_p: str, _w: str) -> str:
+        def _raise_oserror(_p: str, _w: str, **_kwargs: object) -> str:
             raise OSError("模拟 resolve_workspace_path 内部 OSError")
 
         with (
