@@ -5,6 +5,8 @@
 
 压缩采用两阶段锁策略：持锁快照 -> 释放锁执行 LLM 压缩 -> 重新持锁合并，
 确保压缩期间 add_message 不被阻塞。
+
+消息操作委托给 MessageStore。
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from typing import Any, TypedDict
 import structlog
 
 from codepilot.config import ContextConfig
+from codepilot.context._messages import MessageStore
 from codepilot.context.compressor import ContextCompressor
 from codepilot.context.token_counter import TokenCounter
 from codepilot.context.types import CompressionStats
@@ -35,18 +38,7 @@ class ContextStats(TypedDict):
 
 
 class ContextManager:
-    """上下文管理器。
-
-    职责：
-    - 维护对话消息历史（self.messages）
-    - 跟踪当前上下文总 token 数（self.total_tokens）
-    - 在达到压缩阈值时触发压缩（maybe_compress）
-    - 提供统计信息（get_stats）
-    - 累计 input/output token 用量（来自 provider 的 Usage 事件）
-
-    线程安全：所有写操作通过 asyncio.Lock 串行化。
-    压缩期间释放锁以避免阻塞并发的 add_message 调用。
-    """
+    """上下文管理器。"""
 
     def __init__(
         self,
@@ -59,22 +51,12 @@ class ContextManager:
         self.token_counter = token_counter
         self.compressor = compressor
         self.system_prompt = system_prompt
-        # 当前对话历史（不含 system_prompt 和 compressed_summary）
-        self.messages: list[Message] = []
-        # 压缩后的历史摘要（如有）
+        self._store = MessageStore(token_counter)
         self.compressed_summary: str = ""
-        # 当前上下文总 token（system_prompt + summary + messages）
-        self.total_tokens: int = 0
-        # asyncio 锁，保证写操作串行化
-        self._lock = asyncio.Lock()
-        # 累计 input/output token 用量（来自 provider Usage 事件）
         self._usage: dict[str, int] = {"input": 0, "output": 0}
-        # 压缩次数累计
         self._compression_count: int = 0
-        # 无外部 compressor 时，用于 layered 策略的懒创建默认压缩器
         self._fallback_compressor: ContextCompressor | None = None
 
-        # 初始化时计算 system_prompt 的 token
         self._recalculate_tokens()
         logger.debug(
             "上下文管理器已初始化",
@@ -83,97 +65,60 @@ class ContextManager:
         )
 
     # ------------------------------------------------------------------
-    # 消息添加
+    # 属性代理（向后兼容）
+    # ------------------------------------------------------------------
+
+    @property
+    def messages(self) -> list[Message]:
+        return self._store.messages
+
+    @messages.setter
+    def messages(self, value: list[Message]) -> None:
+        self._store.messages = value
+
+    @property
+    def total_tokens(self) -> int:
+        return self._store.total_tokens
+
+    # ------------------------------------------------------------------
+    # 消息添加（委托到 MessageStore）
     # ------------------------------------------------------------------
 
     async def add_message(self, role: str, content: Any) -> None:
-        """添加消息并更新 total_tokens。"""
-        message = Message(role=role, content=content)
-        await self.add_message_obj(message)
+        await self._store.add_message(role, content)
 
     async def add_message_obj(self, message: Message) -> None:
-        """添加 Message 对象并更新 total_tokens。"""
-        async with self._lock:
-            self.messages.append(message)
-            self.total_tokens += self.token_counter.count_message(message)
-            logger.debug(
-                "消息已添加",
-                role=message.role,
-                total_tokens=self.total_tokens,
-                message_count=len(self.messages),
-            )
+        await self._store.add_message_obj(message)
 
     # ------------------------------------------------------------------
     # 上下文获取
     # ------------------------------------------------------------------
 
     async def get_context(self) -> list[dict[str, Any]]:
-        """获取当前上下文（可能触发压缩）。
-
-        返回格式：
-        [system_prompt_message?] + [compressed_summary_message?] + messages
-
-        - 若 preserve_system_prompt 为 True 且 system_prompt 非空，
-          system_prompt 作为第一条 system 消息。
-        - 若有 compressed_summary，作为 assistant 消息插入。
-        """
-        # 先检查是否需要压缩
+        """获取当前上下文（可能触发压缩）。"""
         await self.maybe_compress()
-
-        async with self._lock:
-            context: list[dict[str, Any]] = []
-            if self.config.preserve_system_prompt and self.system_prompt:
-                context.append({"role": "system", "content": self.system_prompt})
-            if self.compressed_summary:
-                context.append(
-                    {
-                        "role": "assistant",
-                        "content": (
-                            "[Previous conversation summary]\n"
-                            + self.compressed_summary
-                        ),
-                    }
-                )
-            context.extend(
-                [{"role": m.role, "content": m.content} for m in self.messages]
+        async with self._store._lock:
+            return self._store.get_context(
+                self.system_prompt,
+                self.compressed_summary,
+                self.config.preserve_system_prompt,
             )
-            return context
 
     # ------------------------------------------------------------------
     # 压缩
     # ------------------------------------------------------------------
 
     async def force_compress(self) -> CompressionStats:
-        """手动触发压缩，返回压缩统计。
-
-        同样采用两阶段锁策略：持锁快照 -> 释放锁压缩 -> 重新持锁合并。
-        """
+        """手动触发压缩，返回压缩统计。"""
         return await self._maybe_compress_internal(force=True)
 
     async def maybe_compress(self) -> CompressionStats | None:
-        """检查是否需要压缩，需要则触发。
-
-        两阶段锁策略以避免阻塞并发 add_message：
-        1. 持锁检查阈值、快照消息和配置
-        2. 释放锁执行 LLM 压缩（不阻塞事件循环和其他协程）
-        3. 重新持锁合并结果，保留压缩期间新增的消息
-
-        触发条件：
-        - total_tokens / max_tokens >= compression_threshold（0.70）：正常压缩
-        - total_tokens / max_tokens >= critical_threshold（0.85）：强制压缩
-          （减少保留轮数以释放更多空间）
-        返回压缩统计或 None（未触发）。
-        """
+        """检查是否需要压缩，需要则触发。"""
         return await self._maybe_compress_internal(force=False)
 
     async def _maybe_compress_internal(self, force: bool) -> CompressionStats | None:
-        """压缩内部实现（两阶段锁策略）。
-
-        Args:
-            force: True 时跳过阈值检查，直接压缩。
-        """
-        # Phase 1: 持锁检查阈值并快照状态
-        async with self._lock:
+        """压缩内部实现（两阶段锁策略）。"""
+        async with self._store._lock:
             if self.config.max_tokens <= 0:
                 return None
 
@@ -216,7 +161,7 @@ class ContextManager:
             system_prompt = self.system_prompt
             existing_summary = self.compressed_summary
 
-        # Phase 2: 释放锁，执行压缩（LLM 调用在此阶段，不阻塞 add_message）
+        # Phase 2: 释放锁，执行压缩
         if is_layered:
             result = await self._run_layered_compress(
                 messages_snapshot, system_prompt, before_tokens, max_tokens
@@ -231,7 +176,7 @@ class ContextManager:
             )
 
         if result is None:
-            async with self._lock:
+            async with self._store._lock:
                 self.config.preserve_recent_turns = original_preserve
             return CompressionStats(
                 before_tokens=before_tokens,
@@ -241,7 +186,7 @@ class ContextManager:
             )
 
         # Phase 3: 重新持锁，合并结果
-        async with self._lock:
+        async with self._store._lock:
             self.config.preserve_recent_turns = original_preserve
 
             new_messages = (
@@ -285,10 +230,7 @@ class ContextManager:
         before_tokens: int,
         existing_summary: str,
     ) -> _CompressResult | None:
-        """执行默认压缩策略（不持锁）。
-
-        返回 _CompressResult 或 None（无可压缩内容）。
-        """
+        """执行默认压缩策略（不持锁）。"""
         compressible, preserved = split_messages(messages_snapshot, preserve_turns)
 
         if not compressible:
@@ -310,18 +252,13 @@ class ContextManager:
         )
 
     def _get_layered_compressor(self) -> Any:
-        """获取 LayeredCompressor 实例（懒创建）。
-
-        优先复用 ContextCompressor 内部的 LayeredCompressor，
-        无外部 compressor 时创建独立实例。
-        """
+        """获取 LayeredCompressor 实例（懒创建）。"""
         if self.compressor is not None and hasattr(self.compressor, "_layered"):
             return self.compressor._layered  # type: ignore[union-attr]
         if self._fallback_compressor is not None and hasattr(
             self._fallback_compressor, "_layered"
         ):
             return self._fallback_compressor._layered  # type: ignore[union-attr]
-        # 懒创建独立实例
         from codepilot.context.layered_compressor import LayeredCompressor
 
         return LayeredCompressor()
@@ -333,10 +270,7 @@ class ContextManager:
         before_tokens: int,
         max_tokens: int,
     ) -> _CompressResult | None:
-        """执行分层压缩策略（不持锁）。
-
-        返回 _CompressResult 或 None（无可压缩内容）。
-        """
+        """执行分层压缩策略（不持锁）。"""
         if not messages_snapshot:
             return None
 
@@ -377,10 +311,7 @@ class ContextManager:
     def _truncate_fallback(
         self, compressible: list[Message]
     ) -> tuple[str, CompressionStats, dict[str, Any] | None]:
-        """compressor 为 None 时的内联 truncate 策略。
-
-        生成简短摘要并返回统计。
-        """
+        """compressor 为 None 时的内联 truncate 策略。"""
         n_messages = len(compressible)
         tokens = self.token_counter.count_messages(compressible)
         summary = (
@@ -413,7 +344,7 @@ class ContextManager:
 
     async def update_usage(self, input_tokens: int, output_tokens: int) -> None:
         """更新累计用量（来自 provider 的 Usage 事件）。"""
-        async with self._lock:
+        async with self._store._lock:
             self._usage["input"] += input_tokens
             self._usage["output"] += output_tokens
 
@@ -421,27 +352,10 @@ class ContextManager:
     # 清空与重算
     # ------------------------------------------------------------------
 
-    # ------------------------------------------------------------------
-    # 回滚 API
-    # ------------------------------------------------------------------
-
     async def truncate_to_turn(self, turn: int) -> int:
-        """截断消息历史到指定轮次（user+assistant 对）。
-
-        用于 /rollback 命令。持锁执行并重算 tokens。
-
-        Args:
-            turn: 保留最后 N 轮对话（每轮 = user + assistant）。
-
-        Returns:
-            被移除的消息数。
-        """
-        async with self._lock:
-            keep_count = max(0, turn * 2)
-            if keep_count >= len(self.messages):
-                return 0
-            removed = len(self.messages) - keep_count
-            self.messages = self.messages[-keep_count:] if keep_count > 0 else []
+        """截断消息历史到指定轮次。"""
+        async with self._store._lock:
+            removed = await self._store.truncate_to_turn(turn)
             self._recalculate_tokens()
             logger.info(
                 "消息已截断",
@@ -454,26 +368,19 @@ class ContextManager:
 
     async def clear(self) -> None:
         """清空对话历史（保留 system_prompt）。"""
-        async with self._lock:
-            self.messages = []
+        async with self._store._lock:
+            await self._store.clear()
             self.compressed_summary = ""
             self._recalculate_tokens()
             logger.debug("上下文已清空", total_tokens=self.total_tokens)
 
     def _recalculate_tokens(self) -> None:
-        """重新计算 total_tokens（system_prompt + summary + messages）。"""
-        total = 0
-        if self.system_prompt:
-            total += self.token_counter.count_text(self.system_prompt)
-        if self.compressed_summary:
-            # summary 作为 assistant 消息插入，含 role 开销和前缀
-            summary_msg_content = (
-                "[Previous conversation summary]\n" + self.compressed_summary
-            )
-            total += self.token_counter.count_text(summary_msg_content)
-            total += 4  # role 开销
-        total += self.token_counter.count_messages(self.messages)
-        self.total_tokens = total
+        """重新计算 total_tokens。"""
+        self._store.recalculate_tokens(
+            self.system_prompt,
+            self.compressed_summary,
+            self.token_counter,
+        )
 
 
 class _CompressResult:
