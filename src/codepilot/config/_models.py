@@ -86,22 +86,6 @@ class ContextConfig(BaseModel):
     compression_strategy: str = "summary"
     save_full_history: bool = True
     history_file: str = ".codepilot_history.jsonl"
-    # 已废弃：保留作向后兼容别名，等价于 compression_strategy="layered"
-    use_layered_compression: bool = False
-
-    @model_validator(mode="after")
-    def _normalize_compression(self) -> ContextConfig:
-        """统一压缩配置：旧布尔开关与 compression_strategy 互为别名。
-
-        以 compression_strategy 为单一真值源；任一被设为 layered 时同步另一个，
-        消除"两个开关各说各话"的歧义。
-        """
-        is_layered = self.compression_strategy == "layered"
-        if self.use_layered_compression and not is_layered:
-            self.compression_strategy = "layered"
-        elif is_layered and not self.use_layered_compression:
-            self.use_layered_compression = True
-        return self
 
 
 # ============================================================================
