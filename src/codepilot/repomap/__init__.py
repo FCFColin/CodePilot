@@ -8,5 +8,6 @@
 from __future__ import annotations
 
 from codepilot.repomap.mapper import RepoMapper
+from codepilot.repomap.symbols import Symbol
 
-__all__ = ["RepoMapper"]
+__all__ = ["RepoMapper", "Symbol"]

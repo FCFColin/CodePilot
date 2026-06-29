@@ -720,6 +720,6 @@ class TestTreeSitterCompatLayer:
         mapper = RepoMapper(tmp_path, max_tokens=1024)
         with mapper as m:
             assert m is mapper
-            assert m._conn is not None
+            assert m._cache._conn is not None
         # 退出后连接应已关闭
-        assert mapper._conn is None
+        assert mapper._cache._conn is None
