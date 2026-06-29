@@ -7,10 +7,8 @@ I/O 异常包装为 ToolError，由 execute 捕获并转为错误字符串。
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import difflib
 import os
-import tempfile
 from typing import Any
 
 import structlog
@@ -24,6 +22,7 @@ from codepilot.tools.registry import (
     SandboxProtocol,
     ToolResult,
 )
+from codepilot.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 
@@ -178,30 +177,15 @@ class EditFileTool(BaseTool):
             raise ToolError(f"读取文件失败: {e}") from e
 
     def _write_file(self, abs_path: str, content: str) -> None:
-        """原子写入文件：先写临时文件，再 rename 替换。
+        """原子写入文件。
 
         Raises:
             ToolError: 写入失败时抛出。
         """
-        parent = os.path.dirname(abs_path)
         try:
-            if parent and not os.path.isdir(parent):
-                os.makedirs(parent, exist_ok=True)
-            # 原子写入：先写临时文件
-            fd, tmp_path = tempfile.mkstemp(
-                suffix=".tmp",
-                dir=parent,
-            )
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(content)
-                # 原子替换
-                os.replace(tmp_path, abs_path)
-            except BaseException:
-                # 清理临时文件
-                with contextlib.suppress(OSError):
-                    os.unlink(tmp_path)
-                raise
+            atomic_write(abs_path, content)
+        except OSError as e:
+            raise ToolError(f"写入文件失败: {e}") from e
         except OSError as e:
             raise ToolError(f"写入文件失败: {e}") from e
 
