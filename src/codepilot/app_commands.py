@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from dataclasses import asdict
@@ -222,7 +223,7 @@ class SlashCommandHandler:
                 "以确认开启 YOLO 模式:[/bold yellow]"
             )
             try:
-                confirmation = input("> ").strip()
+                confirmation = (await asyncio.to_thread(input, "> ")).strip()
             except (KeyboardInterrupt, EOFError):
                 display.console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
                 return False

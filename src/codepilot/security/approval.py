@@ -10,6 +10,7 @@ shell_exec 高亮显示完整命令。
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -96,7 +97,7 @@ class ApprovalManager:
 
         # 4. 显示面板并读取用户选择
         logger.info("请求用户审批", operation=operation)
-        return self._prompt_user(operation, details)
+        return await self._prompt_user(operation, details)
 
     def enable_yolo_mode(self) -> None:
         """开启 YOLO 模式，后续所有操作自动批准。"""
@@ -147,10 +148,11 @@ class ApprovalManager:
     # 内部实现
     # ------------------------------------------------------------------
 
-    def _prompt_user(self, operation: str, details: dict[str, Any]) -> bool:
+    async def _prompt_user(self, operation: str, details: dict[str, Any]) -> bool:
         """显示审批面板并循环读取用户输入，直到获得有效选择。
 
         捕获 KeyboardInterrupt/EOFError 返回 False。
+        使用 asyncio.to_thread 避免同步 input() 阻塞事件循环。
         """
         # 渲染审批面板
         self._render_panel(operation, details)
@@ -159,8 +161,10 @@ class ApprovalManager:
         while True:
             try:
                 choice = (
-                    input("批准? [Y]es / [N]o / [A]lways / [!]YOLO > ").strip().lower()
-                )
+                    await asyncio.to_thread(
+                        input, "批准? [Y]es / [N]o / [A]lways / [!]YOLO > "
+                    )
+                ).strip().lower()
             except (KeyboardInterrupt, EOFError):
                 # Ctrl+C / Ctrl+D 视为拒绝
                 self._console.print("[yellow]已拒绝（中断）[/yellow]")
@@ -194,7 +198,9 @@ class ApprovalManager:
                     " 以确认开启 YOLO 模式:[/bold yellow]"
                 )
                 try:
-                    confirmation = input("> ").strip()
+                    confirmation = (
+                        await asyncio.to_thread(input, "> ")
+                    ).strip()
                 except (KeyboardInterrupt, EOFError):
                     self._console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
                     continue
