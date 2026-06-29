@@ -71,7 +71,7 @@ class TestLintHookPythonExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -103,7 +103,7 @@ class TestLintHookPythonExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -130,7 +130,7 @@ class TestLintHookPythonExecution:
             raise FileNotFoundError("python not found")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run", raise_filenotfound
+            "codepilot.hooks.lint.subprocess.run", raise_filenotfound
         )
 
         hook = LintHook()
@@ -171,7 +171,7 @@ class TestLintHookPythonExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -201,7 +201,7 @@ class TestLintHookPythonExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -226,7 +226,7 @@ class TestLintHookPythonExecution:
         def raise_timeout(*a: Any, **k: Any) -> Any:
             raise subprocess.TimeoutExpired(cmd="ruff", timeout=30)
 
-        monkeypatch.setattr("codepilot.hooks.builtin.subprocess.run", raise_timeout)
+        monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", raise_timeout)
 
         hook = LintHook()
         context: dict[str, Any] = {
@@ -249,7 +249,7 @@ class TestLintHookPythonExecution:
         def raise_oserror(*a: Any, **k: Any) -> Any:
             raise OSError("subprocess failed")
 
-        monkeypatch.setattr("codepilot.hooks.builtin.subprocess.run", raise_oserror)
+        monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", raise_oserror)
 
         hook = LintHook()
         context: dict[str, Any] = {
@@ -275,7 +275,7 @@ class TestLintHookPythonExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -307,7 +307,7 @@ class TestLintHookJsTsExecution:
         js_file.write_text("var x = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
@@ -329,7 +329,7 @@ class TestLintHookJsTsExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -354,7 +354,7 @@ class TestLintHookJsTsExecution:
         js_file.write_text("const x = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
@@ -365,7 +365,7 @@ class TestLintHookJsTsExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -388,7 +388,7 @@ class TestLintHookJsTsExecution:
         js_file.write_text("var x = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
@@ -398,7 +398,7 @@ class TestLintHookJsTsExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -421,14 +421,14 @@ class TestLintHookJsTsExecution:
         js_file.write_text("var x = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
         def raise_oserror(*a: Any, **k: Any) -> Any:
             raise OSError("npx failed")
 
-        monkeypatch.setattr("codepilot.hooks.builtin.subprocess.run", raise_oserror)
+        monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", raise_oserror)
 
         hook = LintHook()
         context: dict[str, Any] = {
@@ -449,7 +449,7 @@ class TestLintHookJsTsExecution:
         js_file.write_text("var x = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
@@ -476,7 +476,7 @@ class TestLintHookJsTsExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -502,7 +502,7 @@ class TestLintHookJsTsExecution:
         ts_file.write_text("let x: number = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
@@ -524,7 +524,7 @@ class TestLintHookJsTsExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -547,7 +547,7 @@ class TestLintHookJsTsExecution:
         jsx_file.write_text("const x = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
@@ -557,7 +557,7 @@ class TestLintHookJsTsExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -580,7 +580,7 @@ class TestLintHookJsTsExecution:
         js_file.write_text("var x = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
@@ -590,7 +590,7 @@ class TestLintHookJsTsExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -622,7 +622,7 @@ class TestLintHookGoExecution:
         go_file.write_text("package main\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/gofmt" if name == "gofmt" else None,
         )
 
@@ -632,7 +632,7 @@ class TestLintHookGoExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -656,7 +656,7 @@ class TestLintHookGoExecution:
         go_file.write_text("package main\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/gofmt" if name == "gofmt" else None,
         )
 
@@ -666,7 +666,7 @@ class TestLintHookGoExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -689,14 +689,14 @@ class TestLintHookGoExecution:
         go_file.write_text("package main\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/gofmt" if name == "gofmt" else None,
         )
 
         def raise_oserror(*a: Any, **k: Any) -> Any:
             raise OSError("gofmt failed")
 
-        monkeypatch.setattr("codepilot.hooks.builtin.subprocess.run", raise_oserror)
+        monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", raise_oserror)
 
         hook = LintHook()
         context: dict[str, Any] = {
@@ -717,7 +717,7 @@ class TestLintHookGoExecution:
         go_file.write_text("package main\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/gofmt" if name == "gofmt" else None,
         )
 
@@ -727,7 +727,7 @@ class TestLintHookGoExecution:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -767,7 +767,7 @@ class TestLintHookExceptionIsolation:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 
@@ -794,7 +794,7 @@ class TestLintHookExceptionIsolation:
         js_file.write_text("var x = 1\n", encoding="utf-8")
 
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.shutil.which",
+            "codepilot.hooks.lint.shutil.which",
             lambda name: "/usr/bin/npx" if name == "npx" else None,
         )
 
@@ -805,7 +805,7 @@ class TestLintHookExceptionIsolation:
             stderr="",
         )
         monkeypatch.setattr(
-            "codepilot.hooks.builtin.subprocess.run",
+            "codepilot.hooks.lint.subprocess.run",
             lambda *a, **k: fake_proc,
         )
 

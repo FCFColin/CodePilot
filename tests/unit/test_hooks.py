@@ -251,7 +251,7 @@ class TestLintHook:
         def _fake_run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
             raise FileNotFoundError("ruff not found")
 
-        monkeypatch.setattr("codepilot.hooks.builtin.subprocess.run", _fake_run)
+        monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", _fake_run)
 
         hook = LintHook()
         context: dict[str, Any] = {
@@ -515,7 +515,7 @@ class TestLintHookEdgeCases:
         js_file.write_text("var x = 1\n", encoding="utf-8")
 
         # 模拟无 npx
-        monkeypatch.setattr("codepilot.hooks.builtin.shutil.which", lambda _: None)
+        monkeypatch.setattr("codepilot.hooks.lint.shutil.which", lambda _: None)
 
         hook = LintHook()
         context: dict[str, Any] = {
@@ -537,7 +537,7 @@ class TestLintHookEdgeCases:
         go_file.write_text("package main\n", encoding="utf-8")
 
         # 模拟无 gofmt
-        monkeypatch.setattr("codepilot.hooks.builtin.shutil.which", lambda _: None)
+        monkeypatch.setattr("codepilot.hooks.lint.shutil.which", lambda _: None)
 
         hook = LintHook()
         context: dict[str, Any] = {
@@ -567,7 +567,7 @@ class TestLintHookEdgeCases:
         def _fake_run(*args: Any, **kwargs: Any) -> Any:
             return _FakeCompletedProcess()
 
-        monkeypatch.setattr("codepilot.hooks.builtin.subprocess.run", _fake_run)
+        monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", _fake_run)
 
         hook = LintHook()
         context: dict[str, Any] = {
@@ -597,7 +597,7 @@ class TestLintHookEdgeCases:
         def _fake_run(*args: Any, **kwargs: Any) -> Any:
             return _FakeCompletedProcess()
 
-        monkeypatch.setattr("codepilot.hooks.builtin.subprocess.run", _fake_run)
+        monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", _fake_run)
 
         hook = LintHook()
         context: dict[str, Any] = {
