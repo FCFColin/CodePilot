@@ -20,7 +20,8 @@ from unittest.mock import patch
 import pytest
 
 from codepilot.exceptions import SecurityError
-from codepilot.security.sandbox import Sandbox, ValidationResult, _is_subpath, _norm
+from codepilot.security.sandbox import Sandbox, ValidationResult
+from codepilot.security._path_validator import _is_subpath, _norm
 
 # ============================================================================
 # 辅助函数（与 test_security.py 保持一致）
@@ -191,7 +192,7 @@ class TestPathResolutionFallback:
         # resolve_workspace_path 抛 SecurityError（路径逃逸），realpath 抛 OSError
         with (
             patch(
-                "codepilot.security.sandbox.resolve_workspace_path",
+                "codepilot.security._path_validator.resolve_workspace_path",
                 side_effect=SecurityError("path escapes"),
             ),
             patch(
@@ -211,7 +212,7 @@ class TestPathResolutionFallback:
 
         with (
             patch(
-                "codepilot.security.sandbox.resolve_workspace_path",
+                "codepilot.security._path_validator.resolve_workspace_path",
                 side_effect=SecurityError("path escapes"),
             ),
             patch(
@@ -231,7 +232,7 @@ class TestPathResolutionFallback:
 
         with (
             patch(
-                "codepilot.security.sandbox.resolve_workspace_path",
+                "codepilot.security._path_validator.resolve_workspace_path",
                 side_effect=_raise_oserror,
             ),
             pytest.raises(SecurityError, match="路径解析失败"),
@@ -255,7 +256,7 @@ class TestAuditLoggerIntegration:
             workspace_root=str(tmp_path),
             blocked_paths=[str(blocked_dir)],
         )
-        with patch("codepilot.security.sandbox.audit_logger") as mock_audit:
+        with patch("codepilot.security._path_validator.audit_logger") as mock_audit:
             result = sandbox.validate_path(str(blocked_dir / "file.txt"))
         assert not result.is_safe
         assert "blocked" in result.reason
@@ -266,7 +267,7 @@ class TestAuditLoggerIntegration:
     def test_log_path_blocked_called_on_escape(self, tmp_path: Path) -> None:
         """路径逃逸 workspace 时调用 audit_logger.log_path_blocked。"""
         sandbox = _make_sandbox(tmp_path)
-        with patch("codepilot.security.sandbox.audit_logger") as mock_audit:
+        with patch("codepilot.security._path_validator.audit_logger") as mock_audit:
             result = sandbox.validate_path("../escape.txt")
         assert not result.is_safe
         assert "escapes" in result.reason
@@ -277,7 +278,7 @@ class TestAuditLoggerIntegration:
         git_dir = tmp_path / ".git"
         git_dir.mkdir()
         sandbox = _make_sandbox(tmp_path)
-        with patch("codepilot.security.sandbox.audit_logger") as mock_audit:
+        with patch("codepilot.security._path_validator.audit_logger") as mock_audit:
             result = sandbox.validate_path(str(git_dir / "config"), "write")
         assert not result.is_safe
         assert "sensitive" in result.reason
@@ -308,7 +309,7 @@ class TestAuditLoggerIntegration:
     def test_audit_not_called_on_safe_path(self, tmp_path: Path) -> None:
         """安全路径不触发审计日志。"""
         sandbox = _make_sandbox(tmp_path)
-        with patch("codepilot.security.sandbox.audit_logger") as mock_audit:
+        with patch("codepilot.security._path_validator.audit_logger") as mock_audit:
             result = sandbox.validate_path("file.txt")
         assert result.is_safe
         mock_audit.log_path_blocked.assert_not_called()
@@ -353,7 +354,7 @@ class TestRedirectPathValidation:
 
         with (
             patch(
-                "codepilot.security.sandbox.resolve_workspace_path",
+                "codepilot.security._path_validator.resolve_workspace_path",
                 side_effect=SecurityError("escapes"),
             ),
             patch(

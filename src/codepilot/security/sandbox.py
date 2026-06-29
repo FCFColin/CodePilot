@@ -1,8 +1,8 @@
 """沙箱 Sandbox。
 
 对文件路径与 shell 命令进行安全校验，满足 tools/registry.py 中的
-SandboxProtocol 协议。路径校验阻止越界访问（路径遍历、符号链接逃逸、
-敏感文件写入）；命令校验通过 CommandFilter 检查黑名单/白名单/交互式/提权。
+SandboxProtocol 协议。路径校验委托给 _path_validator 模块；
+命令校验通过 CommandFilter 检查黑名单/白名单/交互式/提权。
 
 Windows 兼容：路径比较统一使用 os.path.normcase 处理大小写与分隔符差异。
 
@@ -15,92 +15,28 @@ from __future__ import annotations
 import os
 import re
 from typing import NamedTuple
-from urllib.parse import unquote
 
 import structlog
 
 from codepilot.audit import audit_logger
 from codepilot.exceptions import SecurityError
+from codepilot.security._path_validator import (
+    ValidationResult,
+    validate_path as _validate_path,
+)
 from codepilot.security.command_filter import CommandFilter, _redact_command_for_log
 from codepilot.security.defaults import (
     default_blocked_paths,
     default_command_blacklist,
     default_command_whitelist,
 )
-from codepilot.security.paths import resolve_workspace_path
 
 logger = structlog.get_logger(__name__)
 
-
-# ============================================================================
-# ValidationResult：校验结果 NamedTuple（替代裸 tuple）
-# ============================================================================
-
-
-class ValidationResult(NamedTuple):
-    """路径/命令校验结果。
-
-    Attributes:
-        is_safe: 是否安全（允许操作）。
-        reason: 拒绝原因；is_safe 为 True 时为 "OK"。
-    """
-
-    is_safe: bool
-    reason: str
-
-
-# write 操作禁止的敏感路径组件/文件名
-_SENSITIVE_DIR_COMPONENTS: frozenset[str] = frozenset(
-    {
-        ".git",
-        "__pycache__",
-    }
-)
-_SENSITIVE_FILENAMES: frozenset[str] = frozenset(
-    {
-        ".codepilot.yml",
-        ".codepilot_history.jsonl",
-        ".env",
-        ".env.local",
-        ".env.production",
-        ".env.development",
-    }
-)
-
-# .git 目录内写操作额外检查的敏感文件名/目录名
-_GIT_SENSITIVE_NAMES: frozenset[str] = frozenset(
-    {
-        "COMMIT_EDITMSG",
-        "config",
-        "index",
-        "HEAD",
-        "hooks",
-    }
-)
-
-# 链式命令分隔符正则：换行符、|| 必须在 | 之前匹配
+# 链式命令分隔符正则
 _CHAIN_SPLIT_PATTERN = re.compile(r"\n|\r|\|\||&&|\||;")
-
-# 重定向正则：匹配文件描述符前缀的重定向（>、>>、1>、2>>、&>、>&）后面的路径
+# 重定向正则
 _REDIRECT_PATTERN = re.compile(r"(?:\d*&?>|&)>?\s*(\S+)")
-
-
-def _norm(path: str) -> str:
-    """规范化路径用于比较（Windows 下小写化、统一分隔符）。"""
-    return os.path.normcase(os.path.normpath(path))
-
-
-def _is_subpath(child: str, parent: str) -> bool:
-    """判断 child 是否等于 parent 或位于 parent 之内（前缀子路径）。
-
-    使用 normcase + normpath 处理后比较，确保跨平台一致。
-    """
-    n_child = _norm(child)
-    n_parent = _norm(parent)
-    if n_child == n_parent:
-        return True
-    # 确保是路径前缀而非字符串前缀（如 /etc 不应匹配 /etcxyz）
-    return n_child.startswith(n_parent + os.sep)
 
 
 class Sandbox:
@@ -115,13 +51,11 @@ class Sandbox:
         command_whitelist_mode: bool = False,
         command_whitelist: list[str] | None = None,
     ) -> None:
-        # workspace_root 解析为绝对路径（realpath 展开符号链接）
         try:
             self.workspace_root: str = os.path.realpath(workspace_root)
         except OSError as e:
             raise SecurityError(f"解析 workspace_root 失败: {e}") from e
 
-        # allowed_dirs 解析为绝对路径
         self.allowed_dirs: list[str] = []
         for d in allowed_dirs or []:
             try:
@@ -129,7 +63,6 @@ class Sandbox:
             except OSError as e:
                 raise SecurityError(f"解析 allowed_dir 失败: {d}: {e}") from e
 
-        # blocked_paths：展开 ~ 为 home 目录，realpath 解析符号链接
         raw_blocked = (
             blocked_paths if blocked_paths is not None else default_blocked_paths()
         )
@@ -141,7 +74,6 @@ class Sandbox:
             except OSError as e:
                 raise SecurityError(f"解析 blocked_path 失败: {p}: {e}") from e
 
-        # 命令过滤器
         raw_blacklist = (
             command_blacklist
             if command_blacklist is not None
@@ -166,144 +98,25 @@ class Sandbox:
         )
 
     # ------------------------------------------------------------------
-    # validate_path
+    # validate_path（委托到 _path_validator）
     # ------------------------------------------------------------------
 
     def validate_path(self, path: str, operation: str = "read") -> ValidationResult:
-        """校验路径是否允许指定操作。
-
-        Args:
-            path: 待校验路径（相对或绝对）。相对路径相对 workspace_root。
-            operation: 操作类型（read/write）。
-
-        Returns:
-            ValidationResult。is_safe 为 True 时 reason 为 "OK"。
-
-        Raises:
-            SecurityError: 路径解析发生 I/O 异常时抛出。
-        """
-        if not path:
-            return ValidationResult(False, "empty path")
-
-        # 空白路径检查（strip 后为空）
-        if not path.strip():
-            return ValidationResult(False, "empty path")
-
-        # Null byte 注入检查
-        if "\x00" in path:
-            return ValidationResult(False, "null byte in path")
-
-        # 过长路径检查
-        if len(path) > 4096:
-            return ValidationResult(False, "path too long")
-
-        # URL 编码变体绕过检查：双重解码后与原路径不同则使用解码版本
-        decoded_path = unquote(unquote(path))
-        if decoded_path != path:
-            path = decoded_path
-
-        logger.debug("路径校验开始", path=path, operation=operation)
-
-        # 1. 解析为绝对路径（realpath 解析符号链接与 .. ）
-        # H-02: 传入 allowed_dirs，使 resolve_workspace_path 与 sandbox 语义一致
-        try:
-            resolved = resolve_workspace_path(
-                path, self.workspace_root, allowed_dirs=self.allowed_dirs
-            )
-        except SecurityError:
-            # 路径逃逸 workspace_root 且不在 allowed_dirs 内
-            # 回退到手动解析，后续 _is_path_allowed 做最终校验
-            try:
-                if os.path.isabs(path):
-                    resolved = os.path.realpath(path)
-                else:
-                    resolved = os.path.realpath(os.path.join(self.workspace_root, path))
-            except OSError as e:
-                logger.exception("路径解析失败", path=path)
-                raise SecurityError(f"路径解析失败: {path}: {e}") from e
-        except OSError as e:
-            logger.exception("路径解析失败", path=path)
-            raise SecurityError(f"路径解析失败: {path}: {e}") from e
-
-        # 2. 路径遍历检查：realpath 已解析 .. ，
-        #    若解析后逃逸 workspace 则后续 allowed 检查会拦截
-
-        # 3. 检查 blocked_paths（精确匹配 + 前缀子路径匹配）
-        for bp in self.blocked_paths:
-            if _is_subpath(resolved, bp):
-                logger.warning("路径被阻止", path=path, blocked=bp)
-                audit_logger.log_path_blocked(
-                    path=path, reason=f"path is blocked: {bp}"
-                )
-                return ValidationResult(False, f"path is blocked: {bp}")
-
-        # 4. 检查是否在 workspace_root 或 allowed_dirs 内
-        if not self._is_path_allowed(resolved):
-            logger.warning(
-                "路径逃逸工作区",
-                path=path,
-                resolved=resolved,
-                workspace=self.workspace_root,
-            )
-            reason = (
-                f"path escapes workspace root: {resolved} "
-                f"(workspace={self.workspace_root})"
-            )
-            audit_logger.log_path_blocked(path=path, reason=reason)
-            return ValidationResult(False, reason)
-
-        # 5. write 操作额外检查敏感文件
-        if operation.lower() == "write":
-            sensitive = self._check_sensitive_path(resolved)
-            if sensitive:
-                logger.warning("写入敏感路径被拒", path=path, sensitive=sensitive)
-                reason = f"writing to sensitive path is not allowed: {sensitive}"
-                audit_logger.log_path_blocked(path=path, reason=reason)
-                return ValidationResult(False, reason)
-
-        logger.debug("路径校验通过", path=path, operation=operation)
-        return ValidationResult(True, "OK")
-
-    def _is_path_allowed(self, resolved: str) -> bool:
-        """检查解析后的路径是否在 workspace_root 或 allowed_dirs 内。"""
-        # workspace_root
-        if _is_subpath(resolved, self.workspace_root):
-            return True
-        # allowed_dirs
-        return any(_is_subpath(resolved, ad) for ad in self.allowed_dirs)
-
-    def _check_sensitive_path(self, resolved: str) -> str:
-        """检查 write 操作的目标是否为敏感路径。
-
-        Returns:
-            命中的敏感标识（如 ".git"），未命中返回空字符串。
-        """
-        # 拆分路径组件，检查敏感目录组件
-        parts = resolved.split(os.sep)
-        for part in parts:
-            if part in _SENSITIVE_DIR_COMPONENTS:
-                return part
-        # 检查文件名
-        basename = os.path.basename(resolved)
-        if basename in _SENSITIVE_FILENAMES:
-            return basename
-        # .git 目录内写操作额外检查敏感文件名
-        if ".git" in parts and basename in _GIT_SENSITIVE_NAMES:
-            return f".git/{basename}"
-        return ""
+        """校验路径是否允许指定操作。"""
+        return _validate_path(
+            path=path,
+            operation=operation,
+            workspace_root=self.workspace_root,
+            allowed_dirs=self.allowed_dirs,
+            blocked_paths=self.blocked_paths,
+        )
 
     # ------------------------------------------------------------------
     # validate_command
     # ------------------------------------------------------------------
 
     def validate_command(self, command: str) -> ValidationResult:
-        """校验 shell 命令是否允许执行。
-
-        拆解链式命令（|、&&、||、;、换行），对每段分别用 CommandFilter 检查。
-
-        Returns:
-            ValidationResult。is_safe 为 True 时 reason 为 "OK"。
-        """
+        """校验 shell 命令是否允许执行。"""
         if not command or not command.strip():
             return ValidationResult(False, "empty command")
 
@@ -315,54 +128,31 @@ class Sandbox:
         # 重定向到 workspace 外检测
         for match in _REDIRECT_PATTERN.finditer(command):
             redirect_path = match.group(1)
-            # 解析重定向目标路径（realpath 解析符号链接与 ..）
             try:
-                resolved_redirect = resolve_workspace_path(
+                resolved_redirect = _validate_path(
                     redirect_path,
-                    self.workspace_root,
+                    operation="read",
+                    workspace_root=self.workspace_root,
                     allowed_dirs=self.allowed_dirs,
+                    blocked_paths=self.blocked_paths,
                 )
-            except SecurityError:
-                # resolve_workspace_path 校验 workspace_root 和 allowed_dirs 边界失败，
-                # 回退到 os.path.realpath + _is_path_allowed（最终校验）
-                try:
-                    if os.path.isabs(redirect_path):
-                        resolved_redirect = os.path.realpath(redirect_path)
-                    else:
-                        resolved_redirect = os.path.realpath(
-                            os.path.join(self.workspace_root, redirect_path)
-                        )
-                except OSError as e:
-                    logger.warning(
-                        "重定向路径解析失败",
-                        command=_redact_command_for_log(command),
-                        redirect_path=redirect_path,
-                        error=str(e),
-                    )
-                    reason = f"redirect path resolution failed: {redirect_path}"
-                    audit_logger.log_command_blocked(command=command, reason=reason)
-                    return ValidationResult(False, reason)
-
-                if not self._is_path_allowed(resolved_redirect):
-                    logger.warning(
-                        "重定向到 workspace 外",
-                        command=_redact_command_for_log(command),
-                        redirect_path=redirect_path,
-                        resolved=resolved_redirect,
-                    )
+                if not resolved_redirect.is_safe:
                     reason = (
                         f"redirect to path outside workspace "
                         f"not allowed: {redirect_path}"
                     )
                     audit_logger.log_command_blocked(command=command, reason=reason)
                     return ValidationResult(False, reason)
+            except SecurityError as e:
+                reason = f"redirect path resolution failed: {redirect_path}: {e}"
+                audit_logger.log_command_blocked(command=command, reason=reason)
+                return ValidationResult(False, reason)
 
         # 拆解链式命令
         segments = _CHAIN_SPLIT_PATTERN.split(command)
         for seg in segments:
             seg = seg.strip()
             if not seg:
-                # 连续分隔符产生空段，跳过
                 continue
             ok, msg = self.command_filter.check(seg)
             if not ok:
