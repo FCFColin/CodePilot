@@ -276,7 +276,7 @@ class TestLayeredCompression:
             compression_threshold=0.3,
             critical_threshold=0.9,
             preserve_recent_turns=1,
-            use_layered_compression=True,
+            compression_strategy="layered",
         )
         manager = ContextManager(config, counter)
         # 添加足够消息触发压缩
@@ -295,7 +295,7 @@ class TestLayeredCompression:
         config = ContextConfig(
             max_tokens=100000,
             preserve_recent_turns=2,
-            use_layered_compression=True,
+            compression_strategy="layered",
         )
         manager = ContextManager(config, counter)
         await _add_turns(manager, 4)
@@ -358,7 +358,7 @@ class TestLayeredCompression:
             max_tokens=200,
             compression_threshold=0.3,
             preserve_recent_turns=1,
-            use_layered_compression=True,
+            compression_strategy="layered",
         )
         manager = ContextManager(config, counter, compressor=compressor)
         await _add_turns(manager, 5)
