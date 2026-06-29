@@ -19,37 +19,22 @@ from uuid import uuid4
 
 import structlog
 
-from codepilot.security.defaults import REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS
+from codepilot.security._redactor import (
+    REDACTED_PLACEHOLDER,
+    SENSITIVE_KEY_PATTERNS,
+    redact_sensitive_values,
+)
 from codepilot.session.storage import SessionRecord, SessionStorage
 
 logger = structlog.get_logger(__name__)
 
-# 需要脱敏的参数名模式（从 security.defaults 共享）
+# 需要脱敏的参数名模式（从 security._redactor 共享）
 _SENSITIVE_KEY_PATTERNS = SENSITIVE_KEY_PATTERNS
-
-# 值级别脱敏正则：匹配 sensitive_keyword=值 / sensitive_keyword: 值 / "key": "值" 格式
-_VALUE_REDACT_PATTERNS = [
-    re.compile(
-        rf"({kw})['\"]?\s*[:=]\s*\S+",
-        re.IGNORECASE,
-    )
-    for kw in SENSITIVE_KEY_PATTERNS
-]
 
 
 def _redact_sensitive_in_text(text: str) -> str:
-    """对文本中匹配 sensitive pattern 的 value 做 redact。
-
-    匹配 password=xxx、api_key: xxx、"token": "xxx" 等格式，
-    将值替换为 REDACTED_PLACEHOLDER。
-    """
-    result = text
-    for pattern in _VALUE_REDACT_PATTERNS:
-        result = pattern.sub(
-            lambda m: m.group(1) + "=" + REDACTED_PLACEHOLDER,
-            result,
-        )
-    return result
+    """对文本中匹配 sensitive pattern 的 value 做 redact。"""
+    return redact_sensitive_values(text)
 
 
 def _redact_message_content(content: Any) -> Any:

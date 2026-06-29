@@ -16,36 +16,15 @@ import shlex
 
 import structlog
 
+from codepilot.security._redactor import (
+    REDACTED_PLACEHOLDER,
+    redact_env_vars,
+    redact_sensitive_values,
+)
+
 logger = structlog.get_logger(__name__)
 
-# H-07: Shell 命令日志脱敏
-# 匹配 password=、token=、key=、secret= 等 pattern 后跟的值
-_SENSITIVE_LOG_PATTERNS = [
-    re.compile(
-        rf"\b({kw})['\"]?\s*[:=]\s*\S+",
-        re.IGNORECASE,
-    )
-    for kw in (
-        "password",
-        "passwd",
-        "pwd",
-        "token",
-        "secret",
-        "api_key",
-        "apikey",
-        "access_key",
-        "private_key",
-        "credential",
-        "authorization",
-    )
-]
-# 环境变量赋值中的敏感 key
-_SENSITIVE_ENV_PATTERN = re.compile(
-    r"\b([A-Z][A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|KEY|CREDENTIAL)[A-Z0-9_]*)=\S+",
-    re.IGNORECASE,
-)
 _LOG_MAX_LENGTH = 200
-_REDACTED = "[REDACTED]"
 
 
 def _redact_command_for_log(command: str) -> str:
@@ -57,9 +36,8 @@ def _redact_command_for_log(command: str) -> str:
     if not command:
         return command
     result = command
-    for pattern in _SENSITIVE_LOG_PATTERNS:
-        result = pattern.sub(lambda m: m.group(1) + "=" + _REDACTED, result)
-    result = _SENSITIVE_ENV_PATTERN.sub(lambda m: m.group(1) + "=" + _REDACTED, result)
+    result = redact_sensitive_values(result)
+    result = redact_env_vars(result)
     if len(result) > _LOG_MAX_LENGTH:
         result = result[:_LOG_MAX_LENGTH] + "...[truncated]"
     return result

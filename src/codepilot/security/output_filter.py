@@ -2,34 +2,20 @@
 
 对工具执行结果和错误响应中的敏感信息进行脱敏，
 防止文件路径、环境变量、密钥等泄露到 LLM 上下文和 session 文件。
+
+脱敏逻辑委托给 security._redactor 公共模块。
 """
 
 from __future__ import annotations
 
-import re
 import traceback
 
 import structlog
 
-from codepilot.security.defaults import REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS
+from codepilot.security._redactor import sanitize_text
+from codepilot.security.defaults import REDACTED_PLACEHOLDER
 
 logger = structlog.get_logger(__name__)
-
-# 匹配内部文件路径的正则（Windows + Unix）
-_PATH_PATTERNS = [
-    re.compile(r"[A-Za-z]:[/\\][^\s'\"]+", re.IGNORECASE),  # Windows 路径
-    re.compile(
-        r"/(?:home|usr|var|etc|opt|tmp|root|app|src|build)/[^\s'\"]+"
-    ),  # Unix 路径
-]
-
-# 匹配环境变量名的正则
-_ENV_VAR_PATTERN = re.compile(r"\b[A-Z][A-Z0-9_]{2,}\b")
-
-# 敏感关键词（从 security.defaults 共享）
-_SENSITIVE_KEYWORDS = SENSITIVE_KEY_PATTERNS
-
-_REDACTED = REDACTED_PLACEHOLDER
 
 
 def sanitize_error_response(
@@ -55,51 +41,24 @@ def sanitize_error_response(
     else:
         raw = error
 
-    return _sanitize_text(raw)
-
-
-def _sanitize_text(text: str) -> str:
-    """过滤文本中的敏感信息。"""
-    result = text
-
-    # 过滤内部文件路径
-    for pattern in _PATH_PATTERNS:
-        result = pattern.sub(_REDACTED, result)
-
-    # 过滤环境变量名（后跟 = 和值的情况）
-    result = re.sub(
-        r"\b([A-Z][A-Z0-9_]{2,})=\S+",
-        r"\1=" + _REDACTED,
-        result,
-    )
-
-    # 过滤敏感关键词后跟的值
-    for keyword in _SENSITIVE_KEYWORDS:
-        result = re.sub(
-            rf"{keyword}['\"]?\s*[:=]\s*\S+",
-            f"{keyword}={_REDACTED}",
-            result,
-            flags=re.IGNORECASE,
-        )
-
-    return result
+    return sanitize_text(raw)
 
 
 def sanitize_tool_result(
     result: str,
     *,
-    max_length: int = 10000,
+    max_length: int = 4000,
 ) -> str:
     """过滤工具执行结果中的敏感信息。
 
     Args:
         result: 工具执行结果字符串。
-        max_length: 最大长度，超出截断。
+        max_length: 最大输出长度（超出截断）。
 
     Returns:
         过滤后的安全结果字符串。
     """
-    sanitized = _sanitize_text(result)
+    sanitized = sanitize_text(result)
     if len(sanitized) > max_length:
         sanitized = sanitized[:max_length] + "\n...[truncated]"
     return sanitized
@@ -108,4 +67,5 @@ def sanitize_tool_result(
 __all__ = [
     "sanitize_error_response",
     "sanitize_tool_result",
+    "REDACTED_PLACEHOLDER",
 ]
