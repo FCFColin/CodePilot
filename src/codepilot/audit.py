@@ -34,9 +34,15 @@ class AuditEventType(StrEnum):
     SSRF_BLOCKED = "SSRF_BLOCKED"
 
 
-# 审计日志目录与文件路径
-_AUDIT_DIR = Path(os.path.expanduser("~")) / ".codepilot"
-_AUDIT_FILE = _AUDIT_DIR / "audit.jsonl"
+# 审计日志目录与文件路径（惰性初始化，避免模块导入时受 monkeypatch 影响）
+_AUDIT_DIR: Path | None = None
+
+
+def _get_audit_dir() -> Path:
+    global _AUDIT_DIR
+    if _AUDIT_DIR is None:
+        _AUDIT_DIR = Path(os.path.expanduser("~")) / ".codepilot"
+    return _AUDIT_DIR
 
 # user_input 字段最大保留长度（超出截断）
 _MAX_USER_INPUT_LENGTH = 256
@@ -57,11 +63,12 @@ def _sanitize_user_input(value: str | None) -> str | None:
 
 def _ensure_audit_dir() -> None:
     """确保审计日志目录存在且权限正确（仅属主可访问）。"""
-    if not _AUDIT_DIR.exists():
-        _AUDIT_DIR.mkdir(parents=True, mode=_DIR_PERMISSIONS, exist_ok=True)
+    audit_dir = _get_audit_dir()
+    if not audit_dir.exists():
+        audit_dir.mkdir(parents=True, mode=_DIR_PERMISSIONS, exist_ok=True)
         # mkdir 的 mode 受 umask 影响，显式 chmod 确保权限
         with contextlib.suppress(OSError):
-            _AUDIT_DIR.chmod(_DIR_PERMISSIONS)
+            audit_dir.chmod(_DIR_PERMISSIONS)
 
 
 class AuditLogger:
@@ -78,7 +85,7 @@ class AuditLogger:
     """
 
     def __init__(self, audit_file: Path | None = None) -> None:
-        self._audit_file: Path = audit_file or _AUDIT_FILE
+        self._audit_file: Path = audit_file or _get_audit_dir() / "audit.jsonl"
         self._lock = threading.Lock()
         self._logger = structlog.get_logger("audit")
 

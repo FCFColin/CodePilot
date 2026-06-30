@@ -73,8 +73,15 @@ __all__ = [
 # REPL 输入提示符
 _PROMPT_TEXT = "You › "
 
-# 输入历史文件路径（用户目录下）
-_HISTORY_FILE = os.path.join(os.path.expanduser("~"), ".codepilot_history")
+# 输入历史文件路径（惰性初始化，避免模块导入时受 monkeypatch 影响）
+_HISTORY_FILE: str | None = None
+
+
+def _get_history_file() -> str:
+    global _HISTORY_FILE
+    if _HISTORY_FILE is None:
+        _HISTORY_FILE = os.path.join(os.path.expanduser("~"), ".codepilot_history")
+    return _HISTORY_FILE
 
 # 默认需审批的操作类型（/approve 关闭 YOLO 时恢复）
 _DEFAULT_APPROVAL_OPS: list[str] = list(DEFAULT_APPROVAL_OPS)
@@ -302,7 +309,7 @@ class App:
         session: PromptSession[str] | None = None
         if is_tty:
             try:
-                session = PromptSession(history=FileHistory(_HISTORY_FILE))
+                session = PromptSession(history=FileHistory(_get_history_file()))
             except OSError:
                 session = PromptSession()
 

@@ -26,8 +26,15 @@ from codepilot.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 
-# 默认会话存储目录（模块级常量，避免在函数签名默认值中调用 Path.home()）
-_DEFAULT_SESSIONS_DIR = Path.home() / ".codepilot" / "sessions"
+# 默认会话存储目录（惰性初始化，避免模块导入时受 monkeypatch 影响）
+_DEFAULT_SESSIONS_DIR: Path | None = None
+
+
+def _get_default_sessions_dir() -> Path:
+    global _DEFAULT_SESSIONS_DIR
+    if _DEFAULT_SESSIONS_DIR is None:
+        _DEFAULT_SESSIONS_DIR = Path.home() / ".codepilot" / "sessions"
+    return _DEFAULT_SESSIONS_DIR
 
 # session_id 合法字符正则：仅允许字母、数字、连字符、下划线
 _SESSION_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9\-_]*$")
@@ -90,14 +97,14 @@ class SessionStorage:
 
     def __init__(
         self,
-        sessions_dir: Path = _DEFAULT_SESSIONS_DIR,
+        sessions_dir: Path | None = None,
     ) -> None:
         """初始化存储，自动创建目录（权限 0o700）。
 
         Args:
-            sessions_dir: 会话文件存储目录。
+            sessions_dir: 会话文件存储目录。None 时使用默认路径。
         """
-        self.sessions_dir = sessions_dir
+        self.sessions_dir = sessions_dir or _get_default_sessions_dir()
         self._ensure_dir()
 
     def _ensure_dir(self) -> None:
