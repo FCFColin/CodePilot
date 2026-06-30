@@ -5,8 +5,6 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from codepilot.audit import audit_logger
-
 if TYPE_CHECKING:
     from codepilot.app import App
 
@@ -22,9 +20,11 @@ class SecurityCommands:
     async def handle_approve_command(self, arg: str) -> bool:
         """处理 /approve 命令，切换 YOLO 模式。"""
         display = self.app.display
+        audit_logger = getattr(self.app, "_audit_logger", None)
         if self.app.approval.is_yolo_mode():
             self.app.approval.disable_yolo_mode(_DEFAULT_APPROVAL_OPS)
-            audit_logger.log_yolo_toggle(enabled=False, trigger="/approve")
+            if audit_logger:
+                audit_logger.log_yolo_toggle(enabled=False, trigger="/approve")
             display.console.print("[yellow]YOLO 模式已关闭，恢复审批[/yellow]")
         else:
             display.console.print(
@@ -37,7 +37,8 @@ class SecurityCommands:
                 display.console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
                 return False
             if self.app.approval.confirm_yolo_mode(confirmation):
-                audit_logger.log_yolo_toggle(enabled=True, trigger="/approve")
+                if audit_logger:
+                    audit_logger.log_yolo_toggle(enabled=True, trigger="/approve")
                 display.console.print(
                     "[bold red]YOLO 模式已开启，所有操作自动批准[/bold red]"
                 )

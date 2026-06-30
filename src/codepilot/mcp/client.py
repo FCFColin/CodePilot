@@ -31,7 +31,8 @@ class MCPClientManager:
     """管理多个 MCP 服务器连接。"""
 
     def __init__(
-        self, server_configs: dict[str, dict[str, Any]], call_timeout: float = 30.0
+        self, server_configs: dict[str, dict[str, Any]], call_timeout: float = 30.0,
+        audit_logger: Any | None = None,
     ) -> None:
         self.server_configs = server_configs
         self._sessions: dict[str, Any] = {}
@@ -39,10 +40,12 @@ class MCPClientManager:
         self._exit_stack: AsyncExitStack | None = None
         self._connected = False
         self._failed_servers: set[str] = set()
-        # 每个 MCP 服务器一个熔断器（aiobreaker），按需创建
         self._breakers: dict[str, Any] = {}
-        # 设计理由：MCP 工具调用超时阈值，防止外部服务挂起阻塞 agent 主循环
         self.call_timeout = call_timeout
+        self._audit_logger: Any = audit_logger
+        if self._audit_logger is None:
+            from codepilot.audit import audit_logger as _al
+            self._audit_logger = _al
 
     async def connect_all(self) -> dict[str, list[dict[str, Any]]]:
         """连接所有配置的 MCP 服务器，返回所有可用工具。
@@ -133,11 +136,10 @@ class MCPClientManager:
                     url=config["url"][:200],
                     error=str(e),
                 )
-                from codepilot.audit import audit_logger
-
-                audit_logger.log_ssrf_blocked(
-                    url=config["url"][:200], reason="mcp_server_url"
-                )
+                if self._audit_logger:
+                    self._audit_logger.log_ssrf_blocked(
+                        url=config["url"][:200], reason="mcp_server_url"
+                    )
                 raise ValueError(
                     f"MCP server '{name}' URL failed SSRF validation: {e}"
                 ) from e

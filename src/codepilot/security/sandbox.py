@@ -14,11 +14,10 @@ from __future__ import annotations
 
 import os
 import re
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import structlog
 
-from codepilot.audit import audit_logger
 from codepilot.exceptions import SecurityError
 from codepilot.security._path_validator import (
     ValidationResult,
@@ -50,11 +49,17 @@ class Sandbox:
         command_blacklist: list[str] | None = None,
         command_whitelist_mode: bool = False,
         command_whitelist: list[str] | None = None,
+        audit_logger: Any | None = None,
     ) -> None:
         try:
             self.workspace_root: str = os.path.realpath(workspace_root)
         except OSError as e:
             raise SecurityError(f"解析 workspace_root 失败: {e}") from e
+
+        self._audit_logger: Any = audit_logger
+        if self._audit_logger is None:
+            from codepilot.audit import audit_logger as _al
+            self._audit_logger = _al
 
         self.allowed_dirs: list[str] = []
         for d in allowed_dirs or []:
@@ -109,6 +114,7 @@ class Sandbox:
             workspace_root=self.workspace_root,
             allowed_dirs=self.allowed_dirs,
             blocked_paths=self.blocked_paths,
+            audit_logger=self._audit_logger,
         )
 
     # ------------------------------------------------------------------
@@ -141,11 +147,13 @@ class Sandbox:
                         f"redirect to path outside workspace "
                         f"not allowed: {redirect_path}"
                     )
-                    audit_logger.log_command_blocked(command=command, reason=reason)
+                    if self._audit_logger:
+                        self._audit_logger.log_command_blocked(command=command, reason=reason)
                     return ValidationResult(False, reason)
             except SecurityError as e:
                 reason = f"redirect path resolution failed: {redirect_path}: {e}"
-                audit_logger.log_command_blocked(command=command, reason=reason)
+                if self._audit_logger:
+                    self._audit_logger.log_command_blocked(command=command, reason=reason)
                 return ValidationResult(False, reason)
 
         # 拆解链式命令
@@ -163,7 +171,8 @@ class Sandbox:
                     reason=msg,
                 )
                 reason = f"chain segment '{seg}' rejected: {msg}"
-                audit_logger.log_command_blocked(command=command, reason=reason)
+                if self._audit_logger:
+                    self._audit_logger.log_command_blocked(command=command, reason=reason)
                 return ValidationResult(False, reason)
 
         logger.debug(

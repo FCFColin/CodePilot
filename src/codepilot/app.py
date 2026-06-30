@@ -95,6 +95,11 @@ class App:
     def __init__(self, config: Config) -> None:
         self.config = config
 
+        # 审计日志（默认使用模块级单例，支持 DI 覆盖）
+        from codepilot.audit import audit_logger as _default_audit_logger
+
+        self._audit_logger = _default_audit_logger
+
         # Provider 和 TokenCounter
         self.provider: BaseProvider = create_provider(config)
         self.token_counter = TokenCounter()
@@ -107,15 +112,15 @@ class App:
             command_blacklist=config.security.command_blacklist,
             command_whitelist_mode=config.security.command_whitelist_mode,
             command_whitelist=config.security.command_whitelist,
+            audit_logger=self._audit_logger,
         )
         self.approval = ApprovalManager(
             require_approval_for=config.security.require_approval_for,
             auto_approve_read=config.security.auto_approve_read,
+            audit_logger=self._audit_logger,
         )
         if not config.security.require_approval_for:
-            from codepilot.audit import audit_logger
-
-            audit_logger.log_yolo_toggle(enabled=True, trigger="--no-approve")
+            self._audit_logger.log_yolo_toggle(enabled=True, trigger="--no-approve")
             logger.critical("YOLO 模式已通过 --no-approve 启用，所有操作无需审批")
 
         # 上下文压缩与管理
@@ -128,7 +133,8 @@ class App:
         self.undo_tracker = UndoTracker()
         self.git_manager = GitManager(Path(config.security.workspace_root), None)
         self.tool_registry = create_tool_registry(
-            config, self.context_manager, self.undo_tracker, self.git_manager
+            config, self.context_manager, self.undo_tracker, self.git_manager,
+            audit_logger=self._audit_logger,
         )
 
         # UI
@@ -159,7 +165,10 @@ class App:
         # MCP
         self.mcp_manager: MCPClientManager | None = None
         if config.mcp_servers:
-            self.mcp_manager = MCPClientManager(config.mcp_servers)
+            self.mcp_manager = MCPClientManager(
+                config.mcp_servers,
+                audit_logger=self._audit_logger,
+            )
 
         # 记忆与项目指令
         self.memory_manager = MemoryManager(config.security.workspace_root)

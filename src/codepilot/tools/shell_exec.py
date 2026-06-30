@@ -17,7 +17,6 @@ from typing import Any
 import structlog
 from pydantic import BaseModel, Field
 
-from codepilot.audit import audit_logger
 from codepilot.security.command_filter import (
     _INTERACTIVE_COMMANDS as _FORBIDDEN_INTERACTIVE,
 )
@@ -70,6 +69,7 @@ class ShellExecTool(BaseTool):
         self,
         workspace_root: str = ".",
         require_approval_for: list[str] | None = None,
+        audit_logger: Any | None = None,
     ) -> None:
         self.workspace_root = workspace_root
         self.require_approval_for = (
@@ -77,6 +77,10 @@ class ShellExecTool(BaseTool):
             if require_approval_for is not None
             else list(DEFAULT_APPROVAL_OPS)
         )
+        self._audit_logger = audit_logger
+        if self._audit_logger is None:
+            from codepilot.audit import audit_logger as _al
+            self._audit_logger = _al
 
     async def _execute(
         self,
@@ -104,7 +108,7 @@ class ShellExecTool(BaseTool):
                 "拒绝交互式命令",
                 command=_redact_command_for_log(command),
             )
-            audit_logger.log_command_blocked(
+            self._audit_logger.log_command_blocked(
                 command=command,
                 reason=f"interactive command '{first_token}' is not allowed",
             )
@@ -121,7 +125,7 @@ class ShellExecTool(BaseTool):
                     command=_redact_command_for_log(command),
                     reason=result.reason,
                 )
-                audit_logger.log_command_blocked(command=command, reason=result.reason)
+                self._audit_logger.log_command_blocked(command=command, reason=result.reason)
                 return ToolResult.fail(f"command validation failed: {result.reason}")
 
         # 审批检查
@@ -134,7 +138,7 @@ class ShellExecTool(BaseTool):
                     "命令执行被拒绝",
                     command=_redact_command_for_log(command),
                 )
-                audit_logger.log_operation_rejected(
+                self._audit_logger.log_operation_rejected(
                     operation="shell_exec", command=command
                 )
                 return ToolResult.fail("command execution was not approved")

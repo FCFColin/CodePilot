@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import structlog
 from aiolimiter import AsyncLimiter
@@ -84,12 +84,14 @@ def create_tool_registry(
     context_manager: ContextManager,
     undo_tracker: UndoTracker,
     git_manager: GitManager,
+    audit_logger: Any | None = None,
 ) -> ToolRegistry:
     """创建工具注册表，对文件操作工具添加撤销追踪与 Git 自动提交。"""
     registry = ToolRegistry.create_default_registry(
         context_manager=context_manager,
         workspace_root=config.security.workspace_root,
         require_approval_for=config.security.require_approval_for,
+        audit_logger=audit_logger,
     )
 
     workspace_root = config.security.workspace_root

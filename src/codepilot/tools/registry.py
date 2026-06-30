@@ -381,6 +381,7 @@ class ToolRegistry:
         context_manager: Any = None,
         workspace_root: str | None = None,
         require_approval_for: list[str] | None = None,
+        audit_logger: Any | None = None,
     ) -> ToolRegistry:
         """创建包含全部 10 个工具的默认注册表。
 
@@ -415,9 +416,9 @@ class ToolRegistry:
         registry.register(WriteFileTool(workspace_root=ws, require_approval_for=rap))
         registry.register(EditFileTool(workspace_root=ws, require_approval_for=rap))
         registry.register(ListFilesTool(workspace_root=ws, require_approval_for=rap))
-        registry.register(ShellExecTool(workspace_root=ws, require_approval_for=rap))
+        registry.register(ShellExecTool(workspace_root=ws, require_approval_for=rap, audit_logger=audit_logger))
         registry.register(SearchCodeTool(workspace_root=ws, require_approval_for=rap))
-        registry.register(WebFetchTool())
+        registry.register(WebFetchTool(audit_logger=audit_logger))
         registry.register(GetContextTool(context_manager=context_manager))
         registry.register(DiagnoseTool(workspace_root=ws))
         registry.register(PlanTool())

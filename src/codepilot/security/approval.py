@@ -20,8 +20,6 @@ from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.text import Text
 
-from codepilot.audit import audit_logger
-
 logger = structlog.get_logger(__name__)
 
 # 操作类型中文映射，用于面板显示
@@ -44,6 +42,7 @@ class ApprovalManager:
         require_approval_for: list[str] | None = None,
         auto_approve_read: bool = True,
         yolo_timeout_minutes: int = 30,
+        audit_logger: Any | None = None,
     ) -> None:
         # 需要审批的操作类型集合
         self.require_approval_for: set[str] = set(require_approval_for or [])
@@ -58,6 +57,12 @@ class ApprovalManager:
         self._yolo_timeout_minutes: int = yolo_timeout_minutes
         # rich console 实例（复用）
         self._console: Console = Console()
+        # 审计日志记录器（默认使用模块级单例）
+        if audit_logger is None:
+            from codepilot.audit import audit_logger as _audit_logger
+            self._audit_logger = _audit_logger
+        else:
+            self._audit_logger = audit_logger
 
     # ------------------------------------------------------------------
     # 公共 API
@@ -169,18 +174,18 @@ class ApprovalManager:
                 # Ctrl+C / Ctrl+D 视为拒绝
                 self._console.print("[yellow]已拒绝（中断）[/yellow]")
                 logger.info("用户中断审批", operation=operation)
-                audit_logger.log_operation_rejected(
+                self._audit_logger.log_operation_rejected(
                     operation=operation, reason="interrupted"
                 )
                 return False
 
             if choice in ("y", "yes"):
                 logger.info("用户批准操作", operation=operation)
-                audit_logger.log_operation_approved(operation=operation, decision="yes")
+                self._audit_logger.log_operation_approved(operation=operation, decision="yes")
                 return True
             if choice in ("n", "no"):
                 logger.info("用户拒绝操作", operation=operation)
-                audit_logger.log_operation_rejected(operation=operation, decision="no")
+                self._audit_logger.log_operation_rejected(operation=operation, decision="no")
                 return False
             if choice == "a":
                 self._auto_approved.add(operation)
@@ -188,7 +193,7 @@ class ApprovalManager:
                     f"[green]本会话后续 '{operation}' 操作将自动批准[/green]"
                 )
                 logger.info("会话级自动批准已开启", operation=operation)
-                audit_logger.log_operation_approved(
+                self._audit_logger.log_operation_approved(
                     operation=operation, decision="always"
                 )
                 return True
@@ -209,7 +214,7 @@ class ApprovalManager:
                         "[bold red]YOLO 模式已开启，后续所有操作自动批准[/bold red]"
                     )
                     logger.critical("用户通过确认文本开启 YOLO 模式")
-                    audit_logger.log_operation_approved(
+                    self._audit_logger.log_operation_approved(
                         operation=operation, decision="yolo"
                     )
                     return True

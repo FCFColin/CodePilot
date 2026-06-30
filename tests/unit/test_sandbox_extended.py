@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -252,12 +252,13 @@ class TestAuditLoggerIntegration:
         """路径命中 blocked_paths 时调用 audit_logger.log_path_blocked。"""
         blocked_dir = tmp_path / "blocked"
         blocked_dir.mkdir()
+        mock_audit = MagicMock()
         sandbox = Sandbox(
             workspace_root=str(tmp_path),
             blocked_paths=[str(blocked_dir)],
+            audit_logger=mock_audit,
         )
-        with patch("codepilot.security._path_validator.audit_logger") as mock_audit:
-            result = sandbox.validate_path(str(blocked_dir / "file.txt"))
+        result = sandbox.validate_path(str(blocked_dir / "file.txt"))
         assert not result.is_safe
         assert "blocked" in result.reason
         mock_audit.log_path_blocked.assert_called_once()
@@ -266,9 +267,9 @@ class TestAuditLoggerIntegration:
 
     def test_log_path_blocked_called_on_escape(self, tmp_path: Path) -> None:
         """路径逃逸 workspace 时调用 audit_logger.log_path_blocked。"""
-        sandbox = _make_sandbox(tmp_path)
-        with patch("codepilot.security._path_validator.audit_logger") as mock_audit:
-            result = sandbox.validate_path("../escape.txt")
+        mock_audit = MagicMock()
+        sandbox = _make_sandbox(tmp_path, audit_logger=mock_audit)
+        result = sandbox.validate_path("../escape.txt")
         assert not result.is_safe
         assert "escapes" in result.reason
         mock_audit.log_path_blocked.assert_called_once()
@@ -277,9 +278,9 @@ class TestAuditLoggerIntegration:
         """写入敏感路径时调用 audit_logger.log_path_blocked（覆盖 298-304）。"""
         git_dir = tmp_path / ".git"
         git_dir.mkdir()
-        sandbox = _make_sandbox(tmp_path)
-        with patch("codepilot.security._path_validator.audit_logger") as mock_audit:
-            result = sandbox.validate_path(str(git_dir / "config"), "write")
+        mock_audit = MagicMock()
+        sandbox = _make_sandbox(tmp_path, audit_logger=mock_audit)
+        result = sandbox.validate_path(str(git_dir / "config"), "write")
         assert not result.is_safe
         assert "sensitive" in result.reason
         mock_audit.log_path_blocked.assert_called_once()
@@ -288,9 +289,9 @@ class TestAuditLoggerIntegration:
         self, tmp_path: Path
     ) -> None:
         """链式命令段命中黑名单时调用 audit_logger.log_command_blocked。"""
-        sandbox = _make_sandbox(tmp_path)
-        with patch("codepilot.security.sandbox.audit_logger") as mock_audit:
-            result = sandbox.validate_command("ls && rm -rf /")
+        mock_audit = MagicMock()
+        sandbox = _make_sandbox(tmp_path, audit_logger=mock_audit)
+        result = sandbox.validate_command("ls && rm -rf /")
         assert not result.is_safe
         assert "chain segment" in result.reason
         mock_audit.log_command_blocked.assert_called_once()
@@ -299,18 +300,18 @@ class TestAuditLoggerIntegration:
         self, tmp_path: Path
     ) -> None:
         """重定向到 workspace 外时调用 audit_logger.log_command_blocked。"""
-        sandbox = _make_sandbox(tmp_path)
-        with patch("codepilot.security.sandbox.audit_logger") as mock_audit:
-            result = sandbox.validate_command("echo x > /etc/passwd")
+        mock_audit = MagicMock()
+        sandbox = _make_sandbox(tmp_path, audit_logger=mock_audit)
+        result = sandbox.validate_command("echo x > /etc/passwd")
         assert not result.is_safe
         assert "redirect" in result.reason
         mock_audit.log_command_blocked.assert_called_once()
 
     def test_audit_not_called_on_safe_path(self, tmp_path: Path) -> None:
         """安全路径不触发审计日志。"""
-        sandbox = _make_sandbox(tmp_path)
-        with patch("codepilot.security._path_validator.audit_logger") as mock_audit:
-            result = sandbox.validate_path("file.txt")
+        mock_audit = MagicMock()
+        sandbox = _make_sandbox(tmp_path, audit_logger=mock_audit)
+        result = sandbox.validate_path("file.txt")
         assert result.is_safe
         mock_audit.log_path_blocked.assert_not_called()
 

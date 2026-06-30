@@ -6,12 +6,11 @@
 from __future__ import annotations
 
 import os
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 import structlog
 
-from codepilot.audit import audit_logger
 from codepilot.exceptions import SecurityError
 from codepilot.security.defaults import default_blocked_paths
 from codepilot.security.paths import resolve_workspace_path
@@ -66,8 +65,13 @@ def validate_path(
     workspace_root: str,
     allowed_dirs: list[str],
     blocked_paths: list[str],
+    audit_logger: Any | None = None,
 ) -> ValidationResult:
     """校验路径是否允许指定操作。"""
+    if audit_logger is None:
+        from codepilot.audit import audit_logger as _audit_logger
+
+        audit_logger = _audit_logger
     if not path:
         return ValidationResult(False, "empty path")
     if not path.strip():
