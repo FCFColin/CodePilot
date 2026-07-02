@@ -16,6 +16,8 @@ try:  # 兼容不同 aiobreaker 版本的异常导出路径
 except ImportError:  # pragma: no cover
     from aiobreaker.state import CircuitBreakerError
 
+from codepilot.protocols._resilience import CircuitBreakerProtocol
+
 
 def make_circuit_breaker(
     name: str,
@@ -39,4 +41,4 @@ def make_circuit_breaker(
     )
 
 
-__all__ = ["make_circuit_breaker", "CircuitBreakerError"]
+__all__ = ["make_circuit_breaker", "CircuitBreakerError", "CircuitBreakerProtocol"]
