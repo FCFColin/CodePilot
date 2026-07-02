@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,15 @@ logger = structlog.get_logger(__name__)
 _IGNORED_DIRS: frozenset[str] = frozenset(
     {".git", "__pycache__", ".venv", "node_modules", "dist", ".codepilot"}
 )
+
+_GIT_PATH: str | None = None
+
+
+def _get_git_path() -> str:
+    global _GIT_PATH
+    if _GIT_PATH is None:
+        _GIT_PATH = shutil.which("git") or "git"
+    return _GIT_PATH
 
 
 class RepoMapper:
@@ -109,9 +119,10 @@ class RepoMapper:
 
     def _compute_workspace_signature(self) -> str:
         """计算工作区状态签名（用于增量缓存）。"""
+        git_path = _get_git_path()
         try:
             result = subprocess.run(
-                ["git", "rev-parse", "HEAD"],
+                [git_path, "rev-parse", "HEAD"],
                 cwd=self.workspace_root,
                 capture_output=True,
                 text=True,
@@ -120,7 +131,7 @@ class RepoMapper:
             if result.returncode == 0:
                 head_hash = result.stdout.strip()
                 result2 = subprocess.run(
-                    ["git", "status", "--porcelain"],
+                    [git_path, "status", "--porcelain"],
                     cwd=self.workspace_root,
                     capture_output=True,
                     text=True,
@@ -129,7 +140,7 @@ class RepoMapper:
                 dirty = result2.stdout.strip() if result2.returncode == 0 else ""
                 dirty_hash = hashlib.sha256(dirty.encode()).hexdigest()[:16]
                 return f"git:{head_hash}:{dirty_hash}"
-        except Exception:
+        except (OSError, subprocess.TimeoutExpired):
             pass
         h = hashlib.sha256()
         files = self._discover_files()

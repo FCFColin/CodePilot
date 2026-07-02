@@ -109,10 +109,7 @@ def main(argv: list[str] | None = None) -> None:
     # 版本化策略确保 CLI 接口向后兼容演进。
     # v1 命令和参数保持不变，v2 新功能通过 --api-version v2 启用。
     # slash 命令的 v2 新命令使用 /v2: 前缀机制。
-    api_version = getattr(args, "api_version", "v1")
-    if api_version not in ("v1", "v2"):
-        sys.stderr.write(f"不支持的 API 版本: {api_version}\n")
-        sys.exit(1)
+    # argparse choices=["v1", "v2"] 已保证 api_version 合法性
 
     # 加载配置（fail-fast 校验 API Key）
     try:

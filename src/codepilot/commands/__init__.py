@@ -13,8 +13,8 @@
 
 from codepilot.commands.basic import BasicCommands
 from codepilot.commands.debug import DebugCommands
-from codepilot.commands.memory import MemoryCommands
 from codepilot.commands.mcp import MCPCommands
+from codepilot.commands.memory import MemoryCommands
 from codepilot.commands.plan import PlanCommands
 from codepilot.commands.provider import ProviderCommands
 from codepilot.commands.security import SecurityCommands

@@ -1,146 +1,330 @@
-"""WebFetchTool 单元测试。
-
-测试正常/超时/重定向/大响应/SSRF 场景。
-"""
-
 from __future__ import annotations
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
-import pytest
 
-from codepilot.tools.web_fetch import WebFetchTool
+from codepilot.security.ssrf import SSRFProtectionError
+from codepilot.tools.web_fetch import WebFetchTool, _PinnedDNSResolver
 
 
-class TestWebFetchTool:
-    """WebFetchTool 测试。"""
-
-    def _make_tool(self) -> WebFetchTool:
-        return WebFetchTool()
-
-    def _run(self, coro) -> object:
-        return asyncio.run(coro)
-
-    def _mock_httpx_response(self, status: int = 200, text: str = "", content_type: str = "text/html"):
-        """创建 mock httpx response。"""
-        response = MagicMock(spec=httpx.Response)
-        response.status_code = status
-        response.text = text
-        response.headers = {"content-type": content_type}
-        response.raise_for_status = MagicMock() if status < 400 else MagicMock(side_effect=httpx.HTTPStatusError("", request=None, response=response))
-        return response
-
-    def test_successful_fetch(self) -> None:
-        """正常抓取 HTML 页面并转为 Markdown。"""
-        mock_response = self._mock_httpx_response(
-            text="<html><body><h1>Hello</h1><p>World</p></body></html>"
+class TestPinnedDNSResolver:
+    async def test_ipv4_pins_correctly(self) -> None:
+        mock_transport = AsyncMock()
+        resolver = _PinnedDNSResolver(
+            pinned_ip="93.184.216.34",
+            hostname="example.com",
+            port=443,
+            transport=mock_transport,
         )
-        mock_client = MagicMock()
-        mock_client.get = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
+        request = httpx.Request("GET", "https://example.com/path")
+        await resolver.handle_async_request(request)
+        called_request = mock_transport.handle_async_request.call_args[0][0]
+        assert "93.184.216.34" in str(called_request.url)
+        assert "example.com" in called_request.headers.get("host", "").lower()
 
-        with patch("httpx.AsyncClient", return_value=mock_client), \
-             patch("codepilot.tools.web_fetch._resolve_host", return_value=["93.184.216.34"]), \
-             patch("codepilot.tools.web_fetch._is_private_ip", return_value=False):
-            tool = self._make_tool()
-            result = self._run(tool.execute({"url": "https://example.com/test"}, None, None))
-        assert result.success is True
-        assert "Hello" in str(result)
-
-    def test_successful_fetch_plain_text(self) -> None:
-        """抓取纯文本内容直接返回。"""
-        mock_response = self._mock_httpx_response(
-            text="plain text content", content_type="text/plain"
+    async def test_ipv6_pins_with_brackets(self) -> None:
+        mock_transport = AsyncMock()
+        resolver = _PinnedDNSResolver(
+            pinned_ip="::1",
+            hostname="localhost",
+            port=443,
+            transport=mock_transport,
         )
-        mock_client = MagicMock()
-        mock_client.get = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
+        request = httpx.Request("GET", "https://localhost/")
+        await resolver.handle_async_request(request)
+        called_request = mock_transport.handle_async_request.call_args[0][0]
+        assert "[::1]" in str(called_request.url)
 
-        with patch("httpx.AsyncClient", return_value=mock_client), \
-             patch("codepilot.tools.web_fetch._resolve_host", return_value=["93.184.216.34"]), \
-             patch("codepilot.tools.web_fetch._is_private_ip", return_value=False):
-            tool = self._make_tool()
-            result = self._run(tool.execute({"url": "https://example.com/plain"}, None, None))
-        assert result.success is True
-        assert "plain text content" in str(result)
-
-    def test_http_error(self) -> None:
-        """HTTP 404 返回错误。"""
-        mock_response = self._mock_httpx_response(status=404, text="Not Found")
-        mock_client = MagicMock()
-        mock_client.get = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
-
-        with patch("httpx.AsyncClient", return_value=mock_client), \
-             patch("codepilot.tools.web_fetch._resolve_host", return_value=["93.184.216.34"]), \
-             patch("codepilot.tools.web_fetch._is_private_ip", return_value=False):
-            tool = self._make_tool()
-            result = self._run(tool.execute({"url": "https://example.com/notfound"}, None, None))
-        assert result.success is False
-        assert "404" in str(result) or "not found" in str(result).lower()
-
-    def test_timeout(self) -> None:
-        """请求超时返回错误。"""
-        mock_client = MagicMock()
-        mock_client.get = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
-
-        with patch("httpx.AsyncClient", return_value=mock_client), \
-             patch("codepilot.tools.web_fetch._resolve_host", return_value=["93.184.216.34"]), \
-             patch("codepilot.tools.web_fetch._is_private_ip", return_value=False):
-            tool = self._make_tool()
-            result = self._run(tool.execute({"url": "https://example.com/slow"}, None, None))
-        assert result.success is False
-        assert "超时" in str(result) or "timeout" in str(result).lower()
-
-    def test_invalid_url(self) -> None:
-        """无效 URL 返回错误。"""
-        tool = self._make_tool()
-        result = self._run(tool.execute({"url": "not-a-url"}, None, None))
-        assert result.success is False
-
-    def test_non_http_scheme(self) -> None:
-        """非 http/https 协议返回错误。"""
-        tool = self._make_tool()
-        result = self._run(tool.execute({"url": "ftp://example.com/file"}, None, None))
-        assert result.success is False
-
-    def test_large_content_truncated(self) -> None:
-        """超过 50KB 的内容被截断。"""
-        large_content = "x" * (50 * 1024 + 1000)
-        mock_response = self._mock_httpx_response(
-            text=f"<html><body>{large_content}</body></html>"
+    async def test_close_transport(self) -> None:
+        mock_transport = AsyncMock()
+        resolver = _PinnedDNSResolver(
+            pinned_ip="93.184.216.34",
+            hostname="example.com",
+            port=443,
+            transport=mock_transport,
         )
-        mock_client = MagicMock()
-        mock_client.get = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
+        await resolver.aclose()
+        mock_transport.aclose.assert_awaited_once()
 
-        with patch("httpx.AsyncClient", return_value=mock_client), \
-             patch("codepilot.tools.web_fetch._resolve_host", return_value=["93.184.216.34"]), \
-             patch("codepilot.tools.web_fetch._is_private_ip", return_value=False):
-            tool = self._make_tool()
-            result = self._run(tool.execute({"url": "https://example.com/large"}, None, None))
-        assert result.success is True
-        # 内容被截断到 50KB
-        assert len(str(result)) <= 50 * 1024 + 500
 
-    def test_get_parameters(self) -> None:
-        """工具参数定义正确。"""
-        tool = self._make_tool()
-        params = tool.get_parameters()
-        assert "type" in params
-        assert "properties" in params
-        assert "url" in params["properties"]
+def _make_mock_response(
+    status_code: int = 200,
+    text: str = "",
+    content_type: str = "text/html",
+    url_str: str = "http://example.com/",
+) -> MagicMock:
+    mock = MagicMock()
+    mock.status_code = status_code
+    mock.text = text
+    mock.headers = {"content-type": content_type}
+    mock.url = httpx.URL(url_str)
+    mock.raise_for_status = MagicMock()
+    return mock
 
-    def test_name_and_description(self) -> None:
-        """工具名称和描述正确。"""
-        tool = self._make_tool()
-        assert tool.name == "web_fetch"
-        assert "网页" in tool.description or "URL" in tool.description
+
+def _make_mock_client(mock_response: MagicMock) -> AsyncMock:
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.get.return_value = mock_response
+    return mock_client
+
+
+class TestURLValidation:
+    async def test_url_too_long(self) -> None:
+        tool = WebFetchTool()
+        long_url = "http://example.com/" + "a" * 2048
+        result = await tool._execute({"url": long_url})
+        assert not result.success
+        assert "URL 过长" in result.error
+
+    async def test_invalid_scheme(self) -> None:
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "ftp://example.com"})
+        assert not result.success
+        assert "http:// 或 https://" in result.error
+
+    async def test_missing_hostname(self) -> None:
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://"})
+        assert not result.success
+        assert "缺少 hostname" in result.error
+
+    async def test_non_standard_port_blocked(self) -> None:
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com:8080/"})
+        assert not result.success
+        assert "非允许端口" in result.error
+
+
+class TestDNSResolution:
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    async def test_dns_failure(self, mock_resolve: MagicMock) -> None:
+        mock_resolve.side_effect = SSRFProtectionError("DNS failed")
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert not result.success
+        assert "DNS 解析失败" in result.error
+
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    async def test_private_ip_blocked(
+        self, mock_private: MagicMock, mock_resolve: MagicMock
+    ) -> None:
+        mock_resolve.return_value = ["10.0.0.1"]
+        mock_private.return_value = True
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert not result.success
+        assert "内网" in result.error or "不允许" in result.error
+
+
+class TestHTTPRequests:
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_successful_html_fetch(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        response = _make_mock_response(
+            text="<html><body><h1>Hello</h1></body></html>",
+        )
+        mock_client_cls.return_value = _make_mock_client(response)
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert result.success
+        assert "Hello" in result.data
+
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_plain_text_content(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        response = _make_mock_response(
+            text="plain text response",
+            content_type="text/plain",
+        )
+        mock_client_cls.return_value = _make_mock_client(response)
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert result.success
+        assert "plain text response" in result.data
+
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_non_html_content_type(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        response = _make_mock_response(
+            text='{"key": "value"}',
+            content_type="application/json",
+        )
+        mock_client_cls.return_value = _make_mock_client(response)
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/data.json"})
+        assert result.success
+        assert '{"key": "value"}' in result.data
+
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_response_truncated(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        large_text = "x" * (60 * 1024)
+        response = _make_mock_response(
+            text=f"<html>{large_text}</html>",
+        )
+        mock_client_cls.return_value = _make_mock_client(response)
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert result.success
+        assert "内容已截断" in result.data
+
+
+class TestHTTPErrors:
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_timeout(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.get.side_effect = httpx.TimeoutException("timed out")
+        mock_client_cls.return_value = mock_client
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert not result.success
+        assert "超时" in result.error
+
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_http_404(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        mock_response = MagicMock()
+        mock_response.status_code = 404
+        mock_response.reason_phrase = "Not Found"
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.get.side_effect = httpx.HTTPStatusError(
+            "404", request=MagicMock(), response=mock_response
+        )
+        mock_client_cls.return_value = mock_client
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/notfound"})
+        assert not result.success
+        assert "404" in result.error
+
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_invalid_url_error(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.get.side_effect = httpx.InvalidURL("bad url")
+        mock_client_cls.return_value = mock_client
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert not result.success
+        assert "无效的 URL" in result.error
+
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_connection_error(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.get.side_effect = httpx.RequestError("connection failed")
+        mock_client_cls.return_value = mock_client
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert not result.success
+        assert "请求失败" in result.error
+
+    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    async def test_unexpected_exception(
+        self,
+        mock_client_cls: MagicMock,
+        mock_private: MagicMock,
+        mock_resolve: MagicMock,
+    ) -> None:
+        mock_resolve.return_value = ["93.184.216.34"]
+        mock_private.return_value = False
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.get.side_effect = RuntimeError("unexpected")
+        mock_client_cls.return_value = mock_client
+
+        tool = WebFetchTool()
+        result = await tool._execute({"url": "http://example.com/"})
+        assert not result.success
+        assert "抓取失败" in result.error

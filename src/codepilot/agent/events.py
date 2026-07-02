@@ -23,9 +23,7 @@ class UICallback(Protocol):
 
     async def on_tool_call(self, name: str, arguments: dict[str, Any]) -> None: ...
 
-    async def on_tool_result(
-        self, name: str, result: str, success: bool
-    ) -> None: ...
+    async def on_tool_result(self, name: str, result: str, success: bool) -> None: ...
 
     async def on_usage(self, input_tokens: int, output_tokens: int) -> None: ...
 
@@ -52,65 +50,34 @@ class UIEventService:
     def ui_callback(self, value: UICallback | None) -> None:
         self._ui_callback = value
 
-    async def emit_text_delta(self, text: str) -> None:
+    async def _safe_call(self, method: str, *args: Any, **kwargs: Any) -> None:
         if self._ui_callback is None:
             return
         try:
-            await self._ui_callback.on_text_delta(text)
+            await getattr(self._ui_callback, method)(*args, **kwargs)
         except Exception:
-            logger.exception("UI 回调 on_text_delta 失败")
+            logger.exception("UI 回调 %s 失败", method)
+
+    async def emit_text_delta(self, text: str) -> None:
+        await self._safe_call("on_text_delta", text)
 
     async def emit_thinking_delta(self, text: str) -> None:
-        if self._ui_callback is None:
-            return
-        try:
-            await self._ui_callback.on_thinking_delta(text)
-        except Exception:
-            logger.exception("UI 回调 on_thinking_delta 失败")
+        await self._safe_call("on_thinking_delta", text)
 
     async def emit_usage(self, input_tokens: int, output_tokens: int) -> None:
-        if self._ui_callback is None:
-            return
-        try:
-            await self._ui_callback.on_usage(input_tokens, output_tokens)
-        except Exception:
-            logger.exception("UI 回调 on_usage 失败")
+        await self._safe_call("on_usage", input_tokens, output_tokens)
 
     async def emit_error(self, error: str) -> None:
-        if self._ui_callback is None:
-            return
-        try:
-            await self._ui_callback.on_error(error)
-        except Exception:
-            logger.exception("UI 回调 on_error 失败")
+        await self._safe_call("on_error", error)
 
-    async def emit_tool_call(
-        self, name: str, arguments: dict[str, Any]
-    ) -> None:
-        if self._ui_callback is None:
-            return
-        try:
-            await self._ui_callback.on_tool_call(name, arguments)
-        except Exception:
-            logger.exception("UI 回调 on_tool_call 失败")
+    async def emit_tool_call(self, name: str, arguments: dict[str, Any]) -> None:
+        await self._safe_call("on_tool_call", name, arguments)
 
-    async def emit_tool_result(
-        self, name: str, result: str, success: bool
-    ) -> None:
-        if self._ui_callback is None:
-            return
-        try:
-            await self._ui_callback.on_tool_result(name, result, success)
-        except Exception:
-            logger.exception("UI 回调 on_tool_result 失败")
+    async def emit_tool_result(self, name: str, result: str, success: bool) -> None:
+        await self._safe_call("on_tool_result", name, result, success)
 
     async def emit_turn_end(self) -> None:
-        if self._ui_callback is None:
-            return
-        try:
-            await self._ui_callback.on_turn_end()
-        except Exception:
-            logger.exception("UI 回调 on_turn_end 失败")
+        await self._safe_call("on_turn_end")
 
 
 __all__ = [

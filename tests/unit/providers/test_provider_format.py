@@ -8,6 +8,10 @@ from typing import Any
 import pytest
 
 from codepilot.providers.anthropic import AnthropicProvider
+from codepilot.providers._request_builder import (
+    convert_messages_anthropic,
+    convert_messages_openai,
+)
 from codepilot.providers.base import (
     Message,
     ToolCall,
@@ -160,7 +164,7 @@ class TestConvertMessages:
             Message(role="user", content="你好"),
             Message(role="assistant", content="你好，有什么可以帮你？"),
         ]
-        result = provider._convert_messages(messages)
+        result = convert_messages_openai(messages)
         assert len(result) == 2
         assert result[0] == {"role": "user", "content": "你好"}
         assert result[1] == {
@@ -174,7 +178,7 @@ class TestConvertMessages:
         # 模拟 format_assistant_message 输出存为 content
         inner = {"role": "assistant", "content": "回复", "tool_calls": []}
         messages = [Message(role="assistant", content=inner)]
-        result = provider._convert_messages(messages)
+        result = convert_messages_openai(messages)
         assert result[0] == inner
 
     def test_deepseek_convert_raw_dict(self) -> None:
@@ -191,7 +195,7 @@ class TestConvertMessages:
             "role": "user",
             "content": {"role": "assistant", "content": "内层"},
         }
-        result = provider._convert_messages([tool_msg, nested])
+        result = convert_messages_openai([tool_msg, nested])
         assert result[0] == tool_msg
         assert result[1] == {"role": "assistant", "content": "内层"}
 
@@ -199,7 +203,7 @@ class TestConvertMessages:
         """Anthropic 字符串 content 转为标准格式。"""
         provider = AnthropicProvider(_anthropic_config())
         messages = [Message(role="user", content="你好")]
-        result = provider._convert_messages(messages)
+        result = convert_messages_openai(messages)
         assert result == [{"role": "user", "content": "你好"}]
 
     def test_anthropic_convert_nested_dict_content(self) -> None:
@@ -210,7 +214,7 @@ class TestConvertMessages:
             "content": [{"type": "text", "text": "回复"}],
         }
         messages = [Message(role="assistant", content=inner)]
-        result = provider._convert_messages(messages)
+        result = convert_messages_openai(messages)
         assert result[0] == inner
 
     def test_anthropic_convert_raw_dict(self) -> None:
@@ -220,7 +224,7 @@ class TestConvertMessages:
             "role": "user",
             "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}],
         }
-        result = provider._convert_messages([tool_msg])
+        result = convert_messages_anthropic([tool_msg])
         assert result[0] == tool_msg
 
 

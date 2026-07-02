@@ -111,6 +111,11 @@ class SessionCommands:
         pre_stats = self.app.context_manager.get_stats()
         try:
             comp_stats = await self.app.context_manager.force_compress()
+            if comp_stats is None:
+                self.app.display.console.print(
+                    "[yellow]无需压缩（上下文已为空）[/yellow]"
+                )
+                return False
             logger.info(
                 "上下文压缩",
                 trigger="manual",

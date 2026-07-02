@@ -6,6 +6,7 @@ import pytest
 import respx
 
 from codepilot.providers.anthropic import AnthropicProvider
+from codepilot.providers._request_builder import convert_messages_anthropic
 from codepilot.providers.base import (
     Done,
     Message,
@@ -54,7 +55,7 @@ class TestAnthropicSpecialHandling:
         messages = [
             Message(role="assistant", content=content_with_thinking),
         ]
-        result = provider._convert_messages(messages)
+        result = convert_messages_anthropic(messages)
         # thinking block 应被原样保留
         assert result[0]["role"] == "assistant"
         assert isinstance(result[0]["content"], list)
@@ -78,7 +79,7 @@ class TestAnthropicSpecialHandling:
         messages = [
             Message(role="assistant", content=content_with_thinking),
         ]
-        result = provider._convert_messages(messages)
+        result = convert_messages_anthropic(messages)
         assert len(result[0]["content"]) == 2
         assert result[0]["content"][0]["type"] == "thinking"
         assert result[0]["content"][1]["type"] == "tool_use"

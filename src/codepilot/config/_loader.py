@@ -194,7 +194,8 @@ def _apply_cli_args(config: Config, args: argparse.Namespace) -> Config:
 
     no_approve = getattr(args, "no_approve", False)
     if no_approve:
-        new_security = config.security.model_copy(update={"require_approval_for": []})
+        base_security = updates.get("security", config.security)
+        new_security = base_security.model_copy(update={"require_approval_for": []})
         updates["security"] = new_security
 
     no_auto_commit = getattr(args, "no_auto_commit", False)
@@ -240,6 +241,31 @@ def _load_yaml_config_from_paths(
     return merged
 
 
+def _load_env_file_into_os_environ() -> None:
+    """加载 .codepilot.env 文件中的环境变量到 os.environ。
+
+    pydantic-settings 的 env_file 参数读取文件但不写入 os.environ，
+    导致 _apply_codepilot_api_key 等依赖 os.environ 的函数无法找到变量。
+    此函数在 Config() 创建前执行，确保 env_file 中的变量对全局可见。
+    """
+    env_file = Config.model_config.get("env_file", ".codepilot.env")
+    if not env_file or not os.path.isfile(env_file):
+        return
+    try:
+        with open(env_file, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip()
+                if key and value and key not in os.environ:
+                    os.environ[key] = value
+    except OSError:
+        pass
+
+
 def load_config(
     args: argparse.Namespace | None = None,
     config_path: str | None = None,
@@ -253,6 +279,8 @@ def load_config(
       4. 程序内置默认值
     """
     logger.debug("开始加载配置")
+
+    _load_env_file_into_os_environ()
 
     yaml_data = _load_yaml_config_from_paths(args, config_path)
     if yaml_data:

@@ -33,6 +33,21 @@ class ErrorCode(StrEnum):
     MCP_TOOL_TIMEOUT = "mcp_tool_timeout"
     RATE_LIMIT_EXCEEDED = "rate_limit_exceeded"
 
+    # 文件操作
+    FILE_NOT_FOUND = "file_not_found"
+    FILE_BINARY_DETECTED = "file_binary_detected"
+    FILE_TOO_LARGE = "file_too_large"
+
+    # HTTP 请求
+    HTTP_TIMEOUT = "http_timeout"
+    HTTP_INVALID_URL = "http_invalid_url"
+    HTTP_FETCH_FAILED = "http_fetch_failed"
+
+    # Shell 命令
+    SHELL_START_FAILED = "shell_start_failed"
+    SHELL_TIMEOUT = "shell_timeout"
+    SHELL_INTERACTIVE_FORBIDDEN = "shell_interactive_forbidden"
+
 
 class CodePilotError(Exception):
     """所有 CodePilot 异常的基类。"""
@@ -125,3 +140,54 @@ class MCPToolTimeoutError(CodePilotError):
     """MCP 工具调用超时。"""
 
     error_code = ErrorCode.MCP_TOOL_TIMEOUT
+
+
+# ============================================================================
+# File 异常子类
+# ============================================================================
+
+
+class FileError(ToolError):
+    """文件操作错误。"""
+
+    error_code = ErrorCode.FILE_NOT_FOUND
+
+
+class FileBinaryDetectedError(FileError):
+    """检测到二进制文件，拒绝操作。"""
+
+    error_code = ErrorCode.FILE_BINARY_DETECTED
+
+
+# ============================================================================
+# HTTP 异常子类
+# ============================================================================
+
+
+class HTTPError(ToolError):
+    """HTTP 请求错误。"""
+
+    error_code = ErrorCode.HTTP_FETCH_FAILED
+
+
+class HTTPTimeoutError(HTTPError):
+    """HTTP 请求超时。"""
+
+    error_code = ErrorCode.HTTP_TIMEOUT
+
+
+# ============================================================================
+# Shell 异常子类
+# ============================================================================
+
+
+class ShellError(ToolError):
+    """Shell 命令执行错误。"""
+
+    error_code = ErrorCode.SHELL_START_FAILED
+
+
+class ShellTimeoutError(ShellError):
+    """Shell 命令执行超时。"""
+
+    error_code = ErrorCode.SHELL_TIMEOUT

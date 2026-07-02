@@ -12,50 +12,21 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Final, Protocol, TypedDict, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import structlog
 from pydantic import BaseModel, ValidationError
 
 from codepilot.exceptions import ToolError
 from codepilot.security.sandbox import ValidationResult
+from codepilot.tools._formatting import (
+    DEFAULT_APPROVAL_OPS,
+    AnthropicToolDef,
+    OpenAIFunctionDef,
+    OpenAIToolDef,
+)
 
 logger = structlog.get_logger(__name__)
-
-# 需审批的默认操作类型
-DEFAULT_APPROVAL_OPS: Final[list[str]] = [
-    "file_write",
-    "file_edit",
-    "shell_exec",
-    "mcp_tool",
-]
-
-# ============================================================================
-# Provider 工具定义 TypedDict
-# ============================================================================
-
-
-class OpenAIFunctionDef(TypedDict):
-    """OpenAI function 子结构。"""
-
-    name: str
-    description: str
-    parameters: dict[str, Any]
-
-
-class OpenAIToolDef(TypedDict):
-    """OpenAI 工具定义（type=function 包装层）。"""
-
-    type: str  # "function"
-    function: OpenAIFunctionDef
-
-
-class AnthropicToolDef(TypedDict):
-    """Anthropic 工具定义（扁平结构）。"""
-
-    name: str
-    description: str
-    input_schema: dict[str, Any]
 
 
 # ============================================================================
@@ -320,28 +291,25 @@ class GetContextTool(BaseTool):
             return ToolResult.ok("Context manager not available")
 
         try:
-            # 尝试调用 get_stats() 方法（Phase 6 的 ContextManager 实现）
             stats = self.context_manager.get_stats()
         except Exception as e:
             logger.exception("获取上下文统计失败")
             raise ToolError(f"获取上下文统计失败: {e}") from e
 
-        if isinstance(stats, dict):
-            total = stats.get("total_tokens", 0)
-            max_tokens = stats.get("max_tokens", 0)
-            ratio = (total / max_tokens * 100) if max_tokens else 0.0
-            msg_count = stats.get("message_count", 0)
-            compression_count = stats.get("compression_count", 0)
-            logger.debug("返回上下文统计", total=total, max=max_tokens)
-            return ToolResult.ok(
-                f"Context stats:\n"
-                f"  Total tokens: {total}\n"
-                f"  Max tokens: {max_tokens}\n"
-                f"  Usage: {ratio:.1f}%\n"
-                f"  Messages: {msg_count}\n"
-                f"  Compressed: {'yes' if compression_count > 0 else 'no'}"
-            )
-        return ToolResult.ok(f"Context stats: {stats}")
+        total = stats.get("total_tokens", 0)
+        max_tokens = stats.get("max_tokens", 0)
+        ratio = (total / max_tokens * 100) if max_tokens else 0.0
+        msg_count = stats.get("message_count", 0)
+        compression_count = stats.get("compression_count", 0)
+        logger.debug("返回上下文统计", total=total, max=max_tokens)
+        return ToolResult.ok(
+            f"Context stats:\n"
+            f"  Total tokens: {total}\n"
+            f"  Max tokens: {max_tokens}\n"
+            f"  Usage: {ratio:.1f}%\n"
+            f"  Messages: {msg_count}\n"
+            f"  Compressed: {'yes' if compression_count > 0 else 'no'}"
+        )
 
 
 # ============================================================================
@@ -416,7 +384,11 @@ class ToolRegistry:
         registry.register(WriteFileTool(workspace_root=ws, require_approval_for=rap))
         registry.register(EditFileTool(workspace_root=ws, require_approval_for=rap))
         registry.register(ListFilesTool(workspace_root=ws, require_approval_for=rap))
-        registry.register(ShellExecTool(workspace_root=ws, require_approval_for=rap, audit_logger=audit_logger))
+        registry.register(
+            ShellExecTool(
+                workspace_root=ws, require_approval_for=rap, audit_logger=audit_logger
+            )
+        )
         registry.register(SearchCodeTool(workspace_root=ws, require_approval_for=rap))
         registry.register(WebFetchTool(audit_logger=audit_logger))
         registry.register(GetContextTool(context_manager=context_manager))
@@ -436,4 +408,5 @@ __all__ = [
     "OpenAIFunctionDef",
     "OpenAIToolDef",
     "AnthropicToolDef",
+    "DEFAULT_APPROVAL_OPS",
 ]

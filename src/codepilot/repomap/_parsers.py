@@ -107,6 +107,7 @@ def _extract_signature(node: Any, source: str) -> str:
 # tree-sitter 节点兼容层（同时支持 Python binding 与 C binding）
 # ------------------------------------------------------------------
 
+
 def _node_kind(node: Any) -> str:
     """获取节点类型名（兼容 type 属性与 kind() 方法）。"""
     kind = getattr(node, "type", None)
@@ -178,7 +179,7 @@ def _node_text(node: Any, source: str) -> str:
             start = int(start_fn())
             end = int(end_fn())
             return source[start:end]
-        except Exception:  # pragma: no cover
+        except (TypeError, ValueError, OSError):  # pragma: no cover
             pass
     text = getattr(node, "text", None)  # pragma: no cover
     if isinstance(text, bytes):  # pragma: no cover

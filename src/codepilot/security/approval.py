@@ -60,6 +60,7 @@ class ApprovalManager:
         # 审计日志记录器（默认使用模块级单例）
         if audit_logger is None:
             from codepilot.audit import audit_logger as _audit_logger
+
             self._audit_logger = _audit_logger
         else:
             self._audit_logger = audit_logger
@@ -78,17 +79,10 @@ class ApprovalManager:
         Returns:
             True 表示批准，False 表示拒绝。
         """
-        # 1. YOLO 模式：全部放行（检查是否过期）
-        if self._yolo_mode:
-            if self._yolo_enabled_at is not None and (
-                time.monotonic() - self._yolo_enabled_at
-                > self._yolo_timeout_minutes * 60
-            ):
-                logger.info("YOLO 模式已超时，自动关闭")
-                self.disable_yolo_mode()
-            else:
-                logger.debug("YOLO 模式自动批准", operation=operation)
-                return True
+        # 1. YOLO 模式：全部放行（is_yolo_mode 自动处理超时关闭）
+        if self.is_yolo_mode():
+            logger.debug("YOLO 模式自动批准", operation=operation)
+            return True
 
         # 2. 不在需审批列表中：放行
         if operation not in self.require_approval_for:
@@ -166,10 +160,14 @@ class ApprovalManager:
         while True:
             try:
                 choice = (
-                    await asyncio.to_thread(
-                        input, "批准? [Y]es / [N]o / [A]lways / [!]YOLO > "
+                    (
+                        await asyncio.to_thread(
+                            input, "批准? [Y]es / [N]o / [A]lways / [!]YOLO > "
+                        )
                     )
-                ).strip().lower()
+                    .strip()
+                    .lower()
+                )
             except (KeyboardInterrupt, EOFError):
                 # Ctrl+C / Ctrl+D 视为拒绝
                 self._console.print("[yellow]已拒绝（中断）[/yellow]")
@@ -181,11 +179,15 @@ class ApprovalManager:
 
             if choice in ("y", "yes"):
                 logger.info("用户批准操作", operation=operation)
-                self._audit_logger.log_operation_approved(operation=operation, decision="yes")
+                self._audit_logger.log_operation_approved(
+                    operation=operation, decision="yes"
+                )
                 return True
             if choice in ("n", "no"):
                 logger.info("用户拒绝操作", operation=operation)
-                self._audit_logger.log_operation_rejected(operation=operation, decision="no")
+                self._audit_logger.log_operation_rejected(
+                    operation=operation, decision="no"
+                )
                 return False
             if choice == "a":
                 self._auto_approved.add(operation)
@@ -203,9 +205,7 @@ class ApprovalManager:
                     " 以确认开启 YOLO 模式:[/bold yellow]"
                 )
                 try:
-                    confirmation = (
-                        await asyncio.to_thread(input, "> ")
-                    ).strip()
+                    confirmation = (await asyncio.to_thread(input, "> ")).strip()
                 except (KeyboardInterrupt, EOFError):
                     self._console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
                     continue

@@ -34,7 +34,10 @@ class GitCommitHook(BaseHook):
         """处理事件，对文件操作工具调用 auto_commit。"""
         if event != HookEvent.TOOL_CALL_AFTER:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         tool_name = context.get("tool_name", "")
@@ -43,17 +46,26 @@ class GitCommitHook(BaseHook):
 
         if tool_name not in _COMMIT_TOOL_NAMES:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         if path is None:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         if isinstance(result, str) and result.startswith("Error"):
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         try:
@@ -63,17 +75,29 @@ class GitCommitHook(BaseHook):
             )
             if commit_hash is not None:
                 return HookResult(
-                    success=True, output=commit_hash, should_retry=False, retry_message=None,
+                    success=True,
+                    output=commit_hash,
+                    should_retry=False,
+                    retry_message=None,
                 )
             return HookResult(
-                success=False, output="", should_retry=False, retry_message=None,
+                success=False,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
         except Exception as e:
             logger.warning(
-                "GitCommitHook 异常", path=path, error=str(e), tool_name=tool_name,
+                "GitCommitHook 异常",
+                path=path,
+                error=str(e),
+                tool_name=tool_name,
             )
             return HookResult(
-                success=False, output="", should_retry=False, retry_message=None,
+                success=False,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
 

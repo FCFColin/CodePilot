@@ -1,7 +1,7 @@
 """Shell 命令执行工具 ShellExecTool。
 
 在工作区根目录执行 shell 命令，支持超时和输出截断，禁止交互式命令。
-I/O 异常包装为 ToolError，由 execute 捕获并转为错误字符串。
+I/O 异常包装为 ToolError/ShellError，由 execute 捕获并转为错误字符串。
 """
 
 from __future__ import annotations
@@ -17,12 +17,14 @@ from typing import Any
 import structlog
 from pydantic import BaseModel, Field
 
+from codepilot.exceptions import ShellError, ShellTimeoutError
 from codepilot.security.command_filter import (
     _INTERACTIVE_COMMANDS as _FORBIDDEN_INTERACTIVE,
 )
 from codepilot.security.command_filter import (
     _redact_command_for_log,
 )
+from codepilot.security.output_filter import sanitize_error_response
 from codepilot.tools.registry import (
     DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
@@ -39,6 +41,8 @@ _MAX_OUTPUT_LINES = 200
 _MAX_LINE_LENGTH = 2000
 # 输出截断：最大总字节数
 _MAX_OUTPUT_BYTES = 1 * 1024 * 1024  # 1MB
+# 命令输入最大长度
+_MAX_COMMAND_LENGTH = 10000
 
 
 class ShellExecParams(BaseModel):
@@ -80,6 +84,7 @@ class ShellExecTool(BaseTool):
         self._audit_logger = audit_logger
         if self._audit_logger is None:
             from codepilot.audit import audit_logger as _al
+
             self._audit_logger = _al
 
     async def _execute(
@@ -100,6 +105,13 @@ class ShellExecTool(BaseTool):
         """
         command = arguments.get("command", "")
         timeout = arguments.get("timeout", 30)
+
+        # 输入尺寸限制
+        if len(command) > _MAX_COMMAND_LENGTH:
+            logger.warning("命令超长", length=len(command))
+            return ToolResult.fail(
+                f"command too long (max {_MAX_COMMAND_LENGTH} chars)"
+            )
 
         # 额外检查：禁止交互式命令（检查命令开头）
         first_token = command.strip().split()[0] if command.strip() else ""
@@ -125,7 +137,9 @@ class ShellExecTool(BaseTool):
                     command=_redact_command_for_log(command),
                     reason=result.reason,
                 )
-                self._audit_logger.log_command_blocked(command=command, reason=result.reason)
+                self._audit_logger.log_command_blocked(
+                    command=command, reason=result.reason
+                )
                 return ToolResult.fail(f"command validation failed: {result.reason}")
 
         # 审批检查
@@ -162,7 +176,8 @@ class ShellExecTool(BaseTool):
                 "启动命令失败",
                 command=_redact_command_for_log(command),
             )
-            return ToolResult.fail(f"starting command: {e}")
+            shell_err = ShellError(f"启动命令失败: {sanitize_error_response(e)}")
+            return ToolResult.fail(str(shell_err))
 
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
@@ -170,10 +185,9 @@ class ShellExecTool(BaseTool):
                 timeout=timeout,
             )
         except TimeoutError:
-            # 超时杀进程：Unix 使用进程组，Windows 使用 process.kill
             if os.name != "nt" and process.pid:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(os.getpgid(process.pid), signal.SIGKILL)  # type: ignore[attr-defined]
+                    os.killpg(os.getpgid(process.pid), signal.SIGKILL)
             else:
                 process.kill()
             await process.wait()
@@ -183,9 +197,10 @@ class ShellExecTool(BaseTool):
                 command=_redact_command_for_log(command),
                 timeout=timeout,
             )
+            shell_err = ShellTimeoutError(f"command timed out after {timeout}s")
             return ToolResult.fail(
-                f"command timed out after {timeout}s",
-                command=command,
+                str(shell_err),
+                command=sanitize_error_response(command),
                 duration_ms=duration_ms,
             )
 

@@ -254,7 +254,7 @@ class DiagnoseTool(BaseTool):
                 # 检查空文件
                 if len(content) == 0:
                     lines.append("⚠️ 文件为空")
-            except Exception:
+            except (OSError, UnicodeDecodeError):
                 pass
 
         # 检查磁盘空间
@@ -265,7 +265,7 @@ class DiagnoseTool(BaseTool):
                 lines.append(f"⚠️ 磁盘空间不足: {free_gb:.1f} GB 可用")
             else:
                 lines.append(f"✅ 磁盘空间: {free_gb:.1f} GB 可用")
-        except Exception:
+        except (OSError, PermissionError):
             pass
 
         return "\n".join(lines)

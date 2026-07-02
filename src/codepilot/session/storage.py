@@ -36,6 +36,7 @@ def _get_default_sessions_dir() -> Path:
         _DEFAULT_SESSIONS_DIR = Path.home() / ".codepilot" / "sessions"
     return _DEFAULT_SESSIONS_DIR
 
+
 # session_id 合法字符正则：仅允许字母、数字、连字符、下划线
 _SESSION_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9\-_]*$")
 

@@ -189,4 +189,6 @@ def recreate_agent_loop(
         repo_mapper=repo_mapper,
         llm_limiter=llm_limiter,
         tool_limiter=tool_limiter,
+        max_iterations=config.context.max_iterations,
+        max_session_tokens=config.context.max_session_tokens,
     )

@@ -46,7 +46,10 @@ class LintHook(BaseHook):
         """处理事件，对文件操作工具的结果运行 lint。"""
         if event != HookEvent.TOOL_CALL_AFTER:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         tool_name = context.get("tool_name", "")
@@ -55,22 +58,34 @@ class LintHook(BaseHook):
 
         if tool_name not in _LINT_TOOL_NAMES:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         if path is None:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         if isinstance(result, str) and result.startswith("Error"):
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         if not os.path.isfile(path):
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         ext = os.path.splitext(path)[1].lower()
@@ -83,14 +98,23 @@ class LintHook(BaseHook):
                 return await asyncio.to_thread(self._lint_go, path)
         except Exception as e:
             logger.warning(
-                "LintHook 异常", path=path, error=str(e), tool_name=tool_name,
+                "LintHook 异常",
+                path=path,
+                error=str(e),
+                tool_name=tool_name,
             )
             return HookResult(
-                success=False, output="", should_retry=False, retry_message=None,
+                success=False,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         return HookResult(
-            success=True, output="", should_retry=False, retry_message=None,
+            success=True,
+            output="",
+            should_retry=False,
+            retry_message=None,
         )
 
     def _lint_python(self, path: str) -> HookResult:
@@ -98,18 +122,26 @@ class LintHook(BaseHook):
         try:
             proc = subprocess.run(
                 [sys.executable, "-m", "ruff", "check", "--output-format=json", path],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
         except (OSError, subprocess.SubprocessError) as e:
             logger.warning("ruff 调用失败", path=path, error=str(e))
             return HookResult(
-                success=False, output="", should_retry=False, retry_message=None,
+                success=False,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         if proc.returncode != 0 and not proc.stdout.strip():
             logger.warning("ruff 不可用", path=path, stderr=proc.stderr.strip())
             return HookResult(
-                success=False, output="", should_retry=False, retry_message=None,
+                success=False,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         try:
@@ -117,12 +149,18 @@ class LintHook(BaseHook):
         except json.JSONDecodeError as e:
             logger.warning("ruff JSON 解析失败", path=path, error=str(e))
             return HookResult(
-                success=False, output="", should_retry=False, retry_message=None,
+                success=False,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         if not lint_data:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         error_lines: list[str] = []
@@ -133,9 +171,14 @@ class LintHook(BaseHook):
             error_lines.append(f"第{line_no}行：{message}（{code}）")
 
         retry_message = "以下 lint 错误需要修复：\n" + "\n".join(error_lines)
-        logger.info("LintHook 检测到 lint 错误", path=path, error_count=len(error_lines))
+        logger.info(
+            "LintHook 检测到 lint 错误", path=path, error_count=len(error_lines)
+        )
         return HookResult(
-            success=True, output="", should_retry=True, retry_message=retry_message,
+            success=True,
+            output="",
+            should_retry=True,
+            retry_message=retry_message,
         )
 
     def _lint_js_ts(self, path: str) -> HookResult:
@@ -143,24 +186,35 @@ class LintHook(BaseHook):
         npx_path = shutil.which("npx")
         if npx_path is None:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
         try:
             proc = subprocess.run(
                 [npx_path, "eslint", "--format=json", path],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
         except (OSError, subprocess.SubprocessError) as e:
             logger.warning("eslint 调用失败", path=path, error=str(e))
             return HookResult(
-                success=False, output="", should_retry=False, retry_message=None,
+                success=False,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         try:
             lint_data = json.loads(proc.stdout) if proc.stdout.strip() else []
         except json.JSONDecodeError:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         error_lines: list[str] = []
@@ -173,12 +227,18 @@ class LintHook(BaseHook):
 
         if not error_lines:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         retry_message = "以下 lint 错误需要修复：\n" + "\n".join(error_lines)
         return HookResult(
-            success=True, output="", should_retry=True, retry_message=retry_message,
+            success=True,
+            output="",
+            should_retry=True,
+            retry_message=retry_message,
         )
 
     def _lint_go(self, path: str) -> HookResult:
@@ -186,27 +246,41 @@ class LintHook(BaseHook):
         gofmt_path = shutil.which("gofmt")
         if gofmt_path is None:
             return HookResult(
-                success=True, output="", should_retry=False, retry_message=None,
+                success=True,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
         try:
             proc = subprocess.run(
                 [gofmt_path, "-l", path],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
         except (OSError, subprocess.SubprocessError) as e:
             logger.warning("gofmt 调用失败", path=path, error=str(e))
             return HookResult(
-                success=False, output="", should_retry=False, retry_message=None,
+                success=False,
+                output="",
+                should_retry=False,
+                retry_message=None,
             )
 
         if proc.stdout.strip():
             retry_message = "以下 lint 错误需要修复：\n第1行：gofmt 格式不规范（gofmt）"
             return HookResult(
-                success=True, output="", should_retry=True, retry_message=retry_message,
+                success=True,
+                output="",
+                should_retry=True,
+                retry_message=retry_message,
             )
 
         return HookResult(
-            success=True, output="", should_retry=False, retry_message=None,
+            success=True,
+            output="",
+            should_retry=False,
+            retry_message=None,
         )
 
 

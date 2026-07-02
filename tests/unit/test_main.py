@@ -6,15 +6,19 @@
 
 from __future__ import annotations
 
+import os
 import runpy
 import subprocess
 import sys
 from unittest.mock import patch
 
+import pytest
+
 
 class TestMainModule:
     """__main__ 入口测试。"""
 
+    @pytest.mark.skipif(os.name == "nt", reason="Windows 进程环境问题跳过子进程测试")
     def test_python_m_version(self) -> None:
         """python -m codepilot --version 返回码 0 且输出包含版本信息。"""
         result = subprocess.run(

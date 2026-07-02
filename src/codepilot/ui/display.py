@@ -198,7 +198,7 @@ class DisplayManager:
                 max_tokens = stats.get("max_tokens", 0)
                 utilization = stats.get("utilization", 0.0)
                 usage_percent = utilization * 100
-            except Exception:
+            except (KeyError, TypeError, ValueError):
                 pass
 
         cost = 0.0

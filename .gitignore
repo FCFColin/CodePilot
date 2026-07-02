@@ -52,6 +52,11 @@ flask_demo/
 portfolio_site/
 pytest_out.txt
 pytest_cov.txt
+_test_write.txt
+_cov_out.txt
+_write_events.py
+_simplify_hooks.py
+coverage_final.json
 
 # Lint / typecheck / test 临时输出产物
 mypy_out*.txt

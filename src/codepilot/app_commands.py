@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING, cast
 
 from codepilot.commands.basic import BasicCommands
 from codepilot.commands.debug import DebugCommands
-from codepilot.commands.memory import MemoryCommands
 from codepilot.commands.mcp import MCPCommands
+from codepilot.commands.memory import MemoryCommands
 from codepilot.commands.plan import PlanCommands
 from codepilot.commands.provider import ProviderCommands
-from codepilot.commands.security import SecurityCommands, _DEFAULT_APPROVAL_OPS
+from codepilot.commands.security import _DEFAULT_APPROVAL_OPS, SecurityCommands
 from codepilot.commands.session import SessionCommands
-from codepilot.tools.registry import DEFAULT_APPROVAL_OPS
+from codepilot.tools._formatting import DEFAULT_APPROVAL_OPS
 
 if TYPE_CHECKING:
     from codepilot.app import App
@@ -36,6 +36,29 @@ class SlashCommandHandler:
         self._memory = MemoryCommands(app)
         self._debug = DebugCommands(app)
         self._plan = PlanCommands(app)
+
+    # handler 方法名 → 子命令对象属性名
+    _HANDLER_ROUTES: dict[str, str] = {
+        "handle_quit": "_basic",
+        "handle_help": "_basic",
+        "handle_config": "_basic",
+        "handle_stats": "_basic",
+        "handle_clear": "_basic",
+        "handle_history": "_basic",
+        "handle_undo": "_basic",
+        "handle_sessions": "_session",
+        "handle_export_command": "_session",
+        "handle_rollback_command": "_session",
+        "handle_compact": "_session",
+        "handle_model_command": "_provider",
+        "handle_provider_command": "_provider",
+        "handle_providers_command": "_provider",
+        "handle_approve_command": "_security",
+        "handle_mcp_command": "_mcp",
+        "handle_memory_command": "_memory",
+        "handle_debug_command": "_debug",
+        "handle_plan_command": "_plan",
+    }
 
     # 命令路由表：cmd → handler 方法名
     SLASH_COMMAND_MAP: dict[str, str] = {
@@ -62,6 +85,17 @@ class SlashCommandHandler:
         "/memory": "handle_memory_command",
     }
 
+    def __getattr__(self, name: str):
+        sub_attr = self._HANDLER_ROUTES.get(name)
+        if sub_attr is not None:
+            sub_obj = object.__getattribute__(self, sub_attr)
+            impl = getattr(sub_obj, name, None)
+            if impl is not None:
+                return impl
+        raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+
     async def handle(self, command: str) -> bool:
         """处理 slash 命令（路由分发器）。"""
         parts = command.strip().split(None, 1)
@@ -75,65 +109,6 @@ class SlashCommandHandler:
 
         await self.app.display.on_error(f"未知命令: {cmd}（输入 /help 查看可用命令）")
         return False
-
-    # ---- 委托到 commands/ 子包 ----
-
-    async def handle_quit(self, arg: str) -> bool:
-        return await self._basic.handle_quit(arg)
-
-    async def handle_help(self, arg: str) -> bool:
-        return await self._basic.handle_help(arg)
-
-    async def handle_config(self, arg: str) -> bool:
-        return await self._basic.handle_config(arg)
-
-    async def handle_stats(self, arg: str) -> bool:
-        return await self._basic.handle_stats(arg)
-
-    async def handle_clear(self, arg: str) -> bool:
-        return await self._basic.handle_clear(arg)
-
-    async def handle_history(self, arg: str) -> bool:
-        return await self._basic.handle_history(arg)
-
-    async def handle_undo(self, arg: str) -> bool:
-        return await self._basic.handle_undo(arg)
-
-    async def handle_sessions(self, arg: str) -> bool:
-        return await self._session.handle_sessions(arg)
-
-    async def handle_export_command(self, arg: str) -> bool:
-        return await self._session.handle_export_command(arg)
-
-    async def handle_rollback_command(self, arg: str) -> bool:
-        return await self._session.handle_rollback_command(arg)
-
-    async def handle_compact(self, arg: str) -> bool:
-        return await self._session.handle_compact(arg)
-
-    async def handle_model_command(self, arg: str) -> bool:
-        return await self._provider.handle_model_command(arg)
-
-    async def handle_provider_command(self, arg: str) -> bool:
-        return await self._provider.handle_provider_command(arg)
-
-    async def handle_providers_command(self, arg: str) -> bool:
-        return await self._provider.handle_providers_command(arg)
-
-    async def handle_approve_command(self, arg: str) -> bool:
-        return await self._security.handle_approve_command(arg)
-
-    async def handle_mcp_command(self, arg: str) -> bool:
-        return await self._mcp.handle_mcp_command(arg)
-
-    async def handle_memory_command(self, arg: str) -> bool:
-        return await self._memory.handle_memory_command(arg)
-
-    async def handle_debug_command(self, arg: str) -> bool:
-        return await self._debug.handle_debug_command(arg)
-
-    async def handle_plan_command(self, arg: str) -> bool:
-        return await self._plan.handle_plan_command(arg)
 
     async def handle_cost(self, arg: str) -> bool:
         """处理 /cost 命令。"""

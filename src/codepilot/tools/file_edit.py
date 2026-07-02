@@ -12,6 +12,7 @@ import os
 from typing import Any
 
 import structlog
+from pydantic import BaseModel, Field
 
 from codepilot.exceptions import ToolError
 from codepilot.security.paths import resolve_workspace_path
@@ -26,6 +27,17 @@ from codepilot.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 
+# 路径最大长度
+_MAX_PATH_LENGTH = 1000
+
+
+class EditFileParams(BaseModel):
+    """edit_file 工具参数模型。"""
+
+    path: str = Field(description="要编辑的文件路径，相对于工作区根目录")
+    old_string: str = Field(description="要替换的原始内容（必须在文件中唯一存在）")
+    new_string: str = Field(description="替换为的新内容")
+
 
 class EditFileTool(BaseTool):
     """搜索替换编辑文件，要求 old_string 唯一匹配。"""
@@ -34,6 +46,7 @@ class EditFileTool(BaseTool):
     # 设计理由：file_edit 是非幂等操作——重试可能因文件已被修改
     # 导致 old_string 不匹配或匹配到错误位置。
     idempotent = False
+    params_model = EditFileParams
     description = (
         "编辑文件：将文件中唯一匹配的 old_string 替换为 new_string。"
         "路径相对于工作区根目录。要求 old_string 在文件中唯一存在。"
@@ -51,28 +64,6 @@ class EditFileTool(BaseTool):
             if require_approval_for is not None
             else list(DEFAULT_APPROVAL_OPS)
         )
-
-    def get_parameters(self) -> dict[str, Any]:
-        """返回参数 JSON Schema。"""
-        return {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "要编辑的文件路径，相对于工作区根目录",
-                },
-                "old_string": {
-                    "type": "string",
-                    "description": "要替换的原始内容（必须在文件中唯一存在）",
-                },
-                "new_string": {
-                    "type": "string",
-                    "description": "替换为的新内容",
-                },
-            },
-            "required": ["path", "old_string", "new_string"],
-            "additionalProperties": False,
-        }
 
     async def _execute(
         self,
@@ -99,6 +90,11 @@ class EditFileTool(BaseTool):
             return ToolResult.fail("old_string parameter is required")
         if "new_string" not in arguments:
             return ToolResult.fail("new_string parameter is required")
+
+        # 路径长度限制
+        if len(path) > _MAX_PATH_LENGTH:
+            logger.warning("路径超长", path_length=len(path))
+            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
 
         # sandbox 路径校验
         if sandbox is not None:
@@ -184,8 +180,6 @@ class EditFileTool(BaseTool):
         """
         try:
             atomic_write(abs_path, content)
-        except OSError as e:
-            raise ToolError(f"写入文件失败: {e}") from e
         except OSError as e:
             raise ToolError(f"写入文件失败: {e}") from e
 

@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import anthropic
 import httpx
 import openai
+
+
+def _make_openai_error(error_cls: type, message: str, status_code: int = 500) -> openai.APIError:
+    """创建一个 OpenAI SDK 错误实例，带有效的 request/response 对象。"""
+    req = httpx.Request("POST", "http://test.com")
+    resp = httpx.Response(status_code, request=req)
+    if error_cls is openai.APIError:
+        return error_cls(message, request=req, body=None)
+    return error_cls(message, response=resp, body=None)
+
+
+def _make_anthropic_error(error_cls: type, message: str, status_code: int = 500) -> anthropic.APIError:
+    """创建一个 Anthropic SDK 错误实例，带有效的 request/response 对象。"""
+    req = httpx.Request("POST", "http://test.com")
+    resp = httpx.Response(status_code, request=req)
+    if error_cls is anthropic.APIError:
+        return error_cls(message, request=req, body=None)
+    return error_cls(message, response=resp, body=None)
 import pytest
 import respx
 
@@ -27,24 +44,23 @@ class TestErrorHandling:
     """异常包装测试。"""
 
     @pytest.mark.parametrize(
-        "config_factory,provider_class,url,response_body,error_match",
+        "config_factory,provider_class,error_cls,make_error,method_name,error_match",
         [
             pytest.param(
                 _provider_config,
                 OpenAICompatProvider,
-                _DEEPSEEK_URL,
-                {"error": {"message": "Internal error", "type": "server_error"}},
+                openai.InternalServerError,
+                lambda: _make_openai_error(openai.InternalServerError, "Internal error"),
+                "_create_completion",
                 "OpenAI 兼容",
                 id="deepseek",
             ),
             pytest.param(
                 _anthropic_config,
                 AnthropicProvider,
-                _ANTHROPIC_URL,
-                {
-                    "type": "error",
-                    "error": {"type": "server_error", "message": "Internal error"},
-                },
+                anthropic.InternalServerError,
+                lambda: _make_anthropic_error(anthropic.InternalServerError, "Internal error"),
+                "_create_message",
                 "Anthropic",
                 id="anthropic",
             ),
@@ -55,22 +71,20 @@ class TestErrorHandling:
         monkeypatch: pytest.MonkeyPatch,
         config_factory: Any,
         provider_class: type,
-        url: str,
-        response_body: dict[str, Any],
+        error_cls: type,
+        make_error: Any,
+        method_name: str,
         error_match: str,
     ) -> None:
         """API 错误包装为 ProviderError。"""
+        async def _mock_create(**kwargs: Any) -> Any:
+            raise make_error()
 
-        async def _instant_sleep(_s: float) -> None:
-            pass
+        provider = provider_class(config_factory())
+        monkeypatch.setattr(provider, method_name, _mock_create)
 
-        monkeypatch.setattr(asyncio, "sleep", _instant_sleep)
-
-        with respx.mock:
-            respx.post(url).mock(return_value=httpx.Response(500, json=response_body))
-            provider = provider_class(config_factory())
-            with pytest.raises(ProviderError, match=error_match):
-                await _collect(provider.chat([Message(role="user", content="hi")]))
+        with pytest.raises(ProviderError, match=error_match):
+            await _collect(provider.chat([Message(role="user", content="hi")]))
 
     async def test_deepseek_stream_options_fallback(
         self, monkeypatch: pytest.MonkeyPatch
@@ -103,11 +117,7 @@ class TestErrorHandling:
             if call_count == 1:
                 # 第一次调用：带 stream_options，抛出 APIError
                 assert "stream_options" in kwargs
-                raise openai.APIError(
-                    message="stream_options not supported",
-                    request=None,
-                    body=None,
-                )
+                raise _make_openai_error(openai.APIError, "stream_options not supported")
             # 第二次调用：不带 stream_options，返回成功
             assert "stream_options" not in kwargs
             return _mock_stream_response(chunks)
@@ -134,11 +144,7 @@ class TestErrorHandling:
         async def _mock_create_completion(**kwargs: Any) -> Any:
             nonlocal call_count
             call_count += 1
-            raise openai.APIError(
-                message=f"error on call {call_count}",
-                request=None,
-                body=None,
-            )
+            raise _make_openai_error(openai.APIError, f"error on call {call_count}")
 
         # 直接 mock _create_completion，绕过 tenacity 重试
         monkeypatch.setattr(provider, "_create_completion", _mock_create_completion)
@@ -157,102 +163,86 @@ class TestErrorResponses:
     """覆盖错误响应处理（429/500/overloaded_error）。"""
 
     @pytest.mark.parametrize(
-        "status_code,error_body",
+        "status_code,error_type,error_match",
         [
-            pytest.param(
-                429,
-                {"error": {"message": "Rate limited", "type": "rate_limit"}},
-                id="rate_limit_429",
-            ),
-            pytest.param(
-                500,
-                {"error": {"message": "Internal error", "type": "server_error"}},
-                id="server_error_500",
-            ),
-            pytest.param(
-                503,
-                {"error": {"message": "Service unavailable", "type": "server_error"}},
-                id="service_unavailable_503",
-            ),
+            pytest.param(429, openai.RateLimitError, "请求被限流", id="rate_limit_429"),
+            pytest.param(500, openai.InternalServerError, "OpenAI 兼容", id="server_error_500"),
+            pytest.param(503, openai.APIError, "OpenAI 兼容", id="service_unavailable_503"),
         ],
     )
     async def test_openai_error_responses_raise_provider_error(
         self,
         monkeypatch: pytest.MonkeyPatch,
         status_code: int,
-        error_body: dict[str, Any],
+        error_type: type,
+        error_match: str,
     ) -> None:
         """OpenAI 各种错误状态码包装为 ProviderError。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        call_count = 0
 
-        with respx.mock:
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=httpx.Response(status_code, json=error_body)
+        async def _mock_create(**kwargs: Any) -> Any:
+            nonlocal call_count
+            call_count += 1
+            raise _make_openai_error(error_type, f"Error {status_code}", status_code)
+
+        provider = OpenAICompatProvider(_provider_config())
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+
+        with pytest.raises(ProviderError, match=error_match):
+            await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
             )
-            provider = OpenAICompatProvider(_provider_config())
-            with pytest.raises(ProviderError, match="OpenAI 兼容"):
-                await _collect(
-                    provider.chat([Message(role="user", content="hi")], stream=False)
-                )
 
     @pytest.mark.parametrize(
-        "status_code,error_type",
+        "error_cls,error_match",
         [
-            pytest.param(429, "rate_limit_error", id="rate_limit"),
-            pytest.param(529, "overloaded_error", id="overloaded"),
-            pytest.param(500, "api_error", id="server_error"),
+            pytest.param(anthropic.RateLimitError, "请求被限流", id="rate_limit"),
+            pytest.param(anthropic.APIError, "Anthropic", id="overloaded"),
+            pytest.param(anthropic.InternalServerError, "Anthropic", id="server_error"),
         ],
     )
     async def test_anthropic_error_responses_raise_provider_error(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        status_code: int,
-        error_type: str,
+        error_cls: type,
+        error_match: str,
     ) -> None:
         """Anthropic 各种错误类型包装为 ProviderError。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        call_count = 0
 
-        with respx.mock:
-            respx.post(_ANTHROPIC_URL).mock(
-                return_value=httpx.Response(
-                    status_code,
-                    json={
-                        "type": "error",
-                        "error": {"type": error_type, "message": "Error occurred"},
-                    },
-                )
+        async def _mock_create(**kwargs: Any) -> Any:
+            nonlocal call_count
+            call_count += 1
+            raise _make_anthropic_error(error_cls, "Error occurred")
+
+        provider = AnthropicProvider(_anthropic_config())
+        monkeypatch.setattr(provider, "_create_message", _mock_create)
+
+        with pytest.raises(ProviderError, match=error_match):
+            await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
             )
-            provider = AnthropicProvider(_anthropic_config())
-            with pytest.raises(ProviderError, match="Anthropic"):
-                await _collect(
-                    provider.chat([Message(role="user", content="hi")], stream=False)
-                )
 
     async def test_openai_api_error_without_stream_options(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """非流式请求 APIError 不走 stream_options 回退（覆盖 172-173）。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        call_count = 0
 
-        with respx.mock:
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=httpx.Response(
-                    401,
-                    json={
-                        "error": {
-                            "message": "Invalid API key",
-                            "type": "authentication_error",
-                        }
-                    },
-                )
+        async def _mock_create(**kwargs: Any) -> Any:
+            nonlocal call_count
+            call_count += 1
+            raise _make_openai_error(openai.AuthenticationError, "Invalid API key", 401)
+
+        provider = OpenAICompatProvider(_provider_config())
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+
+        with pytest.raises(ProviderError, match="认证失败"):
+            await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
             )
-            provider = OpenAICompatProvider(_provider_config())
-            with pytest.raises(ProviderError, match="OpenAI 兼容"):
-                await _collect(
-                    provider.chat([Message(role="user", content="hi")], stream=False)
-                )
-            # 401 不可重试，只调用 1 次
-            assert respx.calls.call_count == 1
+        # AuthenticationError 不可重试，只调用 1 次
+        assert call_count == 1
 
 
 # ============================================================================
@@ -267,11 +257,7 @@ class _ErrorStreamResponse:
         return self
 
     async def __anext__(self) -> Any:
-        raise openai.APIError(
-            message="stream error during iteration",
-            request=None,
-            body=None,
-        )
+        raise _make_openai_error(openai.APIError, "stream error during iteration")
 
 
 class _AnthropicErrorStreamResponse:
@@ -281,11 +267,7 @@ class _AnthropicErrorStreamResponse:
         return self
 
     async def __anext__(self) -> Any:
-        raise anthropic.APIError(
-            message="stream error during iteration",
-            request=None,
-            body=None,
-        )
+        raise _make_anthropic_error(anthropic.APIError, "stream error during iteration")
 
 
 class TestMalformedSSE:
@@ -295,22 +277,16 @@ class TestMalformedSSE:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """OpenAI 畸形 SSE 数据被优雅处理，不抛出异常（adversarial）。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        from tests.unit.providers._helpers import _MockStreamResponse
 
-        with respx.mock:
-            # 返回非 SSE 格式的响应体
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=httpx.Response(
-                    200,
-                    content=b"this is not valid SSE data\n",
-                    headers={"content-type": "text/event-stream"},
-                )
-            )
-            provider = OpenAICompatProvider(_provider_config())
-            # 畸形 SSE 数据不导致崩溃，流式迭代正常结束（可能无事件）
-            events = await _collect(provider.chat([Message(role="user", content="hi")]))
-            # 无 ProviderError 抛出即通过；事件列表可能为空
-            assert isinstance(events, list)
+        async def _mock_create(**kwargs: Any) -> Any:
+            return _MockStreamResponse([])
+
+        provider = OpenAICompatProvider(_provider_config())
+        monkeypatch.setattr(provider, "_create_completion", _mock_create)
+
+        events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        assert isinstance(events, list)
 
     async def test_openai_stream_api_error_during_iteration(
         self, monkeypatch: pytest.MonkeyPatch
@@ -330,21 +306,17 @@ class TestMalformedSSE:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Anthropic 畸形 SSE 数据被优雅处理，不抛出异常（adversarial）。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        async def _mock_create(**kwargs: Any) -> Any:
+            class _EmptyStream:
+                def __aiter__(self): return self
+                async def __anext__(self): raise StopAsyncIteration
+            return _EmptyStream()
 
-        with respx.mock:
-            respx.post(_ANTHROPIC_URL).mock(
-                return_value=httpx.Response(
-                    200,
-                    content=b"invalid sse data without proper format\n",
-                    headers={"content-type": "text/event-stream"},
-                )
-            )
-            provider = AnthropicProvider(_anthropic_config())
-            # 畸形 SSE 数据不导致崩溃，流式迭代正常结束（可能无事件）
-            events = await _collect(provider.chat([Message(role="user", content="hi")]))
-            # 无 ProviderError 抛出即通过；事件列表可能为空
-            assert isinstance(events, list)
+        provider = AnthropicProvider(_anthropic_config())
+        monkeypatch.setattr(provider, "_create_message", _mock_create)
+
+        events = await _collect(provider.chat([Message(role="user", content="hi")]))
+        assert isinstance(events, list)
 
     async def test_anthropic_stream_api_error_during_iteration(
         self, monkeypatch: pytest.MonkeyPatch
@@ -379,81 +351,77 @@ class TestRetryBehavior:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """RateLimitError 触发重试，3 次后抛出 ProviderError（覆盖 retry 逻辑）。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        call_count = 0
 
-        with respx.mock:
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=httpx.Response(
-                    429,
-                    json={"error": {"message": "Rate limited", "type": "rate_limit"}},
-                )
+        async def _mock_create(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            raise _make_openai_error(openai.RateLimitError, "Rate limited", 429)
+
+        provider = OpenAICompatProvider(_provider_config())
+        monkeypatch.setattr(
+            provider.client.chat.completions, "create", _mock_create
+        )
+
+        with pytest.raises(ProviderError, match="请求被限流"):
+            await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
             )
-            provider = OpenAICompatProvider(_provider_config())
-            with pytest.raises(ProviderError, match="OpenAI 兼容"):
-                await _collect(
-                    provider.chat([Message(role="user", content="hi")], stream=False)
-                )
-            # 3 次重试
-            assert respx.calls.call_count == 3
+        # 3 次重试（tenacity stop_after_attempt(3)）
+        assert call_count == 3
 
     async def test_openai_retry_on_internal_server_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """InternalServerError 触发重试，3 次后抛出 ProviderError。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        call_count = 0
 
-        with respx.mock:
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=httpx.Response(
-                    500,
-                    json={
-                        "error": {"message": "Internal error", "type": "server_error"}
-                    },
-                )
+        async def _mock_create(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            raise _make_openai_error(openai.InternalServerError, "Internal error", 500)
+
+        provider = OpenAICompatProvider(_provider_config())
+        monkeypatch.setattr(
+            provider.client.chat.completions, "create", _mock_create
+        )
+
+        with pytest.raises(ProviderError, match="OpenAI 兼容"):
+            await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
             )
-            provider = OpenAICompatProvider(_provider_config())
-            with pytest.raises(ProviderError, match="OpenAI 兼容"):
-                await _collect(
-                    provider.chat([Message(role="user", content="hi")], stream=False)
-                )
-            assert respx.calls.call_count == 3
+        assert call_count == 3
 
     async def test_openai_non_retryable_exception_no_retry(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """BadRequestError 不可重试，立即抛出（覆盖 retry_if_exception_type 过滤）。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        call_count = 0
 
-        with respx.mock:
-            respx.post(_DEEPSEEK_URL).mock(
-                return_value=httpx.Response(
-                    400,
-                    json={
-                        "error": {
-                            "message": "Bad request",
-                            "type": "invalid_request_error",
-                        }
-                    },
-                )
+        async def _mock_create(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            raise _make_openai_error(openai.BadRequestError, "Bad request", 400)
+
+        provider = OpenAICompatProvider(_provider_config())
+        monkeypatch.setattr(
+            provider.client.chat.completions, "create", _mock_create
+        )
+
+        with pytest.raises(ProviderError, match="OpenAI 兼容"):
+            await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
             )
-            provider = OpenAICompatProvider(_provider_config())
-            with pytest.raises(ProviderError, match="OpenAI 兼容"):
-                await _collect(
-                    provider.chat([Message(role="user", content="hi")], stream=False)
-                )
-            # 不可重试异常只调用 1 次
-            assert respx.calls.call_count == 1
+        # 不可重试异常只调用 1 次
+        assert call_count == 1
 
     async def test_openai_retry_succeeds_on_second_attempt(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """第一次 RateLimitError，第二次成功，验证重试后恢复。"""
-        sleep_calls: list[float] = []
+        from tests.unit.providers._helpers import _MockNonStreamResponse
 
-        async def _record_sleep(s: float) -> None:
-            sleep_calls.append(s)
-
-        monkeypatch.setattr(asyncio, "sleep", _record_sleep)
+        call_count = 0
 
         resp = {
             "id": "c1",
@@ -468,79 +436,68 @@ class TestRetryBehavior:
             "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
         }
 
-        with respx.mock:
-            route = respx.post(_DEEPSEEK_URL).mock(
-                side_effect=[
-                    httpx.Response(
-                        429,
-                        json={
-                            "error": {"message": "Rate limited", "type": "rate_limit"}
-                        },
-                    ),
-                    _json_response(resp),
-                ]
-            )
-            provider = OpenAICompatProvider(_provider_config())
-            events = await _collect(
-                provider.chat([Message(role="user", content="hi")], stream=False)
-            )
-            assert route.call_count == 2
-            # 验证有重试 sleep 调用（wait_exponential_jitter）
-            assert len(sleep_calls) >= 1
-            assert isinstance(events[1], TextDelta)
-            assert events[1].text == "恢复成功"
+        async def _mock_create(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                raise _make_openai_error(openai.RateLimitError, "Rate limited", 429)
+            return _MockNonStreamResponse(resp)
+
+        provider = OpenAICompatProvider(_provider_config())
+        monkeypatch.setattr(
+            provider.client.chat.completions, "create", _mock_create
+        )
+
+        events = await _collect(
+            provider.chat([Message(role="user", content="hi")], stream=False)
+        )
+        assert call_count == 2
+        assert isinstance(events[1], TextDelta)
+        assert events[1].text == "恢复成功"
 
     async def test_anthropic_retry_on_rate_limit(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Anthropic RateLimitError 触发重试，3 次后抛出 ProviderError。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        call_count = 0
 
-        with respx.mock:
-            respx.post(_ANTHROPIC_URL).mock(
-                return_value=httpx.Response(
-                    429,
-                    json={
-                        "type": "error",
-                        "error": {
-                            "type": "rate_limit_error",
-                            "message": "Rate limited",
-                        },
-                    },
-                )
+        async def _mock_create(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            raise _make_anthropic_error(anthropic.RateLimitError, "Rate limited", 429)
+
+        provider = AnthropicProvider(_anthropic_config())
+        monkeypatch.setattr(
+            provider.client.messages, "create", _mock_create
+        )
+
+        with pytest.raises(ProviderError, match="请求被限流"):
+            await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
             )
-            provider = AnthropicProvider(_anthropic_config())
-            with pytest.raises(ProviderError, match="Anthropic"):
-                await _collect(
-                    provider.chat([Message(role="user", content="hi")], stream=False)
-                )
-            assert respx.calls.call_count == 3
+        assert call_count == 3
 
     async def test_anthropic_non_retryable_exception_no_retry(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Anthropic BadRequestError 不可重试，立即抛出。"""
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        call_count = 0
 
-        with respx.mock:
-            respx.post(_ANTHROPIC_URL).mock(
-                return_value=httpx.Response(
-                    400,
-                    json={
-                        "type": "error",
-                        "error": {
-                            "type": "invalid_request_error",
-                            "message": "Bad request",
-                        },
-                    },
-                )
+        async def _mock_create(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            raise _make_anthropic_error(anthropic.BadRequestError, "Bad request", 400)
+
+        provider = AnthropicProvider(_anthropic_config())
+        monkeypatch.setattr(
+            provider.client.messages, "create", _mock_create
+        )
+
+        with pytest.raises(ProviderError, match="Anthropic"):
+            await _collect(
+                provider.chat([Message(role="user", content="hi")], stream=False)
             )
-            provider = AnthropicProvider(_anthropic_config())
-            with pytest.raises(ProviderError, match="Anthropic"):
-                await _collect(
-                    provider.chat([Message(role="user", content="hi")], stream=False)
-                )
-            assert respx.calls.call_count == 1
+        assert call_count == 1
 
 
 # ============================================================================

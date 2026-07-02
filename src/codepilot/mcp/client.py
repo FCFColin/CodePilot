@@ -31,7 +31,9 @@ class MCPClientManager:
     """管理多个 MCP 服务器连接。"""
 
     def __init__(
-        self, server_configs: dict[str, dict[str, Any]], call_timeout: float = 30.0,
+        self,
+        server_configs: dict[str, dict[str, Any]],
+        call_timeout: float = 30.0,
         audit_logger: Any | None = None,
     ) -> None:
         self.server_configs = server_configs
@@ -45,6 +47,7 @@ class MCPClientManager:
         self._audit_logger: Any = audit_logger
         if self._audit_logger is None:
             from codepilot.audit import audit_logger as _al
+
             self._audit_logger = _al
 
     async def connect_all(self) -> dict[str, list[dict[str, Any]]]:

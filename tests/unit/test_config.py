@@ -73,13 +73,16 @@ class TestConfigModel:
         """默认配置值正确。"""
         _clear_codepilot_env(monkeypatch)
         config = Config()
-        assert config.provider == "xunfei"
+        assert config.provider == "sensenova"
+        assert "sensenova" in config.providers
         assert "xunfei" in config.providers
         assert "deepseek" in config.providers
         assert (
-            config.providers["xunfei"].base_url
-            == "https://maas-coding-api.cn-huabei-1.xf-yun.com/v2"
+            config.providers["sensenova"].base_url
+            == "https://token.sensenova.cn/v1"
         )
+        assert config.providers["sensenova"].model == "sensenova-6.7-flash-lite"
+        assert config.providers["xunfei"].base_url == "https://maas-coding-api.cn-huabei-1.xf-yun.com/v2"
         assert config.providers["deepseek"].base_url == "https://api.deepseek.com"
         assert config.providers["xunfei"].model == "astron-code-latest"
         assert config.providers["deepseek"].model == "deepseek-reasoner"
@@ -147,8 +150,8 @@ class TestEnvVarOverride:
         _mock_no_yaml(monkeypatch)
         monkeypatch.setenv("CODEPILOT_API_KEY", "sk-convenience")
         config = load_config()
-        # 默认 provider 为 xunfei，CODEPILOT_API_KEY 应覆盖 xunfei 的 api_key
-        assert config.providers["xunfei"].api_key.get_secret_value() == "sk-convenience"
+        # 默认 provider 为 sensenova，CODEPILOT_API_KEY 应覆盖 sensenova 的 api_key
+        assert config.providers["sensenova"].api_key.get_secret_value() == "sk-convenience"
 
     def test_codepilot_api_key_follows_provider(
         self, monkeypatch: pytest.MonkeyPatch
@@ -161,8 +164,8 @@ class TestEnvVarOverride:
         config = load_config()
         assert config.provider == "deepseek"
         assert config.providers["deepseek"].api_key.get_secret_value() == "sk-follows"
-        # xunfei 的 api_key 不受影响
-        assert config.providers["xunfei"].api_key.get_secret_value() == ""
+        # sensenova 的 api_key 不受影响
+        assert config.providers["sensenova"].api_key.get_secret_value() == ""
 
 
 class TestYamlLoading:
@@ -520,8 +523,8 @@ class TestMultiProviderConfig:
         _mock_no_yaml(monkeypatch)
         monkeypatch.setenv("CODEPILOT_API_KEY", "sk-convenience")
         config = load_config()
-        # 默认 provider 为 xunfei，CODEPILOT_API_KEY 应覆盖
-        assert config.providers["xunfei"].api_key.get_secret_value() == "sk-convenience"
+        # 默认 provider 为 sensenova，CODEPILOT_API_KEY 应覆盖
+        assert config.providers["sensenova"].api_key.get_secret_value() == "sk-convenience"
 
     def test_cli_provider_switch(
         self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch

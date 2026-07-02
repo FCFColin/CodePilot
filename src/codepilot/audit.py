@@ -4,9 +4,7 @@
 以 JSON Lines 追加写入 ``~/.codepilot/audit.jsonl``，与主日志通道分离，
 方便事后排查"做过什么危险操作"。
 
-定位说明：本工具是单用户本地 CLI，这里只保留一个轻量的本地安全留痕，
-不做 HMAC 签名、哈希链防篡改、日志轮转等重型合规设施（那些对单机本地
-场景收益极低却显著增加维护面）。
+支持按大小（10MB）和按时间（每天）自动轮转，保留最近的备份文件。
 """
 
 from __future__ import annotations
@@ -14,8 +12,9 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -37,12 +36,17 @@ class AuditEventType(StrEnum):
 # 审计日志目录与文件路径（惰性初始化，避免模块导入时受 monkeypatch 影响）
 _AUDIT_DIR: Path | None = None
 
+# 日志轮转配置
+_MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
+_MAX_BACKUP_FILES = 5  # 保留最近 5 个备份
+
 
 def _get_audit_dir() -> Path:
     global _AUDIT_DIR
     if _AUDIT_DIR is None:
         _AUDIT_DIR = Path(os.path.expanduser("~")) / ".codepilot"
     return _AUDIT_DIR
+
 
 # user_input 字段最大保留长度（超出截断）
 _MAX_USER_INPUT_LENGTH = 256
@@ -66,9 +70,44 @@ def _ensure_audit_dir() -> None:
     audit_dir = _get_audit_dir()
     if not audit_dir.exists():
         audit_dir.mkdir(parents=True, mode=_DIR_PERMISSIONS, exist_ok=True)
-        # mkdir 的 mode 受 umask 影响，显式 chmod 确保权限
         with contextlib.suppress(OSError):
             audit_dir.chmod(_DIR_PERMISSIONS)
+
+
+def _rotation_suffix(audit_file: Path) -> str | None:
+    """确定轮转后缀，无需轮转时返回 None。"""
+    try:
+        stat = audit_file.stat()
+        mtime = datetime.fromtimestamp(stat.st_mtime, tz=UTC).date()
+        if stat.st_size > _MAX_FILE_SIZE:
+            return f".size.{mtime.isoformat()}"
+        if mtime != date.today():
+            return f".date.{mtime.isoformat()}"
+        return None
+    except OSError:
+        return None
+
+
+def _rotate_if_needed(audit_file: Path) -> None:
+    """检查日志文件是否需要轮转（按大小或按时间），执行轮转。"""
+    if not audit_file.exists():
+        return
+
+    suffix = _rotation_suffix(audit_file)
+    if suffix is None:
+        return
+
+    try:
+        backup_path = audit_file.with_name(audit_file.name + suffix)
+        shutil.move(str(audit_file), str(backup_path))
+
+        backup_files = sorted(
+            p for p in audit_file.parent.glob(f"{audit_file.name}.*") if p != audit_file
+        )
+        for old_backup in backup_files[:-_MAX_BACKUP_FILES]:
+            old_backup.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 class AuditLogger:
@@ -107,12 +146,13 @@ class AuditLogger:
             bound = cv.get_contextvars()
             if "request_id" in bound:
                 record["request_id"] = bound["request_id"]
-        except Exception:
+        except (KeyError, LookupError):
             pass
 
         with self._lock:
             try:
                 _ensure_audit_dir()
+                _rotate_if_needed(self._audit_file)
                 with self._audit_file.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
             except OSError:
@@ -164,8 +204,8 @@ class AuditLogger:
 audit_logger = AuditLogger()
 
 
-def log_audit(event_type: AuditEventType, **details: Any) -> None:
-    """便捷函数：通过模块级单例记录安全事件。"""
+def log_audit(event_type: AuditEventType | str, **details: Any) -> None:
+    """便捷函数，委托给模块级单例。"""
     audit_logger.log(event_type, **details)
 
 

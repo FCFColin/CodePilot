@@ -25,6 +25,8 @@ from codepilot.tools.registry import (
 
 logger = structlog.get_logger(__name__)
 
+# 路径最大长度
+_MAX_PATH_LENGTH = 1000
 # 二进制检测：读取前 8KB 检查是否含 \x00
 _BINARY_CHECK_SIZE = 8192
 # 文件大小截断阈值：100KB
@@ -77,6 +79,11 @@ class ReadFileTool(BaseTool):
             ToolResult，成功时 data 为带行号的文件内容；失败时 success 为 False。
         """
         path = arguments.get("path", "")
+
+        # 路径长度限制
+        if len(path) > _MAX_PATH_LENGTH:
+            logger.warning("路径超长", path_length=len(path))
+            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
 
         # sandbox 路径校验
         if sandbox is not None:

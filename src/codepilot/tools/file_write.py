@@ -12,6 +12,7 @@ import os
 from typing import Any
 
 import structlog
+from pydantic import BaseModel, Field
 
 from codepilot.exceptions import ToolError
 from codepilot.security.paths import resolve_workspace_path
@@ -26,6 +27,16 @@ from codepilot.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 
+# 路径最大长度
+_MAX_PATH_LENGTH = 1000
+
+
+class WriteFileParams(BaseModel):
+    """write_file 工具参数模型。"""
+
+    path: str = Field(description="要写入的文件路径，相对于工作区根目录")
+    content: str = Field(description="要写入的文件内容")
+
 
 class WriteFileTool(BaseTool):
     """写入文件，支持创建/覆写，生成 diff 预览。"""
@@ -34,6 +45,7 @@ class WriteFileTool(BaseTool):
     # 设计理由：file_write 是非幂等操作——重试可能覆盖其他进程在两次调用间写入的内容。
     # 标记为 idempotent=False 意味着超时后不会自动重试，需手动确认。
     idempotent = False
+    params_model = WriteFileParams
     description = (
         "写入文件内容（UTF-8 编码）。路径相对于工作区根目录。"
         "自动创建父目录。若文件已存在则覆写。操作前需审批确认。"
@@ -50,24 +62,6 @@ class WriteFileTool(BaseTool):
             if require_approval_for is not None
             else list(DEFAULT_APPROVAL_OPS)
         )
-
-    def get_parameters(self) -> dict[str, Any]:
-        """返回参数 JSON Schema。"""
-        return {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "要写入的文件路径，相对于工作区根目录",
-                },
-                "content": {
-                    "type": "string",
-                    "description": "要写入的文件内容",
-                },
-            },
-            "required": ["path", "content"],
-            "additionalProperties": False,
-        }
 
     async def _execute(
         self,
@@ -89,6 +83,11 @@ class WriteFileTool(BaseTool):
         content = arguments.get("content", "")
         if not path:
             return ToolResult.fail("path parameter is required")
+
+        # 路径长度限制
+        if len(path) > _MAX_PATH_LENGTH:
+            logger.warning("路径超长", path_length=len(path))
+            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
 
         # sandbox 路径校验
         if sandbox is not None:

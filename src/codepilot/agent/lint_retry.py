@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any, Callable
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
@@ -97,19 +98,30 @@ class LintRetryService:
             )
             tool_result_role = self._provider.tool_result_role
             retry_tool_result = self._provider.format_tool_result(
-                tool_result_role, tc.id, lint_retry_text,
+                tool_result_role,
+                tc.id,
+                lint_retry_text,
             )
-            await self._context_manager.add_message(
-                tool_result_role, retry_tool_result
-            )
+            await self._context_manager.add_message(tool_result_role, retry_tool_result)
 
             new_result = await self._call_llm_for_retry(tc)
             if new_result is None:
                 break
 
             success = new_result.success
-            result = str(new_result)
-            await self._ui_events.emit_tool_result(tc.name, result, success)
+            new_result_str = str(new_result)
+            await self._ui_events.emit_tool_result(tc.name, new_result_str, success)
+
+            # 快速失败：如果 LLM 返回了与之前相同的内容，提前终止重试
+            if new_result_str == result:
+                logger.info(
+                    "Lint 重试结果无变化，提前终止",
+                    tool_name=tc.name,
+                    retry_count=lint_retry_count,
+                )
+                break
+
+            result = new_result_str
             hook_result = await self._hook_registry.trigger_tool_after(
                 tc.name, path, result
             )
@@ -155,9 +167,7 @@ class LintRetryService:
         last_result: ToolResult | None = None
         tool_result_role = self._provider.tool_result_role
         for retry_tc in retry_tool_calls:
-            await self._ui_events.emit_tool_call(
-                retry_tc.name, retry_tc.arguments
-            )
+            await self._ui_events.emit_tool_call(retry_tc.name, retry_tc.arguments)
             start_time = time.monotonic()
             retry_result = await self._tool_executor.execute(retry_tc)
             duration_ms = int((time.monotonic() - start_time) * 1000)

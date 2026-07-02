@@ -11,9 +11,7 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -28,24 +26,39 @@ from tenacity import (
 )
 
 from codepilot.config import ProviderConfig
-from codepilot.exceptions import ProviderError
+from codepilot.exceptions import (
+    ProviderAuthError,
+    ProviderError,
+    ProviderRateLimitedError,
+    ProviderTimeoutError,
+)
+from codepilot.providers._request_builder import (
+    convert_messages_openai,
+    format_assistant_message_openai,
+    format_tool_result_openai,
+)
+from codepilot.providers._sse_parser import iter_non_stream_openai, iter_stream_openai
 from codepilot.providers.base import (
     AgentEvent,
     BaseProvider,
-    Done,
     Message,
     OpenAIAssistantMessage,
-    OpenAIToolCall,
     OpenAIToolMessage,
-    TextDelta,
-    ThinkingDelta,
-    ToolCall,
-    Usage,
-    repair_json,
 )
 from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
 
 logger = structlog.get_logger(__name__)
+
+
+def _map_openai_error(err: openai.APIError) -> ProviderError:
+    """将 OpenAI SDK 异常映射到特定 ProviderError 子类。"""
+    if isinstance(err, openai.AuthenticationError):
+        return ProviderAuthError(f"认证失败: {err}")
+    if isinstance(err, openai.RateLimitError):
+        return ProviderRateLimitedError(f"请求被限流: {err}")
+    if isinstance(err, openai.APITimeoutError):
+        return ProviderTimeoutError(f"请求超时: {err}")
+    return ProviderError(f"OpenAI 兼容 API 调用失败: {err}")
 
 
 class OpenAICompatProvider(BaseProvider):
@@ -111,7 +124,7 @@ class OpenAICompatProvider(BaseProvider):
         request_messages: list[dict[str, Any]] = []
         if system_prompt:
             request_messages.append({"role": "system", "content": system_prompt})
-        request_messages.extend(self._convert_messages(messages))
+        request_messages.extend(convert_messages_openai(messages))
 
         # 构建请求参数
         kwargs: dict[str, Any] = {
@@ -144,7 +157,7 @@ class OpenAICompatProvider(BaseProvider):
             has_tools=bool(tools),
         )
 
-        # 发起请求（带重试+熔断保护），失败包装为 ProviderError
+        # 发起请求（带重试+熔断保护），失败包装为特定 ProviderError 子类
         # 部分兼容端点不支持 stream_options，若失败则去掉此参数重试
         try:
             response = await self._circuit_breaker.call_async(
@@ -154,8 +167,15 @@ class OpenAICompatProvider(BaseProvider):
             logger.exception("熔断器开启，请求被快速拒绝")
             raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
         except openai.APIError as e:
+            # 将 OpenAI SDK 异常映射到特定 ProviderError 子类
+            provider_err = _map_openai_error(e)
             # 若含 stream_options 且失败，尝试不带 stream_options 重试
-            if "stream_options" in kwargs and stream:
+            _retryable = (
+                "stream_options" in kwargs
+                and stream
+                and not isinstance(provider_err, ProviderAuthError)
+            )
+            if _retryable:
                 logger.warning(
                     "stream_options 不被支持，去掉后重试",
                     error=str(e),
@@ -169,17 +189,19 @@ class OpenAICompatProvider(BaseProvider):
                     )
                 except openai.APIError as e2:
                     logger.exception("OpenAI 兼容 API 调用失败")
-                    raise ProviderError(f"OpenAI 兼容 API 调用失败: {e2}") from e2
+                    raise _map_openai_error(e2) from e2
             else:
                 logger.exception("OpenAI 兼容 API 调用失败")
-                raise ProviderError(f"OpenAI 兼容 API 调用失败: {e}") from e
+                raise provider_err from e
 
         # 解析响应
         if stream:
-            async for event in self._iter_stream(response):
+            async for event in iter_stream_openai(
+                response, self.config.request_timeout
+            ):
                 yield event
         else:
-            async for event in self._iter_non_stream(response):
+            async for event in iter_non_stream_openai(response):
                 yield event
 
     @retry(
@@ -202,210 +224,6 @@ class OpenAICompatProvider(BaseProvider):
         """
         return await self.client.chat.completions.create(**kwargs)
 
-    async def _iter_stream(self, response: Any) -> AsyncIterator[AgentEvent]:
-        """解析流式响应 chunk 为 AgentEvent。
-
-        - delta.content → TextDelta
-        - delta.reasoning_content → ThinkingDelta（thinking 模式）
-        - delta.tool_calls → 累积 tool_call，finish_reason="tool_calls" 时发出 ToolCall
-        - chunk.usage → Usage
-        - choice.finish_reason → Done
-        """
-        # 累积工具调用的中间状态：{index: {"id": ..., "name": ..., "arguments": ...}}
-        # 流式响应中 tool_calls 分多个 chunk 传入，需按 index 累积
-        pending_tool_calls: dict[int, dict[str, str]] = {}
-
-        try:
-            while True:
-                try:
-                    chunk = await asyncio.wait_for(
-                        response.__anext__(), timeout=self.config.request_timeout
-                    )
-                except StopAsyncIteration:
-                    break
-                except TimeoutError:
-                    logger.exception("OpenAI 兼容流式响应 stall，等待 chunk 超时")
-                    raise ProviderError(
-                        "OpenAI 兼容流式响应 stall，等待 chunk 超时"
-                    ) from None
-                # 处理 usage（开启 include_usage 后最后一个 chunk 携带）
-                if chunk.usage is not None:
-                    yield Usage(
-                        input_tokens=chunk.usage.prompt_tokens,
-                        output_tokens=chunk.usage.completion_tokens,
-                    )
-
-                if not chunk.choices:
-                    continue
-
-                choice = chunk.choices[0]
-                delta = choice.delta
-
-                # 文本内容
-                if delta and delta.content:
-                    yield TextDelta(text=delta.content)
-
-                # 思考内容（thinking 模式，扩展字段）
-                if delta:
-                    reasoning = getattr(delta, "reasoning_content", None)
-                    if reasoning:
-                        yield ThinkingDelta(text=reasoning)
-
-                # 工具调用累积（分多个 chunk 传入，按 index 累积 id/name/arguments）
-                if delta and delta.tool_calls:
-                    for tc in delta.tool_calls:
-                        idx = tc.index if tc.index is not None else 0
-                        if idx not in pending_tool_calls:
-                            pending_tool_calls[idx] = {
-                                "id": "",
-                                "name": "",
-                                "arguments": "",
-                            }
-                        if tc.id:
-                            pending_tool_calls[idx]["id"] = tc.id
-                        if tc.function and tc.function.name:
-                            pending_tool_calls[idx]["name"] = tc.function.name
-                        if tc.function and tc.function.arguments:
-                            pending_tool_calls[idx]["arguments"] += (
-                                tc.function.arguments
-                            )
-
-                # 结束原因
-                if choice.finish_reason:
-                    # 工具调用结束：发出完整的 ToolCall 事件
-                    if choice.finish_reason == "tool_calls":
-                        for idx in sorted(pending_tool_calls.keys()):
-                            tc_data = pending_tool_calls[idx]
-                            # arguments 是 JSON 字符串，需 parse 为 dict
-                            arguments_str = tc_data["arguments"]
-                            if arguments_str:
-                                try:
-                                    arguments = json.loads(arguments_str)
-                                except json.JSONDecodeError:
-                                    try:
-                                        arguments = json.loads(
-                                            repair_json(arguments_str)
-                                        )
-                                        logger.warning(
-                                            "工具调用参数 JSON 修复成功",
-                                            raw=arguments_str[:100],
-                                        )
-                                    except json.JSONDecodeError:
-                                        logger.exception(
-                                            "工具调用参数 JSON 无法修复",
-                                            raw=arguments_str[:200],
-                                        )
-                                        arguments = {
-                                            "_error": "invalid JSON",
-                                            "_raw": arguments_str[:500],
-                                        }
-                            else:
-                                arguments = {}
-                            yield ToolCall(
-                                id=tc_data["id"],
-                                name=tc_data["name"],
-                                arguments=arguments,
-                            )
-                    elif choice.finish_reason == "length":
-                        yield TextDelta(
-                            text="\n[Response truncated due to max_tokens limit. "
-                            "Consider using /compact or increasing max_tokens.]"
-                        )
-                    yield Done(stop_reason=choice.finish_reason)
-        except openai.APIError as e:
-            logger.exception("OpenAI 兼容流式解析失败")
-            raise ProviderError(f"OpenAI 兼容流式解析失败: {e}") from e
-
-    async def _iter_non_stream(self, response: Any) -> AsyncIterator[AgentEvent]:
-        """解析非流式响应为 AgentEvent。"""
-        # usage
-        if response.usage:
-            yield Usage(
-                input_tokens=response.usage.prompt_tokens,
-                output_tokens=response.usage.completion_tokens,
-            )
-
-        for choice in response.choices:
-            msg = choice.message
-
-            # 文本内容
-            if msg.content:
-                yield TextDelta(text=msg.content)
-
-            # 思考内容
-            reasoning = getattr(msg, "reasoning_content", None)
-            if reasoning:
-                yield ThinkingDelta(text=reasoning)
-
-            # 工具调用
-            if msg.tool_calls:
-                for tc in msg.tool_calls:
-                    arguments_str = tc.function.arguments
-                    if arguments_str:
-                        try:
-                            arguments = json.loads(arguments_str)
-                        except json.JSONDecodeError:
-                            try:
-                                arguments = json.loads(repair_json(arguments_str))
-                                logger.warning(
-                                    "工具调用参数 JSON 修复成功",
-                                    raw=arguments_str[:100],
-                                )
-                            except json.JSONDecodeError:
-                                logger.exception(
-                                    "工具调用参数 JSON 无法修复",
-                                    raw=arguments_str[:200],
-                                )
-                                arguments = {
-                                    "_error": "invalid JSON",
-                                    "_raw": arguments_str[:500],
-                                }
-                    else:
-                        arguments = {}
-                    yield ToolCall(
-                        id=tc.id,
-                        name=tc.function.name,
-                        arguments=arguments,
-                    )
-
-            finish_reason = choice.finish_reason or "stop"
-            if finish_reason == "length":
-                yield TextDelta(
-                    text="\n[Response truncated due to max_tokens limit. "
-                    "Consider using /compact or increasing max_tokens.]"
-                )
-            yield Done(stop_reason=finish_reason)
-
-    def _convert_messages(
-        self, messages: Sequence[Message | dict[str, Any]]
-    ) -> list[dict[str, Any]]:
-        """将 Message 列表转换为 OpenAI 消息格式。
-
-        - str content → 标准 {"role", "content"} 格式
-        - list/dict content → 透传（已为 provider-native 结构）
-        - 原始 dict → 透传（如 format_tool_result 的输出）
-        - 嵌套 dict content（含 role 键）→ 提取内部 dict
-          （format 方法输出存为 content 时的还原）
-        """
-        result: list[dict[str, Any]] = []
-        for msg in messages:
-            if isinstance(msg, dict):
-                # 已是 provider-native 格式（如工具结果），检查是否需要解嵌套
-                content = msg.get("content")
-                if isinstance(content, dict) and "role" in content:
-                    # content 是完整的消息 dict（来自 format 方法）
-                    result.append(content)
-                else:
-                    result.append(msg)
-            elif isinstance(msg.content, dict) and "role" in msg.content:
-                # content 是完整的消息 dict（来自 format 方法）
-                result.append(msg.content)
-            elif isinstance(msg.content, list | dict):
-                result.append({"role": msg.role, "content": msg.content})
-            else:
-                result.append({"role": msg.role, "content": str(msg.content)})
-        return result
-
     def format_tool_result(
         self,
         role: str,
@@ -423,16 +241,12 @@ class OpenAICompatProvider(BaseProvider):
             OpenAI 格式的 tool 消息（TypedDict）：
             {"role": "tool", "tool_call_id": "...", "content": "..."}
         """
-        return {
-            "role": role,
-            "tool_call_id": tool_call_id,
-            "content": content,
-        }
+        return format_tool_result_openai(role, tool_call_id, content)
 
     def format_assistant_message(
         self,
         text: str,
-        tool_calls: list[ToolCall],
+        tool_calls: list[Any],
     ) -> OpenAIAssistantMessage:
         """将 assistant 文本与工具调用格式化为 OpenAI assistant 消息。
 
@@ -447,24 +261,7 @@ class OpenAICompatProvider(BaseProvider):
                         "tool_calls": [{"id", "type": "function",
                         "function": {"name", "arguments": json字符串}}]}
         """
-        if not tool_calls:
-            return {"role": "assistant", "content": text}
-        tool_call_dicts: list[OpenAIToolCall] = [
-            {
-                "id": tc.id,
-                "type": "function",
-                "function": {
-                    "name": tc.name,
-                    "arguments": json.dumps(tc.arguments, ensure_ascii=False),
-                },
-            }
-            for tc in tool_calls
-        ]
-        return {
-            "role": "assistant",
-            "content": text,
-            "tool_calls": tool_call_dicts,
-        }
+        return format_assistant_message_openai(text, tool_calls)
 
 
 __all__ = ["OpenAICompatProvider"]

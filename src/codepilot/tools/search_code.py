@@ -27,6 +27,8 @@ from codepilot.tools.registry import (
 
 logger = structlog.get_logger(__name__)
 
+# 路径最大长度
+_MAX_PATH_LENGTH = 1000
 # 默认忽略的目录名
 _IGNORE_DIRS: set[str] = {"__pycache__", ".git", "node_modules", ".venv"}
 # 二进制检测：读取前 8KB 检查是否含 \x00
@@ -93,6 +95,11 @@ class SearchCodeTool(BaseTool):
         path = arguments.get("path", ".")
         include = arguments.get("include", _DEFAULT_INCLUDE)
         max_results = arguments.get("max_results", 50)
+
+        # 路径长度限制
+        if len(path) > _MAX_PATH_LENGTH:
+            logger.warning("路径超长", path_length=len(path))
+            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
 
         # sandbox 路径校验
         if sandbox is not None:

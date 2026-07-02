@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import TYPE_CHECKING, Any, Callable, cast
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
@@ -295,9 +296,7 @@ class ToolExecService:
             duration_ms,
         )
 
-    async def _execute_single_tool(
-        self, tool_call: ToolCall
-    ) -> tuple[ToolResult, int]:
+    async def _execute_single_tool(self, tool_call: ToolCall) -> tuple[ToolResult, int]:
         """执行单个工具调用并计时。"""
         return await self._tool_executor.execute_with_timing(tool_call)
 
@@ -320,7 +319,12 @@ class ToolExecService:
         self._session_recorder.record_message("tool", tool_msg)
         if self._loop_detector.record_call(tc.name, tc.arguments):
             self._loop_detected = True
-            result_str += _LOOP_DETECTION_MSG.format(tool_name=tc.name)
+            # 首次警告，第二次强制终止
+            self._loop_force_stop_count = getattr(self, "_loop_force_stop_count", 0) + 1
+            if self._loop_force_stop_count >= 2:
+                result_str += "\n\n[强制终止：已连续多次检测到重复调用模式]"
+            else:
+                result_str += _LOOP_DETECTION_MSG.format(tool_name=tc.name)
         return result_str
 
     async def execute_tool(self, tool_call: ToolCall) -> ToolResult:
@@ -334,6 +338,10 @@ class ToolExecService:
     @loop_detected.setter
     def loop_detected(self, value: bool) -> None:
         self._loop_detected = value
+
+    @property
+    def loop_force_stopped(self) -> bool:
+        return getattr(self, "_loop_force_stop_count", 0) >= 2
 
 
 __all__ = [

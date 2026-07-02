@@ -43,6 +43,23 @@ class UndoTracker:
         """
         self._turn_boundaries.append(len(self._stack))
 
+    @staticmethod
+    def _restore(abs_path: str, old_content: str | None) -> bool:
+        """撤销单次文件操作：恢复原内容或删除新建文件。"""
+        try:
+            if old_content is None:
+                if os.path.isfile(abs_path):
+                    os.remove(abs_path)
+                return True
+            parent = os.path.dirname(abs_path)
+            if parent and not os.path.isdir(parent):
+                os.makedirs(parent, exist_ok=True)
+            with open(abs_path, "w", encoding="utf-8") as f:
+                f.write(old_content)
+            return True
+        except OSError:
+            return False
+
     def undo(self) -> tuple[bool, str]:
         """撤销最近一次文件操作。
 
@@ -52,22 +69,11 @@ class UndoTracker:
         if not self._stack:
             return False, "没有可撤销的文件操作"
         abs_path, old_content = self._stack.pop()
-        try:
+        if self._restore(abs_path, old_content):
             if old_content is None:
-                # 文件原本不存在：删除
-                if os.path.isfile(abs_path):
-                    os.remove(abs_path)
-                    return True, f"已删除新建的文件: {abs_path}"
-                return True, f"文件已不存在: {abs_path}"
-            # 恢复原内容
-            parent = os.path.dirname(abs_path)
-            if parent and not os.path.isdir(parent):
-                os.makedirs(parent, exist_ok=True)
-            with open(abs_path, "w", encoding="utf-8") as f:
-                f.write(old_content)
+                return True, f"已删除新建的文件: {abs_path}"
             return True, f"已恢复文件: {abs_path}"
-        except OSError as e:
-            return False, f"撤销失败: {e}"
+        return False, f"撤销失败: {abs_path}"
 
     def undo_to_turn(self, target_turn: int) -> tuple[int, int]:
         """撤销从目标轮次之后的所有文件操作。
@@ -98,18 +104,9 @@ class UndoTracker:
         failed_count = 0
         while len(self._stack) > keep_length:
             abs_path, old_content = self._stack.pop()
-            try:
-                if old_content is None:
-                    if os.path.isfile(abs_path):
-                        os.remove(abs_path)
-                else:
-                    parent = os.path.dirname(abs_path)
-                    if parent and not os.path.isdir(parent):
-                        os.makedirs(parent, exist_ok=True)
-                    with open(abs_path, "w", encoding="utf-8") as f:
-                        f.write(old_content)
+            if self._restore(abs_path, old_content):
                 undone_count += 1
-            except OSError:
+            else:
                 failed_count += 1
 
         # 截断轮次边界：只保留到 target_turn

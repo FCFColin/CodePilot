@@ -13,47 +13,60 @@ import os
 from cryptography.fernet import Fernet
 
 
-def _get_or_create_key() -> bytes:
-    """获取或创建加密密钥。
-
-    优先从 OS keyring 获取，不存在则生成新密钥并存储。
-    回退到 ~/.codepilot/.enc_key 文件。
-    """
-    # 尝试从 OS keyring 获取
+def _try_keyring() -> bytes | None:
+    """尝试从 OS keyring 获取有效密钥。"""
     try:
         import keyring
 
         stored = keyring.get_password("codepilot", "encryption_key")
         if stored is not None:
             key = stored.encode()
-            # 验证密钥有效性
             try:
                 Fernet(key)
                 return key  # type: ignore[no-any-return]
-            except Exception:
-                pass  # 无效密钥，重新生成
+            except (ValueError, TypeError):
+                pass
 
-        # 生成新密钥并存入 keyring
         key = Fernet.generate_key()
         keyring.set_password("codepilot", "encryption_key", key.decode())
         return key
     except Exception:
-        # keyring 不可用，回退到文件
-        pass
+        return None
 
+
+def _try_file_key() -> bytes | None:
+    """尝试从 ~/.codepilot/.enc_key 文件读取密钥。"""
     key_path = os.path.expanduser("~/.codepilot/.enc_key")
-    os.makedirs(os.path.dirname(key_path), exist_ok=True)
-
     if os.path.exists(key_path):
         with open(key_path, "rb") as f:
             return f.read()
+    return None
 
+
+def _generate_file_key() -> bytes:
+    """生成新密钥并写入 ~/.codepilot/.enc_key（权限 0o600）。"""
+    key_path = os.path.expanduser("~/.codepilot/.enc_key")
+    os.makedirs(os.path.dirname(key_path), exist_ok=True)
     key = Fernet.generate_key()
-    # 权限 0o600：仅属主可读写
     with open(key_path, "wb") as f:
         f.write(key)
     os.chmod(key_path, 0o600)
     return key
+
+
+def _get_or_create_key() -> bytes:
+    """获取或创建加密密钥。
+
+    优先从 OS keyring 获取，不存在则生成新密钥并存储。
+    回退到 ~/.codepilot/.enc_key 文件。
+    """
+    key = _try_keyring()
+    if key is not None:
+        return key
+    key = _try_file_key()
+    if key is not None:
+        return key
+    return _generate_file_key()
 
 
 _fernet: Fernet | None = None

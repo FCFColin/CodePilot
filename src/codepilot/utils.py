@@ -34,19 +34,17 @@ def atomic_write(
     Raises:
         OSError: 写入失败时抛出。
     """
-    file_path = str(file_path)
-    parent = os.path.dirname(file_path)
-    if parent and not os.path.isdir(parent):
-        os.makedirs(parent, exist_ok=True)
+    path = Path(file_path)
+    parent = path.parent
+    parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(suffix=".tmp", dir=parent)
     try:
         with os.fdopen(fd, "w", encoding=encoding) as f:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp_path, file_path)
+        os.replace(tmp_path, path)
     except BaseException:
-        # 清理临时文件
         with contextlib.suppress(OSError):
             os.unlink(tmp_path)
         raise

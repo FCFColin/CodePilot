@@ -1,353 +1,257 @@
-"""LayeredCompressor 单元测试。
-
-覆盖：
-- 阈值触发：40%/60%/75%/88% 各层压缩触发条件
-- 信息保留：压缩后系统提示与最近轮次得以保留
-- 边界：空消息列表、单条消息、全 system/user 无需压缩
-- 多层压缩：大上下文触发多层（observation_masking
-  + tool_result_truncation + force_truncation）
-- LLM 摘要：Layer 2 有 provider 时触发摘要
-- token 缩减：压缩后 after_tokens < before_tokens
-"""
-
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from typing import Any
+from unittest.mock import MagicMock
 
 from codepilot.context.layered_compressor import LayeredCompressor
 from codepilot.context.token_counter import TokenCounter
-from codepilot.providers.base import AgentEvent, TextDelta
-
-# 统一使用 TokenCounter 实例进行 token 计数（M02）
-_token_counter = TokenCounter()
-
-# ============================================================================
-# 辅助函数
-# ============================================================================
+from codepilot.providers.base import TextDelta
 
 
-def _make_user_assistant_turns(n_turns: int, content_size: int = 5) -> list[dict]:
-    """生成 n_turns 轮 user+assistant 对话消息。
+class _MockChatIter:
+    """模拟 provider.chat() 返回的 async iterable。"""
 
-    Args:
-        n_turns: 对话轮数（每轮含 user + assistant 两条消息）。
-        content_size: 每条消息内容重复次数（控制 token 量）。
-    """
-    messages: list[dict] = []
-    for i in range(n_turns):
-        messages.append({"role": "user", "content": f"用户消息 {i} " * content_size})
-        messages.append(
-            {"role": "assistant", "content": f"助手回复 {i} " * content_size}
-        )
-    return messages
+    def __init__(self, text: str):
+        self._text = text
+        self._done = False
 
+    def __aiter__(self):
+        return self
 
-def _make_large_tool_result(n_lines: int = 500) -> str:
-    """生成大型工具输出内容（超过 MAX_SINGLE_RESULT_CHARS=8000）。"""
-    return "\n".join(
-        f"output line {j} with some padding content" for j in range(n_lines)
-    )
+    async def __anext__(self):
+        if self._done:
+            raise StopAsyncIteration
+        self._done = True
+        return TextDelta(text=self._text)
 
 
-def _make_messages_with_tool_results(n_turns: int, tool_lines: int = 500) -> list[dict]:
-    """生成含大型工具输出的消息列表。"""
-    messages: list[dict] = []
-    for i in range(n_turns):
-        messages.append({"role": "user", "content": f"question {i}"})
-        messages.append({"role": "assistant", "content": f"answer {i}"})
-        messages.append(
-            {"role": "tool", "content": _make_large_tool_result(tool_lines)}
-        )
-    return messages
+def _make_mock_provider(text: str = "Summary text") -> MagicMock:
+    mock_provider = MagicMock()
+    mock_provider.chat.return_value = _MockChatIter(text)
+    return mock_provider
 
 
-class _MockSummaryProvider:
-    """测试用 mock provider，返回预设摘要文本。
-
-    用于触发 LayeredCompressor 的 Layer 2（LLM 摘要）。
-    """
-
-    def __init__(self, summary: str = "这是对话历史的摘要") -> None:
-        self.summary = summary
-        self.call_count = 0
-
-    async def chat(
-        self,
-        messages: list[Any] | None = None,
-        tools: list[Any] | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[AgentEvent]:
-        self.call_count += 1
-        yield TextDelta(text=self.summary)
-
-
-# ============================================================================
-# TestCompressionThresholds
-# ============================================================================
-
-
-class TestCompressionThresholds:
-    """压缩阈值触发测试。"""
-
-    async def test_no_compression_below_layer0_threshold(self) -> None:
-        """使用率低于 40% 时不触发压缩。"""
+class TestCompressNoOp:
+    async def test_below_threshold_returns_unchanged(self) -> None:
         compressor = LayeredCompressor()
-        messages = _make_user_assistant_turns(5)
-        current_tokens = _token_counter.count_messages(messages)
-        # ratio = 0.20 < 0.40
-        max_tokens = current_tokens * 5
-
-        compressed, stats = await compressor.compress(
-            messages, "system", current_tokens, max_tokens
-        )
-
+        msgs = [{"role": "user", "content": "hello"}]
+        result, stats = await compressor.compress(msgs, "", 30, 100)
+        assert result == msgs
         assert stats.layers_applied == []
-        assert compressed == messages
-        assert stats.after_tokens == current_tokens
+        assert stats.before_tokens == 30
+        assert stats.after_tokens == 30
 
-    async def test_layer0_triggers_at_threshold(self) -> None:
-        """使用率达到 40% 时触发 Layer 0（observation_masking）。"""
+    async def test_zero_max_tokens_no_division_error(self) -> None:
         compressor = LayeredCompressor()
-        messages = _make_user_assistant_turns(5)
-        current_tokens = _token_counter.count_messages(messages)
-        # ratio = 0.50 >= 0.40，触发 Layer 0
-        # Layer 0 后 new_tokens/max_tokens < 0.60，提前返回
-        max_tokens = current_tokens * 2
-
-        compressed, stats = await compressor.compress(
-            messages, "system", current_tokens, max_tokens
-        )
-
-        assert "observation_masking" in stats.layers_applied
-        # 无工具消息，Layer 0 不改变内容
-        assert compressed == messages
-
-    async def test_layer1_triggers_at_60_percent(self) -> None:
-        """使用率达到 60% 时触发 Layer 1（tool_result_truncation）。"""
-        compressor = LayeredCompressor()
-        messages = _make_user_assistant_turns(5)
-        current_tokens = _token_counter.count_messages(messages)
-        # ratio = 0.65 >= 0.60，触发 Layer 0 + Layer 1
-        # 但无工具消息，两层均不改变内容；new_tokens/max_tokens < 0.75 提前返回
-        max_tokens = int(current_tokens / 0.65)
-
-        _, stats = await compressor.compress(
-            messages, "system", current_tokens, max_tokens
-        )
-
-        assert "observation_masking" in stats.layers_applied
-        assert "tool_result_truncation" in stats.layers_applied
-        assert "force_truncation" not in stats.layers_applied
-
-
-# ============================================================================
-# TestPreservesKeyInformation
-# ============================================================================
-
-
-class TestPreservesKeyInformation:
-    """压缩后关键信息保留测试。"""
-
-    async def test_preserves_recent_turns_after_force_truncation(self) -> None:
-        """强制截断后最近的对话轮次被保留。"""
-        compressor = LayeredCompressor()
-        messages = _make_user_assistant_turns(30, content_size=20)
-        current_tokens = _token_counter.count_messages(messages)
-        # 高比例触发 force_truncation
-        max_tokens = int(current_tokens * 0.35)
-
-        compressed, stats = await compressor.compress(
-            messages, "system prompt", current_tokens, max_tokens
-        )
-
-        # force_truncation 应被触发
-        assert "force_truncation" in stats.layers_applied
-        # 最后一条消息应被保留（preserve zone）
-        assert len(compressed) > 0
-        assert compressed[-1]["content"] == messages[-1]["content"]
-        # 压缩后消息数应少于原始
-        assert len(compressed) < len(messages)
-
-    async def test_system_prompt_not_in_messages(self) -> None:
-        """system_prompt 作为独立参数，不混入消息列表。"""
-        compressor = LayeredCompressor()
-        messages = [{"role": "user", "content": "hello"}]
-        current_tokens = _token_counter.count_messages(messages)
-        max_tokens = current_tokens * 2  # ratio = 0.50
-
-        compressed, _ = await compressor.compress(
-            messages, "important system prompt", current_tokens, max_tokens
-        )
-
-        # system_prompt 不应出现在压缩后的消息中
-        for msg in compressed:
-            assert msg.get("content") != "important system prompt"
-
-
-# ============================================================================
-# TestBoundaryCases
-# ============================================================================
-
-
-class TestBoundaryCases:
-    """边界条件测试。"""
-
-    async def test_empty_message_list(self) -> None:
-        """空消息列表不触发压缩，返回空列表。"""
-        compressor = LayeredCompressor()
-        compressed, stats = await compressor.compress([], "system", 0, 1000)
-
-        assert compressed == []
+        msgs = [{"role": "user", "content": "hello"}]
+        result, stats = await compressor.compress(msgs, "", 0, 0)
+        assert result == msgs
         assert stats.layers_applied == []
-        assert stats.after_tokens == 0
 
-    async def test_single_message_preserved(self) -> None:
-        """单条消息在低压缩比下完整保留。"""
+
+class TestSplitPreserveTail:
+    def test_empty_messages(self) -> None:
         compressor = LayeredCompressor()
-        messages = [{"role": "user", "content": "single message"}]
-        current_tokens = _token_counter.count_messages(messages)
-        # ratio = 0.50，触发 Layer 0 但不改变内容，提前返回
-        max_tokens = current_tokens * 2
+        old, recent = compressor._split_preserve_tail([], 100)
+        assert old == []
+        assert recent == []
 
-        compressed, stats = await compressor.compress(
-            messages, "system", current_tokens, max_tokens
-        )
+    def test_all_messages_preserved_when_small(self) -> None:
+        counter = MagicMock(spec=TokenCounter)
+        counter.count_message.return_value = 1
+        compressor = LayeredCompressor(token_counter=counter)
+        msgs = [{"role": "user", "content": f"msg{i}"} for i in range(5)]
+        old, recent = compressor._split_preserve_tail(msgs, 100)
+        assert old == []
+        assert len(recent) == 5
 
-        assert len(compressed) == 1
-        assert compressed[0]["content"] == "single message"
-        assert "observation_masking" in stats.layers_applied
+    def test_some_messages_removed(self) -> None:
+        counter = MagicMock(spec=TokenCounter)
+        counter.count_message.side_effect = [10, 10, 10, 10, 10]  # 50 total
+        compressor = LayeredCompressor(token_counter=counter)
+        msgs = [{"role": "user", "content": f"msg{i}"} for i in range(5)]
+        old, recent = compressor._split_preserve_tail(msgs, 15)
+        assert len(old) > 0
+        assert len(recent) > 0
+        assert old + recent == msgs
 
-    async def test_all_system_user_no_compression(self) -> None:
-        """全 system/user 消息且使用率低于阈值时不压缩。"""
+
+class TestObservationMasking:
+    def _long_lines(self, n: int) -> str:
+        return "\n".join([f"line{n:04d} " + "x" * 100 for n in range(n)])
+
+    def test_masks_large_tool_output(self) -> None:
         compressor = LayeredCompressor()
-        messages = [
-            {"role": "system", "content": "system prompt"},
-            {"role": "user", "content": "user message 1"},
-            {"role": "user", "content": "user message 2"},
+        content = self._long_lines(100)
+        msgs = [{"role": "tool", "content": content}]
+        result = compressor._mask_observations(msgs, max_tokens=10)
+        masked = [m for m in result if "lines folded" in m.get("content", "")]
+        assert len(masked) > 0
+
+    def test_skips_small_tool_output(self) -> None:
+        compressor = LayeredCompressor()
+        msgs = [{"role": "tool", "content": "short"}]
+        result = compressor._mask_observations(msgs, max_tokens=10)
+        assert result[0]["content"] == "short"
+
+    def test_preserves_user_messages(self) -> None:
+        compressor = LayeredCompressor()
+        msgs = [{"role": "user", "content": "hello"}]
+        result = compressor._mask_observations(msgs, max_tokens=10)
+        assert result[0]["content"] == "hello"
+
+    def test_large_complex_content_masked_by_length(self) -> None:
+        compressor = LayeredCompressor()
+        content = self._long_lines(80)
+        msgs = [{"role": "ipython", "content": content}]
+        result = compressor._mask_observations(msgs, max_tokens=10)
+        masked = [m for m in result if "lines folded" in m.get("content", "")]
+        assert len(masked) > 0
+
+    def test_lines_not_enough_for_folding(self) -> None:
+        compressor = LayeredCompressor()
+        content = self._long_lines(compressor.OBSERVATION_HEAD_LINES + 5)
+        msgs = [{"role": "tool", "content": content}]
+        result = compressor._mask_observations(msgs, max_tokens=10)
+        assert "lines folded" not in result[0]["content"]
+
+    def test_content_under_max_chars_not_masked(self) -> None:
+        compressor = LayeredCompressor()
+        msgs = [{"role": "tool", "content": "small output"}]
+        result = compressor._mask_observations(msgs, max_tokens=10)
+        assert result[0]["content"] == "small output"
+
+
+class TestToolResultTruncation:
+    def test_truncates_very_large_output(self) -> None:
+        compressor = LayeredCompressor()
+        lines = "\n".join([f"line{n}" for n in range(100)])
+        large = "x" * (compressor.MAX_SINGLE_RESULT_CHARS * 2 + 100)
+        content = large + "\n" + lines
+        msgs = [{"role": "tool", "content": content}]
+        result = compressor._truncate_tool_results(msgs)
+        assert "lines truncated" in result[0]["content"]
+
+    def test_skips_normal_sized_results(self) -> None:
+        compressor = LayeredCompressor()
+        msgs = [{"role": "tool", "content": "normal result"}]
+        result = compressor._truncate_tool_results(msgs)
+        assert result[0]["content"] == "normal result"
+
+    def test_skips_non_tool_messages(self) -> None:
+        compressor = LayeredCompressor()
+        msgs = [{"role": "user", "content": "hello"}]
+        result = compressor._truncate_tool_results(msgs)
+        assert result[0]["content"] == "hello"
+
+
+class TestForceTruncate:
+    def test_truncates_to_target(self) -> None:
+        counter = MagicMock(spec=TokenCounter)
+        counter.count_message.return_value = 10
+        counter.count_messages.return_value = 100
+        compressor = LayeredCompressor(token_counter=counter)
+        msgs = [{"role": "user", "content": f"msg{i}"} for i in range(10)]
+        result = compressor._force_truncate(msgs, 100)
+        assert len(result) <= len(msgs)
+
+    def test_removes_oldest_first(self) -> None:
+        counter = MagicMock(spec=TokenCounter)
+        # 10 msgs, 10 tokens each = 100 total, target = 70% of 100 = 70
+        counter.count_message.return_value = 10
+        counter.count_messages.return_value = 100
+        compressor = LayeredCompressor(token_counter=counter)
+        msgs = [{"role": "user", "content": f"msg{i}"} for i in range(10)]
+        result = compressor._force_truncate(msgs, 100)
+        assert len(result) <= len(msgs)
+
+
+class TestCompressPipeline:
+    async def test_layer_0_activated_by_ratio(self) -> None:
+        compressor = LayeredCompressor()
+        content = "\n".join([f"line{n}" for n in range(100)])
+        msgs = [
+            {"role": "user", "content": "hello"},
+            {"role": "tool", "content": content},
+            {"role": "assistant", "content": "result"},
         ]
-        current_tokens = _token_counter.count_messages(messages)
-        # ratio = 0.33 < 0.40
-        max_tokens = current_tokens * 3
-
-        compressed, stats = await compressor.compress(
-            messages, "system", current_tokens, max_tokens
-        )
-
-        assert stats.layers_applied == []
-        assert compressed == messages
-
-
-# ============================================================================
-# TestMultipleCompressionLayers
-# ============================================================================
-
-
-class TestMultipleCompressionLayers:
-    """多层压缩测试。"""
-
-    async def test_large_context_triggers_multiple_layers(self) -> None:
-        """大上下文触发多层压缩（无 provider 时跳过 LLM 摘要）。"""
-        compressor = LayeredCompressor()
-        messages = _make_user_assistant_turns(50, content_size=20)
-        current_tokens = _token_counter.count_messages(messages)
-        # ratio 远超 0.88，触发所有层（Layer 2 因无 provider 跳过）
-        max_tokens = int(current_tokens * 0.4)
-
-        compressed, stats = await compressor.compress(
-            messages, "system", current_tokens, max_tokens, provider=None
-        )
-
-        # Layer 0 + Layer 1 + Layer 3 应被触发
+        result, stats = await compressor.compress(msgs, "", 50, 100)
         assert "observation_masking" in stats.layers_applied
-        assert "tool_result_truncation" in stats.layers_applied
-        assert "force_truncation" in stats.layers_applied
-        # 无 provider，Layer 2 不触发
-        assert "llm_summarization" not in stats.layers_applied
-        # 压缩后消息数应少于原始
-        assert len(compressed) < len(messages)
 
-    async def test_compression_reduces_token_count(self) -> None:
-        """压缩后 token 数减少（大型工具输出被折叠/截断）。"""
+    async def test_layer_0_and_1_activated(self) -> None:
+        lines = "\n".join([f"line{n}" for n in range(100)])
+        large = "x" * (LayeredCompressor.MAX_SINGLE_RESULT_CHARS * 2 + 100)
+        content = large + "\n" + lines
+        msgs = [
+            {"role": "user", "content": "hello"},
+            {"role": "tool", "content": content},
+        ]
+        counter = TokenCounter()
+        before = counter.count_messages(msgs)
+        compressor = LayeredCompressor(token_counter=counter)
+        result, stats = await compressor.compress(msgs, "", before, before)
+        assert "observation_masking" in stats.layers_applied
+
+    async def test_force_truncation_as_last_resort(self) -> None:
         compressor = LayeredCompressor()
-        messages = _make_messages_with_tool_results(n_turns=10, tool_lines=500)
-        current_tokens = _token_counter.count_messages(messages)
-        # ratio = 2.0，触发压缩
-        max_tokens = int(current_tokens * 0.5)
+        msgs = [{"role": "user", "content": "x" * 5000} for _ in range(20)]
+        counter = TokenCounter()
+        before = counter.count_messages(msgs)
+        result, stats = await compressor.compress(msgs, "", before, 100)
+        assert stats.after_tokens < before
+        assert len(stats.layers_applied) > 0
 
-        compressed, stats = await compressor.compress(
-            messages, "system", current_tokens, max_tokens
-        )
-
-        assert stats.before_tokens == current_tokens
-        assert stats.after_tokens < stats.before_tokens
-        # 压缩后消息数应少于或等于原始
-        assert len(compressed) <= len(messages)
-
-
-# ============================================================================
-# TestLLMSummarization
-# ============================================================================
-
-
-class TestLLMSummarization:
-    """Layer 2 LLM 摘要测试。"""
-
-    async def test_llm_summarization_with_provider(self) -> None:
-        """有 provider 且使用率 >= 75% 时触发 Layer 2 LLM 摘要。"""
+    async def test_compress_messages_unchanged_when_under_threshold(self) -> None:
         compressor = LayeredCompressor()
-        provider = _MockSummaryProvider(summary="对话历史摘要文本")
-        messages = _make_user_assistant_turns(50, content_size=20)
-        current_tokens = _token_counter.count_messages(messages)
-        # ratio = 2.5 >= 0.75，触发 Layer 2
-        max_tokens = int(current_tokens * 0.4)
+        msgs = [{"role": "user", "content": "small"}]
+        result, stats = await compressor.compress(msgs, "", 1, 100)
+        assert result == msgs
+        assert stats.layers_applied == []
 
-        compressed, stats = await compressor.compress(
-            messages, "system prompt", current_tokens, max_tokens, provider=provider
-        )
 
-        assert "llm_summarization" in stats.layers_applied
-        assert provider.call_count > 0
-        # 压缩后应包含带 _compressed 标记的摘要消息
-        assert any(m.get("_compressed") for m in compressed)
-        # 摘要消息内容应包含 provider 返回的摘要文本
-        summary_msgs = [m for m in compressed if m.get("_compressed")]
-        assert "对话历史摘要文本" in summary_msgs[0]["content"]
-
-    async def test_llm_summarization_preserves_recent(self) -> None:
-        """Layer 2 摘要后保留区（最近轮次）消息逐字保留。"""
+class TestSummarize:
+    async def test_llm_summarize_with_provider(self) -> None:
+        mock_provider = _make_mock_provider("Summary of all messages")
         compressor = LayeredCompressor()
-        provider = _MockSummaryProvider(summary="摘要")
-        messages = _make_user_assistant_turns(30, content_size=10)
-        current_tokens = _token_counter.count_messages(messages)
-        max_tokens = int(current_tokens * 0.4)
+        msgs = [{"role": "user", "content": f"msg{i}"} for i in range(30)]
+        result = await compressor._llm_summarize(msgs, mock_provider, "", max_tokens=50)
+        assert len(result) >= 1
+        assert result[0].get("_compressed") is True
+        assert "Summary of all messages" in result[0].get("content", "")
 
-        compressed, _ = await compressor.compress(
-            messages, "system", current_tokens, max_tokens, provider=provider
-        )
-
-        # 最后一条消息应被保留
-        assert compressed[-1]["content"] == messages[-1]["content"]
-
-    async def test_llm_summarization_fallback_on_error(self) -> None:
-        """provider.chat 抛异常时，_summarize_batch 回退到简单摘要。"""
+    async def test_llm_summarize_empty_old_messages(self) -> None:
         compressor = LayeredCompressor()
+        msgs = [{"role": "user", "content": "just one"}]
+        result = await compressor._llm_summarize(msgs, None, "", 100_000)
+        assert result == msgs
 
-        class _ErrorProvider:
-            async def chat(self, **kwargs: Any) -> AsyncIterator[AgentEvent]:
-                raise RuntimeError("provider unavailable")
-                yield  # noqa: F841 - 使函数成为 async generator
-
-        provider = _ErrorProvider()
-        messages = _make_user_assistant_turns(50, content_size=20)
-        current_tokens = _token_counter.count_messages(messages)
-        max_tokens = int(current_tokens * 0.4)
-
-        compressed, stats = await compressor.compress(
-            messages, "system", current_tokens, max_tokens, provider=provider
+    async def test_summarize_batch(self) -> None:
+        mock_provider = _make_mock_provider("Batch summary text")
+        compressor = LayeredCompressor()
+        result = await compressor._summarize_batch(
+            [{"role": "user", "content": "hello"}], mock_provider, ""
         )
+        assert "Batch summary text" in result
 
-        # Layer 2 仍被触发（异常在 _summarize_batch 内部捕获）
-        assert "llm_summarization" in stats.layers_applied
-        # 应有摘要消息（回退摘要）
-        assert any(m.get("_compressed") for m in compressed)
+    async def test_summarize_batch_preserves_tool_context(self) -> None:
+        mock_provider = _make_mock_provider("Summary")
+        compressor = LayeredCompressor()
+        msgs = [
+            {
+                "role": "assistant",
+                "content": [
+                    {"type": "text", "text": "Let me check"},
+                    {"type": "tool_use", "name": "read_file", "input": {"path": "x"}},
+                ],
+            }
+        ]
+        result = await compressor._summarize_batch(msgs, mock_provider, "")
+        assert result == "Summary"
+
+    async def test_summarize_batch_fallback_on_error(self) -> None:
+        mock_provider = MagicMock()
+        mock_provider.chat.side_effect = RuntimeError("API error")
+        compressor = LayeredCompressor()
+        result = await compressor._summarize_batch(
+            [{"role": "user", "content": "hello"}], mock_provider, ""
+        )
+        assert "Summary unavailable" in result

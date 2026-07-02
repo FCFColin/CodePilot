@@ -31,9 +31,7 @@ _ENV_NAME_PATTERN = re.compile(r"\b([A-Z][A-Z0-9_]{2,})=\S+")
 # 内部文件路径（Windows + Unix）
 _PATH_PATTERNS = [
     re.compile(r"[A-Za-z]:[/\\][^\s'\"]+", re.IGNORECASE),  # Windows
-    re.compile(
-        r"/(?:home|usr|var|etc|opt|tmp|root|app|src|build)/[^\s'\"]+"
-    ),  # Unix
+    re.compile(r"/(?:home|usr|var|etc|opt|tmp|root|app|src|build)/[^\s'\"]+"),  # Unix
 ]
 
 

@@ -14,13 +14,15 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, NamedTuple
+from typing import Any
 
 import structlog
 
 from codepilot.exceptions import SecurityError
 from codepilot.security._path_validator import (
     ValidationResult,
+)
+from codepilot.security._path_validator import (
     validate_path as _validate_path,
 )
 from codepilot.security.command_filter import CommandFilter, _redact_command_for_log
@@ -59,25 +61,23 @@ class Sandbox:
         self._audit_logger: Any = audit_logger
         if self._audit_logger is None:
             from codepilot.audit import audit_logger as _al
+
             self._audit_logger = _al
 
-        self.allowed_dirs: list[str] = []
-        for d in allowed_dirs or []:
-            try:
-                self.allowed_dirs.append(os.path.realpath(d))
-            except OSError as e:
-                raise SecurityError(f"解析 allowed_dir 失败: {d}: {e}") from e
+        try:
+            self.allowed_dirs = [os.path.realpath(d) for d in (allowed_dirs or [])]
+        except OSError as e:
+            raise SecurityError(f"解析 allowed_dir 失败: {e}") from e
 
         raw_blocked = (
             blocked_paths if blocked_paths is not None else default_blocked_paths()
         )
-        self.blocked_paths: list[str] = []
-        for p in raw_blocked:
-            try:
-                expanded = os.path.expanduser(p)
-                self.blocked_paths.append(os.path.realpath(expanded))
-            except OSError as e:
-                raise SecurityError(f"解析 blocked_path 失败: {p}: {e}") from e
+        try:
+            self.blocked_paths = [
+                os.path.realpath(os.path.expanduser(p)) for p in raw_blocked
+            ]
+        except OSError as e:
+            raise SecurityError(f"解析 blocked_path 失败: {e}") from e
 
         raw_blacklist = (
             command_blacklist
@@ -148,12 +148,16 @@ class Sandbox:
                         f"not allowed: {redirect_path}"
                     )
                     if self._audit_logger:
-                        self._audit_logger.log_command_blocked(command=command, reason=reason)
+                        self._audit_logger.log_command_blocked(
+                            command=command, reason=reason
+                        )
                     return ValidationResult(False, reason)
             except SecurityError as e:
                 reason = f"redirect path resolution failed: {redirect_path}: {e}"
                 if self._audit_logger:
-                    self._audit_logger.log_command_blocked(command=command, reason=reason)
+                    self._audit_logger.log_command_blocked(
+                        command=command, reason=reason
+                    )
                 return ValidationResult(False, reason)
 
         # 拆解链式命令
@@ -172,7 +176,9 @@ class Sandbox:
                 )
                 reason = f"chain segment '{seg}' rejected: {msg}"
                 if self._audit_logger:
-                    self._audit_logger.log_command_blocked(command=command, reason=reason)
+                    self._audit_logger.log_command_blocked(
+                        command=command, reason=reason
+                    )
                 return ValidationResult(False, reason)
 
         logger.debug(

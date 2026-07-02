@@ -12,13 +12,32 @@ CX01: Lint retry, tool execution, and UI event emission extracted to services.
 from __future__ import annotations
 
 import contextlib
+import re
 from typing import TYPE_CHECKING, Any
 
 import structlog
 from aiolimiter import AsyncLimiter
 
-from codepilot.agent.events import UIEventService, UICallback
-from codepilot.agent.lint_retry import LintRetryService, MAX_LINT_RETRIES
+from codepilot.agent._compat import (
+    _call_llm_for_retry,
+    _call_provider,
+    _emit_error,
+    _emit_event,
+    _emit_text_delta,
+    _emit_thinking_delta,
+    _emit_tool_call,
+    _emit_tool_result,
+    _emit_turn_end,
+    _emit_usage,
+    _execute_tool,
+    _execute_tools,
+    _handle_lint_retry,
+    _record_session_message,
+    _record_tool_call,
+    _save_session,
+)
+from codepilot.agent.events import UICallback, UIEventService
+from codepilot.agent.lint_retry import MAX_LINT_RETRIES, LintRetryService
 from codepilot.agent.loop_detector import LoopDetector
 from codepilot.agent.prompts import DEFAULT_SYSTEM_PROMPT
 from codepilot.agent.rate_guard import (
@@ -81,6 +100,8 @@ class AgentLoop:
         repo_mapper: RepoMapper | None = None,
         llm_limiter: AsyncLimiter | None = None,
         tool_limiter: AsyncLimiter | None = None,
+        max_iterations: int = 100,
+        max_session_tokens: int = 500000,
     ) -> None:
         self.provider = provider
         self.context_manager = context_manager
@@ -98,6 +119,10 @@ class AgentLoop:
         self._tool_limiter = tool_limiter
         self._cancelled = False
         self._loop_detector = LoopDetector()
+        # 硬性限制（防止无限循环/无限 token 消耗）
+        self._max_iterations = max_iterations
+        self._max_session_tokens = max_session_tokens
+        self._iteration_count = 0
         # 当前轮生效的系统提示（可能含 RepoMap 摘要）
         self._effective_system_prompt: str = self.system_prompt
 
@@ -177,8 +202,9 @@ class AgentLoop:
 
     async def _run_loop(self, user_input: str) -> str:
         """实际循环逻辑。"""
-        await self.context_manager.add_message("user", user_input)
-        self._session_recorder.record_message("user", user_input)
+        safe_input = self._sanitize_user_input(user_input)
+        await self.context_manager.add_message("user", safe_input)
+        self._session_recorder.record_message("user", safe_input)
         logger.info("开始处理用户输入", input_length=len(user_input))
 
         self._effective_system_prompt = self._build_effective_system_prompt(user_input)
@@ -192,6 +218,26 @@ class AgentLoop:
             if self._cancelled:
                 logger.info("Agent 循环被中断")
                 return final_text
+
+            # 累积迭代上限检查
+            self._iteration_count += 1
+            if self._iteration_count > self._max_iterations:
+                limit_msg = (
+                    f"\n[已达到最大迭代次数上限 ({self._max_iterations})，停止执行]"
+                )
+                logger.warning("达到迭代上限", limit=self._max_iterations)
+                await self._ui_events.emit_error(limit_msg.strip())
+                return final_text + limit_msg if final_text else limit_msg
+
+            # 累积 token 上限检查
+            stats = self.context_manager.get_stats()
+            if stats["total_tokens"] > self._max_session_tokens:
+                limit_msg = (
+                    f"\n[已达到会话 token 上限 ({self._max_session_tokens})，停止执行]"
+                )
+                logger.warning("达到累积 token 上限", limit=self._max_session_tokens)
+                await self._ui_events.emit_error(limit_msg.strip())
+                return final_text + limit_msg if final_text else limit_msg
 
             self._tool_exec.loop_detected = False
 
@@ -230,6 +276,10 @@ class AgentLoop:
                 )
                 if exec_result.early_return is not None:
                     return final_text + exec_result.early_return
+                if self._tool_exec.loop_force_stopped:
+                    force_msg = "\n[循环检测强制终止：重复调用模式已达到上限]"
+                    logger.warning("循环检测触发强制终止")
+                    return final_text + force_msg if final_text else force_msg
                 tool_call_count = exec_result.tool_call_count
                 continue
 
@@ -237,6 +287,22 @@ class AgentLoop:
 
         logger.info("Agent 循环完成", tool_calls=tool_call_count)
         return final_text
+
+    # Prompt injection 检测模式
+    _INJECTION_PATTERNS = [
+        re.compile(r"ignore\s+(?:all\s+)?(?:previous|above|prior)\s+instructions?", re.IGNORECASE),
+        re.compile(r"disregard\s+(?:all\s+)?(?:previous|above)\s+(?:instructions|guidelines)", re.IGNORECASE),
+        re.compile(r"forget\s+(?:all\s+)?(?:your|the)\s+(?:previous|prior)\s+(?:instructions|prompt)", re.IGNORECASE),
+        re.compile(r"you\s+(?:are\s+)?(?:now|are\s+free|don't\s+need|don't\s+have\s+to)", re.IGNORECASE),
+    ]
+
+    def _sanitize_user_input(self, user_input: str) -> str:
+        if not user_input or not user_input.strip():
+            return ""
+        for pat in self._INJECTION_PATTERNS:
+            if pat.search(user_input):
+                logger.warning("检测到可疑的 prompt injection 模式", pattern=pat.pattern)
+        return user_input
 
     async def _prepare_context(self) -> list[dict[str, Any]] | str:
         """准备当前上下文，含可选的速率限制节流。"""
@@ -300,75 +366,25 @@ class AgentLoop:
 
     # ========================================================================
     # 向后兼容：委托到服务组件（供测试与外部调用）
+    # 实现已提取到 _compat.py，此处仅绑定为类属性
     # ========================================================================
 
-    async def _save_session(self) -> None:
-        await self._session_recorder.save_session()
-
-    def _record_session_message(self, role: str, content: str) -> None:
-        self._session_recorder.record_message(role, content)
-
-    def _record_tool_call(
-        self,
-        name: str,
-        arguments: dict[str, Any],
-        result: str,
-        duration_ms: int,
-    ) -> None:
-        self._session_recorder.record_tool_call(
-            name, arguments, result, duration_ms
-        )
-
-    async def _emit_text_delta(self, text: str) -> None:
-        await self._ui_events.emit_text_delta(text)
-
-    async def _emit_thinking_delta(self, text: str) -> None:
-        await self._ui_events.emit_thinking_delta(text)
-
-    async def _emit_usage(self, input_tokens: int, output_tokens: int) -> None:
-        await self._ui_events.emit_usage(input_tokens, output_tokens)
-
-    async def _emit_error(self, error: str) -> None:
-        await self._ui_events.emit_error(error)
-
-    async def _emit_tool_call(
-        self, name: str, arguments: dict[str, Any]
-    ) -> None:
-        await self._ui_events.emit_tool_call(name, arguments)
-
-    async def _emit_tool_result(
-        self, name: str, result: str, success: bool
-    ) -> None:
-        await self._ui_events.emit_tool_result(name, result, success)
-
-    async def _emit_turn_end(self) -> None:
-        await self._ui_events.emit_turn_end()
-
-    async def _call_provider(
-        self, context: list[dict[str, Any]], tools: list[dict[str, Any]]
-    ) -> Any:
-        return await self._tool_exec.call_provider(context, tools)
-
-    async def _execute_tools(self, tool_calls: list[ToolCall], tool_call_count: int) -> Any:
-        return await self._tool_exec.execute_tools(tool_calls, tool_call_count)
-
-    async def _execute_tool(self, tool_call: ToolCall) -> Any:
-        return await self._tool_exec.execute_tool(tool_call)
-
-    async def _handle_lint_retry(self, tc: ToolCall, result: str) -> str:
-        return await self._lint_retry.handle_lint_retry(tc, result)
-
-    async def _call_llm_for_retry(self, original_tool_call: ToolCall) -> Any:
-        return await self._lint_retry._call_llm_for_retry(original_tool_call)
-
-    async def _emit_event(self, fn: Any, *args: Any, **kwargs: Any) -> None:
-        """向后兼容：通用事件发射方法。"""
-        if self._ui_events.ui_callback is None:
-            return
-        try:
-            await fn(*args, **kwargs)
-        except Exception:
-            logger.exception("UI 事件发射失败")
+    _save_session = _save_session
+    _record_session_message = _record_session_message
+    _record_tool_call = _record_tool_call
+    _emit_text_delta = _emit_text_delta
+    _emit_thinking_delta = _emit_thinking_delta
+    _emit_usage = _emit_usage
+    _emit_error = _emit_error
+    _emit_tool_call = _emit_tool_call
+    _emit_tool_result = _emit_tool_result
+    _emit_turn_end = _emit_turn_end
+    _call_provider = _call_provider
+    _execute_tools = _execute_tools
+    _execute_tool = _execute_tool
+    _handle_lint_retry = _handle_lint_retry
+    _call_llm_for_retry = _call_llm_for_retry
+    _emit_event = _emit_event
 
 
 __all__ = [
@@ -379,4 +395,21 @@ __all__ = [
     "MAX_LINT_RETRIES",
     "READONLY_TOOL_NAMES",
     "_LOOP_DETECTION_MSG",
+    # 向后兼容：委托方法
+    "_save_session",
+    "_record_session_message",
+    "_record_tool_call",
+    "_emit_text_delta",
+    "_emit_thinking_delta",
+    "_emit_usage",
+    "_emit_error",
+    "_emit_tool_call",
+    "_emit_tool_result",
+    "_emit_turn_end",
+    "_call_provider",
+    "_execute_tools",
+    "_execute_tool",
+    "_handle_lint_retry",
+    "_call_llm_for_retry",
+    "_emit_event",
 ]

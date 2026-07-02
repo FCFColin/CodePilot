@@ -17,7 +17,6 @@ import shlex
 import structlog
 
 from codepilot.security._redactor import (
-    REDACTED_PLACEHOLDER,
     redact_env_vars,
     redact_sensitive_values,
 )

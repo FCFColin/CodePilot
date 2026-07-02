@@ -108,14 +108,11 @@ class MessageStore:
                 {
                     "role": "assistant",
                     "content": (
-                        "[Previous conversation summary]\n"
-                        + compressed_summary
+                        "[Previous conversation summary]\n" + compressed_summary
                     ),
                 }
             )
-        context.extend(
-            [{"role": m.role, "content": m.content} for m in self._messages]
-        )
+        context.extend([{"role": m.role, "content": m.content} for m in self._messages])
         return context
 
 

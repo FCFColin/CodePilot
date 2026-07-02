@@ -12,7 +12,6 @@ from urllib.parse import unquote
 import structlog
 
 from codepilot.exceptions import SecurityError
-from codepilot.security.defaults import default_blocked_paths
 from codepilot.security.paths import resolve_workspace_path
 
 logger = structlog.get_logger(__name__)
@@ -26,9 +25,7 @@ class ValidationResult(NamedTuple):
 
 
 # write 操作禁止的敏感路径组件/文件名
-_SENSITIVE_DIR_COMPONENTS: frozenset[str] = frozenset(
-    {".git", "__pycache__"}
-)
+_SENSITIVE_DIR_COMPONENTS: frozenset[str] = frozenset({".git", "__pycache__"})
 _SENSITIVE_FILENAMES: frozenset[str] = frozenset(
     {
         ".codepilot.yml",
@@ -109,9 +106,7 @@ def validate_path(
     for bp in blocked_paths:
         if _is_subpath(resolved, bp):
             logger.warning("路径被阻止", path=path, blocked=bp)
-            audit_logger.log_path_blocked(
-                path=path, reason=f"path is blocked: {bp}"
-            )
+            audit_logger.log_path_blocked(path=path, reason=f"path is blocked: {bp}")
             return ValidationResult(False, f"path is blocked: {bp}")
 
     # 3. 检查是否在 workspace_root 或 allowed_dirs 内
@@ -122,10 +117,7 @@ def validate_path(
             resolved=resolved,
             workspace=workspace_root,
         )
-        reason = (
-            f"path escapes workspace root: {resolved} "
-            f"(workspace={workspace_root})"
-        )
+        reason = f"path escapes workspace root: {resolved} (workspace={workspace_root})"
         audit_logger.log_path_blocked(path=path, reason=reason)
         return ValidationResult(False, reason)
 

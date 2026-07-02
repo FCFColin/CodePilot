@@ -207,28 +207,17 @@ class _UICallbackWithCost:
         self._cost_tracker = cost_tracker
         self._config = config
 
-    async def on_text_delta(self, text: str) -> None:
-        await self._delegate.on_text_delta(text)
-
-    async def on_thinking_delta(self, text: str) -> None:
-        await self._delegate.on_thinking_delta(text)
-
-    async def on_tool_call(self, name: str, arguments: dict[str, Any]) -> None:
-        await self._delegate.on_tool_call(name, arguments)
-
-    async def on_tool_result(self, name: str, result: str, success: bool) -> None:
-        await self._delegate.on_tool_result(name, result, success)
-
     async def on_usage(self, input_tokens: int, output_tokens: int) -> None:
         model = self._config.providers[self._config.provider].model
         self._cost_tracker.record_usage(model, input_tokens, output_tokens)
         await self._delegate.on_usage(input_tokens, output_tokens)
 
-    async def on_error(self, error: str) -> None:
-        await self._delegate.on_error(error)
-
-    async def on_turn_end(self) -> None:
-        await self._delegate.on_turn_end()
+    def __getattr__(self, name: str) -> Any:
+        if hasattr(self._delegate, name):
+            return getattr(self._delegate, name)
+        raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
 
 
 __all__ = ["TrackedToolWrapper", "MCPToolWrapper", "_UICallbackWithCost"]

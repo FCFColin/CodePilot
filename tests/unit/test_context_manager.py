@@ -1,14 +1,20 @@
-"""ContextManager 单元测试（扩展覆盖）。
+"""ContextManager 单元测试。
 
-覆盖 manager.py 中未覆盖的关键路径：
+覆盖：
 - 上下文自动压缩触发
 - system_prompt 注入到上下文
 - 多轮对话上下文累积
 - 空上下文与全 system 消息边界
 - token 计数跟踪
+- 消息添加、强制压缩、上下文格式、清空、并发、统计
+- 压缩策略（summary/truncate/hybrid）与 ContextManager 集成
 """
 
 from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from typing import Any
 
 from conftest import _make_context_config
 
@@ -16,10 +22,52 @@ from codepilot.config import ContextConfig
 from codepilot.context.compressor import ContextCompressor
 from codepilot.context.manager import ContextManager
 from codepilot.context.token_counter import TokenCounter
+from codepilot.providers.base import (
+    AgentEvent,
+    BaseProvider,
+    Done,
+    Message,
+    TextDelta,
+)
+
 
 # ============================================================================
-# 辅助函数
+# 辅助类与函数
 # ============================================================================
+
+
+class MockProvider(BaseProvider):
+    """测试用 mock provider，返回预设响应。"""
+
+    def __init__(self, response: str = "压缩摘要") -> None:
+        self.response = response
+        self.call_count = 0
+
+    async def chat(
+        self,
+        messages: list[Message],
+        tools: list[dict[str, Any]] | None = None,
+        system_prompt: str = "",
+        stream: bool = True,
+    ) -> AsyncIterator[AgentEvent]:
+        self.call_count += 1
+        yield TextDelta(text=self.response)
+        yield Done(stop_reason="end_turn")
+
+    def format_tool_result(
+        self,
+        role: str,
+        tool_call_id: str,
+        content: str,
+    ) -> dict[str, Any]:
+        return {"role": role, "tool_call_id": tool_call_id, "content": content}
+
+    def format_assistant_message(
+        self,
+        text: str,
+        tool_calls: list[Any],
+    ) -> dict[str, Any]:
+        return {"role": "assistant", "content": text}
 
 
 async def _add_turns(manager: ContextManager, n_turns: int) -> None:
@@ -27,7 +75,6 @@ async def _add_turns(manager: ContextManager, n_turns: int) -> None:
     for i in range(n_turns):
         await manager.add_message("user", f"用户消息 {i} " * 20)
         await manager.add_message("assistant", f"助手回复 {i} " * 20)
-
 
 # ============================================================================
 # 测试类
@@ -421,3 +468,259 @@ class TestContextCompressedSummary:
         stats = await manager.force_compress()
         assert stats.strategy == "none"
         assert stats.messages_compressed == 0
+
+
+# ============================================================================
+# TestContextManager：基础 ContextManager 测试
+# ============================================================================
+
+
+class TestContextManager:
+    """ContextManager 基础测试。"""
+
+    async def test_token_count_after_add(self) -> None:
+        """添加消息后 total_tokens 应更新。"""
+        counter = TokenCounter()
+        config = _make_context_config()
+        manager = ContextManager(config, counter, system_prompt="系统提示")
+        initial_tokens = manager.total_tokens
+        await manager.add_message("user", "用户消息内容")
+        assert manager.total_tokens > initial_tokens
+        assert len(manager.messages) == 1
+
+    async def test_maybe_compress_triggers_threshold(self) -> None:
+        """达到压缩阈值时触发压缩。"""
+        counter = TokenCounter()
+        config = _make_context_config(
+            max_tokens=100,
+            compression_threshold=0.5,
+            critical_threshold=0.9,
+            preserve_recent_turns=1,
+        )
+        manager = ContextManager(config, counter)
+        await _add_turns(manager, 5)
+        stats = await manager.maybe_compress()
+        assert stats is not None
+        assert stats.messages_compressed > 0
+        assert manager.get_stats()["compression_count"] >= 1
+
+    async def test_force_compress_without_provider_fallback_truncate(self) -> None:
+        """compressor 为 None 时强制压缩使用 truncate 回退。"""
+        counter = TokenCounter()
+        config = _make_context_config(preserve_recent_turns=1)
+        manager = ContextManager(config, counter, compressor=None)
+        await _add_turns(manager, 3)
+        stats = await manager.force_compress()
+        assert stats.strategy == "truncate"
+        assert stats.messages_compressed > 0
+        assert manager.compressed_summary != ""
+        assert manager.get_stats()["compression_count"] == 1
+
+    async def test_get_context_format(self) -> None:
+        """system prompt 在首位。"""
+        counter = TokenCounter()
+        config = _make_context_config()
+        manager = ContextManager(config, counter, system_prompt="系统提示")
+        await manager.add_message("user", "用户消息")
+        context = await manager.get_context()
+        assert context[0]["role"] == "system"
+        assert context[0]["content"] == "系统提示"
+        assert context[1]["role"] == "user"
+
+    async def test_clear_preserves_system_prompt(self) -> None:
+        """clear 后 system_prompt 保留，消息清空。"""
+        counter = TokenCounter()
+        config = _make_context_config()
+        manager = ContextManager(config, counter, system_prompt="系统提示")
+        await manager.add_message("user", "用户消息")
+        await manager.clear()
+        assert len(manager.messages) == 0
+        assert manager.compressed_summary == ""
+        assert manager.system_prompt == "系统提示"
+        assert manager.total_tokens == counter.count_text("系统提示")
+
+    async def test_concurrent_add_thread_safety(self) -> None:
+        """并发添加消息。"""
+        counter = TokenCounter()
+        config = _make_context_config(max_tokens=100000)
+        manager = ContextManager(config, counter)
+        tasks = [manager.add_message("user", f"消息 {i}") for i in range(10)]
+        await asyncio.gather(*tasks)
+        assert len(manager.messages) == 10
+
+    async def test_get_stats_returns_typeddict(self) -> None:
+        """get_stats 返回 ContextStats TypedDict。"""
+        counter = TokenCounter()
+        config = _make_context_config(max_tokens=1000)
+        manager = ContextManager(config, counter)
+        await manager.add_message("user", "测试消息")
+        stats = manager.get_stats()
+        assert isinstance(stats["total_tokens"], int)
+        assert isinstance(stats["max_tokens"], int)
+        assert isinstance(stats["utilization"], float)
+        assert isinstance(stats["message_count"], int)
+        assert isinstance(stats["compression_count"], int)
+        assert stats["total_tokens"] > 0
+        assert stats["max_tokens"] == 1000
+        assert 0.0 <= stats["utilization"] <= 1.0
+        assert stats["message_count"] == 1
+        assert stats["compression_count"] == 0
+
+    async def test_critical_threshold_forced_compress(self) -> None:
+        """达到 critical_threshold 时强制压缩（保留轮数减半后恢复）。"""
+        counter = TokenCounter()
+        config = _make_context_config(
+            max_tokens=100,
+            compression_threshold=0.5,
+            critical_threshold=0.7,
+            preserve_recent_turns=4,
+        )
+        manager = ContextManager(config, counter)
+        await _add_turns(manager, 6)
+        original_preserve = config.preserve_recent_turns
+        stats = await manager.maybe_compress()
+        assert stats is not None
+        assert config.preserve_recent_turns == original_preserve
+
+    async def test_update_usage_accumulates(self) -> None:
+        """update_usage 累计 input/output token。"""
+        counter = TokenCounter()
+        config = _make_context_config()
+        manager = ContextManager(config, counter)
+        await manager.update_usage(10, 20)
+        await manager.update_usage(5, 15)
+        assert manager._usage["input"] == 15
+        assert manager._usage["output"] == 35
+
+
+# ============================================================================
+# TestCompressionStrategies：压缩策略与 ContextManager 集成测试
+# ============================================================================
+
+
+class TestCompressionStrategies:
+    """压缩策略与 ContextManager 集成测试。
+
+    覆盖：
+    - summary 策略的压缩触发（token 使用量超过阈值时）
+    - truncate 策略的压缩（直接丢弃最早消息）
+    - preserve_recent_turns 保留最近N轮
+    - force_compress 手动触发压缩
+    - 压缩后 token 数减少
+    """
+
+    async def test_summary_triggers_on_threshold(self) -> None:
+        """summary 策略：token 使用量超过阈值时触发压缩。"""
+        counter = TokenCounter()
+        provider = MockProvider(response="摘要内容")
+        compressor = ContextCompressor(
+            provider=provider,
+            token_counter=counter,
+            strategy="summary",
+            save_full_history=False,
+        )
+        config = _make_context_config(
+            max_tokens=100,
+            compression_threshold=0.5,
+            critical_threshold=0.9,
+            preserve_recent_turns=1,
+        )
+        manager = ContextManager(config, counter, compressor=compressor)
+        await _add_turns(manager, 5)
+        stats = await manager.maybe_compress()
+        assert stats is not None
+        assert stats.strategy == "summary"
+        assert provider.call_count >= 1
+        assert manager.compressed_summary != ""
+
+    async def test_truncate_discards_earliest_messages(self) -> None:
+        """truncate 策略：直接丢弃最早消息，仅保留最近N轮。"""
+        counter = TokenCounter()
+        compressor = ContextCompressor(
+            token_counter=counter,
+            strategy="truncate",
+            save_full_history=False,
+        )
+        messages: list[Message] = [
+            Message(role="user", content="最早问题"),
+            Message(role="assistant", content="最早回答"),
+            Message(role="user", content="中间问题"),
+            Message(role="assistant", content="中间回答"),
+            Message(role="user", content="最近问题"),
+            Message(role="assistant", content="最近回答"),
+        ]
+        summary, stats, summary_msg = await compressor.compress(
+            messages, preserve_recent_turns=1
+        )
+        assert stats.messages_compressed == 4
+        assert stats.strategy == "truncate"
+        assert "truncated" in summary.lower()
+        assert "最早问题" not in summary
+
+    async def test_preserve_recent_turns_keeps_n(self) -> None:
+        """preserve_recent_turns 保留最近N轮对话。"""
+        counter = TokenCounter()
+        compressor = ContextCompressor(
+            token_counter=counter,
+            strategy="truncate",
+            save_full_history=False,
+        )
+        messages: list[Message] = []
+        for i in range(5):
+            messages.append(Message(role="user", content=f"问题 {i}"))
+            messages.append(Message(role="assistant", content=f"回答 {i}"))
+
+        summary, stats, summary_msg = await compressor.compress(
+            messages, preserve_recent_turns=3
+        )
+        assert stats.messages_compressed == 4
+        assert summary != ""
+
+        summary2, stats2, _ = await compressor.compress(
+            messages, preserve_recent_turns=5
+        )
+        assert stats2.messages_compressed == 0
+        assert summary2 == ""
+
+        summary3, stats3, _ = await compressor.compress(
+            messages, preserve_recent_turns=0
+        )
+        assert stats3.messages_compressed == 10
+
+    async def test_force_compress_with_provider(self) -> None:
+        """force_compress 手动触发压缩（有 provider 时使用 summary 策略）。"""
+        counter = TokenCounter()
+        provider = MockProvider(response="手动压缩摘要")
+        compressor = ContextCompressor(
+            provider=provider,
+            token_counter=counter,
+            strategy="summary",
+            save_full_history=False,
+        )
+        config = _make_context_config(preserve_recent_turns=1)
+        manager = ContextManager(config, counter, compressor=compressor)
+        await _add_turns(manager, 3)
+        stats = await manager.force_compress()
+        assert stats.messages_compressed > 0
+        assert stats.strategy == "summary"
+        assert manager.compressed_summary != ""
+        assert manager.get_stats()["compression_count"] == 1
+        assert provider.call_count >= 1
+
+    async def test_token_count_decreases_after_compression(self) -> None:
+        """压缩后 token 数应减少。"""
+        counter = TokenCounter()
+        config = _make_context_config(
+            max_tokens=100,
+            compression_threshold=0.5,
+            critical_threshold=0.9,
+            preserve_recent_turns=1,
+        )
+        manager = ContextManager(config, counter, compressor=None)
+        await _add_turns(manager, 5)
+        tokens_before = manager.total_tokens
+        stats = await manager.maybe_compress()
+        assert stats is not None
+        tokens_after = manager.total_tokens
+        assert tokens_after < tokens_before
+        assert stats.after_tokens < stats.before_tokens

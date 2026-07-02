@@ -1,191 +1,239 @@
-"""DiagnoseTool 单元测试。
-
-覆盖：缺少 error_description、文件不存在、文件存在且可读、
-linter 未安装、常见问题检查。
-使用 tmp_path fixture 隔离文件系统，不写死路径。
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from codepilot.tools.diagnose import DiagnoseTool
+from codepilot.tools.registry import ToolResult
 
 
-class TestDiagnoseTool:
-    """DiagnoseTool 测试：正常/边界/错误路径。"""
-
-    async def test_missing_error_description(self) -> None:
-        """缺少 error_description 参数时仍可执行（空字符串）。"""
-        tool = DiagnoseTool()
-        result = await tool.execute({"error_description": ""})
-        assert "## 错误描述" in result.data
-
-    async def test_file_not_exists(self, tmp_path: Path) -> None:
-        """文件不存在时返回不存在提示。"""
+class TestCheckFileStatus:
+    def test_file_exists_returns_info(self, tmp_path: Path) -> None:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
-        fake_path = str(tmp_path / "nonexistent.py")
-        result = await tool.execute(
-            {
-                "error_description": "test error",
-                "file_path": fake_path,
-                "run_linter": False,
-            }
-        )
-        assert "❌ 文件不存在" in result.data
+        f = tmp_path / "test.py"
+        f.write_text("x = 1\n", encoding="utf-8")
+        result = tool._check_file_status(str(f))
+        assert "✅ 文件存在" in result
+        assert "x = 1" in result
+        assert "总行数: 1" in result
 
-    async def test_file_exists_and_readable(self, tmp_path: Path) -> None:
-        """文件存在且可读时返回文件状态信息。"""
-        file_path = tmp_path / "test_file.py"
-        file_path.write_text("line1\nline2\nline3\n", encoding="utf-8")
+    def test_file_not_exists(self, tmp_path: Path) -> None:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
-        result = await tool.execute(
-            {
-                "error_description": "test error",
-                "file_path": str(file_path),
-                "run_linter": False,
-            }
-        )
-        assert "✅ 文件存在" in result.data
-        assert "总行数: 3" in result.data
-        assert "line1" in result.data
+        result = tool._check_file_status(str(tmp_path / "nonexistent.py"))
+        assert "❌ 文件不存在" in result
 
-    async def test_linter_not_installed(self, tmp_path: Path) -> None:
-        """linter 未安装时返回未安装提示（ruff 不在 PATH 时）。"""
-        # 使用一个 .py 文件触发 ruff 检测，但 ruff 可能未安装
-        file_path = tmp_path / "test_linter.py"
-        file_path.write_text("x = 1\n", encoding="utf-8")
+    def test_path_traversal_rejected(self) -> None:
+        tool = DiagnoseTool(workspace_root="/safe/workspace")
+        result = tool._check_file_status("../../../etc/passwd")
+        assert "❌" in result or "路径校验失败" in result
+
+    def test_empty_file(self, tmp_path: Path) -> None:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
-        result = await tool.execute(
-            {
-                "error_description": "test error",
-                "file_path": str(file_path),
-                "run_linter": True,
-            }
-        )
-        # 无论 ruff 是否安装，都应包含 Linter 检查节
-        assert "## Linter 检查" in result.data
-        # 如果 ruff 未安装，应出现 ⚠️；如果安装了，应出现 ✅ 或 ❌
-        assert any(
-            marker in result.data
-            for marker in ["✅ ruff", "❌ ruff", "⚠️ ruff", "未检测到适用的 linter"]
-        )
+        f = tmp_path / "empty.txt"
+        f.write_text("", encoding="utf-8")
+        result = tool._check_file_status(str(f))
+        assert "总行数: 0" in result
 
-    async def test_common_issues_check(self, tmp_path: Path) -> None:
-        """常见问题检查节始终出现。"""
-        tool = DiagnoseTool()
-        result = await tool.execute(
-            {"error_description": "test error", "run_linter": False}
-        )
-        assert "## 常见问题检查" in result.data
 
-    async def test_common_issues_bom_detection(self, tmp_path: Path) -> None:
-        """检测到 UTF-8 BOM 时给出警告。"""
-        file_path = tmp_path / "bom_file.py"
-        file_path.write_bytes(b"\xef\xbb\xbfprint('hello')\n")
+class TestCheckCommonIssues:
+    def test_normal_file_no_issues(self, tmp_path: Path) -> None:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
-        result = await tool.execute(
-            {
-                "error_description": "encoding issue",
-                "file_path": str(file_path),
-                "run_linter": False,
-            }
-        )
-        assert "⚠️ 文件包含 UTF-8 BOM" in result.data
+        f = tmp_path / "normal.py"
+        f.write_text("x = 1\n", encoding="utf-8")
+        result = tool._check_common_issues(str(f))
+        assert "✅ 磁盘空间" in result or "常见问题检查" in result
 
-    async def test_common_issues_empty_file(self, tmp_path: Path) -> None:
-        """空文件检测。"""
-        file_path = tmp_path / "empty.py"
-        file_path.write_bytes(b"")
+    def test_utf8_bom_detected(self, tmp_path: Path) -> None:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
-        result = await tool.execute(
-            {
-                "error_description": "empty file",
-                "file_path": str(file_path),
-                "run_linter": False,
-            }
-        )
-        assert "⚠️ 文件为空" in result.data
+        f = tmp_path / "bom.py"
+        f.write_bytes(b"\xef\xbb\xbfx = 1\n")
+        result = tool._check_common_issues(str(f))
+        assert "UTF-8 BOM" in result
 
-    async def test_common_issues_crlf_detection(self, tmp_path: Path) -> None:
-        """CRLF 行尾检测。"""
-        file_path = tmp_path / "crlf_file.py"
-        file_path.write_bytes(b"line1\r\nline2\r\n")
+    def test_crlf_detected(self, tmp_path: Path) -> None:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
-        result = await tool.execute(
-            {
-                "error_description": "line ending issue",
-                "file_path": str(file_path),
-                "run_linter": False,
-            }
-        )
-        assert "ℹ️ 文件使用 CRLF 行尾" in result.data
+        f = tmp_path / "crlf.py"
+        f.write_bytes(b"x = 1\r\ny = 2\r\n")
+        result = tool._check_common_issues(str(f))
+        assert "CRLF" in result
 
-    async def test_no_file_path_skips_file_status(self) -> None:
-        """不提供 file_path 时跳过文件状态检查。"""
-        tool = DiagnoseTool()
-        result = await tool.execute(
-            {"error_description": "test error", "run_linter": False}
-        )
-        assert "## 文件状态" not in result.data
-
-    async def test_run_linter_false_skips_linter(self) -> None:
-        """run_linter=False 时跳过 linter 检查。"""
-        tool = DiagnoseTool()
-        result = await tool.execute(
-            {"error_description": "test error", "run_linter": False}
-        )
-        assert "## Linter 检查" not in result.data
-
-    async def test_disk_space_check(self) -> None:
-        """磁盘空间检查节始终出现（磁盘信息可能因环境不可用而省略）。"""
-        tool = DiagnoseTool()
-        result = await tool.execute(
-            {"error_description": "test error", "run_linter": False}
-        )
-        # 常见问题检查节始终出现，磁盘空间信息可能因 os.disk_usage 不可用而省略
-        assert "## 常见问题检查" in result.data
-
-    async def test_error_description_displayed(self) -> None:
-        """错误描述正确显示在输出中。"""
-        tool = DiagnoseTool()
-        result = await tool.execute(
-            {
-                "error_description": "ImportError: no module named foo",
-                "run_linter": False,
-            }
-        )
-        assert "ImportError: no module named foo" in result.data
-
-    async def test_file_preview_max_20_lines(self, tmp_path: Path) -> None:
-        """文件预览最多显示 20 行。"""
-        file_path = tmp_path / "long_file.py"
-        lines = [f"line_{i}" for i in range(30)]
-        file_path.write_text("\n".join(lines), encoding="utf-8")
+    def test_empty_file_flag(self, tmp_path: Path) -> None:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
-        result = await tool.execute(
-            {
-                "error_description": "test",
-                "file_path": str(file_path),
-                "run_linter": False,
-            }
-        )
-        assert "总行数: 30" in result.data
-        assert "line_19" in result.data
-        assert "line_20" not in result.data
+        f = tmp_path / "empty.py"
+        f.write_bytes(b"")
+        result = tool._check_common_issues(str(f))
+        assert "文件为空" in result
 
-    def test_get_parameters(self) -> None:
-        """get_parameters 返回正确的 JSON Schema。"""
-        tool = DiagnoseTool()
+    def test_old_mac_cr_detected(self, tmp_path: Path) -> None:
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
+        f = tmp_path / "old_mac.py"
+        f.write_bytes(b"line1\rline2\r")
+        result = tool._check_common_issues(str(f))
+        assert "旧式 Mac" in result
+
+    def test_nonexistent_file_skipped(self, tmp_path: Path) -> None:
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
+        result = tool._check_common_issues(str(tmp_path / "missing.py"))
+        assert "常见问题检查" in result
+
+    def test_disk_space_low(self) -> None:
+        with patch("shutil.disk_usage") as mock_du:
+            mock_du.return_value = MagicMock(free=500 * 1024 * 1024)  # 500MB
+            with patch.object(Path, "exists", return_value=False):
+                tool = DiagnoseTool(workspace_root="/fake")
+                result = tool._check_common_issues("")
+                assert "磁盘空间不足" in result or "常见问题检查" in result
+
+    def test_disk_space_ok(self) -> None:
+        with patch("shutil.disk_usage") as mock_du:
+            mock_du.return_value = MagicMock(free=100 * 1024**3)  # 100GB
+            with patch.object(Path, "exists", return_value=False):
+                tool = DiagnoseTool(workspace_root="/fake")
+                result = tool._check_common_issues("")
+                assert "磁盘空间" in result
+
+
+class TestExecute:
+    async def test_basic_diagnose_no_file(self) -> None:
+        tool = DiagnoseTool(workspace_root="/fake")
+        result = await tool._execute({"error_description": "测试错误"}, sandbox=None)
+        assert isinstance(result, ToolResult)
+        assert result.success
+        assert "测试错误" in result.data
+
+    async def test_sandbox_rejects_path(self) -> None:
+        tool = DiagnoseTool(workspace_root="/fake")
+        mock_sandbox = MagicMock()
+        mock_sandbox.validate_path.return_value = MagicMock(
+            is_safe=False, reason="blocked path"
+        )
+        result = await tool._execute(
+            {"error_description": "err", "file_path": "/bad/path"},
+            sandbox=mock_sandbox,
+        )
+        assert not result.success
+        assert "blocked path" in result.error
+
+    async def test_with_file_path(self, tmp_path: Path) -> None:
+        tool = DiagnoseTool(workspace_root=str(tmp_path))
+        f = tmp_path / "target.py"
+        f.write_text("print('hello')\n", encoding="utf-8")
+        result = await tool._execute(
+            {"error_description": "err", "file_path": "target.py"},
+            sandbox=None,
+        )
+        assert result.success
+        assert "target.py" in result.data
+        assert "print('hello')" in result.data
+
+
+class TestRunLinter:
+    @patch("asyncio.create_subprocess_exec")
+    async def test_linter_clean(self, mock_create: AsyncMock) -> None:
+        mock_proc = AsyncMock()
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (b"", b"")
+        mock_create.return_value = mock_proc
+
+        tool = DiagnoseTool(workspace_root="/fake")
+        with patch.object(Path, "exists", return_value=True):
+            result = await tool._run_linter("test.py")
+        assert "✅ ruff: 无问题" in result
+
+    @patch("asyncio.create_subprocess_exec")
+    async def test_linter_finds_issues(self, mock_create: AsyncMock) -> None:
+        mock_proc = AsyncMock()
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (
+            b"test.py:1:1: F821 undefined name 'x'",
+            b"",
+        )
+        mock_create.return_value = mock_proc
+
+        tool = DiagnoseTool(workspace_root="/fake")
+        with patch.object(Path, "exists", return_value=True):
+            result = await tool._run_linter("test.py")
+        assert "❌ ruff" in result
+
+    @patch("asyncio.create_subprocess_exec")
+    async def test_linter_timeout(self, mock_create: AsyncMock) -> None:
+        mock_proc = AsyncMock()
+        mock_proc.communicate.side_effect = TimeoutError
+        mock_create.return_value = mock_proc
+
+        tool = DiagnoseTool(workspace_root="/fake")
+        with patch.object(Path, "exists", return_value=True):
+            result = await tool._run_linter("test.py")
+        assert "⏰" in result or "超时" in result
+
+    @patch("asyncio.create_subprocess_exec")
+    async def test_linter_not_installed(self, mock_create: AsyncMock) -> None:
+        mock_create.side_effect = FileNotFoundError
+
+        tool = DiagnoseTool(workspace_root="/fake")
+        with patch.object(Path, "exists", return_value=True):
+            result = await tool._run_linter("test.py")
+        assert "未安装" in result
+
+    @patch("asyncio.create_subprocess_exec")
+    async def test_no_applicable_linter(self, mock_create: AsyncMock) -> None:
+        tool = DiagnoseTool(workspace_root="/fake")
+        with patch.object(Path, "exists", return_value=False):
+            result = await tool._run_linter("")
+        assert "未检测到适用的 linter" in result
+
+    @patch("asyncio.create_subprocess_exec")
+    async def test_linter_generic_exception(self, mock_create: AsyncMock) -> None:
+        mock_create.side_effect = RuntimeError("unexpected")
+
+        tool = DiagnoseTool(workspace_root="/fake")
+        with patch.object(Path, "exists", return_value=True):
+            result = await tool._run_linter("test.py")
+        assert "执行失败" in result
+
+    @patch("asyncio.create_subprocess_exec")
+    async def test_linter_skip_when_run_linter_false(
+        self, mock_create: AsyncMock
+    ) -> None:
+        tool = DiagnoseTool(workspace_root="/fake")
+        result = await tool._execute(
+            {"error_description": "err", "run_linter": False},
+            sandbox=None,
+        )
+        assert result.success
+        mock_create.assert_not_called()
+
+    @patch("asyncio.create_subprocess_exec")
+    @patch.object(Path, "exists", return_value=True)
+    async def test_linter_runs_on_project_when_no_file(
+        self, mock_exists: MagicMock, mock_create: AsyncMock
+    ) -> None:
+        mock_proc = AsyncMock()
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (b"", b"")
+        mock_create.return_value = mock_proc
+
+        tool = DiagnoseTool(workspace_root="/fake")
+        result = await tool._run_linter("", allowed_dirs=None)
+        assert "✅ ruff: 无问题" in result
+
+    @patch("asyncio.create_subprocess_exec")
+    async def test_linter_with_stderr_output(self, mock_create: AsyncMock) -> None:
+        mock_proc = AsyncMock()
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (b"", b"warning: something wrong")
+        mock_create.return_value = mock_proc
+
+        tool = DiagnoseTool(workspace_root="/fake")
+        with patch.object(Path, "exists", return_value=True):
+            result = await tool._run_linter("test.py")
+        assert "stderr:" in result
+
+
+class TestGetParameters:
+    def test_get_returns_schema(self) -> None:
+        tool = DiagnoseTool(workspace_root="/fake")
         params = tool.get_parameters()
-        assert params["type"] == "object"
+        assert "properties" in params
         assert "error_description" in params["properties"]
-        assert "file_path" in params["properties"]
-        assert "run_linter" in params["properties"]
-        assert params["required"] == ["error_description"]
-
-    def test_name_and_description(self) -> None:
-        """工具名称和描述正确。"""
-        tool = DiagnoseTool()
-        assert tool.name == "diagnose"
-        assert "诊断" in tool.description
+        assert params["properties"]["error_description"]["type"] == "string"

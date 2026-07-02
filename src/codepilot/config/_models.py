@@ -1,14 +1,14 @@
 """配置模型定义。
 
 所有 Pydantic BaseModel 配置类集中在此模块。
-按领域从上到下排列：Provider → Security → Context → UI → Git → Hooks → RepoMap → Config。
+按领域从上到下排列：Provider → Security → Context → UI → Git → Hooks → RepoMap。
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from codepilot.security.defaults import (
@@ -86,6 +86,9 @@ class ContextConfig(BaseModel):
     compression_strategy: str = "summary"
     save_full_history: bool = True
     history_file: str = ".codepilot_history.jsonl"
+    # 会话级硬性限制（防止无限循环/无限 token 消耗）
+    max_session_tokens: int = 500000
+    max_iterations: int = 100
 
 
 # ============================================================================
@@ -142,6 +145,12 @@ class RepoMapConfig(BaseModel):
 
 # 内置默认 providers
 _DEFAULT_PROVIDERS: dict[str, ProviderConfig] = {
+    "sensenova": ProviderConfig(
+        type="openai",
+        base_url="https://token.sensenova.cn/v1",
+        model="sensenova-6.7-flash-lite",
+        temperature=0.7,
+    ),
     "xunfei": ProviderConfig(
         type="openai",
         base_url="https://maas-coding-api.cn-huabei-1.xf-yun.com/v2",
@@ -177,7 +186,7 @@ class Config(BaseSettings):
     providers: dict[str, ProviderConfig] = Field(
         default_factory=lambda: dict(_DEFAULT_PROVIDERS)
     )
-    provider: str = "xunfei"
+    provider: str = "sensenova"
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     context: ContextConfig = Field(default_factory=ContextConfig)
     ui: UIConfig = Field(default_factory=UIConfig)

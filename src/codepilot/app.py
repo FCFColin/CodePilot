@@ -11,18 +11,16 @@ context_manager / tool_registry / display / agent_loop。
 
 from __future__ import annotations
 
-import asyncio
-import os
-import signal
-import sys
 from pathlib import Path
-from typing import Any
 
 import structlog
 from aiolimiter import AsyncLimiter
-from prompt_toolkit import PromptSession
-from prompt_toolkit.history import FileHistory
 
+from codepilot._repl import (
+    _MAX_USER_INPUT_LENGTH,
+    resume_from_history,
+    run_repl,
+)
 from codepilot.agent.loop import AgentLoop
 from codepilot.app_commands import SlashCommandHandler
 from codepilot.app_factory import (
@@ -43,7 +41,6 @@ from codepilot.exceptions import CodePilotError
 from codepilot.git import GitManager
 from codepilot.hooks import HookRegistry
 from codepilot.mcp.client import MCPClientManager
-from codepilot.mcp.sandbox_proxy import MCPSandboxProxy
 from codepilot.memory.manager import MemoryManager
 from codepilot.providers.base import BaseProvider
 from codepilot.repomap import RepoMapper
@@ -56,7 +53,6 @@ from codepilot.tool_wrappers import (
     _UICallbackWithCost,
 )
 from codepilot.tools.registry import DEFAULT_APPROVAL_OPS
-from codepilot.ui.banner import show_banner
 from codepilot.ui.display import DisplayManager
 from codepilot.undo import UndoTracker
 
@@ -70,19 +66,6 @@ __all__ = [
     "_UICallbackWithCost",
 ]
 
-# REPL 输入提示符
-_PROMPT_TEXT = "You › "
-
-# 输入历史文件路径（惰性初始化，避免模块导入时受 monkeypatch 影响）
-_HISTORY_FILE: str | None = None
-
-
-def _get_history_file() -> str:
-    global _HISTORY_FILE
-    if _HISTORY_FILE is None:
-        _HISTORY_FILE = os.path.join(os.path.expanduser("~"), ".codepilot_history")
-    return _HISTORY_FILE
-
 # 默认需审批的操作类型（/approve 关闭 YOLO 时恢复）
 _DEFAULT_APPROVAL_OPS: list[str] = list(DEFAULT_APPROVAL_OPS)
 
@@ -91,6 +74,8 @@ logger = structlog.get_logger(__name__)
 
 class App:
     """应用容器，组装所有组件并提供 REPL/单次执行入口。"""
+
+    _graceful_shutdown: bool
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -103,6 +88,7 @@ class App:
         # Provider 和 TokenCounter
         self.provider: BaseProvider = create_provider(config)
         self.token_counter = TokenCounter()
+        self._graceful_shutdown = False
 
         # 安全组件
         self.sandbox = Sandbox(
@@ -133,7 +119,10 @@ class App:
         self.undo_tracker = UndoTracker()
         self.git_manager = GitManager(Path(config.security.workspace_root), None)
         self.tool_registry = create_tool_registry(
-            config, self.context_manager, self.undo_tracker, self.git_manager,
+            config,
+            self.context_manager,
+            self.undo_tracker,
+            self.git_manager,
             audit_logger=self._audit_logger,
         )
 
@@ -199,6 +188,8 @@ class App:
             repo_mapper=self.repo_mapper,
             llm_limiter=self._llm_limiter,
             tool_limiter=self._tool_limiter,
+            max_iterations=config.context.max_iterations,
+            max_session_tokens=config.context.max_session_tokens,
         )
 
         self.commands = SlashCommandHandler(self)
@@ -237,139 +228,18 @@ class App:
     # REPL 与单次执行
     # ------------------------------------------------------------------
 
-    def _setup_repl_signals(self) -> None:
-        """设置 REPL 优雅退出信号处理器。"""
-        self._graceful_shutdown = False
-
-        def _handle_signal(_signum: int, _frame: Any) -> None:
-            logger.info("收到退出信号，正在保存会话...")
-            self._graceful_shutdown = True
-
-        signal.signal(signal.SIGINT, _handle_signal)
-        if hasattr(signal, "SIGTERM"):
-            signal.signal(signal.SIGTERM, _handle_signal)
-
-    async def _run_agent_turn(self, user_input: str) -> None:
-        """执行一轮 Agent 循环。"""
-        try:
-            self.undo_tracker.mark_turn_start()
-            from codepilot.logging_config import bind_request_id, clear_request_id
-
-            rid = bind_request_id()
-            logger.info(
-                "LLM 调用",
-                provider=self.config.provider,
-                model=self.config.providers[self.config.provider].model,
-                input_length=len(user_input),
-                request_id=rid,
-            )
-            await self.agent_loop.run(user_input)
-        except KeyboardInterrupt:
-            self.agent_loop.cancel()
-            await self.display.on_error("操作已中断")
-        except CodePilotError as e:
-            await self.display.on_error(f"错误: {e}")
-        finally:
-            clear_request_id()
-
-    async def _cleanup_repl(self) -> None:
-        """REPL 退出清理——保存会话、断开 MCP、关闭缓存。"""
-        try:
-            await self.session_manager.save()
-            logger.info("会话已保存")
-        except Exception as e:
-            logger.warning("会话保存失败", error=str(e))
-        if self.mcp_manager is not None:
-            try:
-                await self.mcp_manager.disconnect_all()
-            except Exception as e:
-                logger.warning("MCP 断开失败", error=str(e))
-        if self.repo_mapper is not None:
-            try:
-                self.repo_mapper.close()
-            except Exception as e:
-                logger.warning("RepoMapper 关闭失败", error=str(e))
-        logger.info("CodePilot 已关闭")
-
     async def run_repl(self) -> None:
         """运行交互式 REPL 主循环。"""
-        show_banner(self.config, self.display.console)
-
-        if self.mcp_manager is not None:
-            try:
-                await self.mcp_manager.connect_all()
-                mcp_tools = self.mcp_manager.get_all_tools()
-                for mcp_tool in mcp_tools:
-                    wrapper = MCPToolWrapper(
-                        mcp_tool,
-                        self.mcp_manager,
-                        sandbox_proxy=MCPSandboxProxy(self.sandbox),
-                    )
-                    self.tool_registry.register(wrapper)
-                if mcp_tools:
-                    self.display.console.print(
-                        f"[green]已连接 MCP 服务器，"
-                        f"加载 {len(mcp_tools)} 个工具[/green]"
-                    )
-            except Exception as e:
-                self.display.console.print(f"[yellow]MCP 连接失败: {e}[/yellow]")
-
-        is_tty = sys.stdin.isatty()
-        session: PromptSession[str] | None = None
-        if is_tty:
-            try:
-                session = PromptSession(history=FileHistory(_get_history_file()))
-            except OSError:
-                session = PromptSession()
-
-        self._setup_repl_signals()
-
-        try:
-            while True:
-                if self._graceful_shutdown:
-                    break
-                if session is not None:
-                    try:
-                        user_input = await session.prompt_async(_PROMPT_TEXT)
-                    except KeyboardInterrupt:
-                        self.display.console.print("[dim]^C[/dim]")
-                        continue
-                    except EOFError:
-                        self.display.console.print("[dim]再见！[/dim]")
-                        break
-                else:
-                    try:
-                        line = await asyncio.to_thread(sys.stdin.readline)
-                    except (KeyboardInterrupt, OSError):
-                        self.display.console.print("[dim]再见！[/dim]")
-                        break
-                    if not line:
-                        self.display.console.print("[dim]再见！[/dim]")
-                        break
-                    user_input = line.rstrip("\r\n")
-
-                if not user_input.strip():
-                    continue
-
-                if user_input.startswith("/"):
-                    try:
-                        should_exit = await self._handle_slash_command(user_input)
-                    except CodePilotError as e:
-                        self.display.console.print(
-                            f"[bold red]命令错误: {e}[/bold red]"
-                        )
-                        continue
-                    if should_exit:
-                        break
-                    continue
-
-                await self._run_agent_turn(user_input)
-        finally:
-            await self._cleanup_repl()
+        await run_repl(self)
 
     async def run_single(self, prompt: str) -> None:
         """单次执行模式：处理完 prompt 后退出。"""
         try:
+            if len(prompt) > _MAX_USER_INPUT_LENGTH:
+                await self.display.on_error(
+                    f"input too long (max {_MAX_USER_INPUT_LENGTH} chars)"
+                )
+                return
             self.undo_tracker.mark_turn_start()
             await self.agent_loop.run(prompt)
         except KeyboardInterrupt:
@@ -378,39 +248,13 @@ class App:
         except CodePilotError as e:
             await self.display.on_error(f"错误: {e}")
 
+    async def resume_from_history(self, session_id: str | None = None) -> bool:
+        """加载历史会话消息注入 context_manager，实现断点续跑。"""
+        return await resume_from_history(self, session_id)
+
     async def _handle_slash_command(self, command: str) -> bool:
         """处理 slash 命令（委托 commands 模块）。"""
         return await self.commands.handle(command)
-
-    async def resume_from_history(self, session_id: str | None = None) -> bool:
-        """加载历史会话消息注入 context_manager，实现断点续跑。"""
-        if session_id is None:
-            latest = await self.session_storage.get_latest()
-            if latest is None:
-                self.display.console.print("[yellow]没有可恢复的历史会话[/yellow]")
-                return False
-            session_id = latest["session_id"]
-        else:
-            try:
-                latest = await self.session_storage.load(session_id)
-            except Exception as e:
-                self.display.console.print(f"[bold red]加载会话失败: {e}[/bold red]")
-                return False
-
-        messages = latest.get("messages", [])
-        if not messages:
-            self.display.console.print(f"[yellow]会话 {session_id} 无历史消息[/yellow]")
-            return False
-
-        for msg in messages:
-            role = msg.get("role", "user")
-            content = msg.get("content", "")
-            await self.context_manager.add_message(role, content)
-
-        self.display.console.print(
-            f"[green]已恢复会话 {session_id}（{len(messages)} 条消息）[/green]"
-        )
-        return True
 
 
 async def create_app(config: Config) -> App:

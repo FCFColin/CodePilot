@@ -28,7 +28,7 @@ def _clear_codepilot_env() -> None:
 
 def _make_config(
     tmp_path: Path | None = None,
-    provider: str = "xunfei",
+    provider: str = "sensenova",
 ) -> Config:
     """构造测试用 Config。
 
@@ -40,6 +40,13 @@ def _make_config(
     kwargs: dict[str, Any] = {
         "provider": provider,
         "providers": {
+            "sensenova": ProviderConfig(
+                type="openai",
+                api_key=SecretStr("sk-test-sensenova"),
+                base_url="https://token.sensenova.cn/v1",
+                model="sensenova-6.7-flash-lite",
+                temperature=0.7,
+            ),
             "xunfei": ProviderConfig(
                 api_key=SecretStr("sk-test-xunfei"),
                 base_url="https://maas-coding-api.cn-huabei-1.xf-yun.com/v2",

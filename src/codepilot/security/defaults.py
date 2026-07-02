@@ -22,7 +22,9 @@ def default_blocked_paths() -> list[str]:
     Unix 敏感根路径在 Windows 上经 realpath 后无害（不会误伤合法路径）；
     Windows 上额外加入系统目录，使纵深防御在三平台一致。
     """
-    paths = ["/", "/etc", "/usr", "/var", "/sys", "/proc", "/boot", "/root", "~"]
+    paths = ["/", "/etc", "/usr", "/var", "/sys", "/proc", "/boot", "/root"]
+    if os.name != "nt":
+        paths.append("~")
     if os.name == "nt":
         for env in (
             "SYSTEMROOT",
@@ -82,7 +84,7 @@ def default_command_whitelist() -> list[str]:
     """
     common = ["echo", "python", "python3", "node", "npm", "pip", "git", "go", "cargo"]
     if os.name == "nt":
-        return common + ["dir", "type", "findstr", "where", "cd", "more"]
+        return common + ["dir", "type", "findstr", "where", "cd", "more", "pwd", "printf"]
     return common + ["ls", "cat", "grep", "find", "make"]
 
 
