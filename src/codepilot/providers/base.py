@@ -7,84 +7,20 @@
 from __future__ import annotations
 
 import re
-from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
 from typing import Any, TypedDict
 
-# ============================================================================
-# AgentEvent 事件类型定义
-# ============================================================================
-
-
-@dataclass
-class TextDelta:
-    """文本片段事件。"""
-
-    text: str
-
-
-@dataclass
-class ThinkingDelta:
-    """思考过程片段事件。"""
-
-    text: str
-
-
-@dataclass
-class ToolCall:
-    """工具调用请求事件。"""
-
-    id: str
-    name: str
-    arguments: dict[str, Any]
-
-
-@dataclass
-class Usage:
-    """token 用量事件。"""
-
-    input_tokens: int
-    output_tokens: int
-
-
-@dataclass
-class Done:
-    """结束事件。"""
-
-    stop_reason: str
-
-
-# AgentEvent 联合类型：所有可能的流式事件
-AgentEvent = TextDelta | ThinkingDelta | ToolCall | Usage | Done
-
-
-# ============================================================================
-# 消息与工具结果类型
-# ============================================================================
-
-
-@dataclass
-class Message:
-    """通用消息结构。
-
-    content 可为 str（纯文本）或 list（Anthropic content blocks /
-    OpenAI 多模态内容），也可为 dict（provider-native 完整消息，
-    由 format_assistant_message / format_tool_result 产出）。
-    """
-
-    role: str
-    content: Any
-
-
-@dataclass
-class ToolCallResult:
-    """工具调用结果，用于回传给 LLM。"""
-
-    tool_call_id: str
-    content: str
-    is_error: bool = False
-
+from codepilot.protocols._core import (
+    AgentEvent,
+    Done,
+    Message,
+    TextDelta,
+    ThinkingDelta,
+    ToolCall,
+    ToolCallResult,
+    Usage,
+)
+from codepilot.protocols._provider import ProviderProtocol
 
 # ============================================================================
 # OpenAI 消息 TypedDict
@@ -174,7 +110,7 @@ class AnthropicAssistantMessage(TypedDict):
 # ============================================================================
 
 
-class BaseProvider(ABC):
+class BaseProvider(ProviderProtocol):
     """Provider 抽象基类。
 
     统一不同 LLM 后端（OpenAI 兼容、Anthropic）的交互接口，
@@ -183,7 +119,7 @@ class BaseProvider(ABC):
 
     api_version: str = "v1"
 
-    def native_tools(self, registry: Any) -> list[dict[str, Any]]:
+    def native_tools(self, registry: Any = None) -> list[dict[str, Any]]:
         """返回该 provider 原生格式的工具定义列表。
 
         由各 provider 自行决定工具 schema 方言，使 AgentLoop 无需对具体
@@ -196,7 +132,9 @@ class BaseProvider(ABC):
         Returns:
             provider 原生格式的工具定义列表。
         """
-        return list(registry.to_openai_format())
+        if registry is None:
+            return []
+        return registry.to_openai_format()
 
     @property
     def tool_result_role(self) -> str:
@@ -207,11 +145,10 @@ class BaseProvider(ABC):
         """
         return "tool"
 
-    @abstractmethod
-    def chat(
+    async def chat(
         self,
         messages: list[Message],
-        tools: list[dict[str, Any]] | None = None,
+        tools: Any = None,
         system_prompt: str = "",
         stream: bool = True,
     ) -> AsyncIterator[AgentEvent]:
@@ -228,15 +165,14 @@ class BaseProvider(ABC):
         Yields:
             AgentEvent 事件流。
         """
-        ...
+        raise NotImplementedError
 
-    @abstractmethod
     def format_tool_result(
         self,
         role: str,
         tool_call_id: str,
         content: str,
-    ) -> OpenAIToolMessage | AnthropicToolResultMessage:
+    ) -> Any:
         """将工具执行结果格式化为 provider 原生消息。
 
         Args:
@@ -247,14 +183,13 @@ class BaseProvider(ABC):
         Returns:
             provider 原生格式的工具结果消息（TypedDict）。
         """
-        ...
+        raise NotImplementedError
 
-    @abstractmethod
     def format_assistant_message(
         self,
         text: str,
         tool_calls: list[ToolCall],
-    ) -> OpenAIAssistantMessage | AnthropicAssistantMessage:
+    ) -> Any:
         """将 assistant 文本与工具调用格式化为 provider 原生消息。
 
         Args:
@@ -264,7 +199,7 @@ class BaseProvider(ABC):
         Returns:
             provider 原生格式的 assistant 消息（TypedDict）。
         """
-        ...
+        raise NotImplementedError
 
 
 def repair_json(s: str) -> str:
