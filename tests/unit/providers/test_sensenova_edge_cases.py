@@ -19,7 +19,7 @@ from codepilot.providers.base import (
     TextDelta,
     ThinkingDelta,
 )
-from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.providers._impl.openai_compat import OpenAICompatProvider
 from tests.unit.providers._helpers import *  # noqa: F403
 
 _SENSENOVA_URL = "https://token.sensenova.cn/v1/chat/completions"

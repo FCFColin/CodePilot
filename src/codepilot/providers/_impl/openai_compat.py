@@ -33,12 +33,12 @@ from codepilot.exceptions import (
     ProviderRateLimitedError,
     ProviderTimeoutError,
 )
-from codepilot.providers._request_builder import (
+from codepilot.providers._impl._request_builder import (
     convert_messages_openai,
     format_assistant_message_openai,
     format_tool_result_openai,
 )
-from codepilot.providers._sse_parser import iter_non_stream_openai, iter_stream_openai
+from codepilot.providers._impl._sse_parser import iter_non_stream_openai, iter_stream_openai
 from codepilot.providers.base import (
     AgentEvent,
     BaseProvider,

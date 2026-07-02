@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 import respx
 
-from codepilot.providers.anthropic import AnthropicProvider
-from codepilot.providers._request_builder import convert_messages_anthropic
+from codepilot.providers._impl.anthropic import AnthropicProvider
+from codepilot.providers._impl._request_builder import convert_messages_anthropic
 from codepilot.providers.base import (
     Done,
     Message,

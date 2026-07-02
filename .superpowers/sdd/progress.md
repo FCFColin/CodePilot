@@ -1,0 +1,7 @@
+﻿Task 0.1: complete (commits 63dc85fd..f0eed7c, review clean)
+Task 0.2: complete (commits f0eed7c..2113239, review clean)
+Task 0.3: complete (commits 2113239..4dea6c8, review clean)
+Task 0.4: complete (commits 4dea6c8..92f2579, review clean)
+Task 1.1: complete (zero-external-dep verified, no changes needed)
+Task 1.2: complete (commits 92f2579..28538f5, review clean)
+Task 1.3: complete (commits 28538f5..188d39d9fafedf300f2f3a39388a50a3178ec541, passed tests)

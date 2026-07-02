@@ -1,0 +1,175 @@
+﻿diff --git a/.import-linter.cfg b/.import-linter.cfg
+new file mode 100644
+index 0000000..e8ce22d
+--- /dev/null
++++ b/.import-linter.cfg
+@@ -0,0 +1,123 @@
++[importlinter]
++root_package = codepilot
++
++[importlinter:foundation-layer-exceptions]
++name = Foundation Layer: codepilot.exceptions must not import providers, tools, agent, or ui
++type = forbidden
++source_modules =
++    codepilot.exceptions
++forbidden_modules =
++    codepilot.providers
++    codepilot.tools
++    codepilot.agent
++    codepilot.ui
++
++[importlinter:foundation-layer-config]
++name = Foundation Layer: codepilot.config must not import agent, tools, or ui
++type = forbidden
++source_modules =
++    codepilot.config
++forbidden_modules =
++    codepilot.agent
++    codepilot.tools
++    codepilot.ui
++
++[importlinter:foundation-layer-crypto]
++name = Foundation Layer: codepilot.crypto must not import providers or tools
++type = forbidden
++source_modules =
++    codepilot.crypto
++forbidden_modules =
++    codepilot.providers
++    codepilot.tools
++
++[importlinter:foundation-layer-audit]
++name = Foundation Layer: codepilot.audit must not import providers or tools
++type = forbidden
++source_modules =
++    codepilot.audit
++forbidden_modules =
++    codepilot.providers
++    codepilot.tools
++
++[importlinter:core-layer-providers]
++name = Core Layer: codepilot.providers must not depend on agent, context, session, or ui
++type = forbidden
++source_modules =
++    codepilot.providers
++forbidden_modules =
++    codepilot.agent
++    codepilot.context
++    codepilot.session
++    codepilot.ui
++
++[importlinter:core-layer-tools]
++name = Core Layer: codepilot.tools must not depend on agent, context, session, or ui
++type = forbidden
++source_modules =
++    codepilot.tools
++forbidden_modules =
++    codepilot.agent
++    codepilot.context
++    codepilot.session
++    codepilot.ui
++
++[importlinter:core-layer-security]
++name = Core Layer: codepilot.security must not depend on agent, context, session, or ui
++type = forbidden
++source_modules =
++    codepilot.security
++forbidden_modules =
++    codepilot.agent
++    codepilot.context
++    codepilot.session
++    codepilot.ui
++
++[importlinter:business-layer-agent]
++name = Business Layer: codepilot.agent must not depend on ui
++type = forbidden
++source_modules =
++    codepilot.agent
++forbidden_modules =
++    codepilot.ui
++
++[importlinter:business-layer-context]
++name = Business Layer: codepilot.context must not depend on ui
++type = forbidden
++source_modules =
++    codepilot.context
++forbidden_modules =
++    codepilot.ui
++
++[importlinter:business-layer-session]
++name = Business Layer: codepilot.session must not depend on ui
++type = forbidden
++source_modules =
++    codepilot.session
++forbidden_modules =
++    codepilot.ui
++
++[importlinter:business-layer-hooks]
++name = Business Layer: codepilot.hooks must not depend on ui
++type = forbidden
++source_modules =
++    codepilot.hooks
++forbidden_modules =
++    codepilot.ui
++
++[importlinter:business-layer-git]
++name = Business Layer: codepilot.git must not depend on ui
++type = forbidden
++source_modules =
++    codepilot.git
++forbidden_modules =
++    codepilot.ui
++
++[importlinter:optional-layer]
++name = Optional Layer: codepilot.agent must not hard-import mcp or telemetry
++type = forbidden
++source_modules =
++    codepilot.agent
++forbidden_modules =
++    codepilot.mcp
++    codepilot.telemetry
+diff --git a/Makefile b/Makefile
+index 80e9692..90e7b79 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1,11 +1,14 @@
+-.PHONY: dev test lint typecheck build clean run seed bench audit simplify security e2e secrets-scan watch
++.PHONY: dev test lint typecheck build clean run seed bench audit simplify security e2e secrets-scan watch lint-imports
++
++lint-imports:
++	uv run lint-imports --config .import-linter.cfg
+ 
+ dev:
+ 	pip install -e ".[dev]"
+ 	pre-commit install
+ 
+ test:
+ 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null; true
+ 	pre-commit run --all-files
+ 	pytest tests/ -v --cov=src/codepilot --cov-report=term-missing --cov-fail-under=80
+ 
+diff --git a/pyproject.toml b/pyproject.toml
+index eb5d43b..f6fa7e0 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -42,20 +42,21 @@ dev = [
+     "types-PyYAML>=6.0,<7.0",
+     "ruff>=0.3,<1.0",
+     "pre-commit>=3.6,<4.0",
+     "build>=1.0,<2.0",
+     "cyclonedx-bom>=4.0,<5.0",
+     "sigstore>=3.0,<4.0",
+     "commitizen>=3.0,<4.0",
+     "hypothesis>=6.0,<7.0",
+     "bandit>=1.7,<2.0",
+     "pip-audit>=2.7,<3.0",
++    "import-linter>=1.11",
+ ]
+ repomap = [
+     "tree-sitter-language-pack>=0.2,<1.0",
+     "networkx>=3.0,<4.0",
+ ]
+ watch = [
+     "watchfiles>=0.21,<1.0",
+ ]
+ keyring = [
+     "keyring>=24.0,<25.0",

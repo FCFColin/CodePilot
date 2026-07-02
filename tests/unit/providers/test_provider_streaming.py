@@ -8,7 +8,7 @@ import pytest
 import respx
 
 from codepilot.exceptions import ProviderError
-from codepilot.providers.anthropic import AnthropicProvider
+from codepilot.providers._impl.anthropic import AnthropicProvider
 from codepilot.providers.base import (
     Done,
     Message,
@@ -17,7 +17,7 @@ from codepilot.providers.base import (
     ToolCall,
     Usage,
 )
-from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.providers._impl.openai_compat import OpenAICompatProvider
 from tests.unit.providers._helpers import *  # noqa: F403
 
 

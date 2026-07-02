@@ -999,7 +999,7 @@ class TestCreateAppFactory:
         """create_app 支持 anthropic provider。"""
         config = _make_config(tmp_path, provider="anthropic")
         app = await create_app(config)
-        from codepilot.providers.anthropic import AnthropicProvider
+        from codepilot.providers._impl.anthropic import AnthropicProvider
 
         assert isinstance(app.provider, AnthropicProvider)
 

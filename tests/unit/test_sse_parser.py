@@ -3,7 +3,7 @@
 import pytest
 
 from codepilot.exceptions import ProviderError
-from codepilot.providers._sse_parser import (
+from codepilot.providers._impl._sse_parser import (
     iter_non_stream_anthropic,
     iter_non_stream_openai,
     iter_stream_anthropic,

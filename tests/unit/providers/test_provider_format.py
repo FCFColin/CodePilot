@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from codepilot.providers.anthropic import AnthropicProvider
-from codepilot.providers._request_builder import (
+from codepilot.providers._impl.anthropic import AnthropicProvider
+from codepilot.providers._impl._request_builder import (
     convert_messages_anthropic,
     convert_messages_openai,
 )
@@ -16,7 +16,7 @@ from codepilot.providers.base import (
     Message,
     ToolCall,
 )
-from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.providers._impl.openai_compat import OpenAICompatProvider
 from tests.unit.providers._helpers import *  # noqa: F403
 
 

@@ -20,7 +20,7 @@ from codepilot.providers.base import (
     ThinkingDelta,
     Usage,
 )
-from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.providers._impl.openai_compat import OpenAICompatProvider
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from codepilot.providers._request_builder import (
+from codepilot.providers._impl._request_builder import (
     convert_messages_anthropic,
     convert_messages_openai,
     format_assistant_message_anthropic,

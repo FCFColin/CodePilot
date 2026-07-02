@@ -9,13 +9,13 @@ import openai
 import pytest
 import respx
 
-from codepilot.providers.anthropic import AnthropicProvider
+from codepilot.providers._impl.anthropic import AnthropicProvider
 from codepilot.providers.base import (
     Message,
     TextDelta,
     ToolCall,
 )
-from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.providers._impl.openai_compat import OpenAICompatProvider
 from tests.unit.providers._helpers import *  # noqa: F403
 
 

@@ -24,8 +24,8 @@ from codepilot.config import (
     SecurityConfig,
 )
 from codepilot.exceptions import CodePilotError
-from codepilot.providers.anthropic import AnthropicProvider
-from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.providers._impl.anthropic import AnthropicProvider
+from codepilot.providers._impl.openai_compat import OpenAICompatProvider
 
 
 # ============================================================================

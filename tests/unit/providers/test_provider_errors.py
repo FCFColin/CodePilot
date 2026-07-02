@@ -29,13 +29,13 @@ import pytest
 import respx
 
 from codepilot.exceptions import ProviderError
-from codepilot.providers.anthropic import AnthropicProvider
+from codepilot.providers._impl.anthropic import AnthropicProvider
 from codepilot.providers.base import (
     Done,
     Message,
     TextDelta,
 )
-from codepilot.providers.openai_compat import OpenAICompatProvider
+from codepilot.providers._impl.openai_compat import OpenAICompatProvider
 from codepilot.resilience import CircuitBreakerError
 from tests.unit.providers._helpers import *  # noqa: F403
 

@@ -1,0 +1,152 @@
+﻿diff --git a/src/codepilot/tools/_protocols.py b/src/codepilot/tools/_protocols.py
+new file mode 100644
+index 0000000..02854e7
+--- /dev/null
++++ b/src/codepilot/tools/_protocols.py
+@@ -0,0 +1,7 @@
++from codepilot.protocols._tool import ApprovalProtocol, SandboxProtocol, ToolResult
++
++__all__ = [
++    "ApprovalProtocol",
++    "SandboxProtocol",
++    "ToolResult",
++]
+\ No newline at end of file
+diff --git a/src/codepilot/tools/registry.py b/src/codepilot/tools/registry.py
+index de38922..4115ad2 100644
+--- a/src/codepilot/tools/registry.py
++++ b/src/codepilot/tools/registry.py
+@@ -1,131 +1,39 @@
+ """工具注册表与基类定义。
+ 
+-定义 SandboxProtocol/ApprovalProtocol 协议接口（Phase 5 实现），
+ BaseTool 抽象基类，ToolRegistry 注册表，以及内置的 GetContextTool。
+ 
+ sandbox 和 approval 作为可选依赖注入，传入 None 时跳过校验。
+ 所有 I/O 异常包装为 ToolError，由 execute 捕获并转为错误字符串。
+ """
+ 
+ from __future__ import annotations
+ 
+ from abc import ABC, abstractmethod
+ from collections import OrderedDict
+-from dataclasses import dataclass
+-from typing import Any, Protocol, runtime_checkable
++from typing import Any
+ 
+ import structlog
+ from pydantic import BaseModel, ValidationError
+ 
+ from codepilot.exceptions import ToolError
+-from codepilot.security.sandbox import ValidationResult
++from codepilot.protocols._tool import ApprovalProtocol, SandboxProtocol, ToolResult
+ from codepilot.tools._formatting import (
+     DEFAULT_APPROVAL_OPS,
+     AnthropicToolDef,
+     OpenAIFunctionDef,
+     OpenAIToolDef,
+ )
+ 
+ logger = structlog.get_logger(__name__)
+ 
+ 
+-# ============================================================================
+-# 安全协议接口（Phase 5 实现，此处仅定义协议）
+-# ============================================================================
+-
+-
+-@runtime_checkable
+-class SandboxProtocol(Protocol):
+-    """沙箱协议，由 Phase 5 的 security/sandbox.py 实现。"""
+-
+-    def validate_path(self, path: str, operation: str = "read") -> ValidationResult:
+-        """校验路径是否允许指定操作。
+-
+-        Args:
+-            path: 待校验路径（相对或绝对）。
+-            operation: 操作类型（read/write）。
+-
+-        Returns:
+-            ValidationResult。is_safe 为 True 时 reason 为 "OK"。
+-        """
+-        ...
+-
+-    def validate_command(self, command: str) -> ValidationResult:
+-        """校验 shell 命令是否允许执行。
+-
+-        Returns:
+-            ValidationResult。is_safe 为 True 时 reason 为 "OK"。
+-        """
+-        ...
+-
+-
+-@runtime_checkable
+-class ApprovalProtocol(Protocol):
+-    """审批协议，由 Phase 5 的 security/approval.py 实现。"""
+-
+-    async def request_approval(self, operation: str, details: dict[str, Any]) -> bool:
+-        """请求用户审批操作。
+-
+-        Args:
+-            operation: 操作类型（file_write/file_edit/shell_exec）。
+-            details: 操作详情（path/content/diff/command 等）。
+-
+-        Returns:
+-            True 表示批准，False 表示拒绝。
+-        """
+-        ...
+-
+-
+-# ============================================================================
+-# ToolResult 结构化结果类型
+-# ============================================================================
+-
+-
+-@dataclass
+-class ToolResult:
+-    """工具执行结果的结构化类型。
+-
+-    设计理由：字符串前缀判断（result.startswith("Error")）是脆弱的，
+-    结构化类型比字符串约定更安全、更可维护。
+-
+-    Attributes:
+-        success: 操作是否成功。
+-        data: 成功时的结果文本。
+-        error: 失败时的错误信息，成功时为 None。
+-        metadata: 可选的元数据（如文件路径、执行耗时等）。
+-    """
+-
+-    success: bool
+-    data: str = ""
+-    error: str | None = None
+-    metadata: dict[str, Any] | None = None
+-
+-    def __str__(self) -> str:
+-        """向后兼容：返回 data 或 Error: error 格式。"""
+-        if self.success:
+-            return self.data
+-        return f"Error: {self.error}"
+-
+-    @staticmethod
+-    def ok(data: str, **metadata: Any) -> ToolResult:
+-        """创建成功结果的便捷方法。"""
+-        meta = dict(metadata) if metadata else None
+-        return ToolResult(success=True, data=data, metadata=meta)
+-
+-    @staticmethod
+-    def fail(error: str, **metadata: Any) -> ToolResult:
+-        """创建失败结果的便捷方法。"""
+-        meta = dict(metadata) if metadata else None
+-        return ToolResult(success=False, error=error, metadata=meta)
+-
+-
+ # ============================================================================
+ # BaseTool 抽象基类
+ # ============================================================================
+ 
+ 
+ # 幂等性 Key 缓存（工具级，进程内）
+ # 相同 idempotency_key 的重复操作返回缓存结果，
+ # 防止网络重试导致重复写入。参考 Stripe Idempotency-Key 设计。
+ # 使用 OrderedDict 实现 LRU 淘汰，避免长会话中内存无限增长。
+ _IDEMPOTENCY_CACHE_MAX_SIZE = 500

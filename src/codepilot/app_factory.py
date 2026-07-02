@@ -23,9 +23,8 @@ from codepilot.exceptions import CodePilotError
 from codepilot.git import GitManager
 from codepilot.hooks import GitCommitHook, HookRegistry, LintHook
 from codepilot.memory.manager import MemoryManager
-from codepilot.providers.anthropic import AnthropicProvider
+from codepilot.providers import AnthropicProvider, OpenAICompatProvider
 from codepilot.providers.base import BaseProvider
-from codepilot.providers.openai_compat import OpenAICompatProvider
 from codepilot.repomap import RepoMapper
 from codepilot.tool_wrappers import TrackedToolWrapper, _UICallbackWithCost
 from codepilot.tools.registry import ToolRegistry

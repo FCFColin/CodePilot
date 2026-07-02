@@ -33,12 +33,12 @@ from codepilot.exceptions import (
     ProviderRateLimitedError,
     ProviderTimeoutError,
 )
-from codepilot.providers._request_builder import (
+from codepilot.providers._impl._request_builder import (
     convert_messages_anthropic,
     format_assistant_message_anthropic,
     format_tool_result_anthropic,
 )
-from codepilot.providers._sse_parser import (
+from codepilot.providers._impl._sse_parser import (
     iter_non_stream_anthropic,
     iter_stream_anthropic,
 )
