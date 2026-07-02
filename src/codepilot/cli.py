@@ -11,11 +11,12 @@ import argparse
 import asyncio
 import sys
 import warnings
+from typing import Any
 
 from codepilot import __version__
 from codepilot.app import create_app
 from codepilot.config import load_config
-from codepilot.exceptions import CodePilotError, ConfigError
+from codepilot.exceptions import CodePilotError, ConfigError, ToolError
 from codepilot.logging_config import setup_logging
 
 
@@ -49,6 +50,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--config", help="配置文件路径")
     parser.add_argument("--verbose", action="store_true", help="详细日志")
+    parser.add_argument("--dry-run", action="store_true", help="预览模式：显示系统提示词和可用工具，不执行任何操作")
+    parser.add_argument("--json", action="store_true", dest="json_output", help="以 JSON 格式输出执行结果（用于 CI/CD 集成）")
     parser.add_argument(
         "--show-tools",
         action="store_true",
@@ -116,14 +119,14 @@ def main(argv: list[str] | None = None) -> None:
         config = load_config(args)
     except ConfigError as e:
         sys.stderr.write(f"配置错误: {e}\n")
-        sys.exit(1)
+        sys.exit(2)
 
     # 创建应用容器（组装所有组件）
     try:
         app = asyncio.run(create_app(config))
     except CodePilotError as e:
         sys.stderr.write(f"初始化失败: {e}\n")
-        sys.exit(1)
+        sys.exit(3)
 
     # 断点续跑：-c 加载最近会话，-r 加载指定会话
     if args.resume_session:
@@ -132,17 +135,87 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(app.resume_from_history())
 
     # 运行 REPL 或单次执行
+    exit_code = 0
     try:
         if args.prompt:
-            asyncio.run(app.run_single(args.prompt))
+            if args.dry_run:
+                _do_dry_run(app, args.prompt)
+            else:
+                asyncio.run(app.run_single(args.prompt))
+            if args.json_output:
+                _emit_json_result(app, args.prompt, exit_code)
         else:
+            if args.dry_run:
+                sys.stderr.write("dry-run 模式需要提供 prompt\n")
+                sys.exit(2)
+            if args.json_output:
+                sys.stderr.write("json 输出模式需要提供 prompt\n")
+                sys.exit(2)
             asyncio.run(app.run_repl())
     except KeyboardInterrupt:
-        # Ctrl+C 优雅退出
         sys.exit(0)
+    except ToolError as e:
+        sys.stderr.write(f"工具执行错误: {e}\n")
+        if args.json_output:
+            _emit_json_result(app, getattr(args, "prompt", ""), 4, str(e))
+        sys.exit(4)
     except CodePilotError as e:
         sys.stderr.write(f"错误: {e}\n")
-        sys.exit(1)
+        if args.json_output:
+            _emit_json_result(app, getattr(args, "prompt", ""), 3, str(e))
+        sys.exit(3)
+
+
+def _do_dry_run(app: Any, prompt: str) -> None:
+    """dry-run 模式：打印系统提示词、可用工具和 prompt 后退出。"""
+    print("=" * 60)
+    print("  CodePilot — Dry Run")
+    print("=" * 60)
+    print()
+    print(f"  Provider: {app.config.provider}")
+    print(f"  Model:    {app.config.providers[app.config.provider].model}")
+    print(f"  Workspace: {app.config.security.workspace_root}")
+    print()
+    print("  System Prompt:")
+    print("-" * 60)
+    print(app._system_prompt)
+    print("-" * 60)
+    print()
+    print("  User Prompt:")
+    print("-" * 60)
+    print(f"  {prompt}")
+    print("-" * 60)
+    print()
+    print("  Available Tools:")
+    for tool in app.tool_registry.list_tools():
+        print(f"    - {tool.name}: {tool.description}")
+    print()
+    print(f"  Total tools: {len(app.tool_registry.list_tools())}")
+    print("=" * 60)
+    print("  Dry run complete. No actions were executed.")
+    print("=" * 60)
+
+
+def _emit_json_result(app: Any, prompt: str, exit_code: int = 0, error: str | None = None) -> None:
+    """输出 JSON 格式的执行结果摘要。"""
+    import json
+
+    session = app.session_manager
+    last_error = getattr(app, "_last_run_error", None) or error
+    status = "error" if (exit_code != 0 or last_error) else "success"
+    ec = exit_code if exit_code != 0 else (3 if last_error else 0)
+    result: dict[str, object] = {
+        "status": status,
+        "exit_code": ec,
+        "session_id": session.session_id if hasattr(session, "session_id") else None,
+        "provider": app.config.provider,
+        "model": app.config.providers[app.config.provider].model,
+        "prompt": prompt,
+        "workspace": app.config.security.workspace_root,
+    }
+    if last_error:
+        result["error"] = last_error
+    print(json.dumps(result, ensure_ascii=False, default=str))
 
 
 if __name__ == "__main__":

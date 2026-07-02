@@ -115,6 +115,9 @@ class App:
             config, self.token_counter, self.compressor
         )
 
+        # 单次执行记录
+        self._last_run_error: str | None = None
+
         # 撤销追踪与工具注册表
         self.undo_tracker = UndoTracker()
         self.git_manager = GitManager(Path(config.security.workspace_root), None)
@@ -234,19 +237,23 @@ class App:
 
     async def run_single(self, prompt: str) -> None:
         """单次执行模式：处理完 prompt 后退出。"""
+        self._last_run_error = None
         try:
             if len(prompt) > _MAX_USER_INPUT_LENGTH:
                 await self.display.on_error(
                     f"input too long (max {_MAX_USER_INPUT_LENGTH} chars)"
                 )
+                self._last_run_error = "input too long"
                 return
             self.undo_tracker.mark_turn_start()
             await self.agent_loop.run(prompt)
         except KeyboardInterrupt:
             self.agent_loop.cancel()
             await self.display.on_error("操作已中断")
+            self._last_run_error = "interrupted"
         except CodePilotError as e:
             await self.display.on_error(f"错误: {e}")
+            self._last_run_error = str(e)
 
     async def resume_from_history(self, session_id: str | None = None) -> bool:
         """加载历史会话消息注入 context_manager，实现断点续跑。"""
