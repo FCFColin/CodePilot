@@ -1,4 +1,7 @@
-.PHONY: dev test lint typecheck build clean run seed bench audit simplify security e2e secrets-scan watch
+.PHONY: dev test lint typecheck build clean run seed bench audit simplify security e2e secrets-scan watch lint-imports
+
+lint-imports:
+	uv run lint-imports --config .import-linter.cfg
 
 dev:
 	pip install -e ".[dev]"

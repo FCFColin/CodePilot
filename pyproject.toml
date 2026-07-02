@@ -49,6 +49,7 @@ dev = [
     "hypothesis>=6.0,<7.0",
     "bandit>=1.7,<2.0",
     "pip-audit>=2.7,<3.0",
+    "import-linter>=1.11",
 ]
 repomap = [
     "tree-sitter-language-pack>=0.2,<1.0",
