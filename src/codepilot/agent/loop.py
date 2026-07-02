@@ -194,9 +194,13 @@ class AgentLoop:
     async def run(self, user_input: str) -> str:
         """处理一次用户输入，返回 assistant 最终文本回复。"""
         self._cancelled = False
+        from codepilot.audit import audit_logger
+        audit_logger.log_agent_start(session_id=str(getattr(self._session_manager, "session_id", "")))
         try:
             return await self._run_loop(user_input)
         finally:
+            from codepilot.audit import audit_logger
+            audit_logger.log_agent_end(session_id=str(getattr(self._session_manager, "session_id", "")), status="completed")
             await self._ui_events.emit_turn_end()
             await self._session_recorder.save_session()
 

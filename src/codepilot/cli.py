@@ -51,6 +51,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--config", help="配置文件路径")
     parser.add_argument("--verbose", action="store_true", help="详细日志")
     parser.add_argument("--dry-run", action="store_true", help="预览模式：显示系统提示词和可用工具，不执行任何操作")
+    parser.add_argument("--deep-dry-run", action="store_true", help="深度预览：构建完整上下文、显示成本估算、模拟工具执行链")
     parser.add_argument("--json", action="store_true", dest="json_output", help="以 JSON 格式输出执行结果（用于 CI/CD 集成）")
     parser.add_argument(
         "--show-tools",
@@ -138,14 +139,16 @@ def main(argv: list[str] | None = None) -> None:
     exit_code = 0
     try:
         if args.prompt:
-            if args.dry_run:
+            if args.deep_dry_run:
+                asyncio.run(app.run_deep_dry_run(args.prompt))
+            elif args.dry_run:
                 _do_dry_run(app, args.prompt)
             else:
                 asyncio.run(app.run_single(args.prompt))
             if args.json_output:
                 _emit_json_result(app, args.prompt, exit_code)
         else:
-            if args.dry_run:
+            if args.dry_run or args.deep_dry_run:
                 sys.stderr.write("dry-run 模式需要提供 prompt\n")
                 sys.exit(2)
             if args.json_output:

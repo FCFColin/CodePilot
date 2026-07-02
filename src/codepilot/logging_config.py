@@ -30,14 +30,16 @@ def _add_request_id_from_contextvars(
     _method_name: str,
     event_dict: EventDict,
 ) -> EventDict:
-    """从 contextvars 中提取 request_id 并注入日志事件。
+    """从 contextvars 中提取 request_id / session_id / trace_id 并注入日志事件。
 
-    如果上下文中存在 request_id，则将其写入日志事件；
+    如果上下文中存在这些字段，则将其写入日志事件；
     否则不添加该字段，避免输出无意义的 null 值。
     """
-    request_id = structlog.contextvars.get_contextvars().get("request_id")
-    if request_id is not None:
-        event_dict["request_id"] = request_id
+    bound = structlog.contextvars.get_contextvars()
+    for key in ("request_id", "session_id", "trace_id"):
+        value = bound.get(key)
+        if value is not None:
+            event_dict[key] = value
     return event_dict
 
 
@@ -153,3 +155,15 @@ def clear_request_id() -> None:
     在请求或会话结束时调用，防止上下文变量泄漏到后续请求中。
     """
     structlog.contextvars.unbind_contextvars("request_id")
+
+
+def bind_session_id(session_id: str) -> None:
+    """将 session_id 绑定到 structlog contextvars。"""
+    import structlog.contextvars as cv
+    cv.bind_contextvars(session_id=session_id)
+
+
+def bind_trace_id(trace_id: str) -> None:
+    """将 trace_id 绑定到 structlog contextvars。"""
+    import structlog.contextvars as cv
+    cv.bind_contextvars(trace_id=trace_id)

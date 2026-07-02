@@ -37,7 +37,6 @@ security:
     - "/proc"
     - "/boot"
     - "/root"
-    - "~"                            # 用户home目录也默认禁止（除非在workspace内）
   command_blacklist:                  # 禁止执行的命令模式
     - "rm -rf /"
     - "rm -rf ~"

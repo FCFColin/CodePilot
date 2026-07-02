@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -50,6 +51,8 @@ from codepilot.providers.base import (
     ToolCall,
 )
 from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
+from codepilot.telemetry import get_tracer
+from codepilot.telemetry.spans import record_exception
 
 logger = structlog.get_logger(__name__)
 
@@ -120,56 +123,68 @@ class AnthropicProvider(BaseProvider):
         stream: bool = True,
     ) -> AsyncIterator[AgentEvent]:
         """chat 的实际实现（由 chat 调用，chat 负责 span 包装）。"""
-        # 构建请求消息列表（Anthropic 的 system 是顶层参数，不在 messages 中）
-        request_messages = convert_messages_anthropic(messages)
-
-        # 构建请求参数
-        kwargs: dict[str, Any] = {
-            "model": self.config.model,
-            "messages": request_messages,
-            "max_tokens": self.config.max_tokens,
-            "temperature": self.config.temperature,
-            "stream": stream,
-        }
-
-        # system_prompt 单独传递（Anthropic 顶层参数）
-        if system_prompt:
-            kwargs["system"] = system_prompt
-
-        # 工具定义（Anthropic 原生格式：
-        # {"name": ..., "description": ..., "input_schema": {...}}）
-        if tools:
-            kwargs["tools"] = tools
-
-        logger.debug(
-            "发起 Anthropic 请求",
-            model=self.config.model,
-            message_count=len(request_messages),
-            stream=stream,
-            has_tools=bool(tools),
+        tracer = get_tracer()
+        span_ctx = (
+            tracer.start_as_current_span("anthropic.chat")
+            if tracer
+            else contextlib.nullcontext()
         )
 
-        # 发起请求（带重试+熔断保护），失败包装为特定 ProviderError 子类
-        try:
-            response = await self._circuit_breaker.call_async(
-                self._create_message, **kwargs
-            )
-        except CircuitBreakerError as e:
-            logger.exception("熔断器开启，请求被快速拒绝")
-            raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
-        except anthropic.APIError as e:
-            logger.exception("Anthropic API 调用失败")
-            raise _map_anthropic_error(e) from e
+        with span_ctx as span:
+            if tracer is not None:
+                span.set_attribute("model", self.config.model)
+                span.set_attribute("stream", str(stream))
 
-        # 解析响应
-        if stream:
-            async for event in iter_stream_anthropic(
-                response, self.config.request_timeout
-            ):
-                yield event
-        else:
-            async for event in iter_non_stream_anthropic(response):
-                yield event
+            # 构建请求消息列表（Anthropic 的 system 是顶层参数，不在 messages 中）
+            request_messages = convert_messages_anthropic(messages)
+
+            # 构建请求参数
+            kwargs: dict[str, Any] = {
+                "model": self.config.model,
+                "messages": request_messages,
+                "max_tokens": self.config.max_tokens,
+                "temperature": self.config.temperature,
+                "stream": stream,
+            }
+
+            # system_prompt 单独传递（Anthropic 顶层参数）
+            if system_prompt:
+                kwargs["system"] = system_prompt
+
+            # 工具定义（Anthropic 原生格式：
+            # {"name": ..., "description": ..., "input_schema": {...}}）
+            if tools:
+                kwargs["tools"] = tools
+
+            logger.debug(
+                "发起 Anthropic 请求",
+                model=self.config.model,
+                message_count=len(request_messages),
+                stream=stream,
+                has_tools=bool(tools),
+            )
+
+            # 发起请求（带重试+熔断保护），失败包装为特定 ProviderError 子类
+            try:
+                response = await self._circuit_breaker.call_async(
+                    self._create_message, **kwargs
+                )
+            except CircuitBreakerError as e:
+                logger.exception("熔断器开启，请求被快速拒绝")
+                raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
+            except anthropic.APIError as e:
+                logger.exception("Anthropic API 调用失败")
+                raise _map_anthropic_error(e) from e
+
+            # 解析响应
+            if stream:
+                async for event in iter_stream_anthropic(
+                    response, self.config.request_timeout
+                ):
+                    yield event
+            else:
+                async for event in iter_non_stream_anthropic(response):
+                    yield event
 
     @retry(
         stop=stop_after_attempt(3),

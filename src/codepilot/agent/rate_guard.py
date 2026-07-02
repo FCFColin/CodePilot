@@ -7,10 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
+
+try:
+    from codepilot.telemetry.metrics import metrics
+except ImportError:
+    metrics = None
 
 from codepilot.exceptions import ProviderError
 from codepilot.providers.base import (
@@ -143,6 +149,9 @@ class ToolExecService:
         thinking_parts: list[str] = []
         tool_calls: list[ToolCall] = []
         stop_reason = ""
+        start_time = time.monotonic()
+        input_tokens = 0
+        output_tokens = 0
 
         try:
             async for event in self._provider.chat(
@@ -163,6 +172,8 @@ class ToolExecService:
                 elif isinstance(event, ToolCall):
                     tool_calls.append(event)
                 elif isinstance(event, Usage):
+                    input_tokens = event.input_tokens
+                    output_tokens = event.output_tokens
                     await self._context_manager.update_usage(
                         event.input_tokens, event.output_tokens
                     )
@@ -183,6 +194,14 @@ class ToolExecService:
                 stop_reason=stop_reason,
                 error_msg=error_msg,
             )
+        finally:
+            latency_ms = (time.monotonic() - start_time) * 1000
+            if metrics is not None:
+                metrics.record_llm_call(
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    latency_ms=latency_ms,
+                )
 
         return _ProviderCallResult(
             accumulated_text="".join(text_parts),
@@ -306,6 +325,17 @@ class ToolExecService:
         """处理单个工具执行结果：发射 UI 回调、记录 session、循环检测。"""
         success = result_obj.success
         result_str = str(result_obj)
+
+        # 指标记录
+        if metrics is not None:
+            metrics.record_tool_call(tc.name, duration_ms=duration_ms, error=not success)
+            if not success:
+                err = result_obj.error or ""
+                if "path" in err and any(kw in err for kw in ("blocked", "validation failed", "escapes", "sensitive")):
+                    metrics.record_security_block("path")
+                elif "command" in err and any(kw in err for kw in ("blocked", "validation failed", "rejected", "interactive")):
+                    metrics.record_security_block("command")
+
         await self._ui_events.emit_tool_call(tc.name, tc.arguments)
         await self._ui_events.emit_tool_result(tc.name, result_str, success)
         self._session_recorder.record_tool_call(

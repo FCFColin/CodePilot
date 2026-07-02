@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -46,6 +47,8 @@ from codepilot.providers.base import (
     OpenAIToolMessage,
 )
 from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
+from codepilot.telemetry import get_tracer
+from codepilot.telemetry.spans import record_exception
 
 logger = structlog.get_logger(__name__)
 
@@ -120,89 +123,101 @@ class OpenAICompatProvider(BaseProvider):
         stream: bool = True,
     ) -> AsyncIterator[AgentEvent]:
         """chat 的实际实现（由 chat 调用，chat 负责 span 包装）。"""
-        # 构建请求消息列表（system_prompt 作为 system 消息）
-        request_messages: list[dict[str, Any]] = []
-        if system_prompt:
-            request_messages.append({"role": "system", "content": system_prompt})
-        request_messages.extend(convert_messages_openai(messages))
-
-        # 构建请求参数
-        kwargs: dict[str, Any] = {
-            "model": self.config.model,
-            "messages": request_messages,
-            "temperature": self.config.temperature,
-            "top_p": self.config.top_p,
-            "max_tokens": self.config.max_tokens,
-            "stream": stream,
-        }
-
-        # 工具定义（OpenAI function 格式：{"type": "function", "function": {...}}）
-        if tools:
-            kwargs["tools"] = tools
-
-        # 流式响应启用 usage 上报
-        # 注意：部分兼容端点不支持 stream_options，若请求失败则不带此参数重试
-        if stream:
-            kwargs["stream_options"] = {"include_usage": True}
-
-        # 深度思考模式：通过 extra_body 传递
-        if self.config.thinking.enabled:
-            kwargs["extra_body"] = {"thinking": {"type": "enabled"}}
-
-        logger.debug(
-            "发起 OpenAI 兼容请求",
-            model=self.config.model,
-            message_count=len(request_messages),
-            stream=stream,
-            has_tools=bool(tools),
+        tracer = get_tracer()
+        span_ctx = (
+            tracer.start_as_current_span("llm.chat")
+            if tracer
+            else contextlib.nullcontext()
         )
 
-        # 发起请求（带重试+熔断保护），失败包装为特定 ProviderError 子类
-        # 部分兼容端点不支持 stream_options，若失败则去掉此参数重试
-        try:
-            response = await self._circuit_breaker.call_async(
-                self._create_completion, **kwargs
-            )
-        except CircuitBreakerError as e:
-            logger.exception("熔断器开启，请求被快速拒绝")
-            raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
-        except openai.APIError as e:
-            # 将 OpenAI SDK 异常映射到特定 ProviderError 子类
-            provider_err = _map_openai_error(e)
-            # 若含 stream_options 且失败，尝试不带 stream_options 重试
-            _retryable = (
-                "stream_options" in kwargs
-                and stream
-                and not isinstance(provider_err, ProviderAuthError)
-            )
-            if _retryable:
-                logger.warning(
-                    "stream_options 不被支持，去掉后重试",
-                    error=str(e),
-                )
-                kwargs_fallback = {
-                    k: v for k, v in kwargs.items() if k != "stream_options"
-                }
-                try:
-                    response = await self._circuit_breaker.call_async(
-                        self._create_completion, **kwargs_fallback
-                    )
-                except openai.APIError as e2:
-                    logger.exception("OpenAI 兼容 API 调用失败")
-                    raise _map_openai_error(e2) from e2
-            else:
-                logger.exception("OpenAI 兼容 API 调用失败")
-                raise provider_err from e
+        with span_ctx as span:
+            if tracer is not None:
+                span.set_attribute("model", self.config.model)
+                span.set_attribute("stream", str(stream))
 
-        # 解析响应
-        if stream:
-            async for event in iter_stream_openai(
-                response, self.config.request_timeout
-            ):
-                yield event
-        else:
-            async for event in iter_non_stream_openai(response):
-                yield event
+            # 构建请求消息列表（system_prompt 作为 system 消息）
+            request_messages: list[dict[str, Any]] = []
+            if system_prompt:
+                request_messages.append({"role": "system", "content": system_prompt})
+            request_messages.extend(convert_messages_openai(messages))
+
+            # 构建请求参数
+            kwargs: dict[str, Any] = {
+                "model": self.config.model,
+                "messages": request_messages,
+                "temperature": self.config.temperature,
+                "top_p": self.config.top_p,
+                "max_tokens": self.config.max_tokens,
+                "stream": stream,
+            }
+
+            # 工具定义（OpenAI function 格式：{"type": "function", "function": {...}}）
+            if tools:
+                kwargs["tools"] = tools
+
+            # 流式响应启用 usage 上报
+            # 注意：部分兼容端点不支持 stream_options，若请求失败则不带此参数重试
+            if stream:
+                kwargs["stream_options"] = {"include_usage": True}
+
+            # 深度思考模式：通过 extra_body 传递
+            if self.config.thinking.enabled:
+                kwargs["extra_body"] = {"thinking": {"type": "enabled"}}
+
+            logger.debug(
+                "发起 OpenAI 兼容请求",
+                model=self.config.model,
+                message_count=len(request_messages),
+                stream=stream,
+                has_tools=bool(tools),
+            )
+
+            # 发起请求（带重试+熔断保护），失败包装为特定 ProviderError 子类
+            # 部分兼容端点不支持 stream_options，若失败则去掉此参数重试
+            try:
+                response = await self._circuit_breaker.call_async(
+                    self._create_completion, **kwargs
+                )
+            except CircuitBreakerError as e:
+                logger.exception("熔断器开启，请求被快速拒绝")
+                raise ProviderError(f"熔断器开启，请求被拒绝: {e}") from e
+            except openai.APIError as e:
+                # 将 OpenAI SDK 异常映射到特定 ProviderError 子类
+                provider_err = _map_openai_error(e)
+                # 若含 stream_options 且失败，尝试不带 stream_options 重试
+                _retryable = (
+                    "stream_options" in kwargs
+                    and stream
+                    and not isinstance(provider_err, ProviderAuthError)
+                )
+                if _retryable:
+                    logger.warning(
+                        "stream_options 不被支持，去掉后重试",
+                        error=str(e),
+                    )
+                    kwargs_fallback = {
+                        k: v for k, v in kwargs.items() if k != "stream_options"
+                    }
+                    try:
+                        response = await self._circuit_breaker.call_async(
+                            self._create_completion, **kwargs_fallback
+                        )
+                    except openai.APIError as e2:
+                        logger.exception("OpenAI 兼容 API 调用失败")
+                        raise _map_openai_error(e2) from e2
+                else:
+                    logger.exception("OpenAI 兼容 API 调用失败")
+                    raise provider_err from e
+
+            # 解析响应
+            if stream:
+                async for event in iter_stream_openai(
+                    response, self.config.request_timeout
+                ):
+                    yield event
+            else:
+                async for event in iter_non_stream_openai(response):
+                    yield event
 
     @retry(
         stop=stop_after_attempt(3),

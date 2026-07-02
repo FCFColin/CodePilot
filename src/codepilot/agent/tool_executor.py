@@ -13,6 +13,7 @@ import structlog
 
 from codepilot.providers.base import ToolCall
 from codepilot.security.output_filter import sanitize_tool_result
+from codepilot.telemetry.spans import record_exception, trace
 from codepilot.tools.registry import (
     ApprovalProtocol,
     SandboxProtocol,
@@ -58,9 +59,12 @@ class ToolExecutor:
             return ToolResult.fail(f"unknown tool '{tool_name}'")
 
         try:
-            result = await tool.execute(
-                tool_call.arguments, self.sandbox, self.approval
-            )
+            span_name = f"tool.{tool_name}"
+            args_str = str(tool_call.arguments)[:500]
+            with trace(span_name, tool_name=tool_name, arguments=args_str):
+                result = await tool.execute(
+                    tool_call.arguments, self.sandbox, self.approval
+                )
             # 接入 output_filter：对工具结果做敏感信息脱敏
             if result.success and result.data:
                 result.data = sanitize_tool_result(result.data)
@@ -72,9 +76,10 @@ class ToolExecutor:
             if tool.idempotent:
                 logger.warning("幂等工具超时，自动重试", name=tool_name)
                 try:
-                    return await tool.execute(
-                        tool_call.arguments, self.sandbox, self.approval
-                    )
+                    with trace(span_name, tool_name=tool_name, arguments=args_str):
+                        return await tool.execute(
+                            tool_call.arguments, self.sandbox, self.approval
+                        )
                 except Exception as retry_e:
                     logger.exception("幂等工具重试失败", name=tool_name)
                     return ToolResult.fail(

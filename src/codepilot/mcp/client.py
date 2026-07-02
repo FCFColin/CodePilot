@@ -312,6 +312,66 @@ class MCPClientManager:
             },
         }
 
+    async def reconnect(self, server_name: str) -> bool:
+        """重新连接指定失败服务器。"""
+        if server_name not in self._failed_servers:
+            return False
+        config = self.server_configs.get(server_name)
+        if config is None:
+            return False
+        try:
+            tools = await self._connect_server(server_name, config)
+            self._tools[server_name] = tools
+            self._failed_servers.discard(server_name)
+            logger.info("MCP 服务器重新连接成功", server=server_name, tools=len(tools))
+            return True
+        except Exception as e:
+            logger.warning(f"MCP 服务器重新连接失败: {server_name}", error=str(e))
+            return False
+
+    async def reconnect_all(self) -> int:
+        """重新连接所有失败服务器，返回成功数。"""
+        if not self._failed_servers:
+            return 0
+        successful = 0
+        for name in list(self._failed_servers):
+            if await self.reconnect(name):
+                successful += 1
+        return successful
+
+    async def disconnect(self, server_name: str) -> bool:
+        """断开指定服务器连接。"""
+        if server_name not in self._sessions:
+            return False
+        session = self._sessions.pop(server_name, None)
+        if session:
+            await session.__aexit__(None, None, None)
+        self._tools.pop(server_name, None)
+        self._failed_servers.discard(server_name)
+        logger.info("MCP 服务器已断开", server=server_name)
+        return True
+
+    async def add_server(self, name: str, config: dict) -> bool:
+        """添加新服务器并尝试连接。"""
+        self.server_configs[name] = config
+        try:
+            tools = await self._connect_server(name, config)
+            self._tools[name] = tools
+            self._failed_servers.discard(name)
+            logger.info("MCP 服务器添加成功", server=name, tools=len(tools))
+            return True
+        except Exception as e:
+            self._failed_servers.add(name)
+            logger.warning(f"MCP 服务器添加失败: {name}", error=str(e))
+            return False
+
+    async def remove_server(self, name: str) -> bool:
+        """移除服务器。"""
+        await self.disconnect(name)
+        self.server_configs.pop(name, None)
+        logger.info("MCP 服务器已移除", server=name)
+        return True
+
     async def disconnect_all(self) -> None:
         """断开所有 MCP 服务器连接。"""
         if self._exit_stack:

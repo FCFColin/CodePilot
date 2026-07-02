@@ -235,6 +235,12 @@ class App:
         """运行交互式 REPL 主循环。"""
         await run_repl(self)
 
+    async def run_deep_dry_run(self, prompt: str) -> None:
+        """Deep dry-run 模式：模拟 Agent 循环而不执行任何操作。"""
+        from codepilot.agent.dry_run import run_deep_dry_run as _run_deep
+
+        await _run_deep(self, prompt)
+
     async def run_single(self, prompt: str) -> None:
         """单次执行模式：处理完 prompt 后退出。"""
         self._last_run_error = None

@@ -31,6 +31,12 @@ class AuditEventType(StrEnum):
     OPERATION_APPROVED = "OPERATION_APPROVED"
     OPERATION_REJECTED = "OPERATION_REJECTED"
     SSRF_BLOCKED = "SSRF_BLOCKED"
+    LLM_CALL = "LLM_CALL"
+    TOOL_EXECUTION = "TOOL_EXECUTION"
+    AGENT_START = "AGENT_START"
+    AGENT_END = "AGENT_END"
+    CONFIG_CHANGE = "CONFIG_CHANGE"
+    DRY_RUN = "DRY_RUN"
 
 
 # 审计日志目录与文件路径（惰性初始化，避免模块导入时受 monkeypatch 影响）
@@ -139,13 +145,14 @@ class AuditLogger:
             "details": details,
         }
 
-        # 附加 request_id（如已绑定到 structlog contextvars）
+        # 附加 request_id / session_id / trace_id（如已绑定到 structlog contextvars）
         try:
             import structlog.contextvars as cv
 
             bound = cv.get_contextvars()
-            if "request_id" in bound:
-                record["request_id"] = bound["request_id"]
+            for key in ("request_id", "session_id", "trace_id"):
+                if key in bound:
+                    record[key] = bound[key]
         except (KeyError, LookupError):
             pass
 
@@ -198,6 +205,24 @@ class AuditLogger:
             reason=reason,
             **details,
         )
+
+    def log_llm_call(self, model: str, input_tokens: int, output_tokens: int, **details: Any) -> None:
+        self.log(AuditEventType.LLM_CALL, model=model, input_tokens=input_tokens, output_tokens=output_tokens, **details)
+
+    def log_tool_execution(self, tool_name: str, duration_ms: float, success: bool, **details: Any) -> None:
+        self.log(AuditEventType.TOOL_EXECUTION, tool_name=tool_name, duration_ms=duration_ms, success=success, **details)
+
+    def log_agent_start(self, session_id: str | None = None, **details: Any) -> None:
+        self.log(AuditEventType.AGENT_START, session_id=session_id, **details)
+
+    def log_agent_end(self, session_id: str | None = None, status: str = "success", **details: Any) -> None:
+        self.log(AuditEventType.AGENT_END, session_id=session_id, status=status, **details)
+
+    def log_config_change(self, key: str, **details: Any) -> None:
+        self.log(AuditEventType.CONFIG_CHANGE, key=key, **details)
+
+    def log_dry_run(self, **details: Any) -> None:
+        self.log(AuditEventType.DRY_RUN, **details)
 
 
 # 模块级审计日志单例
