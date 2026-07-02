@@ -15,6 +15,10 @@ from pathlib import Path
 
 import structlog
 from aiolimiter import AsyncLimiter
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from codepilot.mcp.client import MCPClientManager
 
 from codepilot._repl import (
     _MAX_USER_INPUT_LENGTH,
@@ -32,6 +36,7 @@ from codepilot.app_factory import (
     create_repo_mapper,
     create_tool_registry,
     recreate_agent_loop,
+    setup_mcp_if_available,
 )
 from codepilot.config import Config
 from codepilot.context.project_instructions import load_project_instructions
@@ -40,7 +45,6 @@ from codepilot.cost.tracker import CostTracker
 from codepilot.exceptions import CodePilotError
 from codepilot.git import GitManager
 from codepilot.hooks import HookRegistry
-from codepilot.mcp.client import MCPClientManager
 from codepilot.memory.manager import MemoryManager
 from codepilot.providers.base import BaseProvider
 from codepilot.repomap import RepoMapper
@@ -154,13 +158,9 @@ class App:
         )
         self.repo_mapper: RepoMapper | None = create_repo_mapper(config)
 
-        # MCP
+        # MCP（可选扩展）
         self.mcp_manager: MCPClientManager | None = None
-        if config.mcp_servers:
-            self.mcp_manager = MCPClientManager(
-                config.mcp_servers,
-                audit_logger=self._audit_logger,
-            )
+        setup_mcp_if_available(self)
 
         # 记忆与项目指令
         self.memory_manager = MemoryManager(config.security.workspace_root)

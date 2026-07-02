@@ -142,6 +142,15 @@ def create_repo_mapper(config: Config) -> RepoMapper | None:
         return None
 
 
+def setup_mcp_if_available(app: "App") -> None:
+    try:
+        from codepilot.mcp.plugin import register as register_mcp
+
+        register_mcp(app)
+    except ImportError:
+        pass
+
+
 def build_system_prompt(
     project_instructions: str,
     memory_manager: MemoryManager | None,
