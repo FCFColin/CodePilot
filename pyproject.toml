@@ -84,6 +84,10 @@ ignore-vulns = ["CVE-2025-3000"]  # torch: 无修复版本，CLI 工具不直接
 [project.scripts]
 codepilot = "codepilot.cli:main"
 
+[project.entry-points."codepilot.extensions"]
+# mcp = "codepilot_mcp:register"
+# telemetry = "codepilot_telemetry:register"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/codepilot"]
 
