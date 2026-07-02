@@ -9,8 +9,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
-from codepilot.tools.file_write import WriteFileTool
-from codepilot.tools.shell_exec import _MAX_OUTPUT_BYTES, ShellExecTool
+from codepilot.tools._impl.file_write import WriteFileTool
+from codepilot.tools._impl.shell_exec import _MAX_OUTPUT_BYTES, ShellExecTool
 
 # ============================================================================
 # 原子写入测试

@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from codepilot.tools.list_files import ListFilesTool
+from codepilot.tools._impl.list_files import ListFilesTool
 
 
 class TestListFiles:

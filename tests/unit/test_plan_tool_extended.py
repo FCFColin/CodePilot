@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from codepilot.tools.plan_tool import PlanTool
+from codepilot.tools._impl.plan_tool import PlanTool
 from codepilot.tools.registry import ToolResult
 
 

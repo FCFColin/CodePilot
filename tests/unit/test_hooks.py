@@ -33,7 +33,7 @@ from codepilot.hooks import (
     LintHook,
 )
 from codepilot.providers.base import Done, TextDelta, ToolCall
-from codepilot.tools.file_write import WriteFileTool
+from codepilot.tools._impl.file_write import WriteFileTool
 from codepilot.tools.registry import ToolRegistry
 
 # ============================================================================

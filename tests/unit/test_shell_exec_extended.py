@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from codepilot.tools.shell_exec import ShellExecTool
+from codepilot.tools._impl.shell_exec import ShellExecTool
 
 
 class TestShellExecSandbox:

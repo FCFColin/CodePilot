@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from codepilot.tools.file_read import ReadFileTool
+from codepilot.tools._impl.file_read import ReadFileTool
 from codepilot.tools.registry import ToolResult
 
 from .conftest import _MockSandbox, _count_numbered_lines

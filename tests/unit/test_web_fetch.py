@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 
 from codepilot.security.ssrf import SSRFProtectionError
-from codepilot.tools.web_fetch import WebFetchTool, _PinnedDNSResolver
+from codepilot.tools._impl.web_fetch import WebFetchTool, _PinnedDNSResolver
 
 
 class TestPinnedDNSResolver:
@@ -98,7 +98,7 @@ class TestURLValidation:
 
 
 class TestDNSResolution:
-    @patch("codepilot.tools.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
     async def test_dns_failure(self, mock_resolve: MagicMock) -> None:
         mock_resolve.side_effect = SSRFProtectionError("DNS failed")
         tool = WebFetchTool()
@@ -106,8 +106,8 @@ class TestDNSResolution:
         assert not result.success
         assert "DNS 解析失败" in result.error
 
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
     async def test_private_ip_blocked(
         self, mock_private: MagicMock, mock_resolve: MagicMock
     ) -> None:
@@ -120,9 +120,9 @@ class TestDNSResolution:
 
 
 class TestHTTPRequests:
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_successful_html_fetch(
         self,
         mock_client_cls: MagicMock,
@@ -142,9 +142,9 @@ class TestHTTPRequests:
         assert result.success
         assert "Hello" in result.data
 
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_plain_text_content(
         self,
         mock_client_cls: MagicMock,
@@ -165,9 +165,9 @@ class TestHTTPRequests:
         assert result.success
         assert "plain text response" in result.data
 
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_non_html_content_type(
         self,
         mock_client_cls: MagicMock,
@@ -188,9 +188,9 @@ class TestHTTPRequests:
         assert result.success
         assert '{"key": "value"}' in result.data
 
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_response_truncated(
         self,
         mock_client_cls: MagicMock,
@@ -213,9 +213,9 @@ class TestHTTPRequests:
 
 
 class TestHTTPErrors:
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_timeout(
         self,
         mock_client_cls: MagicMock,
@@ -235,9 +235,9 @@ class TestHTTPErrors:
         assert not result.success
         assert "超时" in result.error
 
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_http_404(
         self,
         mock_client_cls: MagicMock,
@@ -263,9 +263,9 @@ class TestHTTPErrors:
         assert not result.success
         assert "404" in result.error
 
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_invalid_url_error(
         self,
         mock_client_cls: MagicMock,
@@ -285,9 +285,9 @@ class TestHTTPErrors:
         assert not result.success
         assert "无效的 URL" in result.error
 
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_connection_error(
         self,
         mock_client_cls: MagicMock,
@@ -307,9 +307,9 @@ class TestHTTPErrors:
         assert not result.success
         assert "请求失败" in result.error
 
-    @patch("codepilot.tools.web_fetch._resolve_host")
-    @patch("codepilot.tools.web_fetch._is_private_ip")
-    @patch("codepilot.tools.web_fetch.httpx.AsyncClient")
+    @patch("codepilot.tools._impl.web_fetch._resolve_host")
+    @patch("codepilot.tools._impl.web_fetch._is_private_ip")
+    @patch("codepilot.tools._impl.web_fetch.httpx.AsyncClient")
     async def test_unexpected_exception(
         self,
         mock_client_cls: MagicMock,

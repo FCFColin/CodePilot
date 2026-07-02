@@ -11,12 +11,12 @@ from typing import Any
 
 import pytest
 
-from codepilot.tools.file_edit import EditFileTool
-from codepilot.tools.file_read import ReadFileTool
-from codepilot.tools.file_write import WriteFileTool
+from codepilot.tools._impl.file_edit import EditFileTool
+from codepilot.tools._impl.file_read import ReadFileTool
+from codepilot.tools._impl.file_write import WriteFileTool
 from codepilot.tools.registry import GetContextTool, ToolResult
-from codepilot.tools.search_code import SearchCodeTool
-from codepilot.tools.shell_exec import ShellExecTool
+from codepilot.tools._impl.search_code import SearchCodeTool
+from codepilot.tools._impl.shell_exec import ShellExecTool
 
 
 class TestGetContextTool:

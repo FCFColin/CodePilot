@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from codepilot.exceptions import SecurityError
-from codepilot.tools.diagnose import DiagnoseTool
+from codepilot.tools._impl.diagnose import DiagnoseTool
 from codepilot.tools.registry import ToolResult
 
 from .conftest import _MockSandbox
@@ -26,7 +26,7 @@ class TestDiagnoseToolExtended:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
 
         with patch(
-            "codepilot.tools.diagnose.asyncio.create_subprocess_exec",
+            "codepilot.tools._impl.diagnose.asyncio.create_subprocess_exec",
             side_effect=FileNotFoundError,
         ):
             result = await tool.execute(
@@ -65,7 +65,7 @@ class TestDiagnoseToolExtended:
         mock_proc.communicate = AsyncMock(return_value=(b"", b""))
 
         with patch(
-            "codepilot.tools.diagnose.asyncio.create_subprocess_exec",
+            "codepilot.tools._impl.diagnose.asyncio.create_subprocess_exec",
             return_value=mock_proc,
         ):
             result = await tool.execute(
@@ -89,11 +89,11 @@ class TestDiagnoseToolExtended:
 
         with (
             patch(
-                "codepilot.tools.diagnose.asyncio.create_subprocess_exec",
+                "codepilot.tools._impl.diagnose.asyncio.create_subprocess_exec",
                 return_value=mock_proc,
             ),
             patch(
-                "codepilot.tools.diagnose.asyncio.wait_for",
+                "codepilot.tools._impl.diagnose.asyncio.wait_for",
                 side_effect=TimeoutError,
             ),
         ):
@@ -120,7 +120,7 @@ class TestDiagnoseToolExtended:
         )
 
         with patch(
-            "codepilot.tools.diagnose.asyncio.create_subprocess_exec",
+            "codepilot.tools._impl.diagnose.asyncio.create_subprocess_exec",
             return_value=mock_proc,
         ):
             result = await tool.execute(
@@ -139,7 +139,7 @@ class TestDiagnoseToolExtended:
         tool = DiagnoseTool(workspace_root=str(tmp_path))
 
         with patch(
-            "codepilot.tools.diagnose.resolve_workspace_path",
+            "codepilot.tools._impl.diagnose.resolve_workspace_path",
             side_effect=SecurityError("path escapes workspace"),
         ):
             result = await tool.execute(

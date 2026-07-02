@@ -5,12 +5,17 @@
 
 from __future__ import annotations
 
-from codepilot.tools.diagnose import DiagnoseTool
-from codepilot.tools.file_edit import EditFileTool
-from codepilot.tools.file_read import ReadFileTool
-from codepilot.tools.file_write import WriteFileTool
-from codepilot.tools.list_files import ListFilesTool
-from codepilot.tools.plan_tool import PlanTool
+from codepilot.tools._impl import (
+    DiagnoseTool,
+    EditFileTool,
+    ListFilesTool,
+    PlanTool,
+    ReadFileTool,
+    SearchCodeTool,
+    ShellExecTool,
+    WebFetchTool,
+    WriteFileTool,
+)
 from codepilot.tools.registry import (
     AnthropicToolDef,
     ApprovalProtocol,
@@ -21,9 +26,6 @@ from codepilot.tools.registry import (
     SandboxProtocol,
     ToolRegistry,
 )
-from codepilot.tools.search_code import SearchCodeTool
-from codepilot.tools.shell_exec import ShellExecTool
-from codepilot.tools.web_fetch import WebFetchTool
 
 __all__ = [
     "ApprovalProtocol",

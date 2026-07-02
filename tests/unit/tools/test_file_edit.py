@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from codepilot.exceptions import ToolError
-from codepilot.tools.file_edit import EditFileTool
+from codepilot.tools._impl.file_edit import EditFileTool
 from codepilot.tools.registry import ToolResult
 
 from .conftest import _MockApproval, _MockSandbox
@@ -142,7 +142,7 @@ class TestEditFileToolExtended:
         tool = EditFileTool(workspace_root=str(tmp_path))
 
         with patch(
-            "codepilot.tools.file_edit.os.replace",
+            "codepilot.tools._impl.file_edit.os.replace",
             side_effect=OSError("replace failed"),
         ):
             result = await tool.execute(

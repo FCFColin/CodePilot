@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from codepilot.tools.file_write import WriteFileTool
+from codepilot.tools._impl.file_write import WriteFileTool
 from codepilot.tools.registry import ToolResult
 
 from .conftest import _MockApproval, _MockSandbox

@@ -9,7 +9,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 from codepilot.tools.registry import ToolResult
-from codepilot.tools.web_fetch import WebFetchTool
+from codepilot.tools._impl.web_fetch import WebFetchTool
 
 
 class TestWebFetchSSRFExtended:
@@ -19,7 +19,7 @@ class TestWebFetchSSRFExtended:
         """localhost URL 被 SSRF 防护拦截。"""
         tool = WebFetchTool()
         with patch(
-            "codepilot.tools.web_fetch._resolve_host",
+            "codepilot.tools._impl.web_fetch._resolve_host",
             return_value=["127.0.0.1"],
         ):
             result = await tool.execute({"url": "http://localhost/"})
@@ -30,7 +30,7 @@ class TestWebFetchSSRFExtended:
         """内网 IP（192.168.x.x）被 SSRF 防护拦截。"""
         tool = WebFetchTool()
         with patch(
-            "codepilot.tools.web_fetch._resolve_host",
+            "codepilot.tools._impl.web_fetch._resolve_host",
             return_value=["192.168.1.1"],
         ):
             result = await tool.execute({"url": "http://192.168.1.1/"})
@@ -59,14 +59,14 @@ class TestWebFetchSSRFExtended:
 
         with (
             patch(
-                "codepilot.tools.web_fetch.httpx.AsyncClient",
+                "codepilot.tools._impl.web_fetch.httpx.AsyncClient",
             ) as mock_client,
             patch(
-                "codepilot.tools.web_fetch._resolve_host",
+                "codepilot.tools._impl.web_fetch._resolve_host",
                 return_value=["1.2.3.4"],
             ),
             patch(
-                "codepilot.tools.web_fetch._is_private_ip",
+                "codepilot.tools._impl.web_fetch._is_private_ip",
                 return_value=False,
             ),
         ):

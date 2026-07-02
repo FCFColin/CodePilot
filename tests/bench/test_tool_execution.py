@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from codepilot.tools.file_read import ReadFileTool
-from codepilot.tools.list_files import ListFilesTool
+from codepilot.tools._impl.file_read import ReadFileTool
+from codepilot.tools._impl.list_files import ListFilesTool
 
 
 @pytest.fixture

@@ -109,10 +109,10 @@ class TestFullCodingWorkflow:
         from codepilot.context.manager import ContextManager
         from codepilot.context.token_counter import TokenCounter
         from codepilot.providers.base import Done, TextDelta, ToolCall
-        from codepilot.tools.file_edit import EditFileTool
-        from codepilot.tools.file_write import WriteFileTool
+        from codepilot.tools._impl.file_edit import EditFileTool
+        from codepilot.tools._impl.file_write import WriteFileTool
         from codepilot.tools.registry import ToolRegistry
-        from codepilot.tools.search_code import SearchCodeTool
+        from codepilot.tools._impl.search_code import SearchCodeTool
 
         # 创建测试文件
         target = tmp_path / "workflow_test.py"
@@ -277,7 +277,7 @@ class TestErrorRecovery:
         from codepilot.context.manager import ContextManager
         from codepilot.context.token_counter import TokenCounter
         from codepilot.providers.base import Done, TextDelta, ToolCall
-        from codepilot.tools.file_read import ReadFileTool
+        from codepilot.tools._impl.file_read import ReadFileTool
         from codepilot.tools.registry import ToolRegistry
 
         class _ErrorThenSuccessProvider:
@@ -374,7 +374,7 @@ class TestApprovalFlow:
         from codepilot.providers.base import Done, TextDelta, ToolCall
         from codepilot.security.approval import ApprovalManager
         from codepilot.security.sandbox import Sandbox
-        from codepilot.tools.file_write import WriteFileTool
+        from codepilot.tools._impl.file_write import WriteFileTool
         from codepilot.tools.registry import ToolRegistry
 
         class _TrackingApproval(ApprovalManager):
@@ -471,7 +471,7 @@ class TestApprovalFlow:
         from codepilot.providers.base import Done, TextDelta, ToolCall
         from codepilot.security.approval import ApprovalManager
         from codepilot.security.sandbox import Sandbox
-        from codepilot.tools.file_write import WriteFileTool
+        from codepilot.tools._impl.file_write import WriteFileTool
         from codepilot.tools.registry import ToolRegistry
 
         class _RejectingApproval(ApprovalManager):

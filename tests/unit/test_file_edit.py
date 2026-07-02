@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from codepilot.tools.file_edit import EditFileTool
+from codepilot.tools._impl.file_edit import EditFileTool
 
 
 class TestEditFileHappyPath:

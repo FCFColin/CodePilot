@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from codepilot.exceptions import ToolError
 from codepilot.protocols._tool import ApprovalProtocol, SandboxProtocol, ToolResult
-from codepilot.tools._formatting import (
+from codepilot.tools._impl._formatting import (
     DEFAULT_APPROVAL_OPS,
     AnthropicToolDef,
     OpenAIFunctionDef,
@@ -270,15 +270,11 @@ class ToolRegistry:
             包含 10 个工具的 ToolRegistry 实例。
         """
         # 延迟导入避免循环依赖
-        from codepilot.tools.diagnose import DiagnoseTool
-        from codepilot.tools.file_edit import EditFileTool
-        from codepilot.tools.file_read import ReadFileTool
-        from codepilot.tools.file_write import WriteFileTool
-        from codepilot.tools.list_files import ListFilesTool
-        from codepilot.tools.plan_tool import PlanTool
-        from codepilot.tools.search_code import SearchCodeTool
-        from codepilot.tools.shell_exec import ShellExecTool
-        from codepilot.tools.web_fetch import WebFetchTool
+        from codepilot.tools._impl import (
+            DiagnoseTool, EditFileTool, ListFilesTool, PlanTool,
+            ReadFileTool, SearchCodeTool, ShellExecTool, WebFetchTool,
+            WriteFileTool,
+        )
 
         ws = workspace_root or "."
         rap = (

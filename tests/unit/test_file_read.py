@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from codepilot.tools.file_read import ReadFileTool
+from codepilot.tools._impl.file_read import ReadFileTool
 
 
 class TestReadFileHappyPath:

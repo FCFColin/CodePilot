@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from codepilot.tools.registry import ToolResult
-from codepilot.tools.shell_exec import ShellExecTool
+from codepilot.tools._impl.shell_exec import ShellExecTool
 
 from .conftest import _MockApproval, _MockSandbox
 

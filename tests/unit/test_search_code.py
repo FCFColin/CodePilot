@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from codepilot.tools.search_code import SearchCodeTool
+from codepilot.tools._impl.search_code import SearchCodeTool
 
 
 class TestSearchCodeExecute:

@@ -12,12 +12,12 @@ from codepilot.agent.tool_executor import ToolExecutor
 from codepilot.providers.base import ToolCall
 from codepilot.security.approval import ApprovalManager
 from codepilot.security.sandbox import Sandbox
-from codepilot.tools.file_edit import EditFileTool
-from codepilot.tools.file_read import ReadFileTool
-from codepilot.tools.file_write import WriteFileTool
-from codepilot.tools.list_files import ListFilesTool
+from codepilot.tools._impl.file_edit import EditFileTool
+from codepilot.tools._impl.file_read import ReadFileTool
+from codepilot.tools._impl.file_write import WriteFileTool
+from codepilot.tools._impl.list_files import ListFilesTool
 from codepilot.tools.registry import ToolRegistry, ToolResult
-from codepilot.tools.shell_exec import ShellExecTool
+from codepilot.tools._impl.shell_exec import ShellExecTool
 
 
 class TestToolExecution:

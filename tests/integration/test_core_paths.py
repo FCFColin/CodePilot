@@ -22,11 +22,11 @@ from codepilot.security.paths import resolve_workspace_path
 from codepilot.session.export import SessionExporter
 from codepilot.session.manager import SessionManager
 from codepilot.session.storage import SessionRecord, SessionStorage
-from codepilot.tools.file_read import ReadFileTool
-from codepilot.tools.file_write import WriteFileTool
+from codepilot.tools._impl.file_read import ReadFileTool
+from codepilot.tools._impl.file_write import WriteFileTool
 from codepilot.tools.registry import ToolRegistry
-from codepilot.tools.search_code import SearchCodeTool
-from codepilot.tools.shell_exec import ShellExecTool
+from codepilot.tools._impl.search_code import SearchCodeTool
+from codepilot.tools._impl.shell_exec import ShellExecTool
 
 # ============================================================================
 # Config 加载集成测试

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from codepilot.tools.list_files import ListFilesTool
+from codepilot.tools._impl.list_files import ListFilesTool
 from codepilot.tools.registry import ToolResult
 
 from .conftest import _MockSandbox

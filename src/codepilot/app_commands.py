@@ -15,7 +15,7 @@ from codepilot.commands.plan import PlanCommands
 from codepilot.commands.provider import ProviderCommands
 from codepilot.commands.security import _DEFAULT_APPROVAL_OPS, SecurityCommands
 from codepilot.commands.session import SessionCommands
-from codepilot.tools._formatting import DEFAULT_APPROVAL_OPS
+from codepilot.tools._impl._formatting import DEFAULT_APPROVAL_OPS
 
 if TYPE_CHECKING:
     from codepilot.app import App

@@ -20,8 +20,8 @@ from codepilot.providers.base import (
     TextDelta,
     ToolCall,
 )
-from codepilot.tools.file_read import ReadFileTool
-from codepilot.tools.file_write import WriteFileTool
+from codepilot.tools._impl.file_read import ReadFileTool
+from codepilot.tools._impl.file_write import WriteFileTool
 from codepilot.tools.registry import ToolRegistry
 
 # ============================================================================

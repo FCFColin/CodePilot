@@ -355,7 +355,7 @@ class TestRollbackPlanProviders:
 
     async def test_slash_plan_no_plan(self, tmp_path: Path) -> None:
         """/plan 无活跃计划时显示提示。"""
-        from codepilot.tools.plan_tool import PlanTool
+        from codepilot.tools._impl.plan_tool import PlanTool
 
         PlanTool.clear_plan()
         config = _make_config(tmp_path)
@@ -365,7 +365,7 @@ class TestRollbackPlanProviders:
 
     async def test_slash_plan_with_plan(self, tmp_path: Path) -> None:
         """/plan 有活跃计划时显示计划状态。"""
-        from codepilot.tools.plan_tool import PlanTool
+        from codepilot.tools._impl.plan_tool import PlanTool
 
         PlanTool.clear_plan()
         # 创建一个计划

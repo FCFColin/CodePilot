@@ -111,7 +111,7 @@ class TestPlanCommands:
 
     @pytest.mark.asyncio
     async def test_plan_status(self, mock_app: MagicMock) -> None:
-        from codepilot.tools.plan_tool import PlanTool
+        from codepilot.tools._impl.plan_tool import PlanTool
         PlanTool.clear_plan()
         cmd = PlanCommands(mock_app)
         result = await cmd.handle_plan_command("")

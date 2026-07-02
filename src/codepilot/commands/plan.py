@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from codepilot.tools.plan_tool import PlanTool
+from codepilot.tools._impl.plan_tool import PlanTool
 
 if TYPE_CHECKING:
     from codepilot.app import App

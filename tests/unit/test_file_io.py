@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from codepilot.tools.file_read import ReadFileTool
-from codepilot.tools.file_write import WriteFileTool
+from codepilot.tools._impl.file_read import ReadFileTool
+from codepilot.tools._impl.file_write import WriteFileTool
 
 
 class TestWriteFile:
