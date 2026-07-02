@@ -12,6 +12,8 @@ import os
 
 from cryptography.fernet import Fernet
 
+from codepilot.protocols._crypto import CryptographerProtocol
+
 
 def _try_keyring() -> bytes | None:
     """尝试从 OS keyring 获取有效密钥。"""
@@ -69,6 +71,29 @@ def _get_or_create_key() -> bytes:
     return _generate_file_key()
 
 
+class FernetCryptographer(CryptographerProtocol):
+    """基于 Fernet 的 CryptographerProtocol 实现。"""
+
+    def __init__(self) -> None:
+        self._fernet: Fernet | None = None
+
+    def _get_fernet(self) -> Fernet:
+        if self._fernet is None:
+            self._fernet = Fernet(_get_or_create_key())
+        return self._fernet
+
+    def encrypt(self, plaintext: str) -> bytes:
+        return self._get_fernet().encrypt(plaintext.encode())
+
+    def decrypt(self, ciphertext: bytes) -> str:
+        return self._get_fernet().decrypt(ciphertext).decode()
+
+    def rotate_key(self) -> None:
+        new_key = Fernet.generate_key()
+        self._fernet = Fernet(new_key)
+
+
+_cryptographer = FernetCryptographer()
 _fernet: Fernet | None = None
 
 
@@ -82,12 +107,12 @@ def get_fernet() -> Fernet:
 
 def encrypt(data: str) -> bytes:
     """加密字符串。"""
-    return get_fernet().encrypt(data.encode())
+    return _cryptographer.encrypt(data)
 
 
 def decrypt(token: bytes) -> str:
     """解密字符串。"""
-    return get_fernet().decrypt(token).decode()
+    return _cryptographer.decrypt(token)
 
 
-__all__ = ["encrypt", "decrypt", "get_fernet"]
+__all__ = ["encrypt", "decrypt", "get_fernet", "FernetCryptographer"]
