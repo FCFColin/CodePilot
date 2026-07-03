@@ -141,7 +141,7 @@ class ToolExecService:
     def effective_system_prompt(self, value: str) -> None:
         self._effective_system_prompt = value
 
-    async def call_provider(
+    async def call_provider(  # noqa: PLR0915
         self, context: list[dict[str, Any]], tools: list[dict[str, Any]]
     ) -> _ProviderCallResult:
         """调用 provider.chat 并流式处理 AgentEvent。"""
@@ -211,7 +211,7 @@ class ToolExecService:
             error_msg=None,
         )
 
-    async def execute_tools(
+    async def execute_tools(  # noqa: PLR0915
         self, tool_calls: list[ToolCall], tool_call_count: int
     ) -> _ToolExecResult:
         """执行工具调用列表，含循环检测、速率限制、lint 重试。"""

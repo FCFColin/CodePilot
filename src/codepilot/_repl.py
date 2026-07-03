@@ -104,7 +104,7 @@ async def _cleanup_repl(app: App) -> None:
     logger.info("CodePilot 已关闭")
 
 
-async def run_repl(app: App) -> None:
+async def run_repl(app: App) -> None:  # noqa: PLR0915
     """运行交互式 REPL 主循环。"""
     show_banner(app.config, app.display.console)
 

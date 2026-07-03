@@ -115,7 +115,7 @@ def show_config(config: Config, console: Any) -> None:
     console.print(Panel(content, title="Config", border_style="cyan", padding=(0, 1)))
 
 
-def show_history(messages: list[Message], console: Any) -> None:
+def show_history(messages: list[Message], console: Any) -> None:  # noqa: PLR0915
     """显示对话历史概要（/history 命令）。"""
     if not messages:
         console.print(

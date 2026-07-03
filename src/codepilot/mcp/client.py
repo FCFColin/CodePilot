@@ -10,7 +10,10 @@ import asyncio
 import os
 import re
 from contextlib import AsyncExitStack
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from mcp import ClientSession
 
 import structlog
 from tenacity import (
@@ -20,8 +23,8 @@ from tenacity import (
     wait_exponential,
 )
 
-from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
 from codepilot.security.ssrf import SSRFProtectionError, validate_url_against_ssrf
+from codepilot.tools._resilience import CircuitBreakerError, make_circuit_breaker
 from codepilot.tools.registry import ToolResult
 
 logger = structlog.get_logger(__name__)
@@ -92,111 +95,109 @@ class MCPClientManager:
     ) -> list[dict[str, Any]]:
         """连接单个 MCP 服务器。"""
         try:
-            from mcp import ClientSession, StdioServerParameters
-            from mcp.client.stdio import stdio_client
-        except ImportError:
-            logger.exception("mcp 包未安装，请运行: pip install mcp>=1.27,<2")
-            raise
+            import mcp  # noqa: F401
+        except ImportError as err:
+            raise ImportError("mcp 包未安装，请运行: pip install mcp>=1.27,<2") from err
 
         if "command" in config:
-            # stdio 传输
-            env = dict(os.environ)
-            env.update(config.get("env", {}))
-            # 替换 ${VAR} 格式的环境变量
-            for key, value in env.items():
-                if isinstance(value, str) and "${" in value:
-
-                    def replace_env(match: re.Match[str]) -> str:
-                        var_name = match.group(1)
-                        return os.environ.get(var_name, match.group(0))
-
-                    env[key] = re.sub(r"\$\{(\w+)\}", replace_env, value)
-
-            params = StdioServerParameters(
-                command=config["command"],
-                args=config.get("args", []),
-                env=env,
-            )
-            stdio_transport = await self._exit_stack.enter_async_context(  # type: ignore[union-attr]
-                stdio_client(params)
-            )
-            session = await self._exit_stack.enter_async_context(  # type: ignore[union-attr]
-                ClientSession(*stdio_transport)
-            )
+            session = await self._connect_stdio(name, config)
         elif "url" in config:
-            # HTTP 传输
-            # H-04: SSRF 防护——连接前校验 URL，拒绝私有/保留地址
-            try:
-                validate_url_against_ssrf(
-                    config["url"],
-                    # MCP 服务器可能使用自定义端口，允许常见 Web 端口
-                    allowed_ports={80, 443, 3000, 8000, 8080, 8443, 8888},
-                )
-            except SSRFProtectionError as e:
-                logger.warning(
-                    "MCP HTTP SSRF 防护拦截",
-                    server=name,
-                    url=config["url"][:200],
-                    error=str(e),
-                )
-                if self._audit_logger:
-                    self._audit_logger.log_ssrf_blocked(
-                        url=config["url"][:200], reason="mcp_server_url"
-                    )
-                raise ValueError(
-                    f"MCP server '{name}' URL failed SSRF validation: {e}"
-                ) from e
-
-            try:
-                from mcp.client.streamable_http import streamablehttp_client
-            except ImportError:
-                logger.exception("mcp HTTP 传输模式需要更新版本的 mcp 包")
-                raise
-
-            transport = await self._exit_stack.enter_async_context(  # type: ignore[union-attr]
-                streamablehttp_client(config["url"])
-            )
-            session = await self._exit_stack.enter_async_context(  # type: ignore[union-attr]
-                ClientSession(*transport)
-            )
+            session = await self._connect_http_server(name, config)
         else:
             raise ValueError(f"MCP 服务器配置缺少 command 或 url: {name}")
 
         await session.initialize()
         self._sessions[name] = session
+        return await self._validate_server_tools(name, session)
 
-        # 获取工具列表
-        tools_result = await session.list_tools()
-        validated_tools: list[dict[str, Any]] = []
-        for tool in tools_result.tools:
-            # T13：验证 inputSchema 为有效 JSON Schema dict
-            schema = tool.inputSchema
-            if schema is None:
-                logger.warning(
-                    "MCP 工具缺少 inputSchema，跳过",
-                    server=name,
-                    tool=tool.name,
+    async def _connect_stdio(self, name: str, config: dict[str, Any]) -> ClientSession:
+        """通过 stdio 连接 MCP 服务器。"""
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        env = dict(os.environ)
+        env.update(config.get("env", {}))
+        for key, value in env.items():
+            if isinstance(value, str) and "${" in value:
+                def replace_env(match: re.Match[str]) -> str:
+                    var_name = match.group(1)
+                    return os.environ.get(var_name, match.group(0))
+                env[key] = re.sub(r"\$\{(\w+)\}", replace_env, value)
+
+        params = StdioServerParameters(
+            command=config["command"],
+            args=config.get("args", []),
+            env=env,
+        )
+        stdio_transport = await self._exit_stack.enter_async_context(
+            stdio_client(params)
+        )
+        return await self._exit_stack.enter_async_context(
+            ClientSession(*stdio_transport)
+        )
+
+    async def _connect_http_server(
+        self, name: str, config: dict[str, Any]
+    ) -> ClientSession:
+        """通过 HTTP 连接 MCP 服务器（含 SSRF 防护）。"""
+        from mcp import ClientSession
+
+        try:
+            validate_url_against_ssrf(
+                config["url"],
+                allowed_ports={80, 443, 3000, 8000, 8080, 8443, 8888},
+            )
+        except SSRFProtectionError as e:
+            logger.warning(
+                "MCP HTTP SSRF 防护拦截",
+                server=name, url=config["url"][:200], error=str(e),
+            )
+            if self._audit_logger:
+                self._audit_logger.log_ssrf_blocked(
+                    url=config["url"][:200], reason="mcp_server_url",
                 )
-                continue
-            if not isinstance(schema, dict):
+            raise ValueError(
+                f"MCP server '{name}' URL failed SSRF validation: {e}"
+            ) from e
+
+        try:
+            from mcp.client.streamable_http import streamablehttp_client
+        except ImportError:
+            logger.exception("mcp HTTP 传输模式需要更新版本的 mcp 包")
+            raise
+
+        transport = await self._exit_stack.enter_async_context(
+            streamablehttp_client(config["url"])
+        )
+        return await self._exit_stack.enter_async_context(
+            ClientSession(*transport)
+        )
+
+    @staticmethod
+    async def _validate_server_tools(
+        name: str, session: ClientSession,
+    ) -> list[dict[str, Any]]:
+        """从已初始化的会话获取并验证 MCP 工具列表。"""
+        tools_result = await session.list_tools()
+        validated: list[dict[str, Any]] = []
+        for tool in tools_result.tools:
+            schema = tool.inputSchema
+            if schema is None or not isinstance(schema, dict):
                 logger.warning(
-                    "MCP 工具 inputSchema 不是 dict，跳过",
-                    server=name,
-                    tool=tool.name,
+                    "MCP 工具 inputSchema 无效，跳过",
+                    server=name, tool=tool.name,
                 )
                 continue
             if "type" not in schema:
                 schema = {"type": "object", "properties": schema}
-            validated_tools.append(
-                {
-                    "server": name,
-                    "name": f"{name}__{tool.name}",
-                    "description": tool.description or "",
-                    "input_schema": schema,
-                    "original_name": tool.name,
-                }
-            )
-        return validated_tools
+            validated.append({
+                "server": name,
+                "name": f"{name}__{tool.name}",
+                "description": tool.description or "",
+                "input_schema": schema,
+                "original_name": tool.name,
+            })
+        return validated
 
     @retry(
         stop=stop_after_attempt(2),
@@ -223,7 +224,7 @@ class MCPClientManager:
         """调用 MCP 工具。"""
         return await self._call_tool_impl(prefixed_name, arguments)
 
-    async def _call_tool_impl(
+    async def _call_tool_impl(  # noqa: PLR0915
         self, prefixed_name: str, arguments: dict[str, Any]
     ) -> ToolResult:
         """call_tool 的实际实现（由 call_tool 调用，call_tool 负责 span 包装）。

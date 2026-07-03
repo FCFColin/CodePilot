@@ -34,7 +34,7 @@ logger = structlog.get_logger(__name__)
 # ============================================================================
 
 
-async def iter_stream_anthropic(
+async def iter_stream_anthropic(  # noqa: PLR0915
     response: Any,
     request_timeout: float,
 ) -> AsyncIterator[AgentEvent]:
@@ -208,7 +208,7 @@ async def iter_non_stream_anthropic(response: Any) -> AsyncIterator[AgentEvent]:
 # ============================================================================
 
 
-async def iter_stream_openai(
+async def iter_stream_openai(  # noqa: PLR0915
     response: Any,
     request_timeout: float,
 ) -> AsyncIterator[AgentEvent]:

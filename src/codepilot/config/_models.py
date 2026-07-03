@@ -8,43 +8,16 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from codepilot.providers._config import ProviderConfig, ThinkingConfig
 from codepilot.security.defaults import (
     default_blocked_paths,
     default_command_blacklist,
     default_command_whitelist,
 )
 from codepilot.tools.registry import DEFAULT_APPROVAL_OPS
-
-# ============================================================================
-# Provider 配置
-# ============================================================================
-
-
-class ThinkingConfig(BaseModel):
-    """深度思考模式配置。"""
-
-    enabled: bool = False
-    reasoning_effort: str = "high"  # high | max
-
-
-class ProviderConfig(BaseModel):
-    """通用 Provider 配置（支持 OpenAI 兼容和 Anthropic 兼容端点）。"""
-
-    type: Literal["openai", "anthropic"] = "openai"
-    api_key: SecretStr = SecretStr("")
-    base_url: str = ""
-    model: str = ""
-    max_tokens: int = 8192
-    temperature: float = 0.7
-    top_p: float = 1.0
-    stream: bool = True
-    thinking: ThinkingConfig = Field(default_factory=ThinkingConfig)
-    connect_timeout: float = 10.0
-    request_timeout: float = 60.0
-
 
 # ============================================================================
 # Security 配置

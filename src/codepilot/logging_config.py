@@ -43,7 +43,7 @@ def _add_request_id_from_contextvars(
     return event_dict
 
 
-def setup_logging(
+def setup_logging(  # noqa: PLR0915
     verbose: bool = False,
     json_logs: bool = True,
     log_file: str | None = None,

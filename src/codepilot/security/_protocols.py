@@ -1,6 +1,1 @@
-from codepilot_foundation.protocols._security import ApprovalInterface, SandboxInterface
-
-__all__ = [
-    "ApprovalInterface",
-    "SandboxInterface",
-]
+from codepilot_security._protocols import *  # noqa: F401, F403

@@ -158,6 +158,50 @@ async def _maybe_compress_internal(
     set_compression_count: Callable[[int], None],
 ) -> CompressionStats | None:
     """压缩内部实现（两阶段锁策略）。"""
+    snapshot = await _phase1_snapshot(store, config, force, get_compressed_summary)
+    if snapshot is None:
+        return None
+    if isinstance(snapshot, CompressionStats):
+        return snapshot
+
+    (
+        before_tokens, messages_snapshot, snapshot_len,
+        is_layered, preserve_turns, original_preserve,
+        max_tokens, existing_summary,
+    ) = snapshot
+
+    result = await (
+        _run_layered_compress(
+            messages_snapshot, system_prompt, before_tokens,
+            max_tokens, compressor, fallback_compressor,
+        )
+        if is_layered
+        else _run_default_compress(
+            messages_snapshot, preserve_turns, max_tokens,
+            before_tokens, existing_summary, compressor, token_counter,
+        )
+    )
+
+    if result is None:
+        async with store._lock:
+            config.preserve_recent_turns = original_preserve
+        return CompressionStats(
+            before_tokens=before_tokens,
+            after_tokens=before_tokens,
+            messages_compressed=0,
+            strategy="none",
+        )
+
+    return await _phase3_merge(
+        store, config, result, original_preserve, snapshot_len,
+        before_tokens, existing_summary, is_layered,
+        set_compressed_summary, recalculate_tokens,
+        get_compression_count, set_compression_count,
+    )
+
+
+async def _phase1_snapshot(store, config, force, get_compressed_summary):
+    """Phase 1: 持锁，检查阈值，快照消息。"""
     async with store._lock:
         if config.max_tokens <= 0:
             return None
@@ -174,90 +218,45 @@ async def _maybe_compress_internal(
         original_preserve = config.preserve_recent_turns
         if usage_ratio >= config.critical_threshold:
             config.preserve_recent_turns = max(1, original_preserve // 2)
-            logger.info(
-                "触发强制压缩",
-                usage_ratio=usage_ratio,
-                original_preserve=original_preserve,
-                reduced_preserve=config.preserve_recent_turns,
-            )
 
         if not store.messages:
             config.preserve_recent_turns = original_preserve
             return CompressionStats(
-                before_tokens=store.total_tokens,
-                after_tokens=store.total_tokens,
-                messages_compressed=0,
-                strategy="none",
+                before_tokens=store.total_tokens, after_tokens=store.total_tokens,
+                messages_compressed=0, strategy="none",
             )
 
-        before_tokens = store.total_tokens
-        messages_snapshot = list(store.messages)
-        snapshot_len = len(messages_snapshot)
-        is_layered = config.compression_strategy == "layered"
-        preserve_turns = config.preserve_recent_turns
-        max_tokens = config.max_tokens
-        existing_summary = get_compressed_summary()
-
-    # Phase 2: 释放锁，执行压缩
-    if is_layered:
-        result = await _run_layered_compress(
-            messages_snapshot,
-            system_prompt,
-            before_tokens,
-            max_tokens,
-            compressor,
-            fallback_compressor,
-        )
-    else:
-        result = await _run_default_compress(
-            messages_snapshot,
-            preserve_turns,
-            max_tokens,
-            before_tokens,
-            existing_summary,
-            compressor,
-            token_counter,
+        return (
+            store.total_tokens, list(store.messages), len(store.messages),
+            config.compression_strategy == "layered",
+            config.preserve_recent_turns, original_preserve,
+            config.max_tokens, get_compressed_summary(),
         )
 
-    if result is None:
-        async with store._lock:
-            config.preserve_recent_turns = original_preserve
-        return CompressionStats(
-            before_tokens=before_tokens,
-            after_tokens=before_tokens,
-            messages_compressed=0,
-            strategy="none",
-        )
 
-    # Phase 3: 重新持锁，合并结果
+async def _phase3_merge(
+    store, config, result, original_preserve, snapshot_len,
+    before_tokens, existing_summary, is_layered,
+    set_compressed_summary, recalculate_tokens,
+    get_compression_count, set_compression_count,
+):
+    """Phase 3: 重新持锁，合并结果。"""
     async with store._lock:
         config.preserve_recent_turns = original_preserve
-
         new_messages = (
             store.messages[snapshot_len:] if len(store.messages) > snapshot_len else []
         )
-
         store.messages = result.new_messages + new_messages
 
         if result.summary_text:
-            if existing_summary:
-                set_compressed_summary(existing_summary + "\n\n" + result.summary_text)
-            else:
-                set_compressed_summary(result.summary_text)
+            set_compressed_summary(
+                existing_summary + "\n\n" + result.summary_text
+                if existing_summary
+                else result.summary_text
+            )
 
         recalculate_tokens()
         set_compression_count(get_compression_count() + 1)
-
         result.stats.before_tokens = before_tokens
         result.stats.after_tokens = store.total_tokens
-
-        logger.info(
-            "压缩完成" if not is_layered else "分层压缩完成",
-            before_tokens=before_tokens,
-            after_tokens=store.total_tokens,
-            messages_compressed=result.stats.messages_compressed,
-            strategy=result.stats.strategy,
-            compression_count=get_compression_count(),
-            new_messages_during_compress=len(new_messages),
-        )
         return result.stats

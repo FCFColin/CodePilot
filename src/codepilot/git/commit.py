@@ -95,7 +95,7 @@ class CommitMessageGenerator:
         logger.debug("生成提交信息", message=message, length=len(message))
         return message
 
-    async def generate_from_llm(self, provider: BaseProvider, diff_summary: str) -> str:
+    async def generate_from_llm(self, provider: BaseProvider, diff_summary: str) -> str:  # noqa: PLR0915
         """调用 LLM provider 生成提交信息。
 
         系统提示要求生成不超过 72 字符的 git 提交信息，

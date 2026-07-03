@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from codepilot.cost.tracker import estimate_cost
 
@@ -44,7 +44,8 @@ def _print_section(title: str, content: str, indent: int = 0) -> None:
 def _prompt_continue() -> bool:
     """提示用户继续或退出，返回 True 继续。"""
     try:
-        val = input("  [Dry-Run] Press Enter to continue, 'q' to quit: ").strip().lower()
+        msg = "  [Dry-Run] Press Enter to continue, 'q' to quit: "
+        val = input(msg).strip().lower()
     except (EOFError, KeyboardInterrupt):
         print()
         return False
@@ -52,30 +53,51 @@ def _prompt_continue() -> bool:
 
 
 async def run_deep_dry_run(app: App, prompt: str) -> None:
-    """Deep dry-run 主入口：模拟 Agent 循环的各个阶段。
-
-    Args:
-        app: CodePilot App 实例。
-        prompt: 用户提示词。
-    """
-    system_prompt = app._system_prompt
+    """Deep dry-run 主入口：模拟 Agent 循环的各个阶段。"""
     model_name = app.config.providers[app.config.provider].model
+    system_prompt = app._system_prompt
 
     print(_DRY_RUN_BANNER)
+    _phase_config_summary(app, model_name)
+    if not _prompt_continue():
+        return
 
-    # ── 阶段 1：配置摘要 ──
+    effective_prompt, has_repomap = _phase_system_prompt(app, prompt, system_prompt)
+    if not _prompt_continue():
+        return
+
+    injection_hits = _phase_user_input(prompt)
+    if not _prompt_continue():
+        return
+
+    tools, tool_count, tool_info = _phase_tool_definitions(app)
+    if not _prompt_continue():
+        return
+
+    context, context_msg_count, context_token_total = await _phase_context(app, prompt)
+    _phase_cost_estimate(model_name, context_token_total)
+    if not _prompt_continue():
+        return
+
+    _phase_tool_simulation(app)
+    _phase_summary(
+        app, model_name, tool_count, context_msg_count,
+        context_token_total, has_repomap, injection_hits,
+    )
+
+
+def _phase_config_summary(app: App, model_name: str) -> None:
+    yolo = app.config.security.require_approval_for
     _print_section("Configuration", (
         f"Provider:  {app.config.provider}\n"
         f"Model:     {model_name}\n"
         f"Workspace: {app.config.security.workspace_root}\n"
-        f"YOLO mode: {'ON' if not app.config.security.require_approval_for else 'OFF'}\n"
+        f"YOLO mode: {'ON' if not yolo else 'OFF'}\n"
         f"Sandbox:   {'enabled' if app.sandbox else 'N/A'}"
     ))
 
-    if not _prompt_continue():
-        return
 
-    # ── 阶段 2：系统提示 + RepoMap ──
+def _phase_system_prompt(app: App, prompt: str, system_prompt: str) -> tuple[str, bool]:
     effective_prompt = system_prompt
     has_repomap = False
     if app.repo_mapper and app.repo_mapper.is_available():
@@ -92,11 +114,10 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
         lines.append("  Includes RepoMap: yes")
     _print_section("System Prompt", effective_prompt)
     _print_section("System Prompt Info", "\n".join(lines))
+    return effective_prompt, has_repomap
 
-    if not _prompt_continue():
-        return
 
-    # ── 阶段 3：用户输入 + 注入检测 ──
+def _phase_user_input(prompt: str) -> list[str]:
     from codepilot.agent.loop import AgentLoop
     injection_hits = []
     for pat in AgentLoop._INJECTION_PATTERNS:
@@ -108,11 +129,10 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
         input_info += f"\n  ⚠ Injection patterns detected: {len(injection_hits)}"
     _print_section("User Input", prompt)
     _print_section("User Input Info", input_info)
+    return injection_hits
 
-    if not _prompt_continue():
-        return
 
-    # ── 阶段 4：工具定义 ──
+def _phase_tool_definitions(app: App) -> tuple[Any, int, str]:
     tools = app.agent_loop._get_tools_format()
     tool_count = len(tools)
 
@@ -135,11 +155,10 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
 
     _print_section("Tool Definitions", json.dumps(tools, indent=2, ensure_ascii=False))
     _print_section("Tool Summary", tool_info)
+    return tools, tool_count, tool_info
 
-    if not _prompt_continue():
-        return
 
-    # ── 阶段 5：上下文构建（实际调用 ContextManager）──
+async def _phase_context(app: App, prompt: str) -> tuple[list[dict], int, int]:
     sanitized = app.agent_loop._sanitize_user_input(prompt)
     await app.context_manager.add_message("user", sanitized)
 
@@ -172,13 +191,17 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
         for m in (context[:3] if len(context) > 3 else context)
     ))
     if len(context) > 3:
-        _print_section("Context Messages (continued)", f"... and {len(context) - 3} more messages (use --verbose to show all)")
+        remaining = len(context) - 3
+        more_msg = f"... and {remaining} more messages (use --verbose to show all)"
+        _print_section("Context Messages (continued)", more_msg)
 
     _print_section("Context Summary", context_info)
+    return context, context_msg_count, context_token_total
 
-    # ── 阶段 6：成本估算 ──
+
+def _phase_cost_estimate(model_name: str, context_token_total: int) -> None:
     est_input_tokens = context_token_total
-    est_output_tokens = 4096  # 保守估计单轮输出
+    est_output_tokens = 4096
     cost = estimate_cost(model_name, est_input_tokens, est_output_tokens)
 
     cost_info = (
@@ -189,10 +212,8 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
     )
     _print_section("Estimated Cost", cost_info)
 
-    if not _prompt_continue():
-        return
 
-    # ── 阶段 7：工具执行模拟 ──
+def _phase_tool_simulation(app: App) -> None:
     _print_section("Tool Execution Simulation",
         "In a real run, the LLM would now receive the context above\n"
         "and decide which tools to call. The following shows what would\n"
@@ -201,7 +222,11 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
 
     for tool in app.tool_registry.list_tools():
         is_idempotent = getattr(tool, "idempotent", False)
-        needs_approval = tool.name in app.config.security.require_approval_for if hasattr(app.config.security, "require_approval_for") else False
+        sec = app.config.security
+        needs_approval = (
+            tool.name in sec.require_approval_for
+            if hasattr(sec, "require_approval_for") else False
+        )
         params = tool.get_parameters() if hasattr(tool, "get_parameters") else {}
 
         tool_preview = (
@@ -211,8 +236,9 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
             f"    Approval:    {'required' if needs_approval else 'auto'}\n"
         )
 
-        # 验证演示
-        param_keys = list(params.get("properties", {}).keys()) if isinstance(params, dict) else []
+        params_are_dict = isinstance(params, dict)
+        props = params.get("properties", {}) if params_are_dict else {}
+        param_keys = list(props.keys())
         if param_keys:
             tool_preview += f"    Parameters:  {', '.join(param_keys[:6])}"
             if len(param_keys) > 6:
@@ -220,7 +246,15 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
 
         _print_section(tool.name, tool_preview, indent=0)
 
-    # ── 阶段 8：最终汇总 ──
+
+def _phase_summary(
+    app: App, model_name: str, tool_count: int,
+    context_msg_count: int, context_token_total: int,
+    has_repomap: bool, injection_hits: list[str],
+) -> None:
+    est_output_tokens = 4096
+    cost = estimate_cost(model_name, context_token_total, est_output_tokens)
+
     print("\n" + "=" * 60)
     print("  Deep Dry-Run Summary")
     print("=" * 60)
@@ -228,7 +262,7 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
     print(f"  Model:           {model_name}")
     print(f"  Tools available: {tool_count}")
     print(f"  Context msgs:    {context_msg_count}")
-    print(f"  Est. input tok:  ~{est_input_tokens:,}")
+    print(f"  Est. input tok:  ~{context_token_total:,}")
     print(f"  Est. cost:       ${cost:.6f}")
     print(f"  RepoMap:         {'yes' if has_repomap else 'no'}")
     print(f"  Injection hits:  {len(injection_hits)}")

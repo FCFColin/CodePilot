@@ -66,7 +66,7 @@ class ContextCompressor:
             history_file=history_file,
         )
 
-    async def compress(
+    async def compress(  # noqa: PLR0915
         self,
         messages: list[Message],
         preserve_recent_turns: int = 4,

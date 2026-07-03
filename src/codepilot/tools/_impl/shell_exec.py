@@ -15,9 +15,10 @@ import time
 from typing import Any
 
 import structlog
+from codepilot_foundation.exceptions import ShellError, ShellTimeoutError
+from codepilot_foundation.protocols._audit import AuditLoggerProtocol
 from pydantic import BaseModel, Field
 
-from codepilot_foundation.exceptions import ShellError, ShellTimeoutError
 from codepilot.security.command_filter import (
     _INTERACTIVE_COMMANDS as _FORBIDDEN_INTERACTIVE,
 )
@@ -73,7 +74,7 @@ class ShellExecTool(BaseTool):
         self,
         workspace_root: str = ".",
         require_approval_for: list[str] | None = None,
-        audit_logger: Any | None = None,
+        audit_logger: AuditLoggerProtocol | None = None,
     ) -> None:
         self.workspace_root = workspace_root
         self.require_approval_for = (
@@ -82,10 +83,6 @@ class ShellExecTool(BaseTool):
             else list(DEFAULT_APPROVAL_OPS)
         )
         self._audit_logger = audit_logger
-        if self._audit_logger is None:
-            from codepilot.audit import audit_logger as _al
-
-            self._audit_logger = _al
 
     async def _execute(
         self,
@@ -93,77 +90,17 @@ class ShellExecTool(BaseTool):
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
     ) -> ToolResult:
-        """执行 shell 命令。
-
-        Args:
-            arguments: 工具参数，必须包含 command，可选 timeout。
-            sandbox: 可选沙箱校验器。
-            approval: 可选审批器，shell_exec 在 require_approval_for 中时需审批。
-
-        Returns:
-            ToolResult，成功时 data 为命令执行结果；失败时 success 为 False。
-        """
         command = arguments.get("command", "")
         timeout = arguments.get("timeout", 30)
 
-        # 输入尺寸限制
-        if len(command) > _MAX_COMMAND_LENGTH:
-            logger.warning("命令超长", length=len(command))
-            return ToolResult.fail(
-                f"command too long (max {_MAX_COMMAND_LENGTH} chars)"
-            )
+        result = await self._validate_command(command, sandbox, approval)
+        if result is not None:
+            return result
 
-        # 额外检查：禁止交互式命令（检查命令开头）
-        first_token = command.strip().split()[0] if command.strip() else ""
-        if first_token in _FORBIDDEN_INTERACTIVE:
-            logger.warning(
-                "拒绝交互式命令",
-                command=_redact_command_for_log(command),
-            )
-            self._audit_logger.log_command_blocked(
-                command=command,
-                reason=f"interactive command '{first_token}' is not allowed",
-            )
-            return ToolResult.fail(
-                f"interactive command '{first_token}' is not allowed"
-            )
-
-        # sandbox 命令校验
-        if sandbox is not None:
-            result = sandbox.validate_command(command)
-            if not result.is_safe:
-                logger.warning(
-                    "命令校验失败",
-                    command=_redact_command_for_log(command),
-                    reason=result.reason,
-                )
-                self._audit_logger.log_command_blocked(
-                    command=command, reason=result.reason
-                )
-                return ToolResult.fail(f"command validation failed: {result.reason}")
-
-        # 审批检查
-        if approval is not None and "shell_exec" in self.require_approval_for:
-            approved = await approval.request_approval(
-                "shell_exec", {"command": command}
-            )
-            if not approved:
-                logger.info(
-                    "命令执行被拒绝",
-                    command=_redact_command_for_log(command),
-                )
-                self._audit_logger.log_operation_rejected(
-                    operation="shell_exec", command=command
-                )
-                return ToolResult.fail("command execution was not approved")
-
-        # 解析工作目录为绝对路径
         cwd = os.path.realpath(self.workspace_root)
-
         start_time = time.monotonic()
         try:
-            # Windows 不支持 os.setsid 和 os.killpg，需要条件处理
-            preexec_fn = os.setsid if os.name != "nt" else None  # type: ignore[attr-defined]
+            preexec_fn = os.setsid if os.name != "nt" else None
             process = await asyncio.create_subprocess_shell(
                 command,
                 stdout=asyncio.subprocess.PIPE,
@@ -172,57 +109,109 @@ class ShellExecTool(BaseTool):
                 preexec_fn=preexec_fn,
             )
         except OSError as e:
-            logger.exception(
-                "启动命令失败",
-                command=_redact_command_for_log(command),
-            )
+            logger.exception("启动命令失败", command=_redact_command_for_log(command))
             shell_err = ShellError(f"启动命令失败: {sanitize_error_response(e)}")
             return ToolResult.fail(str(shell_err))
 
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                process.communicate(),
-                timeout=timeout,
+                process.communicate(), timeout=timeout,
             )
         except TimeoutError:
-            if os.name != "nt" and process.pid:
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-            else:
-                process.kill()
-            await process.wait()
-            duration_ms = int((time.monotonic() - start_time) * 1000)
-            logger.warning(
-                "命令超时",
-                command=_redact_command_for_log(command),
-                timeout=timeout,
-            )
-            shell_err = ShellTimeoutError(f"command timed out after {timeout}s")
+            return await self._handle_timeout(process, command, start_time, timeout)
+
+        return await self._build_result(
+            command, process, stdout_bytes, stderr_bytes, start_time,
+        )
+
+    async def _validate_command(
+        self, command: str,
+        sandbox: SandboxProtocol | None,
+        approval: ApprovalProtocol | None,
+    ) -> ToolResult | None:
+        if len(command) > _MAX_COMMAND_LENGTH:
+            logger.warning("命令超长", length=len(command))
             return ToolResult.fail(
-                str(shell_err),
-                command=sanitize_error_response(command),
-                duration_ms=duration_ms,
+                f"command too long (max {_MAX_COMMAND_LENGTH} chars)",
             )
 
+        first_token = command.strip().split()[0] if command.strip() else ""
+        if first_token in _FORBIDDEN_INTERACTIVE:
+            logger.warning(
+                "拒绝交互式命令", command=_redact_command_for_log(command),
+            )
+            self._audit_logger.log_command_blocked(
+                command=command,
+                reason=f"interactive command '{first_token}' is not allowed",
+            )
+            return ToolResult.fail(
+                f"interactive command '{first_token}' is not allowed",
+            )
+
+        if sandbox is not None:
+            result = sandbox.validate_command(command)
+            if not result.is_safe:
+                logger.warning(
+                    "命令校验失败", command=_redact_command_for_log(command),
+                    reason=result.reason,
+                )
+                self._audit_logger.log_command_blocked(
+                    command=command, reason=result.reason,
+                )
+                return ToolResult.fail(f"command validation failed: {result.reason}")
+
+        if approval is not None and "shell_exec" in self.require_approval_for:
+            approved = await approval.request_approval(
+                "shell_exec", {"command": command},
+            )
+            if not approved:
+                logger.info("命令执行被拒绝", command=_redact_command_for_log(command))
+                self._audit_logger.log_operation_rejected(
+                    operation="shell_exec", command=command,
+                )
+                return ToolResult.fail("command execution was not approved")
+
+        return None
+
+    async def _handle_timeout(
+        self, process: Any, command: str, start_time: float, timeout: int,
+    ) -> ToolResult:
+        if os.name != "nt" and process.pid:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        else:
+            process.kill()
+        await process.wait()
+        duration_ms = int((time.monotonic() - start_time) * 1000)
+        logger.warning(
+            "命令超时", command=_redact_command_for_log(command),
+            timeout=timeout,
+        )
+        shell_err = ShellTimeoutError(f"command timed out after {timeout}s")
+        return ToolResult.fail(
+            str(shell_err), command=sanitize_error_response(command),
+            duration_ms=duration_ms,
+        )
+
+    async def _build_result(
+        self, command: str, process: Any,
+        stdout_bytes: bytes, stderr_bytes: bytes,
+        start_time: float,
+    ) -> ToolResult:
         duration_ms = int((time.monotonic() - start_time) * 1000)
         exit_code = process.returncode if process.returncode is not None else -1
 
-        # 最大输出大小限制
         total_bytes = len(stdout_bytes) + len(stderr_bytes)
         if total_bytes > _MAX_OUTPUT_BYTES:
             stdout_bytes = stdout_bytes[:_MAX_OUTPUT_BYTES]
             remaining = _MAX_OUTPUT_BYTES - len(stdout_bytes)
             stderr_bytes = stderr_bytes[: max(0, remaining)]
 
-        # 解码输出
         stdout_text = stdout_bytes.decode("utf-8", errors="replace")
         stderr_text = stderr_bytes.decode("utf-8", errors="replace")
-
-        # 过滤 ANSI 转义序列
         stdout_text = self._strip_ansi(stdout_text)
         stderr_text = self._strip_ansi(stderr_text)
 
-        # 截断输出
         stdout_truncated, stdout_was_truncated = self._truncate_output(stdout_text)
         stderr_truncated, stderr_was_truncated = self._truncate_output(stderr_text)
 
@@ -236,16 +225,12 @@ class ShellExecTool(BaseTool):
         if stdout_was_truncated or stderr_was_truncated:
             output_text += "\n[output truncated]"
         logger.info(
-            "命令执行完成",
-            command=_redact_command_for_log(command),
-            exit_code=exit_code,
-            duration_ms=duration_ms,
+            "命令执行完成", command=_redact_command_for_log(command),
+            exit_code=exit_code, duration_ms=duration_ms,
         )
         return ToolResult.ok(
-            output_text,
-            command=command,
-            exit_code=exit_code,
-            duration_ms=duration_ms,
+            output_text, command=command,
+            exit_code=exit_code, duration_ms=duration_ms,
         )
 
     def _strip_ansi(self, text: str) -> str:

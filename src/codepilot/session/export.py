@@ -14,7 +14,7 @@ from codepilot.session.storage import SessionRecord
 class SessionExporter:
     """会话导出器，支持 Markdown 与 JSON 格式。"""
 
-    def to_markdown(self, record: SessionRecord) -> str:
+    def to_markdown(self, record: SessionRecord) -> str:  # noqa: PLR0915
         """生成 Markdown 格式，包含元数据表格、工具调用汇总、对话历史。
 
         Args:

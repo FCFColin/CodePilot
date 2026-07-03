@@ -26,13 +26,13 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
-from codepilot.config import ProviderConfig
 from codepilot_foundation.exceptions import (
     ProviderAuthError,
     ProviderError,
     ProviderRateLimitedError,
     ProviderTimeoutError,
 )
+from codepilot.providers._config import ProviderConfig
 from codepilot.providers._impl._request_builder import (
     convert_messages_openai,
     format_assistant_message_openai,
@@ -42,6 +42,7 @@ from codepilot.providers._impl._sse_parser import (
     iter_non_stream_openai,
     iter_stream_openai,
 )
+from codepilot.providers._resilience import CircuitBreakerError, make_circuit_breaker
 from codepilot.providers.base import (
     AgentEvent,
     BaseProvider,
@@ -49,8 +50,11 @@ from codepilot.providers.base import (
     OpenAIAssistantMessage,
     OpenAIToolMessage,
 )
-from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
-from codepilot.telemetry import get_tracer
+
+try:
+    from codepilot.telemetry import get_tracer
+except ImportError:
+    get_tracer = lambda: None  # noqa: E731
 
 logger = structlog.get_logger(__name__)
 
@@ -117,7 +121,7 @@ class OpenAICompatProvider(BaseProvider):
         async for event in self._chat_impl(messages, tools, system_prompt, stream):
             yield event
 
-    async def _chat_impl(
+    async def _chat_impl(  # noqa: PLR0915
         self,
         messages: list[Message],
         tools: list[dict[str, Any]] | None = None,

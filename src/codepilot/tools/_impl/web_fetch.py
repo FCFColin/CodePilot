@@ -15,7 +15,8 @@ import structlog
 from markdownify import markdownify as md
 from pydantic import BaseModel, Field
 
-from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
+from codepilot_foundation.protocols._audit import AuditLoggerProtocol
+
 from codepilot.security.output_filter import (
     sanitize_error_response,
 )
@@ -28,6 +29,7 @@ from codepilot.security.ssrf import (
 from codepilot.security.ssrf import (
     resolve_host as _resolve_host,
 )
+from codepilot.tools._resilience import CircuitBreakerError, make_circuit_breaker
 from codepilot.tools.registry import (
     ApprovalProtocol,
     BaseTool,
@@ -124,12 +126,8 @@ class WebFetchTool(BaseTool):
         "适用于获取文档、API 说明、网页内容等。"
     )
 
-    def __init__(self, audit_logger: Any | None = None) -> None:
+    def __init__(self, audit_logger: AuditLoggerProtocol | None = None) -> None:
         self._audit_logger = audit_logger
-        if self._audit_logger is None:
-            from codepilot.audit import audit_logger as _al
-
-            self._audit_logger = _al
         self._breaker = make_circuit_breaker(
             "web_fetch",
             fail_max=3,
@@ -142,142 +140,41 @@ class WebFetchTool(BaseTool):
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
     ) -> ToolResult:
-        """执行网页抓取。
-
-        Args:
-            arguments: 工具参数，必须包含 url。
-            sandbox: 可选沙箱校验器（URL 非文件路径，不使用）。
-            approval: 可选审批器（只读操作，无需审批）。
-
-        Returns:
-            ToolResult，成功时 data 为网页内容 Markdown；失败时 success 为 False。
-        """
         url = arguments.get("url", "")
 
-        # URL 长度限制
-        if len(url) > _MAX_URL_LENGTH:
-            logger.warning("web_fetch URL 超长", length=len(url))
-            return ToolResult.fail(f"URL 过长（最大 {_MAX_URL_LENGTH} 字符）")
+        url_err = self._validate_url(url)
+        if url_err:
+            return url_err
 
-        # URL 格式校验
-        if not url.startswith(("http://", "https://")):
-            logger.warning("web_fetch URL 格式无效", url=url[:100])
-            return ToolResult.fail(f"URL 必须以 http:// 或 https:// 开头，收到: {url}")
+        transport = await self._ssrf_resolve(url)
+        if isinstance(transport, ToolResult):
+            return transport
 
-        # SSRF 防护：DNS 解析 → IP 校验 → Pin IP 连接（消除 TOCTOU）
-        parsed = urlparse(url)
-        hostname = parsed.hostname
-        if not hostname:
-            logger.warning("web_fetch URL 缺少 hostname", url=url[:100])
-            return ToolResult.fail("URL 缺少 hostname")
-
-        # 端口白名单：仅允许 80（HTTP）和 443（HTTPS）
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        if port not in (80, 443):
-            logger.warning("web_fetch 端口不在白名单", port=port)
-            return ToolResult.fail(f"非允许端口: {port}，仅允许 80/443")
-
-        # Step 1: DNS 解析（fail-closed，解析失败直接拒绝）
-        try:
-            resolved_ips = _resolve_host(hostname)
-        except SSRFProtectionError as exc:
-            logger.warning("web_fetch DNS 解析失败", hostname=hostname, error=str(exc))
-            self._audit_logger.log_ssrf_blocked(
-                url=url[:200], reason="dns_resolution_failed"
-            )
-            return ToolResult.fail(f"DNS 解析失败，拒绝请求: {hostname}")
-
-        # Step 2: 校验所有解析到的 IP（fail-closed，任一为私有地址则拒绝）
-        for ip_str in resolved_ips:
-            if _is_private_ip(ip_str):
-                logger.warning("web_fetch SSRF 防护拦截", hostname=hostname, ip=ip_str)
-                self._audit_logger.log_ssrf_blocked(
-                    url=url[:200], reason="private_ip", ip=ip_str
-                )
-                return ToolResult.fail("不允许访问内网或保留地址")
-
-        # Step 3: Pin IP — 使用自定义 transport 直接连接解析到的 IP
-        pinned_ip = resolved_ips[0]
-        pinned_transport = _PinnedDNSResolver(
-            pinned_ip=pinned_ip,
-            hostname=hostname,
-            port=port,
-        )
-
-        logger.info("web_fetch 开始抓取", url=url[:200], pinned_ip=pinned_ip)
+        logger.info("web_fetch 开始抓取", url=url[:200], pinned_ip=transport.pinned_ip)
 
         try:
-            async with self._breaker, httpx.AsyncClient(
-                timeout=httpx.Timeout(_REQUEST_TIMEOUT),
-                follow_redirects=False,
-                transport=pinned_transport,
-            ) as client:
-                response = await asyncio.wait_for(
-                    client.get(
-                        url,
-                        headers={"User-Agent": "CodePilot/0.2.0 (AI Coding Agent)"},
-                    ),
-                    timeout=_REQUEST_TIMEOUT,
-                )
-                response.raise_for_status()
-
-            # 检查 Content-Type
-            content_type = response.headers.get("content-type", "")
-            if "text/html" in content_type or "text/plain" in content_type:
-                html = response.text
-                # 转 Markdown
-                result = md(html, heading_style="ATX", bullets="-")
-            else:
-                # 非 HTML 内容直接返回
-                result = response.text
-
-            # 截断
-            if len(result) > _MAX_CONTENT_SIZE:
-                result = result[:_MAX_CONTENT_SIZE] + "\n\n... (内容已截断，超过 50KB)"
-
-            # 添加元信息
-            status = response.status_code
-            final_url = str(response.url)
-            meta = (
-                f"URL: {final_url}\n"
-                f"Status: {status}\n"
-                f"Content-Type: {content_type}\n"
-                f"Size: {len(result)} chars\n\n---\n\n"
-            )
-
-            logger.info(
-                "web_fetch 抓取完成",
-                url=url[:200],
-                status=status,
-                content_type=content_type,
-                size=len(result),
-            )
-
-            return ToolResult.ok(
-                meta + result,
-                url=final_url,
-                status_code=status,
-            )
-
+            return await self._fetch_url(url, transport)
         except CircuitBreakerError:
             logger.warning("web_fetch 熔断器开启，快速失败", url=url[:200])
-            return ToolResult.fail(f"请求熔断（连续失败），URL: {sanitize_error_response(url)}")
+            return ToolResult.fail(
+                f"请求熔断（连续失败），URL: {sanitize_error_response(url)}",
+            )
         except httpx.TimeoutException:
             logger.warning(
-                "web_fetch 请求超时", url=url[:200], timeout=_REQUEST_TIMEOUT
+                "web_fetch 请求超时", url=url[:200], timeout=_REQUEST_TIMEOUT,
             )
+            safe_url = sanitize_error_response(url)
             return ToolResult.fail(
-                f"请求超时（{_REQUEST_TIMEOUT}秒），URL: {sanitize_error_response(url)}"
+                f"请求超时（{_REQUEST_TIMEOUT}秒），URL: {safe_url}",
             )
         except httpx.HTTPStatusError as e:
             logger.warning(
-                "web_fetch HTTP 错误",
-                url=url[:200],
+                "web_fetch HTTP 错误", url=url[:200],
                 status_code=e.response.status_code,
             )
             return ToolResult.fail(
                 f"HTTP {e.response.status_code}"
-                f" - {e.response.reason_phrase}, URL: {sanitize_error_response(url)}"
+                f" - {e.response.reason_phrase}, URL: {sanitize_error_response(url)}",
             )
         except httpx.InvalidURL:
             logger.warning("web_fetch 无效 URL", url=url[:100])
@@ -285,13 +182,105 @@ class WebFetchTool(BaseTool):
         except httpx.RequestError as e:
             logger.exception("web_fetch 请求失败", url=url[:200])
             return ToolResult.fail(
-                f"请求失败 - {sanitize_error_response(e, include_traceback=False)}"
+                f"请求失败 - {sanitize_error_response(e, include_traceback=False)}",
             )
         except Exception as e:
             logger.exception("web_fetch 抓取失败", url=url[:200])
             return ToolResult.fail(
-                f"抓取失败 - {sanitize_error_response(e, include_traceback=False)}"
+                f"抓取失败 - {sanitize_error_response(e, include_traceback=False)}",
             )
+
+    def _validate_url(self, url: str) -> ToolResult | None:
+        if len(url) > _MAX_URL_LENGTH:
+            logger.warning("web_fetch URL 超长", length=len(url))
+            return ToolResult.fail(f"URL 过长（最大 {_MAX_URL_LENGTH} 字符）")
+
+        if not url.startswith(("http://", "https://")):
+            logger.warning("web_fetch URL 格式无效", url=url[:100])
+            return ToolResult.fail(f"URL 必须以 http:// 或 https:// 开头，收到: {url}")
+
+        return None
+
+    async def _ssrf_resolve(self, url: str) -> _PinnedDNSResolver | ToolResult:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+        if not hostname:
+            logger.warning("web_fetch URL 缺少 hostname", url=url[:100])
+            return ToolResult.fail("URL 缺少 hostname")
+
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        if port not in (80, 443):
+            logger.warning("web_fetch 端口不在白名单", port=port)
+            return ToolResult.fail(f"非允许端口: {port}，仅允许 80/443")
+
+        try:
+            resolved_ips = _resolve_host(hostname)
+        except SSRFProtectionError as exc:
+            logger.warning(
+                "web_fetch DNS 解析失败", hostname=hostname, error=str(exc),
+            )
+            self._audit_logger.log_ssrf_blocked(
+                url=url[:200], reason="dns_resolution_failed",
+            )
+            return ToolResult.fail(f"DNS 解析失败，拒绝请求: {hostname}")
+
+        for ip_str in resolved_ips:
+            if _is_private_ip(ip_str):
+                logger.warning(
+                    "web_fetch SSRF 防护拦截", hostname=hostname, ip=ip_str,
+                )
+                self._audit_logger.log_ssrf_blocked(
+                    url=url[:200], reason="private_ip", ip=ip_str,
+                )
+                return ToolResult.fail("不允许访问内网或保留地址")
+
+        pinned_ip = resolved_ips[0]
+        return _PinnedDNSResolver(pinned_ip=pinned_ip, hostname=hostname, port=port)
+
+    async def _fetch_url(
+        self, url: str, pinned_transport: _PinnedDNSResolver,
+    ) -> ToolResult:
+        async with self._breaker, httpx.AsyncClient(
+            timeout=httpx.Timeout(_REQUEST_TIMEOUT),
+            follow_redirects=False,
+            transport=pinned_transport,
+        ) as client:
+            response = await asyncio.wait_for(
+                client.get(
+                    url,
+                    headers={"User-Agent": "CodePilot/0.2.0 (AI Coding Agent)"},
+                ),
+                timeout=_REQUEST_TIMEOUT,
+            )
+            response.raise_for_status()
+
+        content_type = response.headers.get("content-type", "")
+        if "text/html" in content_type or "text/plain" in content_type:
+            result = md(response.text, heading_style="ATX", bullets="-")
+        else:
+            result = response.text
+
+        if len(result) > _MAX_CONTENT_SIZE:
+            result = result[:_MAX_CONTENT_SIZE] + "\n\n... (内容已截断，超过 50KB)"
+
+        status = response.status_code
+        final_url = str(response.url)
+        meta = (
+            f"URL: {final_url}\n"
+            f"Status: {status}\n"
+            f"Content-Type: {content_type}\n"
+            f"Size: {len(result)} chars\n\n---\n\n"
+        )
+
+        logger.info(
+            "web_fetch 抓取完成",
+            url=url[:200],
+            status=status,
+            content_type=content_type,
+            size=len(result),
+        )
+
+        return ToolResult.ok(meta + result, url=final_url, status_code=status)
 
 
 __all__ = ["WebFetchTool"]

@@ -1,0 +1,17 @@
+[project]
+name = "codepilot-security"
+version = "0.2.0"
+description = "CodePilot security module – sandbox, approval, SSRF, command filtering"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "codepilot-foundation>=0.2.0",
+    "structlog>=24.1.0",
+    "rich>=13.7.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/codepilot_security"]

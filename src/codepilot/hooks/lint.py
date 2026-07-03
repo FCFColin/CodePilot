@@ -42,7 +42,7 @@ class LintHook(BaseHook):
     def name(self) -> str:
         return "auto_lint"
 
-    async def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
+    async def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:  # noqa: PLR0915
         """处理事件，对文件操作工具的结果运行 lint。"""
         if event != HookEvent.TOOL_CALL_AFTER:
             return HookResult(
@@ -117,7 +117,7 @@ class LintHook(BaseHook):
             retry_message=None,
         )
 
-    def _lint_python(self, path: str) -> HookResult:
+    def _lint_python(self, path: str) -> HookResult:  # noqa: PLR0915
         """对 Python 文件运行 ruff check。"""
         try:
             proc = subprocess.run(

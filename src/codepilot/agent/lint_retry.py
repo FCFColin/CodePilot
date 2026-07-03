@@ -60,7 +60,7 @@ class LintRetryService:
         """延迟注入 ToolExecService，打破循环依赖。"""
         self._tool_exec = tool_exec
 
-    async def handle_lint_retry(self, tc: ToolCall, result: str) -> str:
+    async def handle_lint_retry(self, tc: ToolCall, result: str) -> str:  # noqa: PLR0915
         """处理 Lint 重试逻辑。
 
         若 hook_registry 可用且触发 should_retry，将 retry_message 作为

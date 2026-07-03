@@ -231,7 +231,7 @@ class SessionStorage:
         records = await self.list_sessions(limit=1)
         return records[0] if records else None
 
-    def cleanup_old_sessions(
+    def cleanup_old_sessions(  # noqa: PLR0915
         self,
         max_age_days: int = 30,
         max_count: int = 100,

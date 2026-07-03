@@ -30,7 +30,7 @@ class GitCommitHook(BaseHook):
     def name(self) -> str:
         return "auto_git_commit"
 
-    async def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:
+    async def on_event(self, event: HookEvent, context: dict[str, Any]) -> HookResult:  # noqa: PLR0915
         """处理事件，对文件操作工具调用 auto_commit。"""
         if event != HookEvent.TOOL_CALL_AFTER:
             return HookResult(

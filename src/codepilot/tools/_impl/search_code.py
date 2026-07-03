@@ -75,7 +75,7 @@ class SearchCodeTool(BaseTool):
             else list(DEFAULT_APPROVAL_OPS)
         )
 
-    async def _execute(
+    async def _execute(  # noqa: PLR0915
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,

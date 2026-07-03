@@ -20,6 +20,9 @@ from aiolimiter import AsyncLimiter
 if TYPE_CHECKING:
     from codepilot.mcp.client import MCPClientManager
 
+from codepilot_foundation.exceptions import CodePilotError
+from codepilot_foundation.undo import UndoTracker
+
 from codepilot._repl import (
     _MAX_USER_INPUT_LENGTH,
     resume_from_history,
@@ -42,7 +45,6 @@ from codepilot.config import Config
 from codepilot.context.project_instructions import load_project_instructions
 from codepilot.context.token_counter import TokenCounter
 from codepilot.cost.tracker import CostTracker
-from codepilot_foundation.exceptions import CodePilotError
 from codepilot.git import GitManager
 from codepilot.hooks import HookRegistry
 from codepilot.memory.manager import MemoryManager
@@ -58,7 +60,6 @@ from codepilot.tool_wrappers import (
 )
 from codepilot.tools.registry import DEFAULT_APPROVAL_OPS
 from codepilot.ui.display import DisplayManager
-from codepilot_foundation.undo import UndoTracker
 
 # 向后兼容：以下符号历史上定义于本模块，保留再导出以兼容 `from codepilot.app import ...`
 __all__ = [
@@ -83,18 +84,23 @@ class App:
 
     def __init__(self, config: Config) -> None:
         self.config = config
-
-        # 审计日志（默认使用模块级单例，支持 DI 覆盖）
         from codepilot.audit import audit_logger as _default_audit_logger
-
         self._audit_logger = _default_audit_logger
-
-        # Provider 和 TokenCounter
-        self.provider: BaseProvider = create_provider(config)
-        self.token_counter = TokenCounter()
         self._graceful_shutdown = False
 
-        # 安全组件
+        self._init_provider(config)
+        self._init_security(config)
+        self._init_context(config)
+        self._init_persistence(config)
+        self._init_agent(config)
+
+        self.commands = SlashCommandHandler(self)
+
+    def _init_provider(self, config: Config) -> None:
+        self.provider: BaseProvider = create_provider(config)
+        self.token_counter = TokenCounter()
+
+    def _init_security(self, config: Config) -> None:
         self.sandbox = Sandbox(
             workspace_root=config.security.workspace_root,
             allowed_dirs=config.security.allowed_dirs,
@@ -113,35 +119,20 @@ class App:
             self._audit_logger.log_yolo_toggle(enabled=True, trigger="--no-approve")
             logger.critical("YOLO 模式已通过 --no-approve 启用，所有操作无需审批")
 
-        # 上下文压缩与管理
+    def _init_context(self, config: Config) -> None:
         self.compressor = create_compressor(config, self.provider, self.token_counter)
         self.context_manager = create_context_manager(
-            config, self.token_counter, self.compressor
+            config, self.token_counter, self.compressor,
         )
-
-        # 单次执行记录
         self._last_run_error: str | None = None
 
-        # 撤销追踪与工具注册表
+    def _init_persistence(self, config: Config) -> None:
         self.undo_tracker = UndoTracker()
         self.git_manager = GitManager(Path(config.security.workspace_root), None)
         self.tool_registry = create_tool_registry(
-            config,
-            self.context_manager,
-            self.undo_tracker,
-            self.git_manager,
-            audit_logger=self._audit_logger,
+            config, self.context_manager, self.undo_tracker,
+            self.git_manager, audit_logger=self._audit_logger,
         )
-
-        # UI
-        self.display = DisplayManager(
-            config=config.ui,
-            provider_name=config.provider,
-            model_name=config.providers[config.provider].model,
-            context_manager=self.context_manager,
-        )
-
-        # 会话持久化
         self.session_storage = SessionStorage()
         self.session_manager = SessionManager(
             storage=self.session_storage,
@@ -152,39 +143,34 @@ class App:
         self.session_exporter = SessionExporter()
         self.session_manager.start_session()
 
-        # Hook 注册表与 RepoMapper
         self.hook_registry: HookRegistry = create_hook_registry(
-            config, self.git_manager
+            config, self.git_manager,
         )
         self.repo_mapper: RepoMapper | None = create_repo_mapper(config)
 
-        # MCP（可选扩展）
+    def _init_agent(self, config: Config) -> None:
+        self.display = DisplayManager(
+            config=config.ui, provider_name=config.provider,
+            model_name=config.providers[config.provider].model,
+            context_manager=self.context_manager,
+        )
         self.mcp_manager: MCPClientManager | None = None
         setup_mcp_if_available(self)
-
-        # 记忆与项目指令
         self.memory_manager = MemoryManager(config.security.workspace_root)
         self._project_instructions = load_project_instructions(
-            str(config.security.workspace_root)
+            str(config.security.workspace_root),
         )
-
-        # 成本追踪与速率限制
         self._cost_tracker = CostTracker()
         self._system_prompt = build_system_prompt(
-            self._project_instructions, self.memory_manager
+            self._project_instructions, self.memory_manager,
         )
         self._llm_limiter = AsyncLimiter(10, 60)
         self._tool_limiter = AsyncLimiter(60, 60)
-
-        # AgentLoop
         self.agent_loop = AgentLoop(
-            provider=self.provider,
-            context_manager=self.context_manager,
+            provider=self.provider, context_manager=self.context_manager,
             tool_registry=self.tool_registry,
-            sandbox=self.sandbox,
-            approval=self.approval,
-            ui_callback=self.display,
-            system_prompt=self._system_prompt,
+            sandbox=self.sandbox, approval=self.approval,
+            ui_callback=self.display, system_prompt=self._system_prompt,
             session_manager=self.session_manager,
             hook_registry=self.hook_registry,
             max_lint_retries=config.hooks.max_lint_retries,
@@ -194,8 +180,6 @@ class App:
             max_iterations=config.context.max_iterations,
             max_session_tokens=config.context.max_session_tokens,
         )
-
-        self.commands = SlashCommandHandler(self)
 
     async def _init_git(self) -> None:
         """异步初始化 GitManager（检测 git 仓库）。"""

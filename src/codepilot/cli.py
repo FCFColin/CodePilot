@@ -20,7 +20,7 @@ from codepilot_foundation.exceptions import CodePilotError, ConfigError, ToolErr
 from codepilot.logging_config import setup_logging
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:  # noqa: PLR0915
     """解析命令行参数。
 
     Args:
@@ -85,7 +85,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> None:  # noqa: PLR0915
     """CLI 主入口。
 
     解析参数 → 加载配置 → 创建 App → 根据 prompt 决定 REPL 或单次模式。

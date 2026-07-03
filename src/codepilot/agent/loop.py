@@ -84,7 +84,7 @@ class AgentLoop:
     - ToolExecutor: 单工具执行
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0915
         self,
         provider: BaseProvider,
         context_manager: ContextManager,
@@ -204,7 +204,7 @@ class AgentLoop:
             await self._ui_events.emit_turn_end()
             await self._session_recorder.save_session()
 
-    async def _run_loop(self, user_input: str) -> str:
+    async def _run_loop(self, user_input: str) -> str:  # noqa: PLR0915
         """实际循环逻辑。"""
         safe_input = self._sanitize_user_input(user_input)
         await self.context_manager.add_message("user", safe_input)

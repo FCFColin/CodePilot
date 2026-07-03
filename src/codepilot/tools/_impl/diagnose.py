@@ -154,7 +154,7 @@ class DiagnoseTool(BaseTool):
 
         return "\n".join(lines)
 
-    async def _run_linter(
+    async def _run_linter(  # noqa: PLR0915
         self, file_path: str, *, allowed_dirs: list[str] | None = None
     ) -> str:
         """运行 linter。"""

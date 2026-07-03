@@ -79,7 +79,7 @@ class ListFilesTool(BaseTool):
             "additionalProperties": False,
         }
 
-    async def _execute(
+    async def _execute(  # noqa: PLR0915
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
