@@ -185,4 +185,4 @@ class TestShellExecExtended:
         result = await tool.execute({"command": "echo hi"})
         assert isinstance(result, ToolResult)
         assert not result.success
-        assert "starting command" in result.error
+        assert "启动命令失败" in result.error

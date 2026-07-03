@@ -15,6 +15,7 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "codepilot-foundation>=0.1.0,<0.2.0",
     "codepilot-security>=0.2.0,<0.3.0",
+    "codepilot-tools>=0.2.0,<0.3.0",
     "openai>=1.40.0,<2.0",
     "anthropic>=0.40.0,<1.0",
     "rich>=13.7.0,<14.0",
@@ -99,6 +100,7 @@ packages = [
     "src/codepilot",
     "packages/codepilot-foundation/src/codepilot_foundation",
     "packages/codepilot-security/src/codepilot_security",
+    "packages/codepilot-tools/src/codepilot_tools",
 ]
 
 [tool.uv.workspace]
@@ -107,6 +109,7 @@ members = ["packages/*"]
 [tool.uv.sources]
 codepilot-foundation = { workspace = true }
 codepilot-security = { workspace = true }
+codepilot-tools = { workspace = true }
 
 [tool.mypy]
 strict = true

@@ -240,7 +240,7 @@ class TestIdempotencyKeyContract:
     @pytest.mark.asyncio
     async def test_idempotency_key_caches_result(self, tmp_path: Any) -> None:
         """相同 idempotency_key 的重复操作返回缓存结果。"""
-        from codepilot.tools.registry import _idempotency_cache
+        from codepilot.tools._base import _idempotency_cache
 
         # 清理缓存
         _idempotency_cache.clear()
@@ -272,7 +272,7 @@ class TestIdempotencyKeyContract:
     @pytest.mark.asyncio
     async def test_different_idempotency_keys_not_cached(self, tmp_path: Any) -> None:
         """不同 idempotency_key 的操作不返回缓存。"""
-        from codepilot.tools.registry import _idempotency_cache
+        from codepilot.tools._base import _idempotency_cache
 
         _idempotency_cache.clear()
 

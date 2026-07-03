@@ -255,8 +255,11 @@ class TestConcurrentCancel:
         # 构造一个模拟耗时工具
         slow_tool = AsyncMock()
 
+        tool_run_started = asyncio.Event()
+
         # 模拟工具执行需要 0.5 秒
         async def _slow_execute(args, sandbox=None, approval=None):
+            tool_run_started.set()
             await asyncio.sleep(0.5)
             from codepilot.tools.registry import ToolResult
 
@@ -285,6 +288,7 @@ class TestConcurrentCancel:
         ctx_mgr.add_message = AsyncMock()
         ctx_mgr.get_context = AsyncMock(return_value=[])
         ctx_mgr.update_usage = AsyncMock()
+        ctx_mgr.get_stats = MagicMock(return_value={"total_tokens": 0})
 
         tool_reg = ToolRegistry()
         tool_reg.register(slow_tool)
@@ -295,13 +299,13 @@ class TestConcurrentCancel:
             tool_registry=tool_reg,
         )
 
-        # 启动 run 并在工具执行期间并发 cancel
-        async def _cancel_after_delay():
-            await asyncio.sleep(0.1)  # 等工具开始执行
+        # 等待工具开始执行后再 cancel
+        async def _cancel_after_tool_start():
+            await asyncio.wait_for(tool_run_started.wait(), timeout=5.0)
             loop.cancel()
 
         run_task = asyncio.create_task(loop.run("test input"))
-        cancel_task = asyncio.create_task(_cancel_after_delay())
+        cancel_task = asyncio.create_task(_cancel_after_tool_start())
 
         # 两者并发执行
         with contextlib.suppress(Exception):

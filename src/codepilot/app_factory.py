@@ -146,6 +146,8 @@ def create_repo_mapper(config: Config) -> RepoMapper | None:
 
 
 def setup_mcp_if_available(app: App) -> None:
+    if not app.config.mcp_servers:
+        return
     try:
         from codepilot.mcp.plugin import register as register_mcp
 

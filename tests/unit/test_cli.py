@@ -188,7 +188,7 @@ class TestMain:
         monkeypatch.setattr("codepilot.cli.load_config", _raise_config_error)
         with pytest.raises(SystemExit) as exc_info:
             main([])
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
 
     def test_create_app_error_exits_nonzero(
         self, monkeypatch: pytest.MonkeyPatch
@@ -203,7 +203,7 @@ class TestMain:
         monkeypatch.setattr("codepilot.cli.create_app", _raise_error)
         with pytest.raises(SystemExit) as exc_info:
             main([])
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 3
 
     def test_normal_startup_repl(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """正常启动无 prompt 时调用 run_repl。"""
@@ -261,7 +261,7 @@ class TestMain:
         )
         with pytest.raises(SystemExit) as exc_info:
             main([])
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 3
 
 
 # ============================================================================
