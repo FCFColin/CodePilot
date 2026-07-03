@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from codepilot.utils import atomic_write, deprecated
+from codepilot_foundation.utils import atomic_write, deprecated
 
 
 class TestAtomicWrite:

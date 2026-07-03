@@ -17,7 +17,7 @@ import yaml
 from pydantic import SecretStr
 
 from codepilot.config._models import Config, ProviderConfig
-from codepilot.exceptions import ConfigError
+from codepilot_foundation.exceptions import ConfigError
 
 logger = structlog.get_logger(__name__)
 

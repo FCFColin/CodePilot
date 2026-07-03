@@ -23,7 +23,7 @@ from codepilot.config import (
     ProviderConfig,
     SecurityConfig,
 )
-from codepilot.exceptions import CodePilotError
+from codepilot_foundation.exceptions import CodePilotError
 from codepilot.providers._impl.anthropic import AnthropicProvider
 from codepilot.providers._impl.openai_compat import OpenAICompatProvider
 

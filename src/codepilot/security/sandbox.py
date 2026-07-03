@@ -18,7 +18,7 @@ from typing import Any
 
 import structlog
 
-from codepilot.exceptions import SecurityError
+from codepilot_foundation.exceptions import SecurityError
 from codepilot.security._path_validator import (
     ValidationResult,
 )

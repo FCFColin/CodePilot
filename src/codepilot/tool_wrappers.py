@@ -27,7 +27,7 @@ from codepilot.tools.registry import (
 if TYPE_CHECKING:
     from codepilot.mcp.sandbox_proxy import MCPSandboxProxy
 
-from codepilot.undo import UndoTracker
+from codepilot_foundation.undo import UndoTracker
 
 
 class TrackedToolWrapper(BaseTool):

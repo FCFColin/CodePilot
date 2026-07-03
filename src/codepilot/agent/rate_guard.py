@@ -18,7 +18,7 @@ try:
 except ImportError:
     metrics = None
 
-from codepilot.exceptions import ProviderError
+from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers.base import (
     Done,
     Message,

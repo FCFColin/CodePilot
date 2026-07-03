@@ -28,7 +28,7 @@ def _make_anthropic_error(error_cls: type, message: str, status_code: int = 500)
 import pytest
 import respx
 
-from codepilot.exceptions import ProviderError
+from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers._impl.anthropic import AnthropicProvider
 from codepilot.providers.base import (
     Done,

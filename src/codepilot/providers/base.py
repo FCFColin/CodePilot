@@ -10,7 +10,7 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any, TypedDict
 
-from codepilot.protocols._core import (
+from codepilot_foundation.protocols._core import (
     AgentEvent,
     Done,
     Message,
@@ -20,7 +20,7 @@ from codepilot.protocols._core import (
     ToolCallResult,
     Usage,
 )
-from codepilot.protocols._provider import ProviderProtocol
+from codepilot_foundation.protocols._provider import ProviderProtocol
 
 # ============================================================================
 # OpenAI 消息 TypedDict

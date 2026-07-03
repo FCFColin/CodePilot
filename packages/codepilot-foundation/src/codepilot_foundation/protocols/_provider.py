@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any, Protocol, runtime_checkable
 
-from codepilot.protocols._core import AgentEvent, Message, ToolCall
+from codepilot_foundation.protocols._core import AgentEvent, Message, ToolCall, ToolCallResult
 
 
 @runtime_checkable

@@ -12,10 +12,10 @@ context_manager / tool_registry / display / agent_loop。
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import structlog
 from aiolimiter import AsyncLimiter
-from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from codepilot.mcp.client import MCPClientManager
@@ -42,7 +42,7 @@ from codepilot.config import Config
 from codepilot.context.project_instructions import load_project_instructions
 from codepilot.context.token_counter import TokenCounter
 from codepilot.cost.tracker import CostTracker
-from codepilot.exceptions import CodePilotError
+from codepilot_foundation.exceptions import CodePilotError
 from codepilot.git import GitManager
 from codepilot.hooks import HookRegistry
 from codepilot.memory.manager import MemoryManager
@@ -58,7 +58,7 @@ from codepilot.tool_wrappers import (
 )
 from codepilot.tools.registry import DEFAULT_APPROVAL_OPS
 from codepilot.ui.display import DisplayManager
-from codepilot.undo import UndoTracker
+from codepilot_foundation.undo import UndoTracker
 
 # 向后兼容：以下符号历史上定义于本模块，保留再导出以兼容 `from codepilot.app import ...`
 __all__ = [

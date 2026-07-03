@@ -16,7 +16,7 @@ from typing import Any
 from codepilot import __version__
 from codepilot.app import create_app
 from codepilot.config import load_config
-from codepilot.exceptions import CodePilotError, ConfigError, ToolError
+from codepilot_foundation.exceptions import CodePilotError, ConfigError, ToolError
 from codepilot.logging_config import setup_logging
 
 

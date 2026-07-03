@@ -13,8 +13,7 @@
 from __future__ import annotations
 
 import json
-import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from codepilot.cost.tracker import estimate_cost
 
@@ -49,9 +48,7 @@ def _prompt_continue() -> bool:
     except (EOFError, KeyboardInterrupt):
         print()
         return False
-    if val == "q":
-        return False
-    return True
+    return val != "q"
 
 
 async def run_deep_dry_run(app: App, prompt: str) -> None:
@@ -117,7 +114,6 @@ async def run_deep_dry_run(app: App, prompt: str) -> None:
 
     # ── 阶段 4：工具定义 ──
     tools = app.agent_loop._get_tools_format()
-    tool_names = [t.get("function", t).get("name", "?") for t in tools]
     tool_count = len(tools)
 
     idempotent_tools: list[str] = []

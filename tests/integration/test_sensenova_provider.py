@@ -12,7 +12,7 @@ import pytest
 from pydantic import SecretStr
 
 from codepilot.config import ProviderConfig
-from codepilot.exceptions import ProviderAuthError, ProviderError
+from codepilot_foundation.exceptions import ProviderAuthError, ProviderError
 from codepilot.providers.base import (
     Done,
     Message,

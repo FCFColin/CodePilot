@@ -21,7 +21,7 @@ from codepilot.config import (
     validate_config,
 )
 from codepilot.config._loader import _load_yaml_config, _substitute_env_vars
-from codepilot.exceptions import ConfigError
+from codepilot_foundation.exceptions import ConfigError
 
 # ============================================================================
 # 辅助函数

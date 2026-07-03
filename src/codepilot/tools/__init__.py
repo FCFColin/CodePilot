@@ -16,13 +16,15 @@ from codepilot.tools._impl import (
     WebFetchTool,
     WriteFileTool,
 )
-from codepilot.tools.registry import (
+from codepilot.tools._impl._formatting import (
     AnthropicToolDef,
+    OpenAIFunctionDef,
+    OpenAIToolDef,
+)
+from codepilot.tools.registry import (
     ApprovalProtocol,
     BaseTool,
     GetContextTool,
-    OpenAIFunctionDef,
-    OpenAIToolDef,
     SandboxProtocol,
     ToolRegistry,
 )

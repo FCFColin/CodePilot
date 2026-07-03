@@ -18,7 +18,7 @@ import pytest
 from conftest import _make_config
 
 from codepilot.app import App
-from codepilot.exceptions import CodePilotError
+from codepilot_foundation.exceptions import CodePilotError
 
 
 # ============================================================================

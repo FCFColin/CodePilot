@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from codepilot.exceptions import SecurityError
+from codepilot_foundation.exceptions import SecurityError
 from codepilot.tools._impl.diagnose import DiagnoseTool
 from codepilot.tools.registry import ToolResult
 

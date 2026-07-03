@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from codepilot.utils import atomic_write
+from codepilot_foundation.utils import atomic_write
 
 
 class TestAtomicWriteExtended:

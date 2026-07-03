@@ -21,8 +21,8 @@ from typing import Any
 import structlog
 from filelock import FileLock
 
-from codepilot.migrations import MEMORY_MIGRATIONS, migrate
-from codepilot.utils import atomic_write
+from codepilot_foundation.migrations import MEMORY_MIGRATIONS, migrate
+from codepilot_foundation.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 

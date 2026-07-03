@@ -25,7 +25,7 @@ from codepilot.config._loader import (
     validate_config,
 )
 from codepilot.config._models import Config
-from codepilot.exceptions import ConfigError, ErrorCode
+from codepilot_foundation.exceptions import ConfigError, ErrorCode
 
 
 class TestSubstituteEnvVars:

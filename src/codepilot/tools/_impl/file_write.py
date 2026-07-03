@@ -14,7 +14,7 @@ from typing import Any
 import structlog
 from pydantic import BaseModel, Field
 
-from codepilot.exceptions import ToolError
+from codepilot_foundation.exceptions import ToolError
 from codepilot.security.paths import resolve_workspace_path
 from codepilot.tools.registry import (
     DEFAULT_APPROVAL_OPS,
@@ -23,7 +23,7 @@ from codepilot.tools.registry import (
     SandboxProtocol,
     ToolResult,
 )
-from codepilot.utils import atomic_write
+from codepilot_foundation.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 

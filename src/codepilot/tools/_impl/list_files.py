@@ -12,7 +12,7 @@ from typing import Any
 
 import structlog
 
-from codepilot.exceptions import ToolError
+from codepilot_foundation.exceptions import ToolError
 from codepilot.tools.registry import (
     DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,

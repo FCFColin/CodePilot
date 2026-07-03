@@ -11,7 +11,6 @@ stdio 或 SSE 连接到此服务器，使用 CodePilot 的文件读写、
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import structlog
@@ -42,11 +41,10 @@ class CodePilotMCPServer:
         """创建 MCP 服务器实例。"""
         try:
             from mcp.server import Server
-            from mcp.server.models import InitializationOptions
-        except ImportError:
+        except ImportError as err:
             raise ImportError(
                 "MCP 依赖未安装。请运行: pip install mcp>=1.27"
-            )
+            ) from err
 
         server = Server(self.server_name)
 
@@ -100,8 +98,8 @@ class CodePilotMCPServer:
         self._create_server()
         try:
             from mcp.server.stdio import stdio_server
-        except ImportError:
-            raise ImportError("MCP stdio 传输不可用")
+        except ImportError as err:
+            raise ImportError("MCP stdio 传输不可用") from err
 
         async with stdio_server() as (read_stream, write_stream):
             await self._server.run(
@@ -115,8 +113,8 @@ class CodePilotMCPServer:
             from mcp.server.sse import SseServerTransport
             from starlette.applications import Starlette
             from starlette.routing import Route
-        except ImportError:
-            raise ImportError("MCP SSE 传输需要 starlette: pip install starlette")
+        except ImportError as err:
+            raise ImportError("MCP SSE 传输需要 starlette: pip install starlette") from err
 
         sse = SseServerTransport("/messages/")
 

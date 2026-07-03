@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
-from codepilot.exceptions import CodePilotError
+from codepilot_foundation.exceptions import CodePilotError
 
 if TYPE_CHECKING:
     from codepilot.app import App

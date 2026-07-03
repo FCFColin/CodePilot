@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from codepilot.undo import UndoTracker
+from codepilot_foundation.undo import UndoTracker
 
 
 class TestUndoStackCap:

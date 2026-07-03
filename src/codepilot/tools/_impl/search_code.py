@@ -15,7 +15,7 @@ from typing import Any
 import structlog
 from pydantic import BaseModel, Field
 
-from codepilot.exceptions import ToolError
+from codepilot_foundation.exceptions import ToolError
 from codepilot.security.paths import resolve_workspace_path
 from codepilot.tools.registry import (
     DEFAULT_APPROVAL_OPS,

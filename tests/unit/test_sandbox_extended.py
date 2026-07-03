@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from codepilot.exceptions import SecurityError
+from codepilot_foundation.exceptions import SecurityError
 from codepilot.security.sandbox import Sandbox, ValidationResult
 from codepilot.security._path_validator import _is_subpath, _norm
 

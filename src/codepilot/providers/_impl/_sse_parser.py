@@ -15,7 +15,7 @@ import anthropic
 import openai
 import structlog
 
-from codepilot.exceptions import ProviderError
+from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers.base import (
     AgentEvent,
     Done,

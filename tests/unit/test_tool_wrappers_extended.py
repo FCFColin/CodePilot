@@ -8,7 +8,7 @@ from codepilot.tool_wrappers import (
     _UICallbackWithCost,
 )
 from codepilot.tools.registry import BaseTool, ToolResult
-from codepilot.undo import UndoTracker
+from codepilot_foundation.undo import UndoTracker
 
 
 class _StubTool(BaseTool):

@@ -20,9 +20,9 @@ from typing import Any, TypedDict
 import structlog
 from filelock import FileLock
 
-from codepilot.exceptions import CodePilotError
-from codepilot.migrations import SESSION_MIGRATIONS, migrate
-from codepilot.utils import atomic_write
+from codepilot_foundation.exceptions import CodePilotError
+from codepilot_foundation.migrations import SESSION_MIGRATIONS, migrate
+from codepilot_foundation.utils import atomic_write
 
 logger = structlog.get_logger(__name__)
 

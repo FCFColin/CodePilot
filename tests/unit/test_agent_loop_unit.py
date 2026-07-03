@@ -25,7 +25,7 @@ from codepilot.agent.loop import AgentLoop
 from codepilot.config import ContextConfig
 from codepilot.context.manager import ContextManager
 from codepilot.context.token_counter import TokenCounter
-from codepilot.exceptions import ProviderError
+from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers.base import (
     Done,
     TextDelta,

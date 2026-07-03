@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from codepilot.exceptions import CodePilotError
+from codepilot_foundation.exceptions import CodePilotError
 
 
 class TestCreateProvider:

@@ -15,6 +15,7 @@ import structlog
 from markdownify import markdownify as md
 from pydantic import BaseModel, Field
 
+from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
 from codepilot.security.output_filter import (
     sanitize_error_response,
 )
@@ -129,6 +130,11 @@ class WebFetchTool(BaseTool):
             from codepilot.audit import audit_logger as _al
 
             self._audit_logger = _al
+        self._breaker = make_circuit_breaker(
+            "web_fetch",
+            fail_max=3,
+            reset_timeout=30.0,
+        )
 
     async def _execute(
         self,
@@ -201,7 +207,7 @@ class WebFetchTool(BaseTool):
         logger.info("web_fetch 开始抓取", url=url[:200], pinned_ip=pinned_ip)
 
         try:
-            async with httpx.AsyncClient(
+            async with self._breaker, httpx.AsyncClient(
                 timeout=httpx.Timeout(_REQUEST_TIMEOUT),
                 follow_redirects=False,
                 transport=pinned_transport,
@@ -253,6 +259,9 @@ class WebFetchTool(BaseTool):
                 status_code=status,
             )
 
+        except CircuitBreakerError:
+            logger.warning("web_fetch 熔断器开启，快速失败", url=url[:200])
+            return ToolResult.fail(f"请求熔断（连续失败），URL: {sanitize_error_response(url)}")
         except httpx.TimeoutException:
             logger.warning(
                 "web_fetch 请求超时", url=url[:200], timeout=_REQUEST_TIMEOUT

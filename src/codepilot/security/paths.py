@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from codepilot.exceptions import SecurityError
+from codepilot_foundation.exceptions import SecurityError
 
 
 def resolve_workspace_path(

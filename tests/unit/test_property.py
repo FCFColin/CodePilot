@@ -29,7 +29,7 @@ pytestmark = pytest.mark.skipif(
     reason="hypothesis 未安装，跳过属性测试",
 )
 
-from codepilot.exceptions import SecurityError  # noqa: E402
+from codepilot_foundation.exceptions import SecurityError  # noqa: E402
 from codepilot.security.command_filter import CommandFilter  # noqa: E402
 from codepilot.security.paths import resolve_workspace_path  # noqa: E402
 
@@ -212,7 +212,7 @@ class TestMigrationProperties:
         migrate(v0→v1) 然后 rollback(v1→v0) 应移除 schema_version 字段，
         其他字段保持不变。
         """
-        from codepilot.migrations import (
+        from codepilot_foundation.migrations import (
             SESSION_MIGRATIONS,
             SESSION_ROLLBACKS,
             migrate,

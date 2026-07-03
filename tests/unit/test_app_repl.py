@@ -20,7 +20,7 @@ from codepilot.app import (
     _UICallbackWithCost,
 )
 from codepilot.app_factory import build_system_prompt
-from codepilot.exceptions import CodePilotError
+from codepilot_foundation.exceptions import CodePilotError
 
 
 # ============================================================================

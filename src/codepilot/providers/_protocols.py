@@ -1,4 +1,4 @@
-from codepilot.protocols._core import (
+from codepilot_foundation.protocols._core import (
     AgentEvent,
     Done,
     Message,
@@ -8,7 +8,7 @@ from codepilot.protocols._core import (
     ToolCallResult,
     Usage,
 )
-from codepilot.protocols._provider import ProviderProtocol
+from codepilot_foundation.protocols._provider import ProviderProtocol
 
 __all__ = [
     "AgentEvent",

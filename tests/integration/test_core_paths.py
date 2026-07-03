@@ -301,7 +301,7 @@ class TestSecurityIntegration:
         assert result == os.path.realpath(os.path.join(str(tmp_path), "src", "app.py"))
 
     def test_resolve_workspace_path_traversal_blocked(self, tmp_path: Path) -> None:
-        from codepilot.exceptions import SecurityError
+        from codepilot_foundation.exceptions import SecurityError
 
         with pytest.raises(SecurityError):
             resolve_workspace_path("../../../etc/passwd", str(tmp_path))

@@ -83,7 +83,7 @@ class TestAppRunSingle:
 
     @pytest.mark.asyncio
     async def test_run_single_codepilot_error(self, tmp_path: Path) -> None:
-        from codepilot.exceptions import CodePilotError
+        from codepilot_foundation.exceptions import CodePilotError
 
         config = _minimal_config(tmp_path)
         app = App(config)

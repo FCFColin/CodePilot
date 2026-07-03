@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from codepilot.exceptions import ToolError
+from codepilot_foundation.exceptions import ToolError
 from codepilot.tools._impl.file_edit import EditFileTool
 from codepilot.tools.registry import ToolResult
 

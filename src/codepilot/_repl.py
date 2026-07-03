@@ -15,7 +15,7 @@ import structlog
 from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory
 
-from codepilot.exceptions import CodePilotError
+from codepilot_foundation.exceptions import CodePilotError
 from codepilot.mcp.sandbox_proxy import MCPSandboxProxy
 from codepilot.tool_wrappers import MCPToolWrapper
 from codepilot.ui.banner import show_banner

@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from codepilot.app import App
 
 
-def register(app: "App") -> None:
+def register(app: App) -> None:
     from codepilot.mcp.client import MCPClientManager
 
     app.mcp_manager = MCPClientManager(

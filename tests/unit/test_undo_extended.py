@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from codepilot.undo import UndoTracker
+from codepilot_foundation.undo import UndoTracker
 
 
 class TestUndoRestore:

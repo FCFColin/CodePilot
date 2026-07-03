@@ -11,7 +11,7 @@ from urllib.parse import unquote
 
 import structlog
 
-from codepilot.exceptions import SecurityError
+from codepilot_foundation.exceptions import SecurityError
 from codepilot.security.paths import resolve_workspace_path
 
 logger = structlog.get_logger(__name__)

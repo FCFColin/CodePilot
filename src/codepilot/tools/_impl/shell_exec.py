@@ -17,7 +17,7 @@ from typing import Any
 import structlog
 from pydantic import BaseModel, Field
 
-from codepilot.exceptions import ShellError, ShellTimeoutError
+from codepilot_foundation.exceptions import ShellError, ShellTimeoutError
 from codepilot.security.command_filter import (
     _INTERACTIVE_COMMANDS as _FORBIDDEN_INTERACTIVE,
 )

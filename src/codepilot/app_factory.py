@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 from aiolimiter import AsyncLimiter
@@ -19,16 +19,19 @@ from codepilot.context.compressor import CompressionStrategy, ContextCompressor
 from codepilot.context.manager import ContextManager
 from codepilot.context.token_counter import TokenCounter
 from codepilot.cost.tracker import CostTracker
-from codepilot.exceptions import CodePilotError
+from codepilot_foundation.exceptions import CodePilotError
 from codepilot.git import GitManager
 from codepilot.hooks import GitCommitHook, HookRegistry, LintHook
 from codepilot.memory.manager import MemoryManager
+
+if TYPE_CHECKING:
+    from codepilot.app import App
 from codepilot.providers import AnthropicProvider, OpenAICompatProvider
 from codepilot.providers.base import BaseProvider
 from codepilot.repomap import RepoMapper
 from codepilot.tool_wrappers import TrackedToolWrapper, _UICallbackWithCost
 from codepilot.tools.registry import ToolRegistry
-from codepilot.undo import UndoTracker
+from codepilot_foundation.undo import UndoTracker
 
 logger = structlog.get_logger(__name__)
 
@@ -142,7 +145,7 @@ def create_repo_mapper(config: Config) -> RepoMapper | None:
         return None
 
 
-def setup_mcp_if_available(app: "App") -> None:
+def setup_mcp_if_available(app: App) -> None:
     try:
         from codepilot.mcp.plugin import register as register_mcp
 

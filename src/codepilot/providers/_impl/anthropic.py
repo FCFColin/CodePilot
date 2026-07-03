@@ -27,7 +27,7 @@ from tenacity import (
 )
 
 from codepilot.config import ProviderConfig
-from codepilot.exceptions import (
+from codepilot_foundation.exceptions import (
     ProviderAuthError,
     ProviderError,
     ProviderRateLimitedError,
@@ -52,7 +52,6 @@ from codepilot.providers.base import (
 )
 from codepilot.resilience import CircuitBreakerError, make_circuit_breaker
 from codepilot.telemetry import get_tracer
-from codepilot.telemetry.spans import record_exception
 
 logger = structlog.get_logger(__name__)
 

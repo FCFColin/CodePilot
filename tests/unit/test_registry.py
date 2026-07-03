@@ -4,13 +4,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from codepilot.exceptions import ToolError
+from codepilot_foundation.exceptions import ToolError
+from codepilot.tools._base import _idempotency_cache
 from codepilot.tools.registry import (
     BaseTool,
     GetContextTool,
     ToolRegistry,
     ToolResult,
-    _idempotency_cache,
 )
 
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from codepilot.migrations import (
+from codepilot_foundation.migrations import (
     AUDIT_MIGRATIONS,
     AUDIT_ROLLBACKS,
     MEMORY_MIGRATIONS,

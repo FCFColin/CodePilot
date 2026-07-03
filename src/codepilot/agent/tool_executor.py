@@ -13,7 +13,7 @@ import structlog
 
 from codepilot.providers.base import ToolCall
 from codepilot.security.output_filter import sanitize_tool_result
-from codepilot.telemetry.spans import record_exception, trace
+from codepilot.telemetry.spans import trace
 from codepilot.tools.registry import (
     ApprovalProtocol,
     SandboxProtocol,

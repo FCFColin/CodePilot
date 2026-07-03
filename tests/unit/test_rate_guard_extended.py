@@ -15,7 +15,7 @@ from codepilot.agent.rate_guard import (
     _ProviderCallResult,
     _ToolExecResult,
 )
-from codepilot.exceptions import ProviderError
+from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers.base import (
     Done,
     TextDelta,

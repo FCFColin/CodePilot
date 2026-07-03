@@ -12,7 +12,7 @@ import os
 
 from cryptography.fernet import Fernet
 
-from codepilot.protocols._crypto import CryptographerProtocol
+from codepilot_foundation.protocols._crypto import CryptographerProtocol
 
 
 def _try_keyring() -> bytes | None:

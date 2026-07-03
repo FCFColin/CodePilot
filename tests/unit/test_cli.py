@@ -15,7 +15,7 @@ from pydantic import SecretStr
 
 from codepilot.cli import main, parse_args
 from codepilot.config import Config, ProviderConfig
-from codepilot.exceptions import CodePilotError, ConfigError
+from codepilot_foundation.exceptions import CodePilotError, ConfigError
 
 # ============================================================================
 # 辅助函数
