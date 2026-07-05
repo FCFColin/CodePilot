@@ -39,6 +39,10 @@ from codepilot.agent._compat import (
     _save_session,
 )
 from codepilot.agent.events import UICallback, UIEventService
+from codepilot.agent.goal_loop import (
+    CONTINUATION_PROMPT,
+    GOAL_ACHIEVED_MARKER,
+)
 from codepilot.agent.lint_retry import MAX_LINT_RETRIES, LintRetryService
 from codepilot.agent.loop_detector import LoopDetector
 from codepilot.agent.prompts import DEFAULT_SYSTEM_PROMPT
@@ -131,6 +135,9 @@ class AgentLoop:
         self._tool_limiter = tool_limiter
         self._cancelled = False
         self._loop_detector = LoopDetector()
+        # Goal Mode 标志
+        self._goal_mode: bool = False
+        self._goal_description: str = ""
         # 硬性限制（防止无限循环/无限 token 消耗）
         self._max_iterations = max_iterations
         self._max_session_tokens = max_session_tokens
@@ -268,25 +275,27 @@ class AgentLoop:
                 logger.info("Agent 循环被中断")
                 return final_text
 
-            # 累积迭代上限检查
-            self._iteration_count += 1
-            if self._iteration_count > self._max_iterations:
-                limit_msg = (
-                    f"\n[已达到最大迭代次数上限 ({self._max_iterations})，停止执行]"
-                )
-                logger.warning("达到迭代上限", limit=self._max_iterations)
-                await self._ui_events.emit_error(limit_msg.strip())
-                return final_text + limit_msg if final_text else limit_msg
+            # 累积迭代上限检查（Goal Mode 下跳过）
+            if not self._goal_mode:
+                self._iteration_count += 1
+                if self._iteration_count > self._max_iterations:
+                    limit_msg = (
+                        f"\n[已达到最大迭代次数上限 ({self._max_iterations})，停止执行]"
+                    )
+                    logger.warning("达到迭代上限", limit=self._max_iterations)
+                    await self._ui_events.emit_error(limit_msg.strip())
+                    return final_text + limit_msg if final_text else limit_msg
 
-            # 累积 token 上限检查
-            stats = self.context_manager.get_stats()
-            if stats["total_tokens"] > self._max_session_tokens:
-                limit_msg = (
-                    f"\n[已达到会话 token 上限 ({self._max_session_tokens})，停止执行]"
-                )
-                logger.warning("达到累积 token 上限", limit=self._max_session_tokens)
-                await self._ui_events.emit_error(limit_msg.strip())
-                return final_text + limit_msg if final_text else limit_msg
+            # 累积 token 上限检查（Goal Mode 下跳过）
+            if not self._goal_mode:
+                stats = self.context_manager.get_stats()
+                if stats["total_tokens"] > self._max_session_tokens:
+                    limit_msg = (
+                        f"\n[已达到会话 token 上限 ({self._max_session_tokens})，停止执行]"
+                    )
+                    logger.warning("达到累积 token 上限", limit=self._max_session_tokens)
+                    await self._ui_events.emit_error(limit_msg.strip())
+                    return final_text + limit_msg if final_text else limit_msg
 
             self._tool_exec.loop_detected = False
 
@@ -335,7 +344,18 @@ class AgentLoop:
                     await self.context_manager.refresh_system_context()
                     continue
 
-                break
+                # --- 检查是否还有工具调用，或进入 Goal Mode 续行 ---
+                if not self._goal_mode:
+                    break  # Normal mode: wait for user
+                if GOAL_ACHIEVED_MARKER in (final_text or ""):
+                    logger.info("目标已完成，退出 Goal Mode")
+                    break
+                # Goal Mode 续行：注入续行提示，继续循环
+                await self.context_manager.add_message(
+                    "user",
+                    CONTINUATION_PROMPT.format(marker=GOAL_ACHIEVED_MARKER),
+                )
+                continue
             except asyncio.CancelledError:
                 logger.info("Agent 循环收到取消信号")
                 self._cancelled = True
@@ -421,6 +441,27 @@ class AgentLoop:
         if not map_text:
             return self.system_prompt
         return f"{self.system_prompt}\n\n## 当前仓库结构摘要\n{map_text}"
+
+    @property
+    def goal_mode(self) -> bool:
+        return self._goal_mode
+
+    @goal_mode.setter
+    def goal_mode(self, value: bool) -> None:
+        self._goal_mode = value
+        logger.info("Goal Mode 状态切换", enabled=value)
+
+    @property
+    def goal_description(self) -> str:
+        return self._goal_description
+
+    @goal_description.setter
+    def goal_description(self, value: str) -> None:
+        self._goal_description = value
+
+    @property
+    def iteration_count(self) -> int:
+        return self._iteration_count
 
     def cancel(self) -> None:
         """中断当前 LLM 调用。"""
