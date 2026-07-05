@@ -28,8 +28,10 @@ from codepilot._repl import (
     resume_from_history,
     run_repl,
 )
+from codepilot.agent.goal_loop import GoalLoop
 from codepilot.agent.loop import AgentLoop
 from codepilot.app_commands import SlashCommandHandler
+from codepilot.commands.goal import GoalCommands
 from codepilot.app_factory import (
     build_system_prompt,
     create_compressor,
@@ -122,6 +124,10 @@ class App:
             recreate_provider_and_loop=self._recreate_provider_and_loop,
         )
         self.commands = SlashCommandHandler(ctx)
+        # Goal Mode 支持
+        self._goal_loop = GoalLoop(self.agent_loop, self.context_manager)
+        goal_cmds = GoalCommands(ctx, self._goal_loop)
+        self.commands.set_goal_commands(goal_cmds)
 
     def _init_provider(self, config: Config) -> None:
         self.provider: BaseProvider = create_provider(config)
@@ -308,6 +314,22 @@ class App:
         from codepilot.agent.dry_run import run_deep_dry_run as _run_deep
 
         await _run_deep(self, prompt)
+
+    async def run_goal(self, goal: str) -> None:
+        """Goal Mode 入口：从 CLI --goal 参数启动。"""
+        self._last_run_error = None
+        try:
+            self.undo_tracker.mark_turn_start()
+            result = await self._goal_loop.run(goal)
+            if result:
+                await self.display.on_info(result)
+        except KeyboardInterrupt:
+            self.agent_loop.cancel()
+            await self.display.on_error("目标执行已中断")
+            self._last_run_error = "interrupted"
+        except CodePilotError as e:
+            await self.display.on_error(f"错误: {e}")
+            self._last_run_error = str(e)
 
     async def run_single(self, prompt: str) -> None:
         """单次执行模式：处理完 prompt 后退出。"""
