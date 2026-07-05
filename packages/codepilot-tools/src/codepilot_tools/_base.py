@@ -143,7 +143,7 @@ class BaseTool(ABC):
                 arguments = params.model_dump()
             except ValidationError as e:
                 return ToolResult.fail(f"参数校验失败: {e}")
-        if self.require_approval_for and approval is None:
+        if getattr(self, "require_approval_for", None) and approval is None:
             logger.warning(
                 "approval_not_injected",
                 tool=self.name,
