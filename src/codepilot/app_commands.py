@@ -10,6 +10,7 @@ from codepilot.commands.basic import BasicCommands
 from codepilot.commands.debug import DebugCommands
 from codepilot.commands.mcp import MCPCommands
 from codepilot.commands.memory import MemoryCommands
+from codepilot.commands.goal import GoalCommands
 from codepilot.commands.plan import PlanCommands
 from codepilot.commands.provider import ProviderCommands
 from codepilot.commands.security import _DEFAULT_APPROVAL_OPS, SecurityCommands
@@ -32,6 +33,11 @@ class SlashCommandHandler:
         self._memory = MemoryCommands(ctx)
         self._debug = DebugCommands(ctx)
         self._plan = PlanCommands(ctx)
+        self._goal: GoalCommands | None = None
+
+    def set_goal_commands(self, goal_commands: GoalCommands) -> None:
+        """延迟绑定 GoalCommands（由 App 在创建 SlashCommandHandler 后注入）。"""
+        self._goal = goal_commands
 
     # handler 方法名 → 子命令对象属性名
     _HANDLER_ROUTES: dict[str, str] = {
@@ -58,6 +64,7 @@ class SlashCommandHandler:
         "handle_memory_command": "_memory",
         "handle_debug_command": "_debug",
         "handle_plan_command": "_plan",
+        "handle_goal": "_goal",
     }
 
     # 命令路由表：cmd → handler 方法名
@@ -90,6 +97,7 @@ class SlashCommandHandler:
         "/code": "handle_code_command",
         "/ask": "handle_ask_command",
         "/subagents": "handle_subagents",
+        "/goal": "handle_goal",
     }
 
     def __getattr__(self, name: str):
