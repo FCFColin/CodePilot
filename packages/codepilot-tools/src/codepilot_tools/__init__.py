@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from codepilot.tools._impl import (
+from codepilot_tools._impl import (
     DiagnoseTool,
     EditFileTool,
     ListFilesTool,

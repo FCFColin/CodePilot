@@ -94,8 +94,11 @@ class ToolRegistry:
         require_approval_for: list[str] | None = None,
         audit_logger: Any | None = None,
         question_handler: Any | None = None,
+        lsp_manager: Any | None = None,
+        browser_session: Any | None = None,
+        scheduler_manager: Any | None = None,
     ) -> ToolRegistry:
-        """创建包含全部 14 个工具的默认注册表。
+        """创建包含全部工具的默认注册表。
 
         Args:
             context_manager: 可选的上下文管理器，注入 GetContextTool。
@@ -103,23 +106,32 @@ class ToolRegistry:
             require_approval_for: 需审批的操作类型列表，None 时使用默认值。
             audit_logger: 可选的审计日志记录器。
             question_handler: 可选的提问处理器，注入 QuestionTool。
+            lsp_manager: 可选的 LSP 管理器，注入 LSP 工具。
+            browser_session: 可选的浏览器会话，注入 browser_action 工具。
+            scheduler_manager: 可选的调度管理器，注入 schedule_cron 工具。
 
         Returns:
-            包含 14 个工具的 ToolRegistry 实例。
+            包含全部工具的 ToolRegistry 实例。
         """
-        from codepilot.tools._impl import (
+        from codepilot_tools._impl import (
             ApplyPatchTool,
+            BrowserActionTool,
             DiagnoseTool,
             EditFileTool,
+            FindReferencesTool,
+            GotoDefinitionTool,
+            HoverTool,
             ListFilesTool,
             PlanTool,
             QuestionTool,
             ReadFileTool,
+            ScheduleCronTool,
             SearchCodeTool,
             ShellExecTool,
             SpawnSubagentTool,
             UseSkillTool,
             WebFetchTool,
+            WorkspaceSymbolsTool,
             WriteFileTool,
         )
 
@@ -149,6 +161,15 @@ class ToolRegistry:
         registry.register(ApplyPatchTool(workspace_root=ws, require_approval_for=rap))
         registry.register(UseSkillTool())
         registry.register(SpawnSubagentTool())
+        # LSP 工具（可选，multilspy 不可用时降级）
+        registry.register(GotoDefinitionTool(lsp_manager=lsp_manager))
+        registry.register(HoverTool(lsp_manager=lsp_manager))
+        registry.register(FindReferencesTool(lsp_manager=lsp_manager))
+        registry.register(WorkspaceSymbolsTool(lsp_manager=lsp_manager))
+        # Browser 工具（可选，playwright 不可用时降级）
+        registry.register(BrowserActionTool(browser_session=browser_session))
+        # Scheduler 工具（可选，apscheduler 不可用时降级）
+        registry.register(ScheduleCronTool(scheduler_manager=scheduler_manager))
         logger.info("默认工具注册表已创建", count=len(registry._tools))
         return registry
 
