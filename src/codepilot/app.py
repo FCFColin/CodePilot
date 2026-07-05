@@ -43,6 +43,7 @@ from codepilot.app_factory import (
     setup_mcp_if_available,
 )
 from codepilot.config import Config
+from codepilot.db import DatabaseManager
 from codepilot.context.project_instructions import load_project_instructions
 from codepilot.context.token_counter import TokenCounter
 from codepilot.cost.tracker import CostTracker
@@ -88,6 +89,7 @@ class App:
         from codepilot.audit import audit_logger as _default_audit_logger
         self._audit_logger = _default_audit_logger
         self._graceful_shutdown = False
+        self._db = DatabaseManager()
 
         self._init_provider(config)
         self._init_security(config)
@@ -156,9 +158,13 @@ class App:
     def _init_persistence(self, config: Config) -> None:
         self.undo_tracker = UndoTracker()
         self.git_manager = GitManager(Path(config.security.workspace_root), None)
+        # P0-1: 创建 QuestionManager 用于 question 工具
+        from codepilot.security.question import QuestionManager
+        self.question_manager = QuestionManager()
         self.tool_registry = create_tool_registry(
             config, self.context_manager, self.undo_tracker,
             self.git_manager, audit_logger=self._audit_logger,
+            question_handler=self.question_manager,
         )
         self.session_storage = SessionStorage()
         self.session_manager = SessionManager(
@@ -183,10 +189,25 @@ class App:
         )
         self.mcp_manager: MCPClientManager | None = None
         setup_mcp_if_available(self)
-        self.memory_manager = MemoryManager(config.security.workspace_root)
+        self.memory_manager = MemoryManager(config.security.workspace_root, self._db)
 
         # Agent 注册表：从配置加载自定义 agent
         from codepilot.agent.registry import AgentInfo, AgentRegistry
+
+        # P1: 子代理注册（tool_registry 已就绪）
+        from codepilot.app_factory import create_subagents, register_delegate_tools
+
+        self._subagent_registry = create_subagents(self.provider, self.tool_registry)
+        register_delegate_tools(self._subagent_registry, self.tool_registry)
+
+        # P1-6: 创建 SubAgentOrchestrator 并注入 SpawnSubagentTool
+        from codepilot.subagent.orchestrator import SubAgentOrchestrator
+        self._subagent_orchestrator = SubAgentOrchestrator(
+            self.provider, self.tool_registry
+        )
+        spawn_tool = self.tool_registry.get("spawn_subagent")
+        if spawn_tool is not None:
+            spawn_tool._orchestrator = self._subagent_orchestrator
 
         self.agent_registry = AgentRegistry()
         for name, cfg in config.agents.items():
@@ -237,6 +258,12 @@ class App:
             max_session_tokens=config.context.max_session_tokens,
             mode_config=self._mode_config,
         )
+
+    async def _init_db(self) -> None:
+        """异步连接数据库并加载记忆。"""
+        await self._db.connect()
+        self._audit_logger.set_db(self._db)
+        self.memory_manager.load_from_db()
 
     async def _init_git(self) -> None:
         """异步初始化 GitManager（检测 git 仓库）。"""
@@ -301,6 +328,14 @@ class App:
         except CodePilotError as e:
             await self.display.on_error(f"错误: {e}")
             self._last_run_error = str(e)
+        finally:
+            await self.close()
+
+    async def close(self) -> None:
+        """释放所有异步资源（HTTP 客户端、数据库连接等）。"""
+        await self._db.close()
+        if hasattr(self.provider, "close"):
+            await self.provider.close()
 
     async def resume_from_history(self, session_id: str | None = None) -> bool:
         """加载历史会话消息注入 context_manager，实现断点续跑。"""
@@ -314,5 +349,6 @@ class App:
 async def create_app(config: Config) -> App:
     """工厂函数，根据 config 创建 App。"""
     app = App(config)
+    await app._init_db()
     await app._init_git()
     return app

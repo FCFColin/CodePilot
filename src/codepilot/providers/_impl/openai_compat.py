@@ -97,6 +97,13 @@ class OpenAICompatProvider(BaseProvider):
             f"provider-openai-{config.base_url or 'default'}"
         )
 
+    async def close(self) -> None:
+        """关闭底层 HTTP 客户端，释放连接池。"""
+        try:
+            await self.client.close()
+        except Exception:
+            pass
+
     def native_tools(self, registry: Any) -> list[dict[str, Any]]:
         """OpenAI 兼容 provider 使用 OpenAI function 工具格式。"""
         return list(registry.to_openai_format())

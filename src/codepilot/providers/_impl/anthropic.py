@@ -151,8 +151,23 @@ class AnthropicProvider(BaseProvider):
             }
 
             # system_prompt 单独传递（Anthropic 顶层参数）
+            # 添加 cache_control 断点以启用 prompt caching（ephemeral 级别）
             if system_prompt:
-                kwargs["system"] = system_prompt
+                kwargs["system"] = [
+                    {"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}},
+                ]
+
+            # 在第一个用户消息的最后 content block 上添加 cache_control 断点
+            if request_messages:
+                first_user = None
+                for msg in request_messages:
+                    if msg.get("role") == "user" and isinstance(msg.get("content"), list):
+                        first_user = msg
+                        break
+                if first_user is not None:
+                    content = first_user["content"]
+                    if content and isinstance(content[-1], dict):
+                        content[-1]["cache_control"] = {"type": "ephemeral"}
 
             # 工具定义（Anthropic 原生格式：
             # {"name": ..., "description": ..., "input_schema": {...}}）

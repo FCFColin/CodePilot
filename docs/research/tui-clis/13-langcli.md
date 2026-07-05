@@ -152,4 +152,173 @@ this.scheduleRender = throttle(deferredRender, FRAME_INTERVAL_MS, { ... })
 
 ### 4.5 BSU/ESU 原子刷新
 
-`ink.tsx#L226-L227`
+`ink.tsx#L226-L227` 注释说明：resize 时在 BSU（Begin Synchronized Update）/ESU（End Synchronized Update）块**内部**写 ERASE_SCREEN，使"清屏+重绘"原子化，避免中间帧闪烁。`ink.tsx#L725` 注释指出 DECSTBM（滚动区域）也需要 BSU/ESU 原子性。这是 DEC 2026 同步更新协议的完整应用。
+
+### 4.6 alt-screen 全屏模式
+
+`src/ink/renderer.ts`（178 行）在 alt-screen 激活时对 height 做 clamp，并处理 `prevFrameContaminated`（外部写入污染了帧）的情况。`ink.tsx#L717` 在 alt-screen 模式用 `ALT_SCREEN_ANCHOR_CURSOR` 替换 frontFrame 的 cursor。
+
+---
+
+## 维度 5：输入处理
+
+**结论：termio 流式 ANSI 解析 + parse-keypress 状态机 + 18-context keybindings（支持 chord）。**
+
+### 5.1 按键捕获
+
+`src/ink/components/App.tsx` 监听 stdin `'readable'` 事件，调用 `drainStdin` 读取字节，喂给 `src/ink/parse-keypress.ts` 的 `parseMultipleKeypresses`（`App.tsx#L16`）。`parse-keypress.ts` 是状态机，支持三种扩展按键协议：kitty keyboard protocol（CSI u）、xterm modifyOtherKeys、SGR mouse。`App.tsx` 在启动时发送 `ENABLE_KITTY_KEYBOARD` / `ENABLE_MODIFY_OTHER_KEYS`（来自 `src/ink/termio/csi.ts`）。
+
+`src/ink/termio/parser.ts`（394 行）是底层流式 ANSI parser，按 CSI/OSC/ESC/SS3/SGR 分类生成 semantic actions。`App.tsx` 还处理不完整转义序列的超时 flush（`NORMAL_TIMEOUT = 50` / `PASTE_TIMEOUT = 500`，`App.tsx#L158-L159`）。
+
+### 5.2 键位系统
+
+`src/keybindings/schema.ts` 用 Zod 定义 `KEYBINDING_CONTEXTS`（**18 个**，含 Global/Chat/Autocomplete/Confirmation/Transcript/HistorySearch/Help 等）和 `KEYBINDING_ACTIONS`。
+
+`src/keybindings/parser.ts`（203 行）的 `parseKeystroke` 支持 `ctrl/alt/shift/meta/super` 别名，`parseChord` 解析 `ctrl+x ctrl+k` 这类组合键。
+
+`src/keybindings/defaultBindings.ts`（340 行）定义 `DEFAULT_BINDINGS`，关键映射：
+
+- `defaultBindings.ts#L40`：`'ctrl+c': 'app:interrupt'`
+- `defaultBindings.ts#L41`：`'ctrl+d': 'app:exit'`
+- `defaultBindings.ts#L36` 注释：ctrl+c 和 ctrl+d 使用**基于时间的双击**特殊处理。
+- `defaultBindings.ts#L66`：`escape: 'chat:cancel'`
+- `defaultBindings.ts#L68`：`'ctrl+x ctrl+k': 'chat:killAgents'`（chord）
+
+`src/keybindings/resolver.ts`（244 行）的 `resolveKeyWithChordState` 维护 chord prefix 状态机：第一次按 `ctrl+x` 不立即触发，进入 chord-pending 等待下一个键；支持 `null` unbinding（显式禁用某键）。
+
+`src/keybindings/useKeybinding.ts` 的 `useKeybinding(action, handler, { context, isActive })` hook 把 handler 注册到对应 context，`isActive` 控制是否激活（见维度 9 的 `useCancelRequest.ts` 用法）。
+
+### 5.3 多行编辑与 Vim
+
+`src/hooks/useTextInput.ts` 实现多行输入、Cursor、kill ring。`src/hooks/useVimInput.ts` 在其上叠加 Vim 模式（INSERT/NORMAL），通过 `vim/operators.ts` 和 `vim/transitions.ts` 实现 operators/motions/text-objects/dot-repeat。注意 `useVimInput.ts#L189-L195` 注释明确：Vim 的 Esc（INSERT→NORMAL）**故意不迁移到 keybindings 系统**，因为这是 Vim 不可配置的标准行为。
+
+---
+
+## 维度 6：布局能力
+
+**结论：yoga flexbox（自研 TS 端口），支持全屏 alt-screen、虚拟滚动 ScrollBox、模态对话框。**
+
+- **flexbox**：`src/native-ts/yoga-layout/index.ts` 自研单遍 flexbox，`Box` 组件暴露 flexDirection/flexGrow/alignItems 等。
+- **全屏 alt-screen**：`src/ink/termio/dec.ts` 的 DEC 私有模式控制 ALT_SCREEN / MOUSE_TRACKING / BRACKETED_PASTE / SYNCHRONIZED_UPDATE。`AlternateScreen` 组件切换主/备屏，配合鼠标追踪与文本选择。
+- **虚拟滚动**：ScrollBox 组件实现 `pendingScrollDelta`、`scrollClampMin/Max`、`stickyScroll`，支持长 transcript 流式滚动。
+- **模态/浮层**：`src/dialogLaunchers.tsx` 通过 `showSetupDialog` + `renderAndRun` 挂载一次性对话框（SnapshotUpdateDialog/InvalidSettingsDialog/AssistantSessionChooser 等），`overlayContext` 的 `useIsOverlayActive` / `useRegisterOverlay` 管理浮层栈。
+
+---
+
+## 维度 7：LLM 流式集成
+
+**结论：QueryEngine 编排，AbortController 取消，Spinner 流式动画，useDeferredValue 防抖。**
+
+- `src/QueryEngine.ts` 是对话编排核心，发起 LM 请求时传入 `AbortSignal`，工具执行同样透传 signal。
+- `src/components/Spinner.tsx` 的 `SpinnerWithVerb` 在流式响应期间显示动词动画。
+- React 19 的 `useDeferredValue` 用于把高频流式 chunk 降级为低优先级渲染，避免阻塞输入交互。
+- 流式 chunk 通过 store 更新触发 `scheduleRender`，走维度 4 的渲染管线。
+- 背压：16ms 节流（`constants.ts#L2`）天然限流，queueMicrotask 合并同帧多次更新。
+
+---
+
+## 维度 8：工具调用展示
+
+**结论：每工具一个 `UI.tsx`，`renderToolUseMessage` 负责发起/进度/结果/错误呈现，支持后台化。**
+
+- 约定：`src/tools/<ToolName>/UI.tsx` 是该工具的展示组件，导出 `renderToolUseMessage` 函数。
+- `src/tools/BashTool/UI.tsx` 示例：`renderToolUseMessage` 渲染命令、输出、`BackgroundHint`（提示 `ctrl+b` 后台化）。
+- 进度消息：长时间工具通过 store 更新进度文本，Spinner 反映状态。
+- 可折叠：transcript 中的工具结果默认折叠，点击展开。
+- 错误：工具抛错时 UI.tsx 渲染错误样式（红色 + stderr 内容）。
+
+---
+
+## 维度 9：中断与取消
+
+**结论：ctrl+c/ctrl+d 双击语义，escape 取消当前请求，ctrl+x ctrl+k 杀后台 agent，AbortSignal 优先级传播。**
+
+### 9.1 键位语义
+
+| 键 | action | 语义 | 证据 |
+|----|--------|------|------|
+| ctrl+c（双击） | `app:interrupt` | 中断/退出 | `defaultBindings.ts#L36,L40` |
+| ctrl+d（双击） | `app:exit` | 退出应用 | `defaultBindings.ts#L36,L41` |
+| escape | `chat:cancel` | 取消当前请求 | `defaultBindings.ts#L66` |
+| ctrl+x ctrl+k | `chat:killAgents` | 杀所有后台 agent | `defaultBindings.ts#L68` |
+
+### 9.2 CancelRequestHandler
+
+`src/hooks/useCancelRequest.ts` 的 `CancelRequestHandler` 组件渲染 `null`，仅注册 keybinding handler。`useCancelRequest.ts#L97-L102` 是取消优先级核心：
+
+```ts
+// Priority 1: If there's an active task running, cancel it first
+if (abortSignal !== undefined && !abortSignal.aborted) {
+  setToolUseConfirmQueue(() => [])
+  onCancel()
+  return
+}
+```
+
+- 优先级 1：有运行中任务 → abort + 清空工具确认队列。
+- 优先级 2（`useCancelRequest.ts#L105-L110`）：任务空闲但有排队命令 → pop 队列。
+- `useCancelRequest.ts#L150-L154`：`isEscapeActive` 计算 escape 是否激活，含多重 context guard（不在 transcript/search/help/overlay/vim-INSERT 等由其他 handler 接管的场景）。
+- `useCancelRequest.ts#L160-L162`：`isCtrlCActive` 在 viewing-teammate 时也激活，用于停止一切并返回主线程。
+
+### 9.3 killAgents 双击确认
+
+`useCancelRequest.ts#L38` 定义 `KILL_AGENTS_CONFIRM_WINDOW_MS = 3000`。`handleKillAgents`（`useCancelRequest.ts#L225-L266`）实现两段式：首次按下显示状态栏确认提示（`addNotification`，2 秒超时），3 秒内再按才真正 `killAllRunningAgentTasks` + `clearCommandQueue` + emit SDK 终止事件。
+
+### 9.4 AbortSignal 传播
+
+`CancelRequestHandlerProps.abortSignal`（`useCancelRequest.ts#L48`）由 QueryEngine 创建并透传给 LLM 请求与工具执行，`onCancel` 调用 abort controller 中止所有下游异步操作。
+
+---
+
+## 维度 10：Diff / 代码展示
+
+**结论：StructuredDiff + ColorDiff（NAPI/Rust），WeakMap 缓存，cli-highlight 语法高亮。**
+
+- `src/components/StructuredDiff.tsx`：用 diff 库计算行级差异，`ColorDiff` 调用 NAPI/Rust 实现加速，结果用 `WeakMap` 缓存避免重复计算。
+- `src/components/Markdown.tsx`：`marked` 解析 + `cli-highlight` 语法高亮，`tokenCache` 为 LRU（容量 500），高亮异步加载用 `Suspense` 包裹。
+- 代码块渲染：行号、文件路径、语法高亮 token 着色。
+- 交互审批：工具调用前的权限确认通过 `PermissionRequest` 组件（`ToolUseConfirm` 队列）。
+
+---
+
+## 维度 11：TUI 测试方式
+
+**结论：bun:test，1623 tests / 84 files，但 `src/ink/` 自研内核下零测试文件——这是可测试性反模式。**
+
+- `docs/testing-spec.md` 记载：bun:test 框架，**1623 tests / 84 files，0 fail，851ms**。
+- 用 Glob 检索 `src/**/*.test.{ts,tsx}` 确认：**`src/ink/` 目录下无任何测试文件**。18130 行自研内核代码缺少测试保障。
+- 可测试性设计：`src/ink/reconciler.ts` 内有 `process.env.NODE_ENV === 'test'` 分支；`src/ink/ink.tsx#L290-L293` 注释说明测试环境用 `onImmediateRender`（直接同步渲染，绕过节流），`App.tsx` props 中多个可选回调（`onStdinResume`/`onCursorDeclaration`）注释为"optional so testing.tsx doesn't need to stub it"。说明内核**预留了测试钩子但未补测试**。
+
+---
+
+## 维度 12：可借鉴与反模式
+
+### 借鉴 1：自研 ink 用 react-reconciler 把 React 树映射到终端
+
+`src/ink/reconciler.ts`（512 行）用 `react-reconciler@0.33.0` 的 ConcurrentRoot + Fiber 自定义 host config，`createInstance`/`commitUpdate`/`appendChildToContainer` 把 React 元素映射到虚拟 DOM（`dom.ts`），再经 yoga 布局 + termio 输出。这意味着：
+
+- 业务层用标准 React 19（hooks/Context/useSyncExternalStore/useDeferredValue/Suspense）开发，心智模型与 Web 一致。
+- 渲染管线可享受 React 并发调度，流式 LLM 响应不阻塞输入。
+- 框架即应用：自研 ink 既是框架也是核心代码，可针对终端协议做深度优化（BSU/ESU、双缓冲 diff）。
+
+对 CodePilot（Python textual 同为"框架即应用"）的启发：textual 也可用类似思路把 React-like 声式 UI 映射到终端，并掌控底层刷新协议。
+
+### 借鉴 2：termio 完整 ANSI 解析器（kitty/modifyOtherKeys/SGR mouse 全支持）
+
+`src/ink/termio/parser.ts`（394 行）是流式 ANSI parser，`src/ink/termio/csi.ts` 生成 CSI 序列，`src/ink/termio/dec.ts` 管理 DEC 私有模式（ALT_SCREEN/MOUSE_TRACKING/BRACKETED_PASTE/SYNCHRONIZED_UPDATE）。`src/ink/parse-keypress.ts` 状态机统一处理 kitty keyboard protocol、xterm modifyOtherKeys、SGR mouse 三种扩展协议。这套完整协议栈让终端能力（精准按键、鼠标选择、超链接、焦点事件）对齐现代终端，值得任何 TUI 项目借鉴。
+
+### 借鉴 3：keybindings 系统（context-aware + chord + JSON 可配置 + null-unbinding）
+
+`src/keybindings/` 是独立子系统：
+
+- `schema.ts` 用 Zod 定义 18 个 context + action，类型安全。
+- `defaultBindings.ts`（340 行）提供默认映射，`parser.ts` 支持 `ctrl/alt/shift/meta/super` 别名与 chord（`ctrl+x ctrl+k`）。
+- `resolver.ts`（244 行）的 `resolveKeyWithChordState` 维护 chord prefix 状态机。
+- 支持 `null` unbinding（显式禁用某键），支持 JSON 用户配置覆盖。
+- `useKeybinding(action, handler, { context, isActive })` 把键位注入 React 树，`isActive` 实现细粒度激活控制。
+
+这套设计把"键位"从散落的 `useInput` if-else 提升为可声明、可配置、可测试的一等公民，值得借鉴。
+
+### 反模式：`src/ink/` 自研内核下零测试文件
+
+`docs/testing-spec.md` 显示项目有 1623 tests / 84 files，但 Glob 检索确认 `src/ink/` 目录（约 18130 行 / 100 文件）**无任何 `*.test.{ts,tsx}` 文件**。自研 ink 是整个 TUI 的根基（host config、双缓冲 diff、yoga 布局、termio 解析），任何回归都影响全局。代码中已预留测试钩子（`onImmediateRender`、`process.env.NODE_ENV === 'test'` 分支、可选回调 props），说明作者意识到可测试性但未补测试。这是高风险反模式：**框架即应用意味着框架的稳定性即应用的稳定性，内核缺测试等于地基未验**。

@@ -1,6 +1,7 @@
 """Token 费用追踪器。
 
 每次 LLM 调用后累计 token 用量，/cost 命令显示详细费用估算。
+P0-2: 定价信息从 ModelRegistry 获取，替代 PRICE_TABLE 硬编码。
 """
 
 from __future__ import annotations
@@ -12,25 +13,45 @@ import structlog
 
 logger = structlog.get_logger(__name__)
 
-# 价格表：$/1M tokens
-PRICE_TABLE: dict[str, dict[str, float]] = {
-    "deepseek-chat": {"input": 0.27, "output": 1.10},
-    "deepseek-reasoner": {"input": 0.55, "output": 2.19},
-    "astron-code-latest": {"input": 0.50, "output": 2.00},
-    "claude-sonnet-4-20250514": {"input": 3.0, "output": 15.0},
-    "claude-opus-4-20250514": {"input": 15.0, "output": 75.0},
-    "gpt-4o": {"input": 2.50, "output": 10.0},
-    "gpt-4o-mini": {"input": 0.15, "output": 0.60},
-}
+# 向后兼容：保留 PRICE_TABLE 常量（从 ModelRegistry 内置目录生成）
+# 新代码应使用 ModelRegistry.get_pricing() 而非直接引用此常量。
+try:
+    from codepilot.models import get_default_registry as _get_registry
+
+    _reg = _get_registry()
+    PRICE_TABLE: dict[str, dict[str, float]] = {
+        m.name: m.price_per_million for m in _reg.list_models()
+    }
+except Exception:
+    # 回退：ModelRegistry 不可用时使用硬编码（安全降级）
+    PRICE_TABLE = {
+        "deepseek-chat": {"input": 0.27, "output": 1.10},
+        "deepseek-reasoner": {"input": 0.55, "output": 2.19},
+        "astron-code-latest": {"input": 0.50, "output": 2.00},
+        "claude-sonnet-4-20250514": {"input": 3.0, "output": 15.0},
+        "claude-opus-4-20250514": {"input": 15.0, "output": 75.0},
+        "gpt-4o": {"input": 2.50, "output": 10.0},
+        "gpt-4o-mini": {"input": 0.15, "output": 0.60},
+    }
 
 # 未知模型的默认价格（保守估计）
 _DEFAULT_PRICE: dict[str, float] = {"input": 0.50, "output": 2.00}
 
 
+def _get_pricing(model: str) -> dict[str, float]:
+    """从 ModelRegistry 获取模型定价，回退到 PRICE_TABLE。"""
+    try:
+        from codepilot.models import get_default_registry
+        pricing = get_default_registry().get_pricing(model)
+        return {"input": pricing.input, "output": pricing.output}
+    except Exception:
+        return PRICE_TABLE.get(model, _DEFAULT_PRICE)
+
+
 def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     """按模型估算费用（美元）。
 
-    这是全项目唯一的定价真值源：以模型名查 PRICE_TABLE，未命中时用默认价格。
+    优先从 ModelRegistry 获取定价，未命中时用默认价格。
 
     Args:
         model: 模型名（如 astron-code-latest、deepseek-reasoner）。
@@ -40,7 +61,7 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     Returns:
         估算费用（美元）。
     """
-    prices = PRICE_TABLE.get(model, _DEFAULT_PRICE)
+    prices = _get_pricing(model)
     return (
         input_tokens * prices["input"] + output_tokens * prices["output"]
     ) / 1_000_000

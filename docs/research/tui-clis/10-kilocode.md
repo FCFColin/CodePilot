@@ -601,4 +601,154 @@ PanelGroup axis="y"
 
 ## 维度 11：TUI 测试方式
 
-**结论**：与 opencode 一致，`bun:test`
+**结论**：与 opencode 同源（`bun:test` + `@opentui/solid` 的 `testRender`），但 kilocode 新增了**自定义隔离测试运行器** `script/test-runner.ts`（kilocode_change），将每个测试文件放到独立进程执行，避免跨测试污染。
+
+### 11.1 测试栈
+
+| 组件 | 来源 | 证据 |
+|---|---|---|
+| 测试框架 | `bun:test`（`expect` / `test` / `describe` / `spyOn`） | `packages/opencode/test/cli/tui/keymap.test.tsx#L4`、`packages/opencode/test/cli/tui/diff-viewer-file-tree.test.tsx#L2`、`packages/opencode/test/fixture/tui-runtime.ts#L1` |
+| 渲染测试工具 | `testRender` / `useRenderer` from `@opentui/solid` | `packages/opencode/test/cli/tui/diff-viewer.test.tsx#L6`、`packages/opencode/test/cli/tui/keymap.test.tsx#L3`、`packages/opencode/test/cli/tui/slot-replace.test.tsx#L3` |
+| Keymap 构造 | `createDefaultOpenTuiKeymap` from `@opentui/keymap/opentui` | `packages/opencode/test/cli/tui/diff-viewer.test.tsx#L5`、`packages/opencode/test/cli/tui/keymap.test.tsx#L2` |
+| 测试入口脚本 | `"test": "bun run script/test-runner.ts"` | `packages/opencode/package.json#L10` |
+| CI 模式 | `"test:ci": "bun run script/test-runner.ts --ci"` | `packages/opencode/package.json#L11` |
+
+### 11.2 自定义隔离测试运行器（kilocode_change）
+
+`packages/opencode/script/test-runner.ts` 是 kilocode 新增文件（`#L1` 注释 `// kilocode_change - new file`），核心特性：
+- 每个测试文件在**独立进程**中执行，避免跨测试污染（PID、临时目录、内存数据库、环境变量隔离）。
+- `--concurrency <N>`：默认 `min(4, CPU count)` 并行进程（`test-runner.ts#L31`）。
+- `--timeout <ms>`：单测试超时默认 60000ms（`test-runner.ts#L32`）。
+- `--file-timeout <ms>`：单文件进程超时默认 300000ms（`test-runner.ts#L33`）。
+- `--retries <N>`：失败文件重试默认 1 次（`test-runner.ts#L34`）。
+- `--ci`：输出 JUnit XML 到 `.artifacts/unit/junit.xml`（`test-runner.ts#L30`）。
+- `--profile <name>`：运行预定义测试配置集，由 `script/kilocode/test-profile.ts` 提供。
+
+### 11.3 测试配置集（TestProfile）
+
+`packages/opencode/script/kilocode/test-profile.ts#L1-L40` 定义按平台分组的测试配置集：
+- `darwin` 配置集下的 `cli` 组显式列出 TUI 相关测试文件（`test-profile.ts#L8-L14`）：
+  - `cli/run/{footer.view,run-process,scrollback.surface}.test.{ts,tsx}`
+  - `cli/tui/{app-lifecycle,dialog-prompt,diff-viewer-file-tree,diff-viewer,inline-tool-wrap-snapshot,keymap,plugin-loader-entrypoint,slot-replace,thread,use-event}.test.{ts,tsx}`
+
+### 11.4 测试 Fixture 工具
+
+| Fixture | 作用 | 证据 |
+|---|---|---|
+| `createTuiPluginApi(opts)` | 构造完整 `HostPluginApi` mock，含 client/keymap/kv/theme/state/route 全套桩 | `packages/opencode/test/fixture/tui-plugin.ts#L126-L356` |
+| `createTuiResolvedConfig(input)` | 构造 `TuiConfig.Resolved`，默认 `sound_pack: "kilo.default"`（kilocode_change） | `packages/opencode/test/fixture/tui-runtime.ts#L22-L38` |
+| `mockTuiRuntime(dir, plugin, opts)` | mock `process.cwd` + `TuiConfig.waitForDependencies`，注入 `KILO_PLUGIN_META_FILE` | `packages/opencode/test/fixture/tui-runtime.ts#L40-L64` |
+
+### 11.5 测试模式示例
+
+**模式 A：testRender + Harness + mock client**（用于全屏插件测试）
+- `diff-viewer.test.tsx#L17-L86`：通过 `createTuiPluginApi` 构造 mock client（`vcs.diff` / `session.diff` 返回空数组），`diffViewerPlugin.tui(api, ...)` 注册路由，`commands.get("diff.open")?.run?.()` 触发打开，`testRender(() => <Harness />, { width: 80, height: 20 })` 渲染，断言 `current` 路由状态。
+- `diff-viewer-file-tree.test.tsx#L28-L66`：直接渲染 `DiffViewerFileTree` 组件，`app.captureCharFrame()` 捕获字符帧，`visibleLines()` 解析为行数组，断言树形结构。
+
+**模式 B：Harness + 真实 keymap + 命令绑定断言**（用于键位测试）
+- `keymap.test.tsx#L14-L59`：`createDefaultOpenTuiKeymap(renderer)` + `registerOpencodeKeymap(...)` + `keymap.registerLayer({ bindings: ... })`，通过 `keymap.getCommandBindings(...)` 反查绑定序列，断言 `sequences` 匹配预期键名。
+
+**模式 C：Footer 多态视图测试**（用于 footer 多态切换）
+- `footer.view.test.tsx#L337-L407`：`createSignal<FooterView>({ type: "prompt" })` 直接驱动 `RunFooterView`，断言不同 view 类型下渲染的 Body 组件。共 9 个测试覆盖 prompt / command / model / variant / subagent / question 等视图。
+
+**模式 D：Slot 注册与替换测试**
+- `slot-replace.test.tsx#L10-L40`：`createSolidSlotRegistry` + `createSlot` + `reg.register(...)`，`testRender` 渲染后通过 `onMount` 计数器断言 slot 替换语义。
+
+### 11.6 TUI 测试文件清单
+
+TUI 主目录测试（`packages/opencode/test/cli/tui/`，共 25 个文件）：
+- **核心**：`app-lifecycle.test.ts`、`thread.test.ts`、`transcript.test.ts`、`thinking.test.ts`、`markdown.test.ts`
+- **键位/事件**：`keymap.test.tsx`、`use-event.test.tsx`、`editor-context.test.tsx`、`editor-context-zed.test.ts`
+- **Diff Viewer**：`diff-viewer.test.tsx`、`diff-viewer-file-tree.test.tsx`、`diff-viewer-file-tree-utils.test.ts`、`revert-diff.test.ts`
+- **插件**：`plugin-add.test.ts`、`plugin-install.test.ts`、`plugin-lifecycle.test.ts`、`plugin-loader.test.ts`、`plugin-loader-pure.test.ts`、`plugin-loader-entrypoint.test.ts`、`plugin-toggle.test.ts`
+- **UI 组件**：`dialog-prompt.test.tsx`、`inline-tool-wrap-snapshot.test.tsx`、`slot-replace.test.tsx`、`prompt-submit-race.test.ts`
+- **主题**：`theme-store.test.ts`
+
+Footer 多态测试（`packages/opencode/test/cli/run/`，共 19 个文件）：
+- **footer 视图**：`footer.view.test.tsx`、`footer.menu.test.ts`
+- **流式渲染**：`scrollback.surface.test.ts`、`stream.test.ts`、`stream.transport.test.ts`、`entry.body.test.ts`
+- **运行时**：`runtime.boot.test.ts`、`runtime.queue.test.ts`、`runtime.stdin.test.ts`、`run-process.test.ts`
+- **状态共享**：`session.shared.test.ts`、`session-data.test.ts`、`session-replay.test.ts`、`subagent-data.test.ts`、`variant.shared.test.ts`、`prompt.shared.test.ts`、`permission.shared.test.ts`、`question.shared.test.ts`、`theme.test.ts`
+
+### 11.7 与 opencode 的差异
+
+- **新增自定义测试运行器** `script/test-runner.ts`（kilocode_change），opencode 用 `bun test` 直接跑。
+- **新增 TestProfile 平台分组**（`script/kilocode/test-profile.ts`），按 darwin/linux/win 分组执行不同测试子集。
+- **Fixture 默认值含 kilocode_change 标记**：`sound_pack: "kilo.default"`（`tui-runtime.ts#L31`）、`soundboard.current() ?? "kilo.default"`（`tui-plugin.ts#L200`）、`state.session.processes`（`tui-plugin.ts#L320`，对应 kilocode 新增的 BackgroundProcess 工具）。
+- 测试栈本身（`bun:test` + `testRender` + `createDefaultOpenTuiKeymap`）与 opencode 完全一致。
+
+---
+
+## 维度 12：可借鉴与反模式
+
+### 12.1 可借鉴要点
+
+#### 借鉴 1：Footer 多态切换架构（RunFooter 单一控制面 + FooterView 类型联合 + applyHeight 高度自适应）
+
+**证据**：
+- `RunFooter` 类作为 footer 区域唯一控制面，持有 `view` / `promptRoute` 两套状态信号（`packages/opencode/src/cli/cmd/run/footer.ts#L165`）。
+- `FooterView` 类型联合定义所有可能的 footer 视图状态（`packages/opencode/src/cli/cmd/run/types.ts`，由 `footer.ts#L564-L587` 的分支覆盖）。
+- `applyHeight()` 根据 `view().type` + `promptRoute.type` 二维分发，11 个分支覆盖 permission / question / interactive_terminal（kilocode 新增）/ command / model / variant / subagent-menu / subagent / prompt 等所有视图（`footer.ts#L564-L592`）。
+- `RunFooterView` 组件用 `<Switch>` / `<Match>` 分发到 9 个 Body 组件（`packages/opencode/src/cli/cmd/run/footer.view.tsx#L414-L515`）。
+- `append()` 微任务合并（`queueMicrotask`）+ `flush()` 串行 drain 防止并发渲染竞争（`footer.ts#L462-L491`、`footer.ts#L882-L907`）。
+
+**价值**：单一控制面 + 类型联合驱动视图分发 + 高度自适应，使 footer 可在 prompt / 权限请求 / 命令面板 / 模型选择 / 子代理检查器 / 交互终端等 9 种形态间无缝切换，且每帧只触发一次重排。这是 kilocode 在 TUI 复杂状态切换上最值得参考的架构。
+
+#### 借鉴 2：Diff Viewer 全屏插件化（TuiPlugin 注册路由 + 三栏布局 + 文件审查工作流）
+
+**证据**：
+- `diff-viewer.tsx` 通过 `TuiPlugin` 注册独立路由 `diff` 与 19 个 `diff.*` 命令（`packages/opencode/src/cli/cmd/tui/feature-plugins/system/diff-viewer.tsx#L930-L957`、`#L373-L604`）。
+- 全屏浮层 `position="absolute" zIndex={2500}` 覆盖主界面（`diff-viewer.tsx#L663`）。
+- 三栏布局：头部（标题 + 模式 + 文件数）→ 主体（文件树 + patch 滚动区）→ 底部（快捷键提示）（`diff-viewer.tsx#L664-L836`）。
+- 双数据源：`mode: "git"` 工作树 diff vs `mode: "last-turn"` 上一轮对话 diff（`diff-viewer.tsx#L91-L113`）。
+- 文件审查工作流：`reviewedFileNames: ReadonlySet<string>` 跟踪已审查文件，已审查文件灰显 + 取消语法高亮（`diff-viewer.tsx#L358-L371`、`#L737-L773`）。
+- `patchNodeByFileIndex: Map<number, BoxRenderable>` 实现文件间跳转（`diff-viewer.tsx#L151`、`#L190-L198`、`#L246-L255`）。
+
+**价值**：把 diff 审查从内嵌小窗口升级为全屏独立插件，支持文件树导航 + 审查标记 + split/unified 切换 + 单文件/全文件模式，是 kilocode 在 diff 体验上的核心改造方向，可作为复杂代码审查 TUI 的参考实现。
+
+#### 借鉴 3：两级流式节流（SDK 16ms 批处理 + Footer 微任务合并）
+
+**证据**：
+- **第一级（SDK 层）**：`packages/opencode/src/cli/cmd/tui/context/sdk.tsx#L46-L72` 用 16ms 批处理循环收集 SSE 事件，每 16ms（约一帧）flush 一次到事件总线，防止高频 token 流冲垮 SolidJS 响应式系统。
+- **第二级（Footer 层）**：`packages/opencode/src/cli/cmd/run/footer.ts#L462-L491` `append()` 用 `queueMicrotask` 合并同一 tick 内多次 append 请求，`flushing` Promise 链保证串行 drain（`footer.ts#L882-L907`），避免并发渲染竞争。
+- **指数退避重试**：`sdk.tsx#L79-L108` 流式请求失败后用指数退避重试，`retryDelay=1000`、`maxRetryDelay=30000`、`maxRetries=5`。
+- **取消机制**：`AbortController` 贯穿流式请求与取消（`sdk.tsx#L21`、`#L75`、`#L126-L130`）。
+
+**价值**：两级节流是处理 LLM 高频流式输出 + TUI 低频渲染之间速率失配的有效模式。SDK 层批处理把 token 流降频到帧率，Footer 层微任务合并把同 tick 多次状态变更合并为一次渲染，两者配合可将渲染压力从"每 token 一次"降到"每帧一次"。
+
+### 12.2 反模式
+
+#### 反模式 1：applyHeight 三元表达式堆叠（11 分支嵌套）
+
+**证据**：`packages/opencode/src/cli/cmd/run/footer.ts#L564-L592` 的 `applyHeight()` 用 11 层嵌套三元表达式根据 `view().type` + `promptRoute.type` 计算高度：
+
+```ts
+const height =
+  type === "permission"
+    ? this.base + PERMISSION_ROWS
+    : type === "question"
+      ? this.base + QUESTION_ROWS
+      : type === "interactive_terminal"  // kilocode_change
+        ? this.base + RUN_INTERACTIVE_TERMINAL_ROWS
+        : this.promptRoute.type === "command"
+          ? 1 + COMMAND_ROWS
+          : this.promptRoute.type === "model"
+            ? 1 + MODEL_ROWS
+            : ...  // 共 11 层嵌套
+```
+
+**问题**：
+- 11 层嵌套三元表达式可读性极差，新增 `interactive_terminal` 分支时 kilocode 只能硬插在中间（`footer.ts#L573-L577`），破坏了原有的缩进结构。
+- 两个维度（`view().type` 9 种 + `promptRoute.type` 7 种）的笛卡尔积用嵌套三元表达，难以穷举所有组合。
+- 没有默认分支的 typecheck 保护，新增 `FooterView` 类型时编译器无法提示遗漏分支。
+
+**更优写法**：用 `switch` + 对象查找表，或 `Record<FooterView["type"], number>` 配合 `promptRoute` 二级查找，让 TypeScript 在新增类型时强制提示补全分支。
+
+---
+
+## 文档统计
+
+- 总维度数：12（全部覆盖）
+- 引用源码文件数：~25
+- 引用源码行号数：~120
+- kilocode 改造点标记：`// kilocode_change`（footer interactive_terminal / applyHeight 分支 / NudgeProvider / RemoteIndicator / splitDiffHunks / 子代理双击 Ctrl+C / kilo 主题 / 自定义测试运行器 / TestProfile / sound_pack 默认值 / BackgroundProcess/SemanticSearch/Suggest 工具）

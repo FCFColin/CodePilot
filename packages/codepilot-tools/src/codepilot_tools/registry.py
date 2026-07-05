@@ -59,6 +59,22 @@ class ToolRegistry:
             tools = [t for t in tools if t.readonly == readonly]
         return tools
 
+    def subset(self, *names: str) -> ToolRegistry:
+        """返回仅包含指定工具名称的新注册表。
+
+        Args:
+            *names: 要包含的工具名列表。
+
+        Returns:
+            新 ToolRegistry 实例（与原注册表隔离，不共享工具对象引用变更）。
+        """
+        new_registry = ToolRegistry()
+        for name in names:
+            tool = self._tools.get(name)
+            if tool is not None:
+                new_registry.register(tool)
+        return new_registry
+
     def get_system_prompt_extensions(self) -> str:
         """返回所有工具的完整 prompt 内容，用于注入 system prompt。
         
@@ -77,25 +93,32 @@ class ToolRegistry:
         workspace_root: str | None = None,
         require_approval_for: list[str] | None = None,
         audit_logger: Any | None = None,
+        question_handler: Any | None = None,
     ) -> ToolRegistry:
-        """创建包含全部 10 个工具的默认注册表。
+        """创建包含全部 14 个工具的默认注册表。
 
         Args:
             context_manager: 可选的上下文管理器，注入 GetContextTool。
             workspace_root: 工作区根目录，None 时使用当前目录 "."。
             require_approval_for: 需审批的操作类型列表，None 时使用默认值。
+            audit_logger: 可选的审计日志记录器。
+            question_handler: 可选的提问处理器，注入 QuestionTool。
 
         Returns:
-            包含 10 个工具的 ToolRegistry 实例。
+            包含 14 个工具的 ToolRegistry 实例。
         """
         from codepilot.tools._impl import (
+            ApplyPatchTool,
             DiagnoseTool,
             EditFileTool,
             ListFilesTool,
             PlanTool,
+            QuestionTool,
             ReadFileTool,
             SearchCodeTool,
             ShellExecTool,
+            SpawnSubagentTool,
+            UseSkillTool,
             WebFetchTool,
             WriteFileTool,
         )
@@ -122,6 +145,10 @@ class ToolRegistry:
         registry.register(GetContextTool(context_manager=context_manager))
         registry.register(DiagnoseTool(workspace_root=ws))
         registry.register(PlanTool())
+        registry.register(QuestionTool(question_handler=question_handler))
+        registry.register(ApplyPatchTool(workspace_root=ws, require_approval_for=rap))
+        registry.register(UseSkillTool())
+        registry.register(SpawnSubagentTool())
         logger.info("默认工具注册表已创建", count=len(registry._tools))
         return registry
 

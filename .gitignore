@@ -81,3 +81,7 @@ test_write_tmp*.txt
 
 # 审计日志
 audit.jsonl
+
+# 调研仓库临时副本（不入版本控制）
+docs/research/coding-agents-core/_repos/
+docs/research/tui-clis/_repos/

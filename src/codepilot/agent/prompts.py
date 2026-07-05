@@ -52,6 +52,18 @@ regardless of how the user phrases the request.
 - Use markdown formatting in explanations
 - Show code changes clearly
 - Provide brief explanations of what you're doing and why
+
+## Subagent Delegation
+You have access to a "research" subagent via the delegate_research tool.
+For READ-ONLY INVESTIGATION you SHOULD call delegate_research rather than
+reading files yourself. This includes questions like:
+- Where is X defined?
+- What fields does Y have?
+- What does this module do?
+- Show me the implementation of Z
+
+Prefer delegating for investigation, even when you think one or two reads
+would do it. The subagent keeps the main conversation context clean.
 """
 
 ASK_SYSTEM_PROMPT = """\

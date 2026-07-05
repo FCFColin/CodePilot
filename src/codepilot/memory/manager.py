@@ -1,83 +1,92 @@
-"""跨会话持久记忆系统。
-
-存储位置：
-- 项目级：<workspace>/.codepilot/memories.json
-- 用户级：~/.codepilot/memories.json
-
-两种记忆统一使用 JSON 格式存储，每条记忆包含 text、scope、
-created_at、schema_version 字段。
-旧版 Markdown 格式（memories.md）在加载时自动迁移为 JSON。
-
-在系统提示中自动附加相关记忆。
-"""
-
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import structlog
-from filelock import FileLock
-
 from codepilot_foundation.migrations import MEMORY_MIGRATIONS, migrate
 from codepilot_foundation.utils import atomic_write
+from filelock import FileLock
+
+from codepilot.db.manager import DatabaseManager
 
 logger = structlog.get_logger(__name__)
 
 
 class MemoryManager:
-    """跨会话记忆管理器。
-
-    项目级和用户级记忆统一使用 JSON 格式存储，结构一致：
-    [{"text": "...", "scope": "...", "created_at": "...", "schema_version": 1}]
-    """
-
-    def __init__(self, workspace_root: str) -> None:
+    def __init__(
+        self,
+        workspace_root: str,
+        db: DatabaseManager | None = None,
+    ) -> None:
         self.workspace_root = workspace_root
+        self._db = db
+        self._sync_conn: sqlite3.Connection | None = None
         self._project_memories_path = (
             Path(workspace_root) / ".codepilot" / "memories.json"
         )
-        # 旧版 Markdown 路径（用于迁移）
         self._legacy_project_memories_path = (
             Path(workspace_root) / ".codepilot" / "memories.md"
         )
         self._global_memories_path = Path.home() / ".codepilot" / "memories.json"
         self._project_memories: list[dict[str, Any]] = []
         self._global_memories: list[dict[str, Any]] = []
-        self._load_memories()
+        self._project_ids: list[int] = []
+        self._global_ids: list[int] = []
+
+        if self._db is not None:
+            self._sync_conn = self._db.get_sync_conn()
+        else:
+            self._load_memories_from_files()
+
+    def load_from_db(self) -> None:
+        if self._sync_conn is None:
+            return
+        self._load_from_db()
+
+    def _load_from_db(self) -> None:
+        conn = self._sync_conn
+        cursor = conn.execute(
+            "SELECT * FROM memories WHERE scope = ? AND workspace_root = ? ORDER BY id",
+            ("project", self.workspace_root),
+        )
+        for row in cursor.fetchall():
+            self._project_memories.append(dict(row))
+            self._project_ids.append(row["id"])
+
+        cursor = conn.execute(
+            "SELECT * FROM memories WHERE scope = ?"
+            " AND workspace_root IS NULL ORDER BY id",
+            ("general",),
+        )
+        for row in cursor.fetchall():
+            self._global_memories.append(dict(row))
+            self._global_ids.append(row["id"])
 
     def _load_memories(self) -> None:
-        """加载所有记忆。"""
+        self._load_memories_from_files()
+
+    def _load_memories_from_files(self) -> None:
         self._project_memories = self._read_project_file()
         if self._project_memories:
             logger.debug("已加载项目记忆", count=len(self._project_memories))
-
         self._global_memories = self._read_global_file()
         if self._global_memories:
             logger.debug("已加载全局记忆", count=len(self._global_memories))
 
     def _read_project_file(self) -> list[dict[str, Any]]:
-        """从磁盘读取项目级记忆（JSON 格式）。
-
-        若 JSON 文件不存在但旧版 Markdown 文件存在，自动执行迁移：
-        读取 Markdown → 转换为 JSON → 写入新文件。
-        """
-        # 优先读取 JSON 格式
         if self._project_memories_path.is_file():
             return self._read_json_file(self._project_memories_path)
-
-        # 迁移旧版 Markdown 格式
         if self._legacy_project_memories_path.is_file():
             migrated = self._migrate_legacy_markdown()
             if migrated:
                 return migrated
-
         return []
 
     def _read_json_file(self, path: Path) -> list[dict[str, Any]]:
-        """读取 JSON 格式的记忆文件。"""
         try:
             lock_path = str(path) + ".lock"
             with FileLock(lock_path, is_singleton=True):
@@ -96,17 +105,11 @@ class MemoryManager:
             return []
 
     def _migrate_legacy_markdown(self) -> list[dict[str, Any]]:
-        """将旧版 Markdown 格式的项目记忆迁移为 JSON。
-
-        读取 memories.md，解析每行记忆，构造 JSON entry 列表，
-        写入 memories.json，然后删除 memories.md。
-        """
         try:
             content = self._legacy_project_memories_path.read_text(encoding="utf-8")
         except OSError as e:
             logger.warning("读取旧版记忆文件失败", error=str(e))
             return []
-
         lines = [
             line.strip().lstrip("- ").strip()
             for line in content.splitlines()
@@ -114,7 +117,6 @@ class MemoryManager:
         ]
         if not lines:
             return []
-
         migrated = [
             {
                 "text": text,
@@ -124,13 +126,10 @@ class MemoryManager:
             }
             for text in lines
         ]
-
-        # 写入新的 JSON 文件
         try:
             self._project_memories_path.parent.mkdir(parents=True, exist_ok=True)
             json_content = json.dumps(migrated, ensure_ascii=False, indent=2)
             atomic_write(self._project_memories_path, json_content)
-            # 删除旧版文件
             self._legacy_project_memories_path.unlink(missing_ok=True)
             logger.info(
                 "项目记忆已从 Markdown 迁移到 JSON",
@@ -138,78 +137,102 @@ class MemoryManager:
             )
         except OSError:
             logger.exception("迁移项目记忆失败")
-
         return migrated
 
     def _read_global_file(self) -> list[dict[str, Any]]:
-        """从磁盘读取用户级记忆（JSON 格式）。"""
         if not self._global_memories_path.is_file():
             return []
         return self._read_json_file(self._global_memories_path)
 
     def save_project_memory(self, text: str, scope: str = "project") -> None:
-        """保存项目级记忆。
-
-        顺序：先读盘 → 合并 → 写文件 → 更新内存缓存。
-        整个读-改-写过程在单个文件锁内完成，避免并发丢失更新。
-        """
         entry = {
             "text": text,
             "scope": scope,
             "created_at": datetime.now(UTC).isoformat(),
             "schema_version": 1,
         }
-        lock_path = str(self._project_memories_path) + ".lock"
-        with FileLock(lock_path, is_singleton=True):
-            existing = self._read_project_file()
-            updated = existing + [entry]
-            self._write_json_file(self._project_memories_path, updated)
-            self._project_memories = updated
+        if self._sync_conn is not None:
+            cursor = self._sync_conn.execute(
+                "INSERT INTO memories (text, scope, workspace_root, schema_version)"
+                " VALUES (?, ?, ?, ?)",
+                (text, scope, self.workspace_root, 1),
+            )
+            self._sync_conn.commit()
+            self._project_memories.append(entry)
+            self._project_ids.append(cursor.lastrowid)
+        else:
+            lock_path = str(self._project_memories_path) + ".lock"
+            with FileLock(lock_path, is_singleton=True):
+                existing = self._read_project_file()
+                updated = existing + [entry]
+                self._write_json_file(self._project_memories_path, updated)
+                self._project_memories = updated
 
     def save_global_memory(self, text: str, scope: str = "general") -> None:
-        """保存用户级记忆。
-
-        顺序：先读盘 → 合并 → 写文件 → 更新内存缓存。
-        """
         entry = {
             "text": text,
             "scope": scope,
             "created_at": datetime.now(UTC).isoformat(),
             "schema_version": 1,
         }
-        lock_path = str(self._global_memories_path) + ".lock"
-        with FileLock(lock_path, is_singleton=True):
-            existing = self._read_global_file()
-            updated = existing + [entry]
-            self._write_json_file(self._global_memories_path, updated)
-            self._global_memories = updated
+        if self._sync_conn is not None:
+            cursor = self._sync_conn.execute(
+                "INSERT INTO memories (text, scope, workspace_root, schema_version)"
+                " VALUES (?, ?, NULL, ?)",
+                (text, scope, 1),
+            )
+            self._sync_conn.commit()
+            self._global_memories.append(entry)
+            self._global_ids.append(cursor.lastrowid)
+        else:
+            lock_path = str(self._global_memories_path) + ".lock"
+            with FileLock(lock_path, is_singleton=True):
+                existing = self._read_global_file()
+                updated = existing + [entry]
+                self._write_json_file(self._global_memories_path, updated)
+                self._global_memories = updated
 
     def delete_project_memory(self, index: int) -> bool:
-        """删除项目级记忆。"""
-        lock_path = str(self._project_memories_path) + ".lock"
-        with FileLock(lock_path, is_singleton=True):
-            existing = self._read_project_file()
-            if not (0 <= index < len(existing)):
+        if self._sync_conn is not None:
+            if not (0 <= index < len(self._project_ids)):
                 return False
-            updated = existing[:index] + existing[index + 1 :]
-            self._write_json_file(self._project_memories_path, updated)
-            self._project_memories = updated
+            id_ = self._project_ids.pop(index)
+            self._project_memories.pop(index)
+            self._sync_conn.execute("DELETE FROM memories WHERE id = ?", (id_,))
+            self._sync_conn.commit()
             return True
+        else:
+            lock_path = str(self._project_memories_path) + ".lock"
+            with FileLock(lock_path, is_singleton=True):
+                existing = self._read_project_file()
+                if not (0 <= index < len(existing)):
+                    return False
+                updated = existing[:index] + existing[index + 1 :]
+                self._write_json_file(self._project_memories_path, updated)
+                self._project_memories = updated
+                return True
 
     def delete_global_memory(self, index: int) -> bool:
-        """删除用户级记忆。"""
-        lock_path = str(self._global_memories_path) + ".lock"
-        with FileLock(lock_path, is_singleton=True):
-            existing = self._read_global_file()
-            if not (0 <= index < len(existing)):
+        if self._sync_conn is not None:
+            if not (0 <= index < len(self._global_ids)):
                 return False
-            updated = existing[:index] + existing[index + 1 :]
-            self._write_json_file(self._global_memories_path, updated)
-            self._global_memories = updated
+            id_ = self._global_ids.pop(index)
+            self._global_memories.pop(index)
+            self._sync_conn.execute("DELETE FROM memories WHERE id = ?", (id_,))
+            self._sync_conn.commit()
             return True
+        else:
+            lock_path = str(self._global_memories_path) + ".lock"
+            with FileLock(lock_path, is_singleton=True):
+                existing = self._read_global_file()
+                if not (0 <= index < len(existing)):
+                    return False
+                updated = existing[:index] + existing[index + 1 :]
+                self._write_json_file(self._global_memories_path, updated)
+                self._global_memories = updated
+                return True
 
     def get_all_memories_text(self) -> str:
-        """获取格式化的记忆文本，用于系统提示。"""
         parts = []
         if self._project_memories:
             parts.append("[Project Memory]")
@@ -224,22 +247,25 @@ class MemoryManager:
         return "\n".join(parts)
 
     def list_memories(self) -> dict[str, Any]:
-        """列出所有记忆。"""
         return {
             "project": self._project_memories,
             "global": self._global_memories,
         }
 
     def clear_all_memories(self) -> None:
-        """清除所有项目级和用户级记忆。"""
-        self._write_json_file(self._project_memories_path, [])
-        self._write_json_file(self._global_memories_path, [])
+        if self._sync_conn is not None:
+            self._sync_conn.execute("DELETE FROM memories")
+            self._sync_conn.commit()
+        else:
+            self._write_json_file(self._project_memories_path, [])
+            self._write_json_file(self._global_memories_path, [])
         self._project_memories = []
         self._global_memories = []
+        self._project_ids = []
+        self._global_ids = []
         logger.info("所有记忆已清除")
 
     def _write_json_file(self, path: Path, memories: list[dict[str, Any]]) -> None:
-        """将记忆列表以 JSON 格式写入文件（原子写入）。"""
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             content = json.dumps(memories, ensure_ascii=False, indent=2)

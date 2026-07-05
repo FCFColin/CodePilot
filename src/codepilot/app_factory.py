@@ -154,6 +154,7 @@ def create_tool_registry(
     undo_tracker: UndoTracker,
     git_manager: GitManager,
     audit_logger: Any | None = None,
+    question_handler: Any | None = None,
 ) -> ToolRegistry:
     """创建工具注册表，对文件操作工具添加撤销追踪与 Git 自动提交。"""
     registry = ToolRegistry.create_default_registry(
@@ -161,6 +162,7 @@ def create_tool_registry(
         workspace_root=config.security.workspace_root,
         require_approval_for=config.security.require_approval_for,
         audit_logger=audit_logger,
+        question_handler=question_handler,
     )
 
     workspace_root = config.security.workspace_root
@@ -211,6 +213,35 @@ def create_repo_mapper(config: Config) -> RepoMapper | None:
     except Exception as e:
         logger.exception("RepoMapper 创建失败", error=str(e))
         return None
+
+
+def create_subagents(
+    provider: BaseProvider,
+    tool_registry: ToolRegistry,
+) -> Any:
+    """创建子代理注册表并注册内置子代理。"""
+    from codepilot.subagent import ResearchSubagent, set_default
+    from codepilot.subagent.registry import SubagentRegistry
+
+    registry = SubagentRegistry()
+    research = ResearchSubagent(provider=provider, tool_registry=tool_registry)
+    registry.register(research)
+    set_default(registry)
+    logger.info("子代理注册表已创建", count=len(registry.names()))
+    return registry
+
+
+def register_delegate_tools(
+    subagent_registry: Any,
+    tool_registry: ToolRegistry,
+) -> None:
+    """为每个注册的子代理创建 DelegateTool 并注册到工具注册表。"""
+    from codepilot.tools_delegate import DelegateTool
+
+    for agent in subagent_registry.list():
+        tool = DelegateTool(agent.name, agent.description)
+        tool_registry.register(tool)
+        logger.debug("委托工具已注册", tool=tool.name)
 
 
 def setup_mcp_if_available(app: App) -> None:

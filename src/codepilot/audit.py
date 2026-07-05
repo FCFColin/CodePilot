@@ -13,11 +13,15 @@ import contextlib
 import json
 import os
 import shutil
+import sqlite3
 import threading
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from codepilot.db.manager import DatabaseManager
 
 import structlog
 
@@ -119,7 +123,10 @@ def _rotate_if_needed(audit_file: Path) -> None:
 class AuditLogger:
     """轻量本地安全事件日志记录器。
 
-    将安全事件以 JSON Lines 追加写入审计文件。写入失败不会中断业务流程。
+    支持两种写入模式：
+    1. SQLite 模式（当 db 不为 None 时）：写入 audit_logs 表
+    2. JSONL 模式（默认）：追加写入 audit.jsonl 文件
+    写入失败不会中断业务流程。
 
     用法::
 
@@ -129,34 +136,93 @@ class AuditLogger:
                          user_input="rm -rf /", reason="blacklisted")
     """
 
-    def __init__(self, audit_file: Path | None = None) -> None:
+    def __init__(
+        self,
+        audit_file: Path | None = None,
+        db: DatabaseManager | None = None,
+    ) -> None:
         self._audit_file: Path = audit_file or _get_audit_dir() / "audit.jsonl"
+        self._db = db
+        self._sync_conn: sqlite3.Connection | None = None
+        if db is not None:
+            self._sync_conn = db.get_sync_conn()
         self._lock = threading.Lock()
         self._logger = structlog.get_logger("audit")
 
+    def set_db(self, db: DatabaseManager | None) -> None:
+        self._db = db
+        self._sync_conn = db.get_sync_conn()
+
     def log(self, event_type: AuditEventType, **details: Any) -> None:
-        """记录一条安全事件（JSONL 追加写入，失败仅告警不抛出）。"""
         if "user_input" in details:
             details["user_input"] = _sanitize_user_input(details["user_input"])
 
+        timestamp = datetime.now(UTC).isoformat()
+        event_type_value = event_type.value
+
+        user = details.pop("user", None)
+        result = details.pop("result", None)
+        error = details.pop("error", None)
+        request_id = details.pop("request_id", None)
+        session_id = details.pop("session_id", None)
+        trace_id = details.pop("trace_id", None)
+
+        details_json = json.dumps(details, ensure_ascii=False, default=str)
+
+        if self._sync_conn is not None:
+            with self._lock:
+                try:
+                    self._sync_conn.execute(
+                        """INSERT INTO audit_logs
+                           (timestamp, event_type, details, user, result, error,
+                            request_id, session_id, trace_id)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (timestamp, event_type_value, details_json,
+                         user, result, error,
+                         request_id, session_id, trace_id),
+                    )
+                    self._sync_conn.commit()
+                except Exception:
+                    self._logger.error("审计日志写入失败", event_type=event_type_value)
+                    # Fallback to JSONL on DB error
+                    self._write_jsonl(timestamp, event_type_value, details_json,
+                                      user, result, error,
+                                      request_id, session_id, trace_id)
+        else:
+            self._write_jsonl(timestamp, event_type_value, details_json,
+                              user, result, error,
+                              request_id, session_id, trace_id)
+
+    def _write_jsonl(
+        self,
+        timestamp: str,
+        event_type: str,
+        details: str,
+        user: str | None = None,
+        result: str | None = None,
+        error: str | None = None,
+        request_id: str | None = None,
+        session_id: str | None = None,
+        trace_id: str | None = None,
+    ) -> None:
         record: dict[str, Any] = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "event_type": event_type.value,
+            "timestamp": timestamp,
+            "event_type": event_type,
             "details": details,
         }
+        for key, value in (
+            ("user", user), ("result", result), ("error", error),
+            ("request_id", request_id), ("session_id", session_id),
+            ("trace_id", trace_id),
+        ):
+            if value is not None:
+                record[key] = value
 
-        # 可选的标准化字段
-        for key in ("user", "result", "error"):
-            if key in details:
-                record[key] = details[key]
-
-        # 附加 request_id / session_id / trace_id（如已绑定到 structlog contextvars）
         try:
             import structlog.contextvars as cv
-
             bound = cv.get_contextvars()
             for key in ("request_id", "session_id", "trace_id"):
-                if key in bound:
+                if key in bound and key not in record:
                     record[key] = bound[key]
         except (KeyError, LookupError):
             pass
@@ -169,7 +235,7 @@ class AuditLogger:
                     f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
                     f.flush()
             except OSError:
-                self._logger.error("审计日志写入失败", event_type=event_type.value)
+                self._logger.error("JSONL 审计日志写入失败", event_type=event_type)
 
     # 便捷方法：按事件类型提供语义化接口
 
@@ -212,17 +278,23 @@ class AuditLogger:
             **details,
         )
 
-    def log_llm_call(self, model: str, input_tokens: int, output_tokens: int, **details: Any) -> None:
-        self.log(AuditEventType.LLM_CALL, model=model, input_tokens=input_tokens, output_tokens=output_tokens, **details)
+    def log_llm_call(
+        self, model: str, input_tokens: int, output_tokens: int, **details: Any
+    ) -> None:
+        self.log(AuditEventType.LLM_CALL, model=model, input_tokens=input_tokens, output_tokens=output_tokens, **details)  # noqa: E501
 
-    def log_tool_execution(self, tool_name: str, duration_ms: float, success: bool, **details: Any) -> None:
-        self.log(AuditEventType.TOOL_EXECUTION, tool_name=tool_name, duration_ms=duration_ms, success=success, **details)
+    def log_tool_execution(
+        self, tool_name: str, duration_ms: float, success: bool, **details: Any
+    ) -> None:
+        self.log(AuditEventType.TOOL_EXECUTION, tool_name=tool_name, duration_ms=duration_ms, success=success, **details)  # noqa: E501
 
     def log_agent_start(self, session_id: str | None = None, **details: Any) -> None:
         self.log(AuditEventType.AGENT_START, session_id=session_id, **details)
 
-    def log_agent_end(self, session_id: str | None = None, status: str = "success", **details: Any) -> None:
-        self.log(AuditEventType.AGENT_END, session_id=session_id, status=status, **details)
+    def log_agent_end(
+        self, session_id: str | None = None, status: str = "success", **details: Any
+    ) -> None:
+        self.log(AuditEventType.AGENT_END, session_id=session_id, status=status, **details)  # noqa: E501
 
     def log_config_change(self, key: str, **details: Any) -> None:
         self.log(AuditEventType.CONFIG_CHANGE, key=key, **details)

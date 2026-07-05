@@ -28,13 +28,45 @@ from codepilot.providers.base import (
 # ============================================================================
 
 
+def _convert_content_block(block: Any) -> Any:
+    """将内部图像内容块转换为 provider 原生格式。
+
+    如果块是 dict 且 type 为 "image"，按 Anthropic 图像格式转换。
+    其他类型直接返回。
+    """
+    if isinstance(block, dict) and block.get("type") == "image":
+        return {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": block.get("media_type", "image/png"),
+                "data": block.get("data", ""),
+            },
+        }
+    return block
+
+
+def _convert_content_anthropic(content: Any) -> Any:
+    """递归转换消息内容中的图像块为 Anthropic 原生格式。
+
+    - 字符串直接返回
+    - 列表中的 dict 块：图像块转换为 Anthropic image source 格式
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return [_convert_content_block(block) for block in content]
+    return content
+
+
 def convert_messages_anthropic(
     messages: Sequence[Message | dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """将 Message 列表转换为 Anthropic 消息格式。
 
     - str content → {"role", "content"} 格式
-    - list content → 透传（Anthropic content blocks，含 thinking blocks）
+    - list content → 透传（Anthropic content blocks，含 thinking blocks），
+      图像块自动转换为 Anthropic 原生 image source 格式
     - 原始 dict → 透传（如 format_tool_result 的输出）
     - 嵌套 dict content（含 role 键）→ 提取内部 dict
       （format 方法输出存为 content 时的还原）
@@ -56,9 +88,9 @@ def convert_messages_anthropic(
             # content 是完整的消息 dict（来自 format 方法）
             result.append(msg.content)
         else:
-            # list content 直接透传（保留 thinking blocks）；
-            # str content 转为标准格式
-            result.append({"role": msg.role, "content": msg.content})
+            # 转换图像块，保留其他类型
+            converted_content = _convert_content_anthropic(msg.content)
+            result.append({"role": msg.role, "content": converted_content})
     return result
 
 
@@ -129,13 +161,37 @@ def format_assistant_message_anthropic(
 # ============================================================================
 
 
+def _convert_content_block_openai(block: Any) -> Any:
+    """将内部图像内容块转换为 OpenAI 原生格式。
+
+    如果块是 dict 且 type 为 "image"，按 OpenAI image_url 格式转换。
+    """
+    if isinstance(block, dict) and block.get("type") == "image":
+        return {
+            "type": "image_url",
+            "image_url": {
+                "url": f"data:{block.get('media_type', 'image/png')};base64,{block.get('data', '')}",
+            },
+        }
+    return block
+
+
+def _convert_content_openai(content: Any) -> Any:
+    """递归转换消息内容中的图像块为 OpenAI 原生格式。"""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return [_convert_content_block_openai(block) for block in content]
+    return content
+
+
 def convert_messages_openai(
     messages: Sequence[Message | dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """将 Message 列表转换为 OpenAI 消息格式。
 
     - str content → 标准 {"role", "content"} 格式
-    - list/dict content → 透传（已为 provider-native 结构）
+    - list content → 透传，图像块自动转换为 OpenAI image_url 格式
     - 原始 dict → 透传（如 format_tool_result 的输出）
     - 嵌套 dict content（含 role 键）→ 提取内部 dict
       （format 方法输出存为 content 时的还原）
@@ -154,7 +210,8 @@ def convert_messages_openai(
             # content 是完整的消息 dict（来自 format 方法）
             result.append(msg.content)
         elif isinstance(msg.content, list | dict):
-            result.append({"role": msg.role, "content": msg.content})
+            converted = _convert_content_openai(msg.content)
+            result.append({"role": msg.role, "content": converted})
         else:
             result.append({"role": msg.role, "content": str(msg.content)})
     return result

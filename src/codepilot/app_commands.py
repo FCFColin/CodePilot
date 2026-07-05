@@ -89,6 +89,7 @@ class SlashCommandHandler:
         "/memory": "handle_memory_command",
         "/code": "handle_code_command",
         "/ask": "handle_ask_command",
+        "/subagents": "handle_subagents",
     }
 
     def __getattr__(self, name: str):
@@ -120,6 +121,27 @@ class SlashCommandHandler:
         """处理 /cost 命令。"""
         report = self.ctx.cost_tracker.format_report()
         self.ctx.display.console.print(f"[cyan]{report}[/cyan]")
+        return False
+
+    async def handle_subagents(self, arg: str) -> bool:
+        """处理 /subagents 命令 — 列出子代理。"""
+        from codepilot.subagent import get_default, get_tracker
+
+        registry = get_default()
+        tracker = get_tracker()
+
+        lines = ["=== 子代理 ==="]
+        for agent in registry.list():
+            lines.append(f"  {agent.name}: {agent.description}")
+
+        active = tracker.active
+        if active:
+            names = ", ".join(tracker.active_names)
+            lines.append(f"\n运行中: {names}")
+        else:
+            lines.append("\n运行中: (无)")
+
+        self.ctx.display.console.print("\n".join(lines))
         return False
 
 
