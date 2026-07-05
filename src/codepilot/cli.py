@@ -80,6 +80,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:  # noqa: PL
         help="恢复指定 session_id 的会话",
     )
     parser.add_argument(
+        "-g",
+        "--goal",
+        dest="goal",
+        help="目标模式：设定目标后持续自动执行直到完成（如 -g \"实现用户认证模块\"）",
+    )
+    parser.add_argument(
         "--version", action="version", version=f"CodePilot v{__version__}"
     )
     return parser.parse_args(argv)
@@ -138,6 +144,11 @@ def main(argv: list[str] | None = None) -> None:  # noqa: PLR0915
     # 运行 REPL 或单次执行
     exit_code = 0
     try:
+        if args.goal:
+            asyncio.run(app.run_goal(args.goal))
+            if args.json_output:
+                _emit_json_result(app, args.goal, exit_code)
+            return
         if args.prompt:
             if args.deep_dry_run:
                 asyncio.run(app.run_deep_dry_run(args.prompt))
