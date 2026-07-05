@@ -298,6 +298,7 @@ class AgentLoop:
                     return final_text + limit_msg if final_text else limit_msg
 
             self._tool_exec.loop_detected = False
+            self._tool_exec.goal_mode = self._goal_mode
 
             try:
                 context_result = await self._prepare_context()

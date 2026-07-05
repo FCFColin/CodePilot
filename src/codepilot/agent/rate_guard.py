@@ -135,6 +135,7 @@ class ToolExecService:
         self._effective_system_prompt: str = ""
         self._metrics_recorder = ToolMetricsRecorder()
         self._loop_force_stop_count = 0
+        self._goal_mode: bool = False
 
     def _is_readonly_tool(self, name: str) -> bool:
         """通过 ToolRegistry 判断工具是否为只读。
@@ -154,6 +155,14 @@ class ToolExecService:
     @effective_system_prompt.setter
     def effective_system_prompt(self, value: str) -> None:
         self._effective_system_prompt = value
+
+    @property
+    def goal_mode(self) -> bool:
+        return self._goal_mode
+
+    @goal_mode.setter
+    def goal_mode(self, value: bool) -> None:
+        self._goal_mode = value
 
     async def call_provider(  # noqa: PLR0915
         self, context: list[dict[str, Any]], tools: list[dict[str, Any]]
@@ -231,7 +240,7 @@ class ToolExecService:
         # ---- 阶段 1：前置检查 ----
         for _ in tool_calls:
             tool_call_count += 1
-            if tool_call_count > self._max_tool_calls_per_turn:
+            if not self._goal_mode and tool_call_count > self._max_tool_calls_per_turn:
                 limit_msg = (
                     f"\n[已达到单轮工具调用上限 "
                     f"({self._max_tool_calls_per_turn})，停止执行]"
@@ -365,9 +374,10 @@ class ToolExecService:
         self._session_recorder.record_message("tool", tool_msg)
         if self._loop_detector.record_call(tc.name, tc.arguments):
             self._loop_detected = True
-            # 首次警告，第二次强制终止
             self._loop_force_stop_count += 1
-            if self._loop_force_stop_count >= 2:
+            # Goal Mode 下需要更多连续重复才触发硬终止
+            force_stop_threshold = 3 if self._goal_mode else 2
+            if self._loop_force_stop_count >= force_stop_threshold:
                 result_str += "\n\n[强制终止：已连续多次检测到重复调用模式]"
             else:
                 result_str += _LOOP_DETECTION_MSG.format(tool_name=tc.name)
