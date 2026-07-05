@@ -23,7 +23,8 @@ from codepilot.security._redactor import (
     SENSITIVE_KEY_PATTERNS,
     redact_sensitive_values,
 )
-from codepilot.session.storage import SessionRecord, SessionStorage
+from codepilot.session._record import SessionRecord
+from codepilot.session.storage import SessionStorage
 
 logger = structlog.get_logger(__name__)
 
@@ -274,7 +275,7 @@ class SessionManager:
             SessionError: 未开始会话时抛出。
         """
         if self._record is None:
-            from codepilot.session.storage import SessionError
+            from codepilot.session._record import SessionError
 
             raise SessionError("未开始会话")
         return self._record

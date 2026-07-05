@@ -13,7 +13,8 @@ from typing import Any
 import pytest
 
 from codepilot.session.manager import SessionManager
-from codepilot.session.storage import SessionError, SessionRecord, SessionStorage
+from codepilot.session._record import SessionError, SessionRecord
+from codepilot.session.storage import SessionStorage
 
 # ============================================================================
 # 辅助函数

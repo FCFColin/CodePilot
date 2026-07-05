@@ -21,6 +21,7 @@ from codepilot_tools.registry import (
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
+    ToolPolicy,
     ToolResult,
 )
 from codepilot_foundation.utils import atomic_write
@@ -47,6 +48,9 @@ class EditFileTool(BaseTool):
     # 导致 old_string 不匹配或匹配到错误位置。
     idempotent = False
     params_model = EditFileParams
+    prompt_file = "edit_file.md"
+    readonly = False
+    default_tool_policy = ToolPolicy.ALLOWED_WITH_PERMISSION
     description = (
         "编辑文件：将文件中唯一匹配的 old_string 替换为 new_string。"
         "路径相对于工作区根目录。要求 old_string 在文件中唯一存在。"

@@ -29,6 +29,19 @@ from codepilot.providers.base import (
 logger = structlog.get_logger(__name__)
 
 
+def _try_parse_json(text: str) -> dict | None:
+    """Try to parse JSON, with basic repair for truncated content."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    repaired = text.rstrip(",\n\r ") + "\n}"
+    try:
+        return json.loads(repaired)
+    except json.JSONDecodeError:
+        return None
+
+
 # ============================================================================
 # Anthropic 流解析
 # ============================================================================
@@ -187,13 +200,8 @@ async def iter_non_stream_anthropic(response: Any) -> AsyncIterator[AgentEvent]:
             # 若 input 不是有效 dict（罕见），尝试修复
             if not arguments and hasattr(block, "input"):
                 input_str = str(block.input)
-                try:
-                    arguments = json.loads(input_str)
-                except (json.JSONDecodeError, TypeError):
-                    try:
-                        arguments = json.loads(repair_json(input_str))
-                    except (json.JSONDecodeError, TypeError):
-                        arguments = {}
+                parsed = _try_parse_json(input_str)
+                arguments = parsed or {}
             yield ToolCall(
                 id=block.id,
                 name=block.name,
@@ -287,24 +295,18 @@ async def iter_stream_openai(  # noqa: PLR0915
                         # arguments 是 JSON 字符串，需 parse 为 dict
                         arguments_str = tc_data["arguments"]
                         if arguments_str:
-                            try:
-                                arguments = json.loads(arguments_str)
-                            except json.JSONDecodeError:
-                                try:
-                                    arguments = json.loads(repair_json(arguments_str))
-                                    logger.warning(
-                                        "工具调用参数 JSON 修复成功",
-                                        raw=arguments_str[:100],
-                                    )
-                                except json.JSONDecodeError:
-                                    logger.exception(
-                                        "工具调用参数 JSON 无法修复",
-                                        raw=arguments_str[:200],
-                                    )
-                                    arguments = {
-                                        "_error": "invalid JSON",
-                                        "_raw": arguments_str[:500],
-                                    }
+                            parsed = _try_parse_json(arguments_str)
+                            if parsed is not None:
+                                arguments = parsed
+                            else:
+                                logger.exception(
+                                    "工具调用参数 JSON 无法修复",
+                                    raw=arguments_str[:200],
+                                )
+                                arguments = {
+                                    "_error": "invalid JSON",
+                                    "_raw": arguments_str[:500],
+                                }
                         else:
                             arguments = {}
                         yield ToolCall(
@@ -350,24 +352,18 @@ async def iter_non_stream_openai(response: Any) -> AsyncIterator[AgentEvent]:
             for tc in msg.tool_calls:
                 arguments_str = tc.function.arguments
                 if arguments_str:
-                    try:
-                        arguments = json.loads(arguments_str)
-                    except json.JSONDecodeError:
-                        try:
-                            arguments = json.loads(repair_json(arguments_str))
-                            logger.warning(
-                                "工具调用参数 JSON 修复成功",
-                                raw=arguments_str[:100],
-                            )
-                        except json.JSONDecodeError:
-                            logger.exception(
-                                "工具调用参数 JSON 无法修复",
-                                raw=arguments_str[:200],
-                            )
-                            arguments = {
-                                "_error": "invalid JSON",
-                                "_raw": arguments_str[:500],
-                            }
+                    parsed = _try_parse_json(arguments_str)
+                    if parsed is not None:
+                        arguments = parsed
+                    else:
+                        logger.exception(
+                            "工具调用参数 JSON 无法修复",
+                            raw=arguments_str[:200],
+                        )
+                        arguments = {
+                            "_error": "invalid JSON",
+                            "_raw": arguments_str[:500],
+                        }
                 else:
                     arguments = {}
                 yield ToolCall(

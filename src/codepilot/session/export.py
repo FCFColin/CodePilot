@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from codepilot.session.storage import SessionRecord
+from codepilot.session._record import SessionRecord
 
 
 class SessionExporter:

@@ -12,12 +12,14 @@ from typing import Any
 
 import structlog
 
-from codepilot_foundation.exceptions import ToolError
+from codepilot_foundation.exceptions import SecurityError, ToolError
+from codepilot_security.paths import resolve_workspace_path
 from codepilot_tools.registry import (
     DEFAULT_APPROVAL_OPS,
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
+    ToolPolicy,
     ToolResult,
 )
 
@@ -36,6 +38,9 @@ class ListFilesTool(BaseTool):
 
     name = "list_files"
     idempotent = True
+    prompt_file = "list_files.md"
+    readonly = True
+    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "递归列出指定目录的文件树。路径相对于工作区根目录。"
         "支持深度限制和目录忽略过滤。超过 200 个条目时截断。"
@@ -111,11 +116,17 @@ class ListFilesTool(BaseTool):
                 logger.warning("路径校验失败", path=path, reason=result.reason)
                 return ToolResult.fail(f"path validation failed: {result.reason}")
 
-        # 解析绝对路径
-        if os.path.isabs(path):
-            abs_path = os.path.realpath(path)
-        else:
-            abs_path = os.path.realpath(os.path.join(self.workspace_root, path))
+        # 解析绝对路径（安全修复：使用 resolve_workspace_path）
+        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
+        try:
+            abs_path = str(
+                resolve_workspace_path(
+                    path, self.workspace_root, allowed_dirs=_allowed_dirs
+                )
+            )
+        except SecurityError as e:
+            logger.warning("路径校验失败", path=path, error=str(e))
+            return ToolResult.fail(f"path validation failed: {e}")
 
         try:
             entries = await asyncio.to_thread(

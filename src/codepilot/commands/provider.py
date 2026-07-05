@@ -7,54 +7,56 @@ from typing import TYPE_CHECKING
 from rich.table import Table
 
 if TYPE_CHECKING:
-    from codepilot.app import App
+    from codepilot.commands._context import CommandContext
 
 
 class ProviderCommands:
     """Provider 管理命令集合。"""
 
-    def __init__(self, app: App) -> None:
-        self.app = app
+    def __init__(self, ctx: CommandContext) -> None:
+        self.ctx = ctx
 
     async def handle_model_command(self, arg: str) -> bool:
         """处理 /model 命令。"""
-        display = self.app.display
+        display = self.ctx.display
         if not arg:
-            current = self.app.config.providers[self.app.config.provider].model
+            current = self.ctx.config.providers[self.ctx.config.provider].model
             display.console.print(f"[cyan]当前模型: {current}[/cyan]")
             display.console.print("[dim]用法: /model <model_name>[/dim]")
             return False
 
-        new_prov = self.app.config.providers[self.app.config.provider].model_copy(
+        new_prov = self.ctx.config.providers[self.ctx.config.provider].model_copy(
             update={"model": arg}
         )
-        new_providers = dict(self.app.config.providers)
-        new_providers[self.app.config.provider] = new_prov
-        self.app.config.providers = new_providers
-        self.app._recreate_provider_and_loop()
+        new_providers = dict(self.ctx.config.providers)
+        new_providers[self.ctx.config.provider] = new_prov
+        self.ctx.config.providers = new_providers
+        if self.ctx.recreate_provider_and_loop:
+            self.ctx.recreate_provider_and_loop()
         display.console.print(f"[green]已切换模型到: {arg}[/green]")
         return False
 
     async def handle_provider_command(self, arg: str) -> bool:
         """处理 /provider 命令。"""
-        display = self.app.display
+        display = self.ctx.display
         if not arg:
-            prov = self.app.config.provider
+            prov = self.ctx.config.provider
             display.console.print(f"[cyan]当前 provider: {prov}[/cyan]")
-            available = ", ".join(self.app.config.providers.keys())
+            available = ", ".join(self.ctx.config.providers.keys())
             display.console.print(f"[dim]可用: {available}[/dim]")
             return False
 
-        if arg not in self.app.config.providers:
-            available = ", ".join(self.app.config.providers.keys())
+        if arg not in self.ctx.config.providers:
+            available = ", ".join(self.ctx.config.providers.keys())
             display.console.print(
                 f"[bold red]不支持的 provider: {arg}（可用: {available}）[/bold red]"
             )
             return False
 
-        self.app.config.provider = arg
-        self.app._recreate_provider_and_loop()
-        self.app.display.provider_name = arg
+        self.ctx.config.provider = arg
+        if self.ctx.recreate_provider_and_loop:
+            self.ctx.recreate_provider_and_loop()
+        self.ctx.display.provider_name = arg
         display.console.print(f"[green]已切换 provider 到: {arg}[/green]")
         return False
 
@@ -67,9 +69,9 @@ class ProviderCommands:
         table.add_column("模型", style="magenta")
         table.add_column("状态", style="yellow")
 
-        current_provider = self.app.config.provider
+        current_provider = self.ctx.config.provider
 
-        for name, pcfg in self.app.config.providers.items():
+        for name, pcfg in self.ctx.config.providers.items():
             is_active = "→ 当前" if name == current_provider else ""
             table.add_row(
                 name,
@@ -79,7 +81,7 @@ class ProviderCommands:
                 is_active,
             )
 
-        self.app.display.console.print(table)
+        self.ctx.display.console.print(table)
         return False
 
 

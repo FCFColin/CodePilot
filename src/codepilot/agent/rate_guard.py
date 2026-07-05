@@ -13,11 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
-try:
-    from codepilot.telemetry.metrics import metrics
-except ImportError:
-    metrics = None
-
+from codepilot.agent._metrics import ToolMetricsRecorder
 from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers.base import (
     Done,
@@ -60,6 +56,9 @@ READONLY_TOOL_NAMES = frozenset(
         "plan",
     }
 )
+# 标记: 旧 READONLY_TOOL_NAMES 保留为 fallback，
+# 新代码使用 ToolRegistry 中工具声明的 readonly 属性。
+# 详见 Phase 2: https://github.com/anomalyco/opencode/issues
 
 
 class _ToolExecResult:
@@ -120,6 +119,7 @@ class ToolExecService:
         session_recorder: SessionRecorderService,
         lint_retry: LintRetryService,
         tool_limiter: Any | None = None,
+        tool_registry: Any | None = None,
     ) -> None:
         self._provider = provider
         self._context_manager = context_manager
@@ -131,7 +131,21 @@ class ToolExecService:
         self._session_recorder = session_recorder
         self._lint_retry = lint_retry
         self._tool_limiter = tool_limiter
+        self._tool_registry = tool_registry
         self._effective_system_prompt: str = ""
+        self._metrics_recorder = ToolMetricsRecorder()
+        self._loop_force_stop_count = 0
+
+    def _is_readonly_tool(self, name: str) -> bool:
+        """通过 ToolRegistry 判断工具是否为只读。
+        
+        优先使用工具声明的 readonly 属性，fallback 到硬编码列表。
+        """
+        if self._tool_registry is not None:
+            tool = self._tool_registry.get(name)
+            if tool is not None:
+                return tool.readonly
+        return name in READONLY_TOOL_NAMES
 
     @property
     def effective_system_prompt(self) -> str:
@@ -196,12 +210,11 @@ class ToolExecService:
             )
         finally:
             latency_ms = (time.monotonic() - start_time) * 1000
-            if metrics is not None:
-                metrics.record_llm_call(
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    latency_ms=latency_ms,
-                )
+            self._metrics_recorder.record_llm_call(
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                latency_ms=latency_ms,
+            )
 
         return _ProviderCallResult(
             accumulated_text="".join(text_parts),
@@ -247,7 +260,7 @@ class ToolExecService:
         readonly_indices: list[int] = []
         non_readonly_indices: list[int] = []
         for i, tc in enumerate(tool_calls):
-            if tc.name in READONLY_TOOL_NAMES:
+            if self._is_readonly_tool(tc.name):
                 readonly_indices.append(i)
             else:
                 non_readonly_indices.append(i)
@@ -284,9 +297,13 @@ class ToolExecService:
             if i not in indexed_results:
                 continue
             tc, result_str, _success, _duration_ms = indexed_results[i]
-            tool_result_msg = self._provider.format_tool_result(
-                tool_result_role, tc.id, result_str
-            )
+            try:
+                tool_result_msg = self._provider.format_tool_result(
+                    tool_result_role, tc.id, result_str
+                )
+            except Exception as e:
+                logger.warning("format_tool_result 失败", error=str(e))
+                continue
             await self._context_manager.add_message(tool_result_role, tool_result_msg)
 
         return _ToolExecResult(
@@ -327,14 +344,13 @@ class ToolExecService:
         result_str = str(result_obj)
 
         # 指标记录
-        if metrics is not None:
-            metrics.record_tool_call(tc.name, duration_ms=duration_ms, error=not success)
-            if not success:
-                err = result_obj.error or ""
-                if "path" in err and any(kw in err for kw in ("blocked", "validation failed", "escapes", "sensitive")):
-                    metrics.record_security_block("path")
-                elif "command" in err and any(kw in err for kw in ("blocked", "validation failed", "rejected", "interactive")):
-                    metrics.record_security_block("command")
+        self._metrics_recorder.record_tool_call(tc.name, duration_ms=duration_ms, error=not success)
+        if not success:
+            err = result_obj.error or ""
+            if "path" in err and any(kw in err for kw in ("blocked", "validation failed", "escapes", "sensitive")):
+                self._metrics_recorder.record_security_block("path")
+            elif "command" in err and any(kw in err for kw in ("blocked", "validation failed", "rejected", "interactive")):
+                self._metrics_recorder.record_security_block("command")
 
         await self._ui_events.emit_tool_call(tc.name, tc.arguments)
         await self._ui_events.emit_tool_result(tc.name, result_str, success)
@@ -350,7 +366,7 @@ class ToolExecService:
         if self._loop_detector.record_call(tc.name, tc.arguments):
             self._loop_detected = True
             # 首次警告，第二次强制终止
-            self._loop_force_stop_count = getattr(self, "_loop_force_stop_count", 0) + 1
+            self._loop_force_stop_count += 1
             if self._loop_force_stop_count >= 2:
                 result_str += "\n\n[强制终止：已连续多次检测到重复调用模式]"
             else:

@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import re
 from contextlib import AsyncExitStack
@@ -16,15 +15,9 @@ if TYPE_CHECKING:
     from mcp import ClientSession
 
 import structlog
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 
+from codepilot.mcp._tool_invoker import MCPToolInvoker
 from codepilot.security.ssrf import SSRFProtectionError, validate_url_against_ssrf
-from codepilot.tools._resilience import CircuitBreakerError, make_circuit_breaker
 from codepilot.tools.registry import ToolResult
 
 logger = structlog.get_logger(__name__)
@@ -45,8 +38,7 @@ class MCPClientManager:
         self._exit_stack: AsyncExitStack | None = None
         self._connected = False
         self._failed_servers: set[str] = set()
-        self._breakers: dict[str, Any] = {}
-        self.call_timeout = call_timeout
+        self._tool_invoker = MCPToolInvoker(call_timeout)
         self._audit_logger: Any = audit_logger
         if self._audit_logger is None:
             from codepilot.audit import audit_logger as _al
@@ -199,100 +191,24 @@ class MCPClientManager:
             })
         return validated
 
-    @retry(
-        stop=stop_after_attempt(2),
-        wait=wait_exponential(multiplier=1, min=1, max=5),
-        retry=retry_if_exception_type((asyncio.TimeoutError, ConnectionError, OSError)),
-        reraise=True,
-    )
-    async def _call_tool_with_retry(
-        self, session: Any, original_name: str, arguments: dict[str, Any]
-    ) -> Any:
-        """带超时与重试的工具调用（由 call_tool 调用）。
-
-        设计理由：外部 MCP 服务器可能网络抖动或暂时不可用，
-        指数退避重试可提升鲁棒性；asyncio.wait_for 超时防止 agent 无限阻塞。
-        """
-        return await asyncio.wait_for(
-            session.call_tool(original_name, arguments),
-            timeout=self.call_timeout,
-        )
-
     async def call_tool(
         self, prefixed_name: str, arguments: dict[str, Any]
     ) -> ToolResult:
         """调用 MCP 工具。"""
         return await self._call_tool_impl(prefixed_name, arguments)
 
-    async def _call_tool_impl(  # noqa: PLR0915
+    async def _call_tool_impl(
         self, prefixed_name: str, arguments: dict[str, Any]
     ) -> ToolResult:
-        """call_tool 的实际实现（由 call_tool 调用，call_tool 负责 span 包装）。
-
-        设计理由：MCP 工具调用通过熔断器保护——当 MCP 服务器持续不可用时，
-        熔断器快速失败避免超时堆积，防止级联故障扩散到 Agent 主循环。
-        """
         if "__" not in prefixed_name:
             return ToolResult.fail(f"invalid MCP tool name format: {prefixed_name}")
-
         server_name, original_name = prefixed_name.split("__", 1)
         session = self._sessions.get(server_name)
         if session is None:
             return ToolResult.fail(f"MCP server '{server_name}' not connected")
-
-        # 为每个 MCP 服务器创建独立的熔断器，一个服务器故障不影响其他服务器。
-        breaker = self._breakers.get(server_name)
-        if breaker is None:
-            breaker = make_circuit_breaker(
-                f"mcp-{server_name}",
-                fail_max=3,
-                reset_timeout=30.0,
-            )
-            self._breakers[server_name] = breaker
-
-        try:
-            result = await breaker.call_async(
-                self._call_tool_with_retry, session, original_name, arguments
-            )
-            if result.content:
-                text = "\n".join(
-                    item.text for item in result.content if hasattr(item, "text")
-                )
-                return ToolResult.ok(text, server=server_name, tool=original_name)
-            return ToolResult.ok(
-                "Tool executed successfully (no output)",
-                server=server_name,
-                tool=original_name,
-            )
-        except CircuitBreakerError:
-            # 熔断器开启：快速失败，不等待超时
-            logger.warning(
-                "MCP 熔断器开启，快速失败",
-                tool=prefixed_name,
-                server=server_name,
-            )
-            return ToolResult.fail(
-                f"MCP server '{server_name}' circuit breaker is open "
-                f"(tool: {prefixed_name})"
-            )
-        except TimeoutError:
-            # 设计理由：超时后返回失败结果而非抛异常，避免中断 agent 主循环
-            logger.exception(
-                "MCP 工具调用超时",
-                tool=prefixed_name,
-                server=server_name,
-                timeout=self.call_timeout,
-            )
-            return ToolResult.fail(
-                f"MCP tool '{prefixed_name}' timed out after {self.call_timeout}s"
-            )
-        except Exception as e:
-            logger.exception(
-                "MCP 工具调用失败",
-                tool=prefixed_name,
-                server=server_name,
-            )
-            return ToolResult.fail(f"Error calling MCP tool: {e}")
+        return await self._tool_invoker.invoke(
+            session, server_name, prefixed_name, original_name, arguments
+        )
 
     def get_all_tools(self) -> list[dict[str, Any]]:
         """获取所有已连接服务器的工具列表。"""

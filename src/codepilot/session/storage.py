@@ -13,14 +13,18 @@ import asyncio
 import contextlib
 import json
 import os
-import re
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any
 
 import structlog
 from filelock import FileLock
 
-from codepilot_foundation.exceptions import CodePilotError
+from codepilot.session._cleanup import cleanup_old_sessions
+from codepilot.session._record import (
+    SessionError,
+    SessionRecord,
+    _validate_session_id,
+)
 from codepilot_foundation.migrations import SESSION_MIGRATIONS, migrate
 from codepilot_foundation.utils import atomic_write
 
@@ -35,58 +39,6 @@ def _get_default_sessions_dir() -> Path:
     if _DEFAULT_SESSIONS_DIR is None:
         _DEFAULT_SESSIONS_DIR = Path.home() / ".codepilot" / "sessions"
     return _DEFAULT_SESSIONS_DIR
-
-
-# session_id 合法字符正则：仅允许字母、数字、连字符、下划线
-_SESSION_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9\-_]*$")
-
-
-def _validate_session_id(session_id: str) -> None:
-    """校验 session_id 是否安全（拒绝路径遍历尝试）。
-
-    Args:
-        session_id: 会话 ID。
-
-    Raises:
-        SessionError: session_id 含非法字符或路径分隔符时抛出。
-    """
-    if not session_id or not _SESSION_ID_PATTERN.match(session_id):
-        raise SessionError(
-            f"invalid session_id: {session_id!r} "
-            "(only alphanumeric characters and hyphens are allowed)"
-        )
-
-
-class SessionError(CodePilotError):
-    """会话相关错误。"""
-
-
-class SessionRecord(TypedDict):
-    """会话记录结构。
-
-    Attributes:
-        session_id: 会话唯一标识（uuid4 前 8 位 + 时间戳）。
-        start_time: 会话开始时间（ISO 8601）。
-        end_time: 会话结束时间（ISO 8601），未结束时为 None。
-        workspace_root: 工作区根目录。
-        messages: 对话消息列表（每条含 role/content）。
-        tool_calls: 工具调用记录列表（含 tool_name/arguments/result/
-            duration_ms/timestamp）。
-        token_usage: token 用量统计（含 input_tokens/output_tokens/total）。
-        provider: LLM provider 名称。
-        model: 模型名称。
-    """
-
-    session_id: str
-    start_time: str
-    end_time: str | None
-    workspace_root: str
-    messages: list[dict[str, Any]]
-    tool_calls: list[dict[str, Any]]
-    token_usage: dict[str, Any]
-    provider: str
-    model: str
-    schema_version: int
 
 
 class SessionStorage:
@@ -231,7 +183,7 @@ class SessionStorage:
         records = await self.list_sessions(limit=1)
         return records[0] if records else None
 
-    def cleanup_old_sessions(  # noqa: PLR0915
+    def cleanup_old_sessions(
         self,
         max_age_days: int = 30,
         max_count: int = 100,
@@ -247,62 +199,7 @@ class SessionStorage:
         Returns:
             删除的会话文件数量。
         """
-        import time
-
-        if not self.sessions_dir.exists():
-            return 0
-
-        now = time.time()
-        max_age_seconds = max_age_days * 86400
-        deleted_count = 0
-
-        # 收集所有会话文件及其修改时间
-        session_files: list[tuple[float, Path]] = []
-        for json_file in self.sessions_dir.glob("*.json"):
-            try:
-                mtime = json_file.stat().st_mtime
-                session_files.append((mtime, json_file))
-            except OSError:
-                continue
-
-        # 按修改时间降序排列（最新在前）
-        session_files.sort(reverse=True)
-
-        for idx, (mtime, file_path) in enumerate(session_files):
-            should_delete = False
-
-            # 检查年龄
-            if (now - mtime) > max_age_seconds:
-                should_delete = True
-
-            # 检查数量上限（保留最新的 max_count 个）
-            if idx >= max_count:
-                should_delete = True
-
-            if should_delete:
-                try:
-                    file_path.unlink()
-                    deleted_count += 1
-                    logger.info(
-                        "已清理过期会话文件",
-                        path=str(file_path),
-                        age_days=round((now - mtime) / 86400, 1),
-                    )
-                except OSError as e:
-                    logger.warning(
-                        "清理会话文件失败",
-                        path=str(file_path),
-                        error=str(e),
-                    )
-
-        if deleted_count:
-            logger.info(
-                "数据保留策略执行完成",
-                deleted=deleted_count,
-                remaining=len(session_files) - deleted_count,
-            )
-
-        return deleted_count
+        return cleanup_old_sessions(self.sessions_dir, max_age_days, max_count)
 
 
 __all__ = ["SessionError", "SessionRecord", "SessionStorage"]

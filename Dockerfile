@@ -41,4 +41,7 @@ RUN pip install --no-cache-dir /tmp/*.whl && rm -rf /tmp/*.whl
 # 切换到非 root 用户
 USER codepilot
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD codepilot --version || exit 1
+
 ENTRYPOINT ["codepilot"]

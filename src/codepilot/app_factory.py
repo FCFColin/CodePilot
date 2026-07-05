@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from codepilot.app import App
 from codepilot.providers import AnthropicProvider, OpenAICompatProvider
 from codepilot.providers.base import BaseProvider
+from codepilot.providers._impl.failover_provider import FailoverProvider, ProviderFailoverError
 from codepilot.repomap import RepoMapper
 from codepilot.tool_wrappers import TrackedToolWrapper, _UICallbackWithCost
 from codepilot.tools.registry import ToolRegistry
@@ -50,6 +51,32 @@ def create_provider(config: Config) -> BaseProvider:
     return OpenAICompatProvider(prov_config)
 
 
+def create_failover_provider(config: Config) -> BaseProvider:
+    """创建支持 failover 的 provider（主 provider 故障时自动切换）。"""
+    providers: list[BaseProvider] = []
+    primary = config.provider
+    if primary in config.providers:
+        prov_config = config.providers[primary]
+        if prov_config.type == "anthropic":
+            providers.append(AnthropicProvider(prov_config))
+        else:
+            providers.append(OpenAICompatProvider(prov_config))
+
+    for name, prov_config in config.providers.items():
+        if name == primary:
+            continue
+        if prov_config.type == "anthropic":
+            providers.append(AnthropicProvider(prov_config))
+        else:
+            providers.append(OpenAICompatProvider(prov_config))
+
+    if len(providers) > 1:
+        return FailoverProvider(providers)
+    if providers:
+        return providers[0]
+    raise CodePilotError("至少需要配置一个 provider")
+
+
 def create_compressor(
     config: Config,
     provider: BaseProvider,
@@ -65,6 +92,46 @@ def create_compressor(
         save_full_history=config.context.save_full_history,
         history_file=config.context.history_file,
     )
+
+
+def create_context_providers(
+    config: Config,
+    context_manager: ContextManager,
+    repo_mapper: RepoMapper | None = None,
+    memory_manager: MemoryManager | None = None,
+) -> None:
+    """创建并注册 SystemContext 提供者（P0: Context Provider 架构）。"""
+    from codepilot.context.providers import ContextProviderRegistry
+    from codepilot.context.providers.impl import (
+        DateProvider,
+        EnvironmentProvider,
+        GitStatusProvider,
+        InstructionsProvider,
+        MemoryProvider,
+        RepoMapProvider,
+    )
+
+    registry = ContextProviderRegistry()
+    workspace = config.security.workspace_root
+
+    providers_config = config.context.providers
+    enabled = set(providers_config.enabled_providers)
+
+    # 注册所有内置提供者
+    registry.register(DateProvider())
+    registry.register(EnvironmentProvider(workspace_root=workspace))
+    registry.register(InstructionsProvider(workspace_root=workspace))
+    registry.register(MemoryProvider(memory_manager=memory_manager))
+
+    if providers_config.use_repo_map_as_provider:
+        registry.register(RepoMapProvider(repo_mapper=repo_mapper, workspace_root=workspace))
+
+    if providers_config.use_git_status:
+        registry.register(GitStatusProvider(workspace_root=workspace))
+
+    # 构建启用的 SystemContext
+    system_context = registry.build_system_context(enabled_names=enabled if enabled else None)
+    context_manager.system_context = system_context
 
 
 def create_context_manager(
@@ -141,7 +208,8 @@ def create_repo_mapper(config: Config) -> RepoMapper | None:
         if not mapper.is_available():
             return None
         return mapper
-    except Exception:
+    except Exception as e:
+        logger.exception("RepoMapper 创建失败", error=str(e))
         return None
 
 

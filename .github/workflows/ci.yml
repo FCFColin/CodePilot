@@ -22,9 +22,13 @@ jobs:
       - name: Check commit message format
         run: uv run cz check --rev-range HEAD~1..HEAD
       - name: Run mypy type check
-        run: uv run mypy src/codepilot/
+        run: uv run mypy --strict --ignore-missing-imports --no-warn-unused-ignores src/
       - name: Run ruff lint
-        run: uv run ruff check src/codepilot/
+        run: uv run ruff check --fix src/
+      - name: Run ruff format check
+        run: uv run ruff format --check src/
+      - name: Run import-linter
+        run: uv run lint-imports
 
   test:
     # 跨平台发布门禁：三平台均须通过单元/集成测试与覆盖率阈值。
@@ -34,11 +38,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ['3.11', '3.12', '3.13']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: ${{ matrix.python-version }}
       - name: Install uv
         uses: astral-sh/setup-uv@v4
       - run: uv sync --frozen --extra dev

@@ -1,6 +1,10 @@
 # CodePilot CLI 系统架构文档
 
-> 最后更新：2026-06-23 | 版本：0.2.0
+> **文档关系**：本文档是 CodePilot 的**实现指南（How & Where）**，描述模块结构、数据流与组件细节。
+> 设计规范（What & Why）、原则与关键决策理由请见 [ARCHITECTURE.md](../ARCHITECTURE.md)。
+> 详细决策记录见 [docs/adr/](adr/)。
+>
+> 最后更新：2026-07-05 | 版本：0.2.0
 
 ---
 
@@ -114,6 +118,8 @@ graph TB
     CONFIG -.-> APP
 ```
 
+> **为什么用组合根模式？** 所有依赖在 `App.__init__` 中一次性显式组装，配置验证在此之前完成。测试时用 `MagicMock` 替换任意组件无需框架支持。详见 [ARCHITECTURE.md](../ARCHITECTURE.md#为什么用组合根模式而非依赖注入框架) 和 [ADR-012](adr/012-build-vs-reuse.md)。
+
 ### 1.2 组件职责速查
 
 | 组件 | 源码路径 | 核心职责 |
@@ -191,6 +197,8 @@ sequenceDiagram
     Loop-->>App: 返回最终文本
     App->>User: 显示结果
 ```
+
+> **为什么用 async generator + typed events（AgentEvent）而非回调？** 回调模式的嵌套深、错误传播复杂、无法表达"流结束"语义。async generator 天然支持背压——消费者未调用 `__anext__` 时生产者不继续推送。详见 [ARCHITECTURE.md](../ARCHITECTURE.md#provider-接口为什么用-async-generator--typed-events) 和 [ADR-016](adr/016-event-based-provider-streaming.md)。
 
 ### 2.2 关键数据结构
 
@@ -280,6 +288,8 @@ flowchart TD
 
     H --> I[执行工具]
 ```
+
+> **为什么三层嵌套而非纯黑名单？** 纯黑名单永远有新手法绕过（如 URL 编码）。Sandbox 兜底"技术上能不能做"，CommandFilter 过滤"显然不该做"，ApprovalManager 让用户决定"业务上该不该做"。三层各自独立，一层失守还有下一层。详见 [ARCHITECTURE.md](../ARCHITECTURE.md#安全性架构为什么不是纯黑名单)。
 
 ### 3.2 安全层级说明
 

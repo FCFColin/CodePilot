@@ -8,6 +8,11 @@ from codepilot.context.compressor import (
     ContextCompressor,
 )
 from codepilot.context.manager import ContextManager, ContextStats
+from codepilot.context.providers import (
+    ContextProvider,
+    ContextProviderRegistry,
+    SystemContext,
+)
 from codepilot.context.token_counter import TokenCounter
 from codepilot.context.types import CompressionStats
 from codepilot.context.utils import split_messages
@@ -20,4 +25,7 @@ __all__ = [
     "CompressionStats",
     "CompressionStrategy",
     "split_messages",
+    "ContextProvider",
+    "ContextProviderRegistry",
+    "SystemContext",
 ]

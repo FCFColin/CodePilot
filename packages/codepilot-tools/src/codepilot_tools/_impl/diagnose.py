@@ -15,7 +15,7 @@ import structlog
 
 from codepilot_foundation.exceptions import SecurityError
 from codepilot_security.paths import resolve_workspace_path
-from codepilot_tools.registry import BaseTool, SandboxProtocol, ToolResult
+from codepilot_tools.registry import BaseTool, SandboxProtocol, ToolPolicy, ToolResult
 
 logger = structlog.get_logger(__name__)
 
@@ -31,6 +31,9 @@ class DiagnoseTool(BaseTool):
 
     name = "diagnose"
     idempotent = True
+    prompt_file = "diagnose.md"
+    readonly = True
+    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "诊断项目错误。运行 linter 检查代码问题，读取 traceback 文件，"
         "检查文件状态。返回结构化诊断报告。"
@@ -149,7 +152,7 @@ class DiagnoseTool(BaseTool):
                     f"  {i + 1}: {line}" for i, line in enumerate(file_lines[:20])
                 )
                 lines.append(f"前 20 行:\n{preview}")
-        except Exception as e:
+        except (OSError, UnicodeDecodeError) as e:
             lines.append(f"读取失败: {e}")
 
         return "\n".join(lines)
@@ -239,10 +242,18 @@ class DiagnoseTool(BaseTool):
         """检查常见问题。"""
         lines = ["## 常见问题检查"]
 
-        # 检查编码问题
-        if file_path and Path(file_path).exists():
+        # 解析路径（相对 workspace_root），防止路径穿越
+        resolved = ""
+        if file_path:
             try:
-                content = Path(file_path).read_bytes()
+                resolved = resolve_workspace_path(file_path, self.workspace_root)
+            except SecurityError:
+                resolved = ""
+
+        # 检查编码问题
+        if resolved and Path(resolved).exists():
+            try:
+                content = Path(resolved).read_bytes()
                 # 检查 BOM
                 if content.startswith(b"\xef\xbb\xbf"):
                     lines.append("⚠️ 文件包含 UTF-8 BOM")

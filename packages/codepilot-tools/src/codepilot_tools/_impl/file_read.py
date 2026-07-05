@@ -20,6 +20,7 @@ from codepilot_tools.registry import (
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
+    ToolPolicy,
     ToolResult,
 )
 
@@ -45,6 +46,9 @@ class ReadFileTool(BaseTool):
     name = "read_file"
     idempotent = True
     params_model = ReadFileParams
+    prompt_file = "read_file.md"
+    readonly = True
+    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "读取指定文件的内容并带行号显示。路径相对于工作区根目录。"
         "自动跳过二进制文件。超过 100KB 的文件会被截断。"

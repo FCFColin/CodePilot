@@ -32,7 +32,9 @@ def _try_keyring() -> bytes | None:
         key = Fernet.generate_key()
         keyring.set_password("codepilot", "encryption_key", key.decode())
         return key
-    except Exception:
+    except Exception as e:
+        logger = structlog.get_logger(__name__)
+        logger.warning("无法从 OS keyring 获取或生成密钥", error=str(e))
         return None
 
 

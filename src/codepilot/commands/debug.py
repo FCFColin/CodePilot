@@ -8,18 +8,18 @@ from typing import TYPE_CHECKING
 from codepilot.logging_config import setup_logging
 
 if TYPE_CHECKING:
-    from codepilot.app import App
+    from codepilot.commands._context import CommandContext
 
 
 class DebugCommands:
     """调试命令集合。"""
 
-    def __init__(self, app: App) -> None:
-        self.app = app
+    def __init__(self, ctx: CommandContext) -> None:
+        self.ctx = ctx
 
     async def handle_debug_command(self, arg: str) -> bool:
         """处理 /debug 命令，控制调试模式。"""
-        display = self.app.display
+        display = self.ctx.display
         subcmd = arg.strip().lower()
 
         if subcmd == "on":
@@ -29,7 +29,7 @@ class DebugCommands:
             setup_logging(verbose=False)
             display.console.print("[green]Debug mode disabled[/green]")
         elif subcmd == "context":
-            stats = self.app.context_manager.get_stats()
+            stats = self.ctx.context_manager.get_stats()
             display.console.print(
                 f"[cyan]Debug Context[/cyan]\n"
                 f"  消息数: {stats['message_count']}\n"
@@ -38,7 +38,7 @@ class DebugCommands:
                 f"  压缩次数: {stats['compression_count']}"
             )
         elif subcmd == "tools":
-            tools = self.app.tool_registry.list_tools()
+            tools = self.ctx.tool_registry.list_tools()
             tool_lines = "\n".join(f"  - {t.name}" for t in tools)
             display.console.print(f"[cyan]Debug Tools[/cyan]\n{tool_lines}")
         else:

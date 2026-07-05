@@ -15,7 +15,8 @@ import pytest
 from aiolimiter import AsyncLimiter
 
 from codepilot.memory.manager import MemoryManager
-from codepilot.session.storage import SessionRecord, SessionStorage
+from codepilot.session._record import SessionRecord
+from codepilot.session.storage import SessionStorage
 
 
 def _make_record(

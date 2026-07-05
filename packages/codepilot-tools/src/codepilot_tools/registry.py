@@ -15,6 +15,7 @@ from codepilot_tools._impl._formatting import (
     DEFAULT_APPROVAL_OPS,
     AnthropicToolDef,
     OpenAIToolDef,
+    ToolPolicy,
 )
 
 logger = structlog.get_logger(__name__)
@@ -46,6 +47,29 @@ class ToolRegistry:
     def to_anthropic_format(self) -> list[AnthropicToolDef]:
         """转换全部工具为 Anthropic 原生格式列表。"""
         return [tool.to_anthropic_format() for tool in self._tools.values()]
+
+    def filter_by_policy(self, *, readonly: bool | None = None) -> list[BaseTool]:
+        """按工具属性过滤。
+
+        Args:
+            readonly: True 仅返回只读工具，False 仅返回可写工具，None 返回全部。
+        """
+        tools = self.list_tools()
+        if readonly is not None:
+            tools = [t for t in tools if t.readonly == readonly]
+        return tools
+
+    def get_system_prompt_extensions(self) -> str:
+        """返回所有工具的完整 prompt 内容，用于注入 system prompt。
+        
+        仅返回有 prompt_content 的工具。格式为工具名 + 完整文本。
+        """
+        parts: list[str] = []
+        for tool in self._tools.values():
+            content = getattr(tool, "prompt_content", "")
+            if content:
+                parts.append(f"## {tool.name}\n{content}")
+        return "\n\n".join(parts)
 
     @staticmethod
     def create_default_registry(

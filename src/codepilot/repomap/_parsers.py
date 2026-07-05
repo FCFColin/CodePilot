@@ -60,6 +60,7 @@ def _tree_root(tree: Any) -> Any:
         try:
             return root_fn()
         except Exception:
+            logger.warning("tree-sitter root_node() 调用失败")
             return None
     return None
 
@@ -99,6 +100,7 @@ def _extract_signature(node: Any, source: str) -> str:
             if supers is not None:
                 return _node_text(supers, source)
     except Exception:
+        logger.warning("tree-sitter extract_signature 失败")
         return ""
     return ""
 
@@ -120,6 +122,7 @@ def _node_kind(node: Any) -> str:
             if isinstance(result, str):
                 return result
         except Exception:
+            logger.warning("tree-sitter kind() 调用失败")
             return ""
     return ""
 
@@ -132,7 +135,8 @@ def _field_child(node: Any, field_name: str) -> Any:
     try:
         return fn(field_name)
     except Exception:
-        return None
+            logger.warning("tree-sitter child_by_field_name 调用失败")
+            return None
 
 
 def _node_children(node: Any) -> list[Any]:
@@ -147,6 +151,7 @@ def _node_children(node: Any) -> list[Any]:
             count = count_fn()
             return [child_fn(i) for i in range(int(count))]
         except Exception:
+            logger.warning("tree-sitter node_children 调用失败")
             return []
     return []
 
@@ -166,6 +171,7 @@ def _node_start_row(node: Any) -> int:
             if isinstance(pos, tuple) and pos:
                 return int(pos[0])
         except Exception:
+            logger.warning("tree-sitter start_position 调用失败")
             return 0
     return 0
 

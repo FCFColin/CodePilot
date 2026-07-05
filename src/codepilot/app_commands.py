@@ -3,10 +3,9 @@
 按功能域拆分命令 handler 到 commands/ 子包，本模块仅保留路由分发逻辑。
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, cast
 
+from codepilot.commands._context import CommandContext
 from codepilot.commands.basic import BasicCommands
 from codepilot.commands.debug import DebugCommands
 from codepilot.commands.mcp import MCPCommands
@@ -17,25 +16,22 @@ from codepilot.commands.security import _DEFAULT_APPROVAL_OPS, SecurityCommands
 from codepilot.commands.session import SessionCommands
 from codepilot.tools._impl._formatting import DEFAULT_APPROVAL_OPS
 
-if TYPE_CHECKING:
-    from codepilot.app import App
-
 _DEFAULT_APPROVAL_OPS.extend(list(DEFAULT_APPROVAL_OPS))
 
 
 class SlashCommandHandler:
     """REPL slash 命令路由与 handler 集合。"""
 
-    def __init__(self, app: App) -> None:
-        self.app = app
-        self._basic = BasicCommands(app)
-        self._session = SessionCommands(app)
-        self._provider = ProviderCommands(app)
-        self._security = SecurityCommands(app)
-        self._mcp = MCPCommands(app)
-        self._memory = MemoryCommands(app)
-        self._debug = DebugCommands(app)
-        self._plan = PlanCommands(app)
+    def __init__(self, ctx: CommandContext) -> None:
+        self.ctx = ctx
+        self._basic = BasicCommands(ctx)
+        self._session = SessionCommands(ctx)
+        self._provider = ProviderCommands(ctx)
+        self._security = SecurityCommands(ctx)
+        self._mcp = MCPCommands(ctx)
+        self._memory = MemoryCommands(ctx)
+        self._debug = DebugCommands(ctx)
+        self._plan = PlanCommands(ctx)
 
     # handler 方法名 → 子命令对象属性名
     _HANDLER_ROUTES: dict[str, str] = {
@@ -50,6 +46,10 @@ class SlashCommandHandler:
         "handle_export_command": "_session",
         "handle_rollback_command": "_session",
         "handle_compact": "_session",
+        "handle_agent_command": "_basic",
+        "handle_mode_command": "_basic",
+        "handle_code_command": "_basic",
+        "handle_ask_command": "_basic",
         "handle_model_command": "_provider",
         "handle_provider_command": "_provider",
         "handle_providers_command": "_provider",
@@ -70,6 +70,10 @@ class SlashCommandHandler:
         "/clear": "handle_clear",
         "/compact": "handle_compact",
         "/history": "handle_history",
+        "/agent": "handle_agent_command",
+        "/mode": "handle_mode_command",
+        "/ask": "handle_mode_command",
+        "/code": "handle_mode_command",
         "/model": "handle_model_command",
         "/provider": "handle_provider_command",
         "/approve": "handle_approve_command",
@@ -83,6 +87,8 @@ class SlashCommandHandler:
         "/debug": "handle_debug_command",
         "/mcp": "handle_mcp_command",
         "/memory": "handle_memory_command",
+        "/code": "handle_code_command",
+        "/ask": "handle_ask_command",
     }
 
     def __getattr__(self, name: str):
@@ -107,13 +113,13 @@ class SlashCommandHandler:
             handler = getattr(self, handler_name)
             return cast(bool, await handler(arg))
 
-        await self.app.display.on_error(f"未知命令: {cmd}（输入 /help 查看可用命令）")
+        await self.ctx.display.on_error(f"未知命令: {cmd}（输入 /help 查看可用命令）")
         return False
 
     async def handle_cost(self, arg: str) -> bool:
         """处理 /cost 命令。"""
-        report = self.app._cost_tracker.format_report()
-        self.app.display.console.print(f"[cyan]{report}[/cyan]")
+        report = self.ctx.cost_tracker.format_report()
+        self.ctx.display.console.print(f"[cyan]{report}[/cyan]")
         return False
 
 

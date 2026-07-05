@@ -34,6 +34,7 @@ from codepilot_tools.registry import (
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
+    ToolPolicy,
     ToolResult,
 )
 
@@ -121,6 +122,9 @@ class WebFetchTool(BaseTool):
     name = "web_fetch"
     idempotent = True
     params_model = WebFetchParams
+    prompt_file = "web_fetch.md"
+    readonly = True
+    default_tool_policy = ToolPolicy.ALLOWED_WITH_PERMISSION
     description = (
         "抓取指定 URL 的网页内容，转为 Markdown 格式返回。"
         "适用于获取文档、API 说明、网页内容等。"

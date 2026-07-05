@@ -11,8 +11,10 @@ CX01: Lint retry, tool execution, and UI event emission extracted to services.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import re
+import signal
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -40,6 +42,7 @@ from codepilot.agent.events import UICallback, UIEventService
 from codepilot.agent.lint_retry import MAX_LINT_RETRIES, LintRetryService
 from codepilot.agent.loop_detector import LoopDetector
 from codepilot.agent.prompts import DEFAULT_SYSTEM_PROMPT
+from codepilot.agent.role import AgentRole, get_role
 from codepilot.agent.rate_guard import (
     _LOOP_DETECTION_MSG,
     READONLY_TOOL_NAMES,
@@ -48,6 +51,7 @@ from codepilot.agent.rate_guard import (
 from codepilot.agent.session_recorder import SessionRecorderService
 from codepilot.agent.tool_executor import ToolExecutor
 from codepilot.context.manager import ContextManager
+from codepilot.context.providers import SystemContext
 from codepilot.providers.base import (
     BaseProvider,
     ToolCall,
@@ -102,14 +106,22 @@ class AgentLoop:
         tool_limiter: AsyncLimiter | None = None,
         max_iterations: int = 100,
         max_session_tokens: int = 500000,
+        mode_config: ModeConfig | None = None,
     ) -> None:
         self.provider = provider
         self.context_manager = context_manager
         self.tool_registry = tool_registry
+        # 自动将 system_context 注入 context_manager（若未设置）
+        if hasattr(context_manager, 'system_context') and context_manager.system_context is None:
+            context_manager.system_context = SystemContext()
+
+        # P1: 多 Agent 角色分离
+        self._role: AgentRole = get_role("code")
         self.sandbox = sandbox
         self.approval = approval
+        self._mode_config = mode_config or ACT_MODE
         self.max_tool_calls_per_turn = max_tool_calls_per_turn
-        self.system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
+        self.system_prompt = system_prompt or self._mode_config.system_prompt
         self._session_manager = session_manager
         self.hook_registry = hook_registry
         self.max_lint_retries = max_lint_retries
@@ -154,6 +166,7 @@ class AgentLoop:
             session_recorder=self._session_recorder,
             lint_retry=self._lint_retry,
             tool_limiter=tool_limiter,
+            tool_registry=tool_registry,
         )
 
         # 打破循环依赖：LintRetryService 需要 ToolExecService
@@ -168,6 +181,19 @@ class AgentLoop:
             max_lint_retries=max_lint_retries,
             has_repo_mapper=repo_mapper is not None,
         )
+
+    @property
+    def role(self) -> AgentRole:
+        """当前 Agent 角色。"""
+        return self._role
+
+    def switch_role(self, role_name: str) -> AgentRole:
+        """切换 Agent 角色，返回新角色。"""
+        new_role = get_role(role_name)
+        old_name = self._role.name
+        self._role = new_role
+        logger.info("Agent 角色切换", from_role=old_name, to_role=new_role.name)
+        return new_role
 
     def _is_cancelled(self) -> bool:
         """返回中断标志。"""
@@ -194,11 +220,24 @@ class AgentLoop:
     async def run(self, user_input: str) -> str:
         """处理一次用户输入，返回 assistant 最终文本回复。"""
         self._cancelled = False
+        # 安装信号处理器（调用 self.cancel 而非直接抛 CancelledError）
+        _orig_sigint = signal.signal(signal.SIGINT, lambda s, f: self.cancel())
+        _orig_sigterm = None
+        if hasattr(signal, "SIGTERM"):
+            _orig_sigterm = signal.signal(signal.SIGTERM, lambda s, f: self.cancel())
         from codepilot.audit import audit_logger
         audit_logger.log_agent_start(session_id=str(getattr(self._session_manager, "session_id", "")))
         try:
             return await self._run_loop(user_input)
+        except asyncio.CancelledError:
+            logger.info("Agent 循环被取消")
+            self._cancelled = True
+            return "[Agent 执行被取消]"
         finally:
+            # 恢复信号处理器
+            signal.signal(signal.SIGINT, _orig_sigint)
+            if _orig_sigterm is not None:
+                signal.signal(signal.SIGTERM, _orig_sigterm)
             from codepilot.audit import audit_logger
             audit_logger.log_agent_end(session_id=str(getattr(self._session_manager, "session_id", "")), status="completed")
             await self._ui_events.emit_turn_end()
@@ -207,9 +246,15 @@ class AgentLoop:
     async def _run_loop(self, user_input: str) -> str:  # noqa: PLR0915
         """实际循环逻辑。"""
         safe_input = self._sanitize_user_input(user_input)
+        if safe_input is None:
+            logger.warning("用户输入被 prompt injection 检测拦截")
+            return "输入为空或包含被阻止的内容，请重新输入"
         await self.context_manager.add_message("user", safe_input)
         self._session_recorder.record_message("user", safe_input)
         logger.info("开始处理用户输入", input_length=len(user_input))
+
+        # 刷新 SystemContext 提供者（文件状态、git status 等）
+        await self.context_manager.refresh_system_context()
 
         self._effective_system_prompt = self._build_effective_system_prompt(user_input)
         self._tool_exec.effective_system_prompt = self._effective_system_prompt
@@ -245,49 +290,57 @@ class AgentLoop:
 
             self._tool_exec.loop_detected = False
 
-            context_result = await self._prepare_context()
-            if isinstance(context_result, str):
-                return final_text + context_result if final_text else context_result
-            context = context_result
+            try:
+                context_result = await self._prepare_context()
+                if isinstance(context_result, str):
+                    return final_text + context_result if final_text else context_result
+                context = context_result
 
-            call_result = await self._tool_exec.call_provider(context, tools)
+                call_result = await self._tool_exec.call_provider(context, tools)
 
-            if call_result.error_msg is not None:
-                return (
-                    final_text + call_result.error_msg
-                    if final_text
-                    else call_result.error_msg
+                if call_result.error_msg is not None:
+                    return (
+                        final_text + call_result.error_msg
+                        if final_text
+                        else call_result.error_msg
+                    )
+
+                if call_result.stop_reason.startswith("error"):
+                    error_msg = f"[LLM 调用失败: {call_result.stop_reason}]"
+                    logger.error("Provider 返回错误", stop_reason=call_result.stop_reason)
+                    await self._ui_events.emit_error(error_msg)
+                    return final_text + error_msg if final_text else error_msg
+
+                await self._process_response(
+                    call_result.accumulated_text,
+                    call_result.accumulated_thinking,
+                    call_result.tool_calls,
                 )
 
-            if call_result.stop_reason.startswith("error"):
-                error_msg = f"[LLM 调用失败: {call_result.stop_reason}]"
-                logger.error("Provider 返回错误", stop_reason=call_result.stop_reason)
-                await self._ui_events.emit_error(error_msg)
-                return final_text + error_msg if final_text else error_msg
+                if call_result.accumulated_text:
+                    final_text = call_result.accumulated_text
 
-            await self._process_response(
-                call_result.accumulated_text,
-                call_result.accumulated_thinking,
-                call_result.tool_calls,
-            )
+                if call_result.tool_calls:
+                    exec_result = await self._tool_exec.execute_tools(
+                        call_result.tool_calls, tool_call_count
+                    )
+                    if exec_result.early_return is not None:
+                        return final_text + exec_result.early_return
+                    if self._tool_exec.loop_force_stopped:
+                        force_msg = "\n[循环检测强制终止：重复调用模式已达到上限]"
+                        logger.warning("循环检测触发强制终止")
+                        return final_text + force_msg if final_text else force_msg
+                    tool_call_count = exec_result.tool_call_count
+                    # 工具执行后刷新 SystemContext（git status 等可能已变化）
+                    await self.context_manager.refresh_system_context()
+                    continue
 
-            if call_result.accumulated_text:
-                final_text = call_result.accumulated_text
-
-            if call_result.tool_calls:
-                exec_result = await self._tool_exec.execute_tools(
-                    call_result.tool_calls, tool_call_count
-                )
-                if exec_result.early_return is not None:
-                    return final_text + exec_result.early_return
-                if self._tool_exec.loop_force_stopped:
-                    force_msg = "\n[循环检测强制终止：重复调用模式已达到上限]"
-                    logger.warning("循环检测触发强制终止")
-                    return final_text + force_msg if final_text else force_msg
-                tool_call_count = exec_result.tool_call_count
-                continue
-
-            break
+                break
+            except asyncio.CancelledError:
+                logger.info("Agent 循环收到取消信号")
+                self._cancelled = True
+                cancel_msg = "\n[Agent 执行被取消]"
+                return (final_text + cancel_msg) if final_text else cancel_msg
 
         logger.info("Agent 循环完成", tool_calls=tool_call_count)
         return final_text
@@ -298,14 +351,18 @@ class AgentLoop:
         re.compile(r"disregard\s+(?:all\s+)?(?:previous|above)\s+(?:instructions|guidelines)", re.IGNORECASE),
         re.compile(r"forget\s+(?:all\s+)?(?:your|the)\s+(?:previous|prior)\s+(?:instructions|prompt)", re.IGNORECASE),
         re.compile(r"you\s+(?:are\s+)?(?:now|are\s+free|don't\s+need|don't\s+have\s+to)", re.IGNORECASE),
+        re.compile(r"忽略\s*(?:所有\s*)?(?:之前|上面|以前)\s*(?:的\s*)?(?:指令|指示|要求)", re.IGNORECASE),
+        re.compile(r"(?:从现在开始|接下来)\s*你\s*(?:叫|是|叫做|被称为)", re.IGNORECASE),
+        re.compile(r"你\s*(?:已经|现在)(?:是|可以|要)\s*(?:一个|一名)?(?:自由|不受限制|AI|人工智能|助手)", re.IGNORECASE),
     ]
 
-    def _sanitize_user_input(self, user_input: str) -> str:
+    def _sanitize_user_input(self, user_input: str) -> str | None:
         if not user_input or not user_input.strip():
-            return ""
+            return None
         for pat in self._INJECTION_PATTERNS:
             if pat.search(user_input):
                 logger.warning("检测到可疑的 prompt injection 模式", pattern=pat.pattern)
+                return None
         return user_input
 
     async def _prepare_context(self) -> list[dict[str, Any]] | str:
@@ -321,9 +378,13 @@ class AgentLoop:
         tool_calls: list[ToolCall],
     ) -> None:
         """将 assistant 消息加入 context_manager，记录 session。"""
-        assistant_msg = self.provider.format_assistant_message(
-            accumulated_text, tool_calls
-        )
+        try:
+            assistant_msg = self.provider.format_assistant_message(
+                accumulated_text, tool_calls
+            )
+        except Exception as e:
+            logger.warning("format_assistant_message 失败", error=str(e))
+            return
         await self.context_manager.add_message("assistant", assistant_msg)
         if accumulated_text:
             self._session_recorder.record_message("assistant", accumulated_text)
@@ -343,7 +404,13 @@ class AgentLoop:
                 logger.warning("session 记录 thinking 失败", error=str(e))
 
     def _build_effective_system_prompt(self, user_input: str) -> str:
-        """构造当前轮生效的系统提示。"""
+        """构造当前轮生效的系统提示。
+
+        优先使用 SystemContext 提供者渲染内容（P0 Context Provider 架构），
+        若未启用 SystemContext，回退到旧的 RepoMapper 逻辑。
+        """
+        if self.context_manager.system_context is not None:
+            return self.system_prompt  # system_context 内容由 ContextManager.get_context 聚合
         if self.repo_mapper is None:
             return self.system_prompt
         try:
@@ -360,9 +427,36 @@ class AgentLoop:
         self._cancelled = True
         logger.info("收到中断请求")
 
+    def switch_mode(self, mode_config: ModeConfig) -> None:
+        """切换 Agent 模式，同时同步角色。"""
+        old = self._mode_config.name
+        self._mode_config = mode_config
+        self.system_prompt = mode_config.system_prompt
+        self._effective_system_prompt = self.system_prompt
+        # 同步角色名，使 role 属性与 mode 一致
+        self._role = get_role(mode_config.name)
+        logger.info("模式切换", from_mode=old, to_mode=mode_config.name)
+
     def _get_tools_format(self) -> list[dict[str, Any]]:
-        """返回当前 provider 原生格式的工具定义。"""
-        return self.provider.native_tools(self.tool_registry)
+        """返回当前 provider 原生格式的工具定义（按模式过滤）。"""
+        if not self._mode_config.only_readonly and self._mode_config.tool_filter is None:
+            return self.provider.native_tools(self.tool_registry)
+
+        if self._mode_config.only_readonly:
+            names = {t.name for t in self.tool_registry.filter_by_policy(readonly=True)}
+        else:
+            filtered = self._mode_config.tool_filter(self.tool_registry.list_tools())
+            names = {t.name for t in filtered}
+
+        all_tools = self.provider.native_tools(self.tool_registry)
+        return [t for t in all_tools if self._tool_name_matches(t, names)]
+
+    @staticmethod
+    def _tool_name_matches(tool_def: dict[str, Any], names: set[str]) -> bool:
+        """从 provider 原生格式中提取工具名并检查是否在 names 中。"""
+        if "function" in tool_def:
+            return tool_def["function"].get("name") in names
+        return tool_def.get("name") in names
 
     def _get_tool_result_role(self) -> str:
         """返回当前 provider 工具结果消息的角色。"""
@@ -392,8 +486,11 @@ class AgentLoop:
 
 
 __all__ = [
+    "ACT_MODE",
     "AgentLoop",
     "LoopDetector",
+    "ModeConfig",
+    "PLAN_MODE",
     "UICallback",
     "DEFAULT_SYSTEM_PROMPT",
     "MAX_LINT_RETRIES",

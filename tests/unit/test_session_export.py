@@ -9,7 +9,7 @@ import json
 from typing import Any
 
 from codepilot.session.export import SessionExporter
-from codepilot.session.storage import SessionRecord
+from codepilot.session._record import SessionRecord
 
 
 def _make_record(**overrides: Any) -> SessionRecord:

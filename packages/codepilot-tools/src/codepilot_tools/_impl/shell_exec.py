@@ -31,6 +31,7 @@ from codepilot_tools.registry import (
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
+    ToolPolicy,
     ToolResult,
 )
 
@@ -60,6 +61,9 @@ class ShellExecTool(BaseTool):
 
     name = "shell_exec"
     params_model = ShellExecParams
+    prompt_file = "shell_exec.md"
+    readonly = False
+    default_tool_policy = ToolPolicy.ALLOWED_WITH_PERMISSION
     description = (
         "在工作区根目录执行 shell 命令。默认超时 30 秒。"
         "输出截断到 200 行，每行最多 2000 字符。"

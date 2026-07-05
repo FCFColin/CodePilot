@@ -6,7 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from codepilot.app import App
+    from codepilot.commands._context import CommandContext
 
 _DEFAULT_APPROVAL_OPS: list[str] = []  # 由 app_commands.py 注入
 
@@ -14,15 +14,15 @@ _DEFAULT_APPROVAL_OPS: list[str] = []  # 由 app_commands.py 注入
 class SecurityCommands:
     """安全命令集合。"""
 
-    def __init__(self, app: App) -> None:
-        self.app = app
+    def __init__(self, ctx: CommandContext) -> None:
+        self.ctx = ctx
 
     async def handle_approve_command(self, arg: str) -> bool:
         """处理 /approve 命令，切换 YOLO 模式。"""
-        display = self.app.display
-        audit_logger = getattr(self.app, "_audit_logger", None)
-        if self.app.approval.is_yolo_mode():
-            self.app.approval.disable_yolo_mode(_DEFAULT_APPROVAL_OPS)
+        display = self.ctx.display
+        audit_logger = self.ctx.audit_logger
+        if self.ctx.approval.is_yolo_mode():
+            self.ctx.approval.disable_yolo_mode(_DEFAULT_APPROVAL_OPS)
             if audit_logger:
                 audit_logger.log_yolo_toggle(enabled=False, trigger="/approve")
             display.console.print("[yellow]YOLO 模式已关闭，恢复审批[/yellow]")
@@ -36,7 +36,7 @@ class SecurityCommands:
             except (KeyboardInterrupt, EOFError):
                 display.console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
                 return False
-            if self.app.approval.confirm_yolo_mode(confirmation):
+            if self.ctx.approval.confirm_yolo_mode(confirmation):
                 if audit_logger:
                     audit_logger.log_yolo_toggle(enabled=True, trigger="/approve")
                 display.console.print(

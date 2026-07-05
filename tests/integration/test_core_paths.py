@@ -21,7 +21,8 @@ from codepilot.providers.base import Done, TextDelta, ToolCall
 from codepilot.security.paths import resolve_workspace_path
 from codepilot.session.export import SessionExporter
 from codepilot.session.manager import SessionManager
-from codepilot.session.storage import SessionRecord, SessionStorage
+from codepilot.session._record import SessionRecord
+from codepilot.session.storage import SessionStorage
 from codepilot.tools._impl.file_read import ReadFileTool
 from codepilot.tools._impl.file_write import WriteFileTool
 from codepilot.tools.registry import ToolRegistry

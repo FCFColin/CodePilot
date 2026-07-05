@@ -106,8 +106,8 @@ def _phase_system_prompt(app: App, prompt: str, system_prompt: str) -> tuple[str
             if map_text:
                 effective_prompt = f"{system_prompt}\n\n## 当前仓库结构摘要\n{map_text}"
                 has_repomap = True
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("RepoMap 构建失败", error=str(e))
 
     lines = [f"  Length: {len(effective_prompt)} chars"]
     if has_repomap:
@@ -118,9 +118,9 @@ def _phase_system_prompt(app: App, prompt: str, system_prompt: str) -> tuple[str
 
 
 def _phase_user_input(prompt: str) -> list[str]:
-    from codepilot.agent.loop import AgentLoop
+    from codepilot.agent.pipeline import _INJECTION_PATTERNS
     injection_hits = []
-    for pat in AgentLoop._INJECTION_PATTERNS:
+    for pat in _INJECTION_PATTERNS:
         if pat.search(prompt):
             injection_hits.append(pat.pattern)
 
@@ -159,7 +159,8 @@ def _phase_tool_definitions(app: App) -> tuple[Any, int, str]:
 
 
 async def _phase_context(app: App, prompt: str) -> tuple[list[dict], int, int]:
-    sanitized = app.agent_loop._sanitize_user_input(prompt)
+    from codepilot.agent.pipeline import UserInputSanitizer
+    sanitized = UserInputSanitizer.sanitize(prompt)
     await app.context_manager.add_message("user", sanitized)
 
     context = await app.context_manager.get_context()

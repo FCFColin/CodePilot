@@ -12,11 +12,8 @@ from __future__ import annotations
 
 from codepilot.session.export import SessionExporter
 from codepilot.session.manager import SessionManager
-from codepilot.session.storage import (
-    SessionError,
-    SessionRecord,
-    SessionStorage,
-)
+from codepilot.session._record import SessionError, SessionRecord
+from codepilot.session.storage import SessionStorage
 
 __all__ = [
     "SessionError",

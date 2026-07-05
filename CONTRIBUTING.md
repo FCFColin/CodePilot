@@ -67,6 +67,18 @@ pytest tests/unit/ -v --cov=src/codepilot --cov-fail-under=80
 pytest tests/integration/ -v
 ```
 
+### 错误处理速查
+
+| 层次 | 处理方式 | 参见 |
+|------|----------|------|
+| Provider API 错误（网络/超时/认证） | tenacity 重试（最多 3 次，指数退避）→ aiobreaker 熔断（连续5次失败后等待60s），**不崩溃** | `providers/_impl/`、`resilience.py`、[error-handling-policy.md](docs/error-handling-policy.md) |
+| 工具执行错误（文件缺失/命令失败） | 精确捕获异常 → 返回 `ToolResult.fail()`，**不抛异常** | `tools/`、`agent/tool_executor.py` |
+| 配置错误（缺 API Key/无效参数） | 启动时 **fail-fast**，`raise ConfigError` → exit(1) + 用户可读信息到 stderr | `config/`、`cli.py` |
+| 清理操作失败（会话保存/缓存关闭） | `try/except + logger.warning`，**不中断主流程** | `session/`、`memory/`、`mcp/` |
+| 安全校验拒绝（路径越界/命令黑名单） | 拒绝执行 → 返回详细原因（用户看到安全面板），**不通知 LLM 绕过方式** | `security/` |
+
+**原则**：可恢复的错误不崩溃，不可恢复的错误 fail-fast，清理错误不传播。
+
 ## Commit Message 规范
 
 本项目遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范。

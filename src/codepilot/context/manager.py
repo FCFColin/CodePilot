@@ -7,6 +7,8 @@
 确保压缩期间 add_message 不被阻塞。
 
 消息操作委托给 MessageStore。
+
+支持可选的 SystemContext 插件式上下文提供者（P0 Context Provider 架构）。
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from codepilot.config import ContextConfig
 from codepilot.context._compression import _maybe_compress_internal
 from codepilot.context._messages import MessageStore
 from codepilot.context.compressor import ContextCompressor
+from codepilot.context.providers import SystemContext
 from codepilot.context.token_counter import TokenCounter
 from codepilot.context.types import CompressionStats
 from codepilot.providers.base import Message
@@ -45,11 +48,13 @@ class ContextManager:
         token_counter: TokenCounter,
         compressor: ContextCompressor | None = None,
         system_prompt: str = "",
+        system_context: SystemContext | None = None,
     ) -> None:
         self.config = config
         self.token_counter = token_counter
         self.compressor = compressor
         self.system_prompt = system_prompt
+        self.system_context = system_context
         self._store = MessageStore(token_counter)
         self.compressed_summary: str = ""
         self._usage: dict[str, int] = {"input": 0, "output": 0}
@@ -93,15 +98,30 @@ class ContextManager:
     # 上下文获取
     # ------------------------------------------------------------------
 
+    async def refresh_system_context(self) -> None:
+        """手动刷新 SystemContext 提供者缓存（由 AgentLoop 迭代调用）。"""
+        if self.system_context is not None:
+            await self.system_context.refresh()
+
     async def get_context(self) -> list[dict[str, Any]]:
-        """获取当前上下文（可能触发压缩）。"""
+        """获取当前上下文（可能触发压缩，加载 SystemContext 提供者）。"""
         await self.maybe_compress()
+        effective_prompt = await self._build_effective_prompt()
         async with self._store._lock:
             return self._store.get_context(
-                self.system_prompt,
+                effective_prompt,
                 self.compressed_summary,
                 self.config.preserve_system_prompt,
             )
+
+    async def _build_effective_prompt(self) -> str:
+        """合并基础 system_prompt 与 SystemContext 提供者内容。"""
+        if self.system_context is None:
+            return self.system_prompt
+        provider_content = await self.system_context.render()
+        if provider_content:
+            return f"{self.system_prompt}\n\n{provider_content}"
+        return self.system_prompt
 
     # ------------------------------------------------------------------
     # 压缩

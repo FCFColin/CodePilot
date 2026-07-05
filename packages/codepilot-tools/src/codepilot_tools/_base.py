@@ -8,6 +8,7 @@ sandbox 和 approval 作为可选依赖注入，传入 None 时跳过校验。
 
 from __future__ import annotations
 
+import os
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from typing import Any
@@ -21,6 +22,7 @@ from codepilot_tools._impl._formatting import (
     AnthropicToolDef,
     OpenAIFunctionDef,
     OpenAIToolDef,
+    ToolPolicy,
 )
 
 logger = structlog.get_logger(__name__)
@@ -34,6 +36,27 @@ _IDEMPOTENCY_CACHE_MAX_SIZE = 500
 _idempotency_cache: OrderedDict[str, ToolResult] = OrderedDict()
 
 
+def _load_prompt_text(prompt_file: str) -> str:
+    """从 .md 文件加载工具 prompt 文本。
+    
+    文件路径相对于本模块所在目录下的 prompts/ 子目录。
+    若文件不存在或加载失败，返回空字符串。
+    """
+    if not prompt_file:
+        return ""
+    base_dir = os.path.join(os.path.dirname(__file__), "prompts")
+    filepath = os.path.join(base_dir, prompt_file)
+    if not os.path.isfile(filepath):
+        logger.warning("prompt 文件未找到", path=filepath)
+        return ""
+    try:
+        with open(filepath, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError as e:
+        logger.warning("prompt 文件加载失败", path=filepath, error=str(e))
+        return ""
+
+
 class BaseTool(ABC):
     """工具抽象基类。
 
@@ -41,6 +64,11 @@ class BaseTool(ABC):
     子类需设置 name 和 description 类属性。
     可选设置 params_model 为 pydantic BaseModel 子类，
     以启用自动参数校验和 JSON Schema 生成。
+
+    Prompt 外部化：
+    - 设置 prompt_file 类属性指向 prompts/ 目录下的 .md 文件
+    - 运行时自动从文件加载 prompt_content
+    - description 作为向后兼容的 fallback
 
     幂等性支持：
     - idempotent 属性标记工具是否天然幂等（如 read_file）
@@ -52,6 +80,16 @@ class BaseTool(ABC):
     idempotent: bool = False
     api_version: str = "v1"
     params_model: type[BaseModel] | None = None
+    prompt_file: str = ""  # prompts/ 目录下的 .md 文件名，如 "read_file.md"
+    prompt_content: str = ""  # 运行时从文件加载的完整 prompt 文本
+    readonly: bool = False  # 只读工具（不修改文件系统）
+    default_tool_policy: ToolPolicy = ToolPolicy.ALLOWED_WITH_PERMISSION
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """自动从 prompt_file 加载 prompt 内容。"""
+        super().__init_subclass__(**kwargs)
+        if cls.prompt_file and not cls.prompt_content:
+            cls.prompt_content = _load_prompt_text(cls.prompt_file)
 
     def get_parameters(self) -> dict[str, Any]:
         """返回 JSON Schema 参数定义（OpenAI/Anthropic 通用格式）。
@@ -105,6 +143,16 @@ class BaseTool(ABC):
                 arguments = params.model_dump()
             except ValidationError as e:
                 return ToolResult.fail(f"参数校验失败: {e}")
+        if self.require_approval_for and approval is None:
+            logger.warning(
+                "approval_not_injected",
+                tool=self.name,
+                require_approval_for=list(self.require_approval_for),
+            )
+        try:
+            arguments = await self.preprocess_args(arguments)
+        except ValueError as e:
+            return ToolResult.fail(f"参数预处理失败: {e}")
         result = await self._execute(arguments, sandbox, approval)
 
         if idempotency_key is not None and result.success:
@@ -115,6 +163,16 @@ class BaseTool(ABC):
             logger.debug("幂等性结果已缓存", tool=self.name, key=idempotency_key)
 
         return result
+
+    async def preprocess_args(
+        self, arguments: dict[str, Any]
+    ) -> dict[str, Any]:
+        """预处理参数。子类可重写以校验/转换参数。
+        
+        在 execute 之前调用，可以修改或增强参数（如解析路径）。
+        抛出 ValueError 拒绝执行。
+        """
+        return arguments
 
     @abstractmethod
     async def _execute(
@@ -152,6 +210,9 @@ class GetContextTool(BaseTool):
     """
 
     name = "get_context"
+    prompt_file = "get_context.md"
+    readonly = True
+    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "获取当前对话上下文的使用统计，包括总 token 数、最大 token 限制、"
         "占比、消息数量和压缩状态。无需参数。"

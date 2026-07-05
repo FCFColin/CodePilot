@@ -22,6 +22,7 @@ from codepilot_tools.registry import (
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
+    ToolPolicy,
     ToolResult,
 )
 
@@ -57,6 +58,9 @@ class SearchCodeTool(BaseTool):
     name = "search_code"
     idempotent = True
     params_model = SearchCodeParams
+    prompt_file = "search_code.md"
+    readonly = True
+    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "在指定目录下递归搜索文件内容（正则匹配）。"
         "路径相对于工作区根目录。输出 grep 风格结果："

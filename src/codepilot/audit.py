@@ -145,6 +145,11 @@ class AuditLogger:
             "details": details,
         }
 
+        # 可选的标准化字段
+        for key in ("user", "result", "error"):
+            if key in details:
+                record[key] = details[key]
+
         # 附加 request_id / session_id / trace_id（如已绑定到 structlog contextvars）
         try:
             import structlog.contextvars as cv
@@ -162,6 +167,7 @@ class AuditLogger:
                 _rotate_if_needed(self._audit_file)
                 with self._audit_file.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+                    f.flush()
             except OSError:
                 self._logger.error("审计日志写入失败", event_type=event_type.value)
 

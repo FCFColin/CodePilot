@@ -21,6 +21,7 @@ from codepilot_tools.registry import (
     ApprovalProtocol,
     BaseTool,
     SandboxProtocol,
+    ToolPolicy,
     ToolResult,
 )
 from codepilot_foundation.utils import atomic_write
@@ -46,6 +47,9 @@ class WriteFileTool(BaseTool):
     # 标记为 idempotent=False 意味着超时后不会自动重试，需手动确认。
     idempotent = False
     params_model = WriteFileParams
+    prompt_file = "write_file.md"
+    readonly = False
+    default_tool_policy = ToolPolicy.ALLOWED_WITH_PERMISSION
     description = (
         "写入文件内容（UTF-8 编码）。路径相对于工作区根目录。"
         "自动创建父目录。若文件已存在则覆写。操作前需审批确认。"

@@ -47,12 +47,25 @@ class SecurityConfig(BaseModel):
 # ============================================================================
 
 
+class ContextProviderConfig(BaseModel):
+    """上下文提供者配置。"""
+
+    enabled_providers: list[str] = Field(
+        default_factory=lambda: [
+            "environment", "date", "instructions", "memories",
+        ],
+        description="启用的上下文提供者列表，空列表表示全部禁用",
+    )
+    use_repo_map_as_provider: bool = True
+    use_git_status: bool = True
+
+
 class ContextConfig(BaseModel):
     """上下文管理配置。"""
 
     max_tokens: int = 120000
-    compression_threshold: float = 0.70
-    critical_threshold: float = 0.85
+    compression_threshold: float = Field(default=0.70, ge=0.0, le=1.0)
+    critical_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
     preserve_recent_turns: int = 4
     preserve_system_prompt: bool = True
     # 单一压缩开关：summary | truncate | hybrid | layered
@@ -62,6 +75,8 @@ class ContextConfig(BaseModel):
     # 会话级硬性限制（防止无限循环/无限 token 消耗）
     max_session_tokens: int = 500000
     max_iterations: int = 100
+    # Context Provider 配置
+    providers: ContextProviderConfig = Field(default_factory=ContextProviderConfig)
 
 
 # ============================================================================
@@ -138,6 +153,17 @@ _DEFAULT_PROVIDERS: dict[str, ProviderConfig] = {
 }
 
 
+class AgentConfig(BaseModel):
+    """Agent 配置模型。对应 YAML 中 agents.<name> 的配置。"""
+
+    description: str = ""
+    mode: str = "primary"
+    prompt: str = ""
+    permission: dict[str, str | dict[str, str]] = Field(default_factory=dict)
+    model: str | None = None
+    max_tool_calls: int = 25
+
+
 class Config(BaseSettings):
     """顶层配置结构。
 
@@ -166,6 +192,8 @@ class Config(BaseSettings):
     git: GitConfig = Field(default_factory=GitConfig)
     hooks: HooksConfig = Field(default_factory=HooksConfig)
     repomap: RepoMapConfig = Field(default_factory=RepoMapConfig)
+    agent: str = "code"
+    agents: dict[str, AgentConfig] = Field(default_factory=dict)
     mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @field_validator("provider")

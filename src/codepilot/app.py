@@ -34,6 +34,7 @@ from codepilot.app_factory import (
     build_system_prompt,
     create_compressor,
     create_context_manager,
+    create_context_providers,
     create_hook_registry,
     create_provider,
     create_repo_mapper,
@@ -94,7 +95,31 @@ class App:
         self._init_persistence(config)
         self._init_agent(config)
 
-        self.commands = SlashCommandHandler(self)
+        from codepilot.commands._context import CommandContext
+
+        ctx = CommandContext(
+            agent_loop=self.agent_loop,
+            config=self.config,
+            display=self.display,
+            provider=self.provider,
+            sandbox=self.sandbox,
+            approval=self.approval,
+            context_manager=self.context_manager,
+            tool_registry=self.tool_registry,
+            session_manager=self.session_manager,
+            session_storage=self.session_storage,
+            session_exporter=self.session_exporter,
+            mcp_manager=self.mcp_manager,
+            memory_manager=self.memory_manager,
+            undo_tracker=self.undo_tracker,
+            git_manager=self.git_manager,
+            token_counter=self.token_counter,
+            cost_tracker=self._cost_tracker,
+            hook_registry=self.hook_registry,
+            audit_logger=self._audit_logger,
+            recreate_provider_and_loop=self._recreate_provider_and_loop,
+        )
+        self.commands = SlashCommandHandler(ctx)
 
     def _init_provider(self, config: Config) -> None:
         self.provider: BaseProvider = create_provider(config)
@@ -124,6 +149,8 @@ class App:
         self.context_manager = create_context_manager(
             config, self.token_counter, self.compressor,
         )
+        # SystemContext 提供者依赖 context_manager 和 repo_mapper，
+        # 在 _init_persistence 中 repo_mapper 创建后注册
         self._last_run_error: str | None = None
 
     def _init_persistence(self, config: Config) -> None:
@@ -157,6 +184,35 @@ class App:
         self.mcp_manager: MCPClientManager | None = None
         setup_mcp_if_available(self)
         self.memory_manager = MemoryManager(config.security.workspace_root)
+
+        # Agent 注册表：从配置加载自定义 agent
+        from codepilot.agent.registry import AgentInfo, AgentRegistry
+
+        self.agent_registry = AgentRegistry()
+        for name, cfg in config.agents.items():
+            self.agent_registry.register(AgentInfo(
+                name=name,
+                description=cfg.description,
+                mode=cfg.mode,
+                system_prompt=cfg.prompt,
+                permission_rules=cfg.permission,
+                model_override=cfg.model,
+                max_tool_calls=cfg.max_tool_calls,
+            ))
+        # 根据 config.agent 选择初始模式
+        initial_agent = self.agent_registry.get(config.agent)
+        if initial_agent is not None:
+            self._mode_config = self.agent_registry.to_mode_config(initial_agent)
+        else:
+            self._mode_config = None
+
+        # P0: 注册 SystemContext 提供者（所有依赖已就绪）
+        create_context_providers(
+            config,
+            context_manager=self.context_manager,
+            repo_mapper=self.repo_mapper,
+            memory_manager=self.memory_manager,
+        )
         self._project_instructions = load_project_instructions(
             str(config.security.workspace_root),
         )
@@ -179,6 +235,7 @@ class App:
             tool_limiter=self._tool_limiter,
             max_iterations=config.context.max_iterations,
             max_session_tokens=config.context.max_session_tokens,
+            mode_config=self._mode_config,
         )
 
     async def _init_git(self) -> None:

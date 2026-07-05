@@ -5,14 +5,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from codepilot.app import App
+    from codepilot.commands._context import CommandContext
 
 
 class MCPCommands:
     """MCP 命令集合。"""
 
-    def __init__(self, app: App) -> None:
-        self.app = app
+    def __init__(self, ctx: CommandContext) -> None:
+        self.ctx = ctx
 
     async def handle_mcp_command(self, arg: str) -> bool:
         """处理 /mcp 命令。
@@ -24,8 +24,8 @@ class MCPCommands:
             /mcp reconnect [name] — 重新连接（所有或指定）
             /mcp list            — 列出所有可用工具
         """
-        display = self.app.display
-        if self.app.mcp_manager is None:
+        display = self.ctx.display
+        if self.ctx.mcp_manager is None:
             display.console.print("[yellow]未配置 MCP 服务器[/yellow]")
             return False
 
@@ -50,8 +50,8 @@ class MCPCommands:
 
     async def _show_status(self) -> bool:
         """显示所有服务器状态。"""
-        display = self.app.display
-        status = self.app.mcp_manager.get_status()
+        display = self.ctx.display
+        status = self.ctx.mcp_manager.get_status()
         lines = ["[cyan]MCP Server Status[/cyan]"]
         for name, info in status.get("servers", {}).items():
             connected = "connected" if info["connected"] else "disconnected"
@@ -61,8 +61,8 @@ class MCPCommands:
 
     async def _connect_server(self, name: str) -> bool:
         """连接指定服务器。"""
-        display = self.app.display
-        mgr = self.app.mcp_manager
+        display = self.ctx.display
+        mgr = self.ctx.mcp_manager
         if name in mgr.server_configs:
             display.console.print(f"[yellow]正在连接服务器: {name}[/yellow]")
             success = await mgr.add_server(name, mgr.server_configs[name])
@@ -77,8 +77,8 @@ class MCPCommands:
 
     async def _disconnect_server(self, name: str) -> bool:
         """断开指定服务器。"""
-        display = self.app.display
-        success = await self.app.mcp_manager.disconnect(name)
+        display = self.ctx.display
+        success = await self.ctx.mcp_manager.disconnect(name)
         if success:
             display.console.print(f"[green]服务器 {name} 已断开[/green]")
         else:
@@ -87,22 +87,22 @@ class MCPCommands:
 
     async def _reconnect(self, target: str | None) -> bool:
         """重新连接失败服务器。"""
-        display = self.app.display
+        display = self.ctx.display
         if target:
-            success = await self.app.mcp_manager.reconnect(target)
+            success = await self.ctx.mcp_manager.reconnect(target)
             if success:
                 display.console.print(f"[green]服务器 {target} 重新连接成功[/green]")
             else:
                 display.console.print(f"[red]服务器 {target} 重新连接失败或不在失败列表中[/red]")
         else:
-            count = await self.app.mcp_manager.reconnect_all()
+            count = await self.ctx.mcp_manager.reconnect_all()
             display.console.print(f"[green]重新连接了 {count} 个服务器[/green]")
         return False
 
     async def _list_tools(self) -> bool:
         """列出所有 MCP 工具，按服务器分组。"""
-        display = self.app.display
-        mgr = self.app.mcp_manager
+        display = self.ctx.display
+        mgr = self.ctx.mcp_manager
         all_tools = mgr.get_all_tools()
         if not all_tools:
             display.console.print("[yellow]没有可用的 MCP 工具[/yellow]")

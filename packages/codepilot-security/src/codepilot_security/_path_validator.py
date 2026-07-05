@@ -85,12 +85,14 @@ def validate_path(  # noqa: PLR0915
         return ValidationResult(False, "empty path")
     if not path.strip():
         return ValidationResult(False, "empty path")
-    if "\x00" in path:
+    if "%00" in path:
         return ValidationResult(False, "null byte in path")
     if len(path) > 4096:
         return ValidationResult(False, "path too long")
 
     decoded_path = unquote(unquote(path))
+    if "\x00" in decoded_path:
+        return ValidationResult(False, "null byte in path")
     if decoded_path != path:
         path = decoded_path
 

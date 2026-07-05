@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from codepilot_tools.registry import BaseTool, ToolResult
+from codepilot_tools.registry import BaseTool, ToolPolicy, ToolResult
 
 if TYPE_CHECKING:
     from codepilot_tools.registry import ApprovalProtocol, SandboxProtocol
@@ -19,6 +19,9 @@ class PlanTool(BaseTool):
 
     name = "plan"
     idempotent = True
+    prompt_file = "plan.md"
+    readonly = True
+    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "创建或更新执行计划。制定步骤列表，跟踪进度。适用于复杂任务的规划和执行跟踪。"
     )
@@ -161,20 +164,20 @@ class PlanTool(BaseTool):
         title = PlanTool._current_plan["title"]
         steps = PlanTool._current_plan["steps"]
 
-        lines = [f"📋 计划: {title}", ""]
+        lines = [f"[Plan: {title}]", ""]
 
         status_icons: dict[str, str] = {
-            "pending": "⬜",
-            "in_progress": "🔄",
-            "completed": "✅",
-            "failed": "❌",
+            "pending": "[ ]",
+            "in_progress": "[~]",
+            "completed": "[✓]",
+            "failed": "[✗]",
         }
 
         completed = sum(1 for s in steps if s["status"] == "completed")
         total = len(steps)
 
         for step in steps:
-            icon = status_icons.get(step["status"], "⬜")
+            icon = status_icons.get(step["status"], "[ ]")
             lines.append(
                 f"  {icon} [{step['id']}] {step['description']} ({step['status']})"
             )

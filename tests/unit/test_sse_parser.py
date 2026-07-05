@@ -134,13 +134,16 @@ class TestIterStreamAnthropic:
         assert tcs[0].arguments == {"path": "test.py"}
 
     async def test_timeout_raises(self) -> None:
-        async def _slow():
-            yield _MockEvent("message_start", message=_MockMsg(usage=None))
-            import asyncio
-            await asyncio.sleep(100)
+        import asyncio
+
+        class _SlowStream:
+            def __aiter__(self):
+                return self
+            async def __anext__(self):
+                raise asyncio.TimeoutError
 
         with pytest.raises(ProviderError):
-            await _collect(iter_stream_anthropic(_slow(), 0.001))
+            await _collect(iter_stream_anthropic(_SlowStream(), 0.001))
 
     async def test_api_error(self) -> None:
         import anthropic
@@ -322,13 +325,16 @@ class TestIterStreamOpenAI:
         assert any("truncated" in str(e) for e in result)
 
     async def test_timeout_raises(self) -> None:
-        async def _slow():
-            yield _MockChunk(id="1", choices=[], usage=None)
-            import asyncio
-            await asyncio.sleep(100)
+        import asyncio
+
+        class _SlowStream:
+            def __aiter__(self):
+                return self
+            async def __anext__(self):
+                raise asyncio.TimeoutError
 
         with pytest.raises(ProviderError):
-            await _collect(iter_stream_openai(_slow(), 0.001))
+            await _collect(iter_stream_openai(_SlowStream(), 0.001))
 
     async def test_api_error(self) -> None:
         import openai

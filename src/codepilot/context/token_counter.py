@@ -36,6 +36,19 @@ _FALLBACK_CHARS_PER_TOKEN = 3.5
 # 单条消息 role 等元数据开销（OpenAI 经验值约 4 token）
 _ROLE_OVERHEAD_TOKENS = 4
 
+_MODEL_ENCODINGS: dict[str, str] = {
+    "gpt-4": "cl100k_base",
+    "gpt-4-turbo": "cl100k_base",
+    "gpt-4o": "o200k_base",
+    "gpt-4o-mini": "o200k_base",
+    "o1": "o200k_base",
+    "o3-mini": "o200k_base",
+    "claude-3-5-sonnet": "cl100k_base",
+    "claude-3-5-haiku": "cl100k_base",
+    "claude-4": "cl100k_base",
+    "deepseek-chat": "cl100k_base",
+}
+
 
 class TokenCounter:
     """Token 计数器。
@@ -47,13 +60,19 @@ class TokenCounter:
     压缩阈值需保留安全余量。
     """
 
-    def __init__(self) -> None:
+    def __init__(self, model: str | None = None) -> None:
+        self._model = model
         self._encoder: tiktoken.Encoding | None = None
         try:
             import tiktoken
 
-            self._encoder = tiktoken.get_encoding("cl100k_base")
-            logger.debug("tiktoken 编码器已加载", encoding="cl100k_base")
+            encoding_name = _MODEL_ENCODINGS.get(model) if model else None
+            if not encoding_name:
+                encoding_name = "cl100k_base"
+                if model:
+                    logger.warning("unknown_model_tokenizer", model=model, fallback="cl100k_base")
+            self._encoder = tiktoken.get_encoding(encoding_name)
+            logger.debug("tiktoken 编码器已加载", encoding=encoding_name)
         except Exception as exc:
             # tiktoken 未安装或编码不可用，回退到估算
             self._encoder = None
@@ -141,23 +160,23 @@ class TokenCounter:
             total += self.count_message(msg)
         return total
 
-    def count_tokens(self, content: str | list[Any] | dict[str, Any]) -> int:
+    def count_tokens(self, content: str | list[Any] | dict[str, Any], model: str | None = None) -> int:
         """统计内容的 token 数，支持 str、list、dict 多种内容类型。
 
-        - str: 直接计数文本
+        - str: 直接计数文本，可指定 model 使用对应分词器
         - dict: 视为单条消息计数（含 role 开销）
         - list: 元素为消息 dict（含 role 键）时按消息计数，
           否则视为 content block 列表逐项计数
         """
         if isinstance(content, str):
-            return self.count_text(content)
+            return self._count_text_model(content, model)
         if isinstance(content, dict):
             return self.count_message(content)
         if isinstance(content, list):
             total = 0
             for item in content:
                 if isinstance(item, str):
-                    total += self.count_text(item)
+                    total += self._count_text_model(item, model)
                 elif isinstance(item, dict):
                     # 含 role 键视为消息，否则视为 content block
                     if "role" in item:
@@ -165,12 +184,31 @@ class TokenCounter:
                     else:
                         total += self._count_block(item)
                 elif isinstance(item, list):
-                    total += self.count_tokens(item)
+                    total += self.count_tokens(item, model=model)
                 else:
-                    total += self.count_text(str(item))
+                    total += self._count_text_model(str(item), model)
             return total
-        # 其他类型转字符串计数
-        return self.count_text(str(content))
+        return self._count_text_model(str(content), model)
+
+    def _encoder_for_model(self, model: str) -> tiktoken.Encoding | None:
+        try:
+            import tiktoken
+            enc_name = _MODEL_ENCODINGS.get(model, "cl100k_base")
+            return tiktoken.get_encoding(enc_name)
+        except Exception:
+            return self._encoder
+
+    def _count_text_model(self, text: str, model: str | None = None) -> int:
+        if model and model != self._model:
+            encoder = self._encoder_for_model(model)
+        else:
+            encoder = self._encoder
+        if encoder is not None:
+            try:
+                return len(encoder.encode(text))
+            except Exception:
+                pass
+        return self._estimate(text)
 
     # ------------------------------------------------------------------
     # 内部辅助方法
