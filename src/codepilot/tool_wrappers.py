@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from codepilot.mcp.sandbox_proxy import MCPSandboxProxy
 
 from codepilot_foundation.undo import UndoTracker
+from codepilot_tools._impl._formatting import ToolPolicy
 
 
 class TrackedToolWrapper(BaseTool):
@@ -64,6 +65,14 @@ class TrackedToolWrapper(BaseTool):
         # 覆盖类属性，使 name/description 与原始工具一致
         self.name = tool.name
         self.description = tool.description
+        # 透传 BaseTool 所需属性，避免 AttributeError
+        self.idempotent = tool.idempotent
+        self.require_approval_for = getattr(tool, "require_approval_for", None) or None
+        self.params_model = getattr(tool, "params_model", None)
+        self.prompt_file = getattr(tool, "prompt_file", "")
+        self.prompt_content = getattr(tool, "prompt_content", "")
+        self.readonly = getattr(tool, "readonly", False)
+        self.default_tool_policy = getattr(tool, "default_tool_policy", ToolPolicy.ALLOWED_WITH_PERMISSION)
 
     def get_parameters(self) -> dict[str, Any]:
         """返回工具参数定义，直接委托给原始工具。"""
