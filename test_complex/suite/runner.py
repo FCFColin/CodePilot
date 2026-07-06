@@ -78,7 +78,7 @@ class TestCase:
         env = os.environ.copy()
         env["CODEPILOT_API_KEY"] = CODEPILOT_API_KEY
         cmd = [
-            sys.executable, "-m", "codepilot",
+            "bun", "run", "packages/cli/src/index.ts",
             "--no-approve", "--no-auto-commit", "--verbose",
             "--workspace", workspace, prompt,
         ]

@@ -47,6 +47,7 @@ def run_single(name: str, report: bool = False) -> bool:
     print(result.summary())
 
     # 保存到汇总报告
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     report_path = OUTPUT_DIR / "summary.jsonl"
     with open(report_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(result.to_dict(), ensure_ascii=False) + "\n")
