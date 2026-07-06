@@ -1,17 +1,17 @@
 # Maintainer: codepilot-team
-# AUR PKGBUILD for opencode-bin (Phase 7)
+# AUR PKGBUILD for codepilot-bin (Phase 7)
 #
 # 依据:
 #   - T2.12 §7.3: AUR PKGBUILD 模板
 #   - 由 scripts/publish.ts 在发布时动态填充 pkgver + sha256sums 后 push 到 AUR
 #
 # 安装 (Arch Linux):
-#   yay -S opencode-bin
+#   yay -S codepilot-bin
 # 或:
-#   git clone https://aur.archlinux.org/opencode-bin.git
-#   cd opencode-bin && makepkg -si
+#   git clone https://aur.archlinux.org/codepilot-bin.git
+#   cd codepilot-bin && makepkg -si
 
-pkgname='opencode-bin'
+pkgname='codepilot-bin'
 pkgver=0.0.0
 _subver=
 options=('!debug' '!strip')
@@ -20,17 +20,17 @@ pkgdesc='AI coding agent built for the terminal.'
 url='https://github.com/codepilot/cli'
 arch=('aarch64' 'x86_64')
 license=('MIT')
-provides=('opencode')
-conflicts=('opencode')
+provides=('codepilot')
+conflicts=('codepilot')
 depends=('ripgrep')
 
 # sha256sums 由 scripts/publish.ts 在发布时动态填充
-source_aarch64=("${pkgname}_${pkgver}_aarch64.tar.gz::https://github.com/codepilot/cli/releases/download/v${pkgver}${_subver}/opencode-linux-arm64.tar.gz")
+source_aarch64=("${pkgname}_${pkgver}_aarch64.tar.gz::https://github.com/codepilot/cli/releases/download/v${pkgver}${_subver}/codepilot-linux-arm64.tar.gz")
 sha256sums_aarch64=('0000000000000000000000000000000000000000000000000000000000000000')
 
-source_x86_64=("${pkgname}_${pkgver}_x86_64.tar.gz::https://github.com/codepilot/cli/releases/download/v${pkgver}${_subver}/opencode-linux-x64.tar.gz")
+source_x86_64=("${pkgname}_${pkgver}_x86_64.tar.gz::https://github.com/codepilot/cli/releases/download/v${pkgver}${_subver}/codepilot-linux-x64.tar.gz")
 sha256sums_x86_64=('0000000000000000000000000000000000000000000000000000000000000000')
 
 package() {
-  install -Dm755 ./opencode "${pkgdir}/usr/bin/opencode"
+  install -Dm755 ./codepilot "${pkgdir}/usr/bin/codepilot"
 }

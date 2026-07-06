@@ -60,8 +60,8 @@ jobs:
         id: committer
         uses: actions/create-github-app-token@v1
         with:
-          app-id: ${{ vars.OPENCODE_APP_ID }}
-          private-key: ${{ secrets.OPENCODE_APP_SECRET }}
+          app-id: ${{ vars.CODEPILOT_APP_ID }}
+          private-key: ${{ secrets.CODEPILOT_APP_SECRET }}
 
       - name: Compute next version
         id: version
@@ -99,25 +99,25 @@ jobs:
       - name: Build standalone binaries (12 targets)
         run: bun ./scripts/build-standalone.ts
         env:
-          OPENCODE_VERSION: ${{ needs.version.outputs.version }}
-          OPENCODE_RELEASE: ${{ needs.version.outputs.release }}
-          OPENCODE_CHANNEL: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
+          CODEPILOT_VERSION: ${{ needs.version.outputs.version }}
+          CODEPILOT_RELEASE: ${{ needs.version.outputs.release }}
+          CODEPILOT_CHANNEL: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
           GH_REPO: ${{ needs.version.outputs.repo }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload CLI artifacts (non-Windows)
         uses: actions/upload-artifact@v4
         with:
-          name: opencode-cli
+          name: codepilot-cli
           path: |
-            packages/opencode/dist/opencode-darwin-*
-            packages/opencode/dist/opencode-linux-*
+            packages/codepilot/dist/codepilot-darwin-*
+            packages/codepilot/dist/codepilot-linux-*
 
       - name: Upload CLI artifacts (Windows, 待签名)
         uses: actions/upload-artifact@v4
         with:
-          name: opencode-cli-windows
-          path: packages/opencode/dist/opencode-windows-*
+          name: codepilot-cli-windows
+          path: packages/codepilot/dist/codepilot-windows-*
 
   # ===========================================================================
   # Job 3: sign-cli-windows - Azure Trusted Signing 签名 + 重新归档
@@ -131,8 +131,8 @@ jobs:
       - name: Download Windows CLI artifacts
         uses: actions/download-artifact@v4
         with:
-          name: opencode-cli-windows
-          path: packages/opencode/dist
+          name: codepilot-cli-windows
+          path: packages/codepilot/dist
 
       - name: Azure login
         uses: azure/login@v2
@@ -148,9 +148,9 @@ jobs:
           signing-account-name: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
           files: |
-            packages/opencode/dist/opencode-windows-arm64/bin/opencode.exe
-            packages/opencode/dist/opencode-windows-x64/bin/opencode.exe
-            packages/opencode/dist/opencode-windows-x64-baseline/bin/opencode.exe
+            packages/codepilot/dist/codepilot-windows-arm64/bin/codepilot.exe
+            packages/codepilot/dist/codepilot-windows-x64/bin/codepilot.exe
+            packages/codepilot/dist/codepilot-windows-x64-baseline/bin/codepilot.exe
           file-digest: SHA256
           timestamp-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
@@ -159,9 +159,9 @@ jobs:
         shell: pwsh
         run: |
           $files = @(
-            "packages/opencode/dist/opencode-windows-arm64/bin/opencode.exe",
-            "packages/opencode/dist/opencode-windows-x64/bin/opencode.exe",
-            "packages/opencode/dist/opencode-windows-x64-baseline/bin/opencode.exe"
+            "packages/codepilot/dist/codepilot-windows-arm64/bin/codepilot.exe",
+            "packages/codepilot/dist/codepilot-windows-x64/bin/codepilot.exe",
+            "packages/codepilot/dist/codepilot-windows-x64-baseline/bin/codepilot.exe"
           )
           foreach ($file in $files) {
             $sig = Get-AuthenticodeSignature $file
@@ -174,17 +174,17 @@ jobs:
       - name: Repack Windows archives
         shell: pwsh
         run: |
-          Compress-Archive -Path "packages/opencode/dist/opencode-windows-arm64/bin/*" -DestinationPath "packages/opencode/dist/opencode-windows-arm64.zip" -Force
-          Compress-Archive -Path "packages/opencode/dist/opencode-windows-x64/bin/*" -DestinationPath "packages/opencode/dist/opencode-windows-x64.zip" -Force
-          Compress-Archive -Path "packages/opencode/dist/opencode-windows-x64-baseline/bin/*" -DestinationPath "packages/opencode/dist/opencode-windows-x64-baseline.zip" -Force
+          Compress-Archive -Path "packages/codepilot/dist/codepilot-windows-arm64/bin/*" -DestinationPath "packages/codepilot/dist/codepilot-windows-arm64.zip" -Force
+          Compress-Archive -Path "packages/codepilot/dist/codepilot-windows-x64/bin/*" -DestinationPath "packages/codepilot/dist/codepilot-windows-x64.zip" -Force
+          Compress-Archive -Path "packages/codepilot/dist/codepilot-windows-x64-baseline/bin/*" -DestinationPath "packages/codepilot/dist/codepilot-windows-x64-baseline.zip" -Force
 
       - name: Upload signed Windows release assets
         if: needs.version.outputs.release != ''
         run: |
           gh release upload "v${{ needs.version.outputs.version }}" `
-            "packages/opencode/dist/opencode-windows-arm64.zip" `
-            "packages/opencode/dist/opencode-windows-x64.zip" `
-            "packages/opencode/dist/opencode-windows-x64-baseline.zip" `
+            "packages/codepilot/dist/codepilot-windows-arm64.zip" `
+            "packages/codepilot/dist/codepilot-windows-x64.zip" `
+            "packages/codepilot/dist/codepilot-windows-x64-baseline.zip" `
             --clobber --repo "${{ needs.version.outputs.repo }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -192,9 +192,9 @@ jobs:
       - name: Upload signed Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: opencode-cli-windows-signed
+          name: codepilot-cli-windows-signed
           path: |
-            packages/opencode/dist/opencode-windows-*.zip
+            packages/codepilot/dist/codepilot-windows-*.zip
 
   # ===========================================================================
   # Job 4: build-electron - 6 矩阵 (macOS x64/arm64 + Windows arm64/x64 + Linux x64/arm64)
@@ -246,8 +246,8 @@ jobs:
       - name: Download CLI artifacts (Windows 用 windows 变体)
         uses: actions/download-artifact@v4
         with:
-          name: ${{ runner.os == 'Windows' && 'opencode-cli-windows-signed' || 'opencode-cli' }}
-          path: packages/opencode/dist
+          name: ${{ runner.os == 'Windows' && 'codepilot-cli-windows-signed' || 'codepilot-cli' }}
+          path: packages/codepilot/dist
 
       - name: Import Apple codesign certs (macOS only)
         if: runner.os == 'macOS'
@@ -265,8 +265,8 @@ jobs:
         working-directory: packages/desktop
         run: bun ./scripts/prepare.ts
         env:
-          OPENCODE_VERSION: ${{ needs.version.outputs.version }}
-          OPENCODE_CLI_ARTIFACT: ${{ runner.os == 'Windows' && 'opencode-cli-windows-signed' || 'opencode-cli' }}
+          CODEPILOT_VERSION: ${{ needs.version.outputs.version }}
+          CODEPILOT_CLI_ARTIFACT: ${{ runner.os == 'Windows' && 'codepilot-cli-windows-signed' || 'codepilot-cli' }}
           RUST_TARGET: ${{ matrix.settings.target }}
 
       - name: Build Electron
@@ -299,7 +299,7 @@ jobs:
         if: needs.version.outputs.release != ''
         uses: actions/upload-artifact@v4
         with:
-          name: opencode-electron-${{ matrix.settings.target }}
+          name: codepilot-electron-${{ matrix.settings.target }}
           path: |
             packages/desktop/dist/*.dmg
             packages/desktop/dist/*.zip
@@ -328,19 +328,19 @@ jobs:
       - name: Download all CLI artifacts
         uses: actions/download-artifact@v4
         with:
-          name: opencode-cli
-          path: packages/opencode/dist
+          name: codepilot-cli
+          path: packages/codepilot/dist
 
       - name: Download signed Windows CLI artifacts
         uses: actions/download-artifact@v4
         with:
-          name: opencode-cli-windows-signed
-          path: packages/opencode/dist
+          name: codepilot-cli-windows-signed
+          path: packages/codepilot/dist
 
       - name: Download all Electron artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: opencode-electron-*
+          pattern: codepilot-electron-*
           merge-multiple: true
           path: packages/desktop/dist
 
@@ -348,7 +348,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          role-session-name: opencode-release-${{ github.run_id }}
+          role-session-name: codepilot-release-${{ github.run_id }}
           aws-region: us-east-1
 
       - name: Setup QEMU (Docker multi-arch)
@@ -374,9 +374,9 @@ jobs:
       - name: Run publish orchestration
         run: bun ./scripts/publish.ts
         env:
-          OPENCODE_VERSION: ${{ needs.version.outputs.version }}
-          OPENCODE_RELEASE: ${{ needs.version.outputs.release }}
-          OPENCODE_CHANNEL: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
+          CODEPILOT_VERSION: ${{ needs.version.outputs.version }}
+          CODEPILOT_RELEASE: ${{ needs.version.outputs.release }}
+          CODEPILOT_CHANNEL: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
           GH_REPO: ${{ needs.version.outputs.repo }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

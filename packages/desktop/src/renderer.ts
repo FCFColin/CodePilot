@@ -1,8 +1,8 @@
 // @codepilot/desktop - 渲染进程入口 (ADR-026 Option 1)
 //
-// 参考: OpenCode packages/desktop/src/renderer/index.tsx
+// 参考: CodePilot packages/desktop/src/renderer/index.tsx
 // 设计: 渲染进程仅通过 window.api (preload 暴露) 与主进程通信 (AGENTS.md)。
-//       渲染层未来若采用 SolidJS, 将与 @opencode-ai/app + @opencode-ai/ui 等价。
+//       渲染层未来若采用 SolidJS, 将与 @codepilot/app + @codepilot/ui 等价。
 //
 // 注意: 实际打包需 CI 环境 (electron + vite 安装), 本文件仅为代码骨架。
 //       当前为最小 DOM 渲染骨架, 不依赖 React/SolidJS, 等待 Phase 4 后续 UI 设计。

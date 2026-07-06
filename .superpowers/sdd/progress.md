@@ -1,41 +1,14 @@
-﻿Task 0.1: complete (commits 63dc85fd..f0eed7c, review clean)
-Task 0.2: complete (commits f0eed7c..2113239, review clean)
-Task 0.3: complete (commits 2113239..4dea6c8, review clean)
-Task 0.4: complete (commits 4dea6c8..92f2579, review clean)
-Task 1.1: complete (zero-external-dep verified, no changes needed)
-Task 1.2: complete (commits 92f2579..28538f5, review clean)
-Task 1.3: complete (commits 28538f5..188d39d9fafedf300f2f3a39388a50a3178ec541, passed tests)
-Task 2.1: complete (commits 188d39d..eff3f8a, tests passed)
-Task 2.2: complete (commits eff3f8a..38b2eab, tests passed)
-Task 2.3: complete (commits 38b2eab..915b3c7, review clean)
-Task 2.4: complete (commits 915b3c7..cf83b56, tests passed)
-Task 3.1: complete (commits cf83b56..13d6b72, review clean)
-Task 3.2: complete (commits 13d6b72..139a40d, tests passed)
-Task 3.3: complete (commits 139a40d..e9b0fe7, tests passed; fixup df6af12)
-Task 4.1: complete (Foundation extracted as codepilot-foundation package, uv workspace, 71 import sites updated, all tests behavior-preserved)
+﻿# Progress Ledger — 补完 TS 迁移
 
-Task 1: complete (setup done, baselines collected)
-Task 2: complete (13 findings, 7 High, 3 Medium, 3 Low)
-Task 3: complete (13 findings: 2 High, 4 Medium, 4 Low, 3 closed)
-Task 4: complete (9 findings: 1 Critical, 1 High, 4 Medium, 3 Low)
-Task 5: complete (30 findings: 11 High, 27 Medium, 24 Low, 2 Info)
-Task 6: complete (13 findings: 1 High, 3 Medium, 4 Low, 4 Info, 1 closed)
-Task 7: complete (3 findings: 1 Medium, 2 Low)
-Task 8: complete (15 findings: 2 High, 7 Medium, 6 Low)
-Task 9: complete (7 findings: 3 High, 1 Medium, 3 Low)
-Task 10: complete (10 findings: 1 Critical, 1 High, 3 Medium, 4 Low, 1 Info)
-Task 9: complete (7 DEEP-SEC findings)
-Task 10: complete (6 DEEP-AGT findings, 1 Critical - prompt injection)
-Task 11+12: complete (11 DEEP-PRV+DEEP-CTX findings)
-Task 13+14: complete (22 findings: 1 High, 10 Medium, 8 Low, 3 Info/Closed)
-Task 13+14: complete (22 Config+Tools deep dive findings)
-Task 15-18: complete (13 Infrastructure findings)
-Task 19: complete (Final report generated: 155 findings, 2 Critical, 29 High, 62 Medium, 45 Low, 17 Info)
-Task 1: complete (prompt injection fix, 8 tests passing)
-Task 2: complete (SSRF fix, null byte fix, 30 tests passing)
-Task 3: complete (ListFilesTool fix, CancelledError handling, 51 tests passing)
-Task 7: complete (Pydantic constraints, approval warning)
-Task 8: complete (CI consistency - ruff format, mypy --strict, matrix)
-Task 5: complete (TokenCounter model-aware, 5 tests passing)
-Task 9: complete (Docker HEALTHCHECK, PlanTool plain text)
-Task 6: complete (FailoverProvider, 5 tests passing)
+Plan: docs/superpowers/plans/2026-07-06-complete-migration.md
+Started: 2026-07-06
+
+## Task Status
+
+- Task 1: 全局命名修正 — IN PROGRESS
+- Task 2: LLM Provider 实现 — PENDING
+- Task 3: AgentLoop 工具集成修复 — PENDING
+- Task 4: LLM→AgentLoop 适配器 — PENDING
+- Task 5: 控制台 DisplayManager — PENDING
+- Task 6: CLI + 应用组装根 — PENDING
+- Task 7: 端到端测试适配 — PENDING

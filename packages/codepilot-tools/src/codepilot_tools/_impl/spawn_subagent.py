@@ -4,7 +4,7 @@
 使用受限的工具池和自定义系统提示。
 支持并行执行多个子任务。
 
-参考：cline 的 spawn_agent 工具、opencode 的 subagent 嵌套。
+参考：cline 的 spawn_agent 工具、codepilot 的 subagent 嵌套。
 """
 
 from __future__ import annotations

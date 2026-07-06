@@ -30,22 +30,22 @@ const dir = path.resolve(__dirname, "..")
 process.chdir(dir)
 
 // 从环境变量读取版本与渠道 (由 CI version job 注入)
-const VERSION = process.env.OPENCODE_VERSION ?? "0.0.0-dev"
-const CHANNEL = process.env.OPENCODE_CHANNEL ?? "dev"
+const VERSION = process.env.CODEPILOT_VERSION ?? "0.0.0-dev"
+const CHANNEL = process.env.CODEPILOT_CHANNEL ?? "dev"
 const GH_REPO = process.env.GH_REPO ?? ""
-const RELEASE = process.env.OPENCODE_RELEASE === "true"
+const RELEASE = process.env.CODEPILOT_RELEASE === "true"
 
 const singleFlag = process.argv.includes("--single")
 const baselineFlag = process.argv.includes("--baseline")
 const skipInstall = process.argv.includes("--skip-install")
 const sourcemapsFlag = process.argv.includes("--sourcemaps")
 
-// 主包名 (与 packages/opencode/package.json 一致)
-const PKG_NAME = "opencode"
+// 主包名 (与 packages/codepilot/package.json 一致)
+const PKG_NAME = "codepilot"
 
 // ---------------------------------------------------------------------------
 // 12 个目标平台矩阵 (3 OS × 多 arch × glibc/musl × avx2/baseline)
-// 与 opencode-temp/repo/packages/opencode/script/build.ts allTargets 对齐
+// 与 opencode-temp/repo/packages/codepilot/script/build.ts allTargets 对齐
 // ---------------------------------------------------------------------------
 
 interface BuildTarget {
@@ -128,15 +128,15 @@ for (const item of targets) {
       autoloadTsconfig: true,
       autoloadPackageJson: true,
       target: name.replace(PKG_NAME, "bun") as never,
-      outfile: `dist/${name}/bin/opencode`,
-      execArgv: [`--user-agent=opencode/${VERSION}`, "--use-system-ca", "--"],
+      outfile: `dist/${name}/bin/codepilot`,
+      execArgv: [`--user-agent=codepilot/${VERSION}`, "--use-system-ca", "--"],
       windows: {},
     },
-    entrypoints: ["./packages/opencode/src/index.ts"],
+    entrypoints: ["./packages/codepilot/src/index.ts"],
     define: {
-      OPENCODE_VERSION: `'${VERSION}'`,
-      OPENCODE_CHANNEL: `'${CHANNEL}'`,
-      OPENCODE_LIBC: item.os === "linux" ? `'${item.abi ?? "glibc"}'` : "",
+      CODEPILOT_VERSION: `'${VERSION}'`,
+      CODEPILOT_CHANNEL: `'${CHANNEL}'`,
+      CODEPILOT_LIBC: item.os === "linux" ? `'${item.abi ?? "glibc"}'` : "",
       FFF_LIBC: JSON.stringify(item.abi === "musl" ? "musl" : "gnu"),
       ...(item.os === "linux"
         ? { "process.env.OPENTUI_LIBC": JSON.stringify(item.abi ?? "glibc") }
@@ -146,7 +146,7 @@ for (const item of targets) {
 
   // Smoke test: 仅对当前平台二进制验证 --version
   if (item.os === process.platform && item.arch === process.arch && !item.abi) {
-    const binaryPath = `dist/${name}/bin/opencode`
+    const binaryPath = `dist/${name}/bin/codepilot`
     console.log(`smoke test: ${binaryPath} --version`)
     try {
       const out = await $`${binaryPath} --version`.text()

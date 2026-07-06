@@ -7,19 +7,19 @@ import { fileURLToPath } from "node:url"
 /**
  * recordedTests 工厂 — 基于 HTTP recorder cassette 的测试运行器（ADR-028）。
  *
- * 迁移自 OpenCode `packages/llm/test/recorded-test.ts`。
- * 由于 `@opencode-ai/http-recorder` 未安装（effect@3.21.4 环境），
+ * 迁移自 CodePilot `packages/llm/test/recorded-test.ts`。
+ * 由于 `@codepilot/http-recorder` 未安装（effect@3.21.4 环境），
  * 本模块为**骨架实现**，提供：
  *
- * 1. cassette JSON 格式定义（与 OpenCode 格式一致）
+ * 1. cassette JSON 格式定义（与 CodePilot 格式一致）
  * 2. `recordedTests(options)` 工厂，返回 `it.effect` / `it.live` 测试 API
  * 3. 从磁盘加载 cassette 并回放的能力
- * 4. `RECORD=true` 时调用真实 API（需配合 `@opencode-ai/http-recorder` 使用）
+ * 4. `RECORD=true` 时调用真实 API（需配合 `@codepilot/http-recorder` 使用）
  *
- * 完整 HTTP 录制/回放功能需安装 `@opencode-ai/http-recorder` 后启用。
+ * 完整 HTTP 录制/回放功能需安装 `@codepilot/http-recorder` 后启用。
  *
  * 设计参考：
- * - OpenCode `packages/llm/test/recorded-test.ts`
+ * - CodePilot `packages/llm/test/recorded-test.ts`
  * - ADR-028 §VCR 迁移专项分析
  */
 
@@ -65,7 +65,7 @@ const __dirname = nodePath.dirname(fileURLToPath(import.meta.url))
 
 /**
  * 默认 cassette 目录（相对于本文件：../../../test/fixtures/recordings/）。
- * 与 OpenCode `packages/llm/test/fixtures/recordings/` 路径模式一致。
+ * 与 CodePilot `packages/llm/test/fixtures/recordings/` 路径模式一致。
  */
 export const DEFAULT_FIXTURES_DIR = nodePath.resolve(
   __dirname,
@@ -164,8 +164,8 @@ const checkRequiredKeys = (keys: ReadonlyArray<string>): void => {
  * **回放模式**（默认）：从 `fixtures/recordings/{prefix}-{test-name}.json` 加载 cassette
  * **录制模式**（RECORD=true）：调用真实 API 并录制到 cassette
  *
- * 注意：完整录制/回放需安装 `@opencode-ai/http-recorder`。当前骨架实现
- * 提供 cassette 加载与格式定义，HTTP 拦截层待 `@opencode-ai/http-recorder` 安装后启用。
+ * 注意：完整录制/回放需安装 `@codepilot/http-recorder`。当前骨架实现
+ * 提供 cassette 加载与格式定义，HTTP 拦截层待 `@codepilot/http-recorder` 安装后启用。
  *
  * @param options 录制测试选项
  */
@@ -206,9 +206,9 @@ export const recordedTests = (options: RecordedTestsOptions) => {
         }
 
         if (recording) {
-          // 录制模式：需 @opencode-ai/http-recorder
+          // 录制模式：需 @codepilot/http-recorder
           console.warn(
-            `[recordedTests] 录制模式需要 @opencode-ai/http-recorder 包。` +
+            `[recordedTests] 录制模式需要 @codepilot/http-recorder 包。` +
               ` 当前为骨架实现，直接运行 Effect（不录制）。`,
           )
         }

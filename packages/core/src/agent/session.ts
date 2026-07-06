@@ -1,7 +1,7 @@
 /**
- * Session V2 — OpenCode 协议栈的会话管理（DP-09 决策）。
+ * Session V2 — CodePilot 协议栈的会话管理（DP-09 决策）。
  *
- * 设计来源：opencode-temp/repo/packages/core/src/session/ (OpenCode 原版)
+ * 设计来源：opencode-temp/repo/packages/core/src/session/ (CodePilot 原版)
  * - Context.Tag + Service 模式
  * - SessionId branded 类型
  * - SessionMessage 类型化消息
@@ -64,7 +64,7 @@ export interface SessionInfo {
 }
 
 // ============================================================================
-// SessionStore Service（OpenCode V2 Context.Tag 模式）
+// SessionStore Service（CodePilot V2 Context.Tag 模式）
 // ============================================================================
 
 /** SessionStore 服务接口。 */
@@ -85,7 +85,7 @@ export interface SessionStoreInterface {
   readonly archive: (sessionId: SessionId) => Effect.Effect<void>
 }
 
-/** SessionStore Service（OpenCode V2 Context.Tag 模式，全盘 Effect-TS）。 */
+/** SessionStore Service（CodePilot V2 Context.Tag 模式，全盘 Effect-TS）。 */
 export class SessionStore extends Context.Tag("SessionStore")<
   SessionStore,
   SessionStoreInterface

@@ -1,5 +1,5 @@
 // DataMigrationService: 数据迁移核心 Effect Service
-// 对应 ADR-027 数据迁移路径 §1 (CodePilot 表/文件 → OpenCode 表核心映射, 11 项)
+// 对应 ADR-027 数据迁移路径 §1 (CodePilot 表/文件 → CodePilot 表核心映射, 11 项)
 //
 // 主要职责:
 // 1. JSON/SQLite → Drizzle 新 schema 迁移 (4 旧表 → 19 新表)
@@ -85,16 +85,16 @@ export class DataMigrationService extends Context.Tag("DataMigrationService")<
  *
  * 依赖:
  * - LegacyDbService (legacy-db): 读取旧 schema 数据
- * - SchemaSyncService (schema-sync): OpenCode 37 migration 同步
+ * - SchemaSyncService (schema-sync): CodePilot 37 migration 同步
  * - ConfigMigratorService (config-migrator): 配置迁移
  *
  * 迁移流程 (按 ADR-027 数据迁移路径):
- * 1. Schema 同步: applyMigrations (37 个 OpenCode migration)
+ * 1. Schema 同步: applyMigrations (37 个 CodePilot migration)
  * 2. sessions 迁移: 旧 sessions 表 → 新 session + session_message (拆分 messages JSON 数组)
  * 3. memories 迁移: memories 表 → memory 表 (字段对齐 + 路径归一化)
  * 4. audit_logs 迁移: audit_logs 12 事件 → event 表行 (semantic-loss.auditLogsToEventRows)
  * 5. data_migration 去重: 按 name 主键去重 (semantic-loss.deduplicateDataMigrationRows)
- * 6. 配置迁移: .codepilot/ → .local/share/opencode/
+ * 6. 配置迁移: .codepilot/ → .local/share/codepilot/
  *
  * 当前为骨架实现:
  * - 数据读取通过 LegacyDbService (复用 legacy-db 模块)

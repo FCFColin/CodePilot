@@ -1,10 +1,10 @@
 // keymap.ts - 键位映射 + dispatchCommand (ADR-023 FFI 路径骨架)
-// 对应 OpenCode packages/tui/src/keymap.tsx (精简版, 不依赖 @opentui/keymap)
+// 对应 CodePilot packages/tui/src/keymap.tsx (精简版, 不依赖 @opentui/keymap)
 // 设计原则:
 // - 30 个 palette 命令 (DisplayManager 11 个 Commands 类映射 + 扩展)
 // - 11 个 input 命令 (输入栏光标/编辑/提交)
 // - dispatchCommand(name): 按命令名调用注册的 handler
-// - 命令注册通过 registerCommand / useBindings (与 OpenCode 接口对齐)
+// - 命令注册通过 registerCommand / useBindings (与 CodePilot 接口对齐)
 // - 不引入 @opentui/keymap (避免引入未声明依赖, 后续 Phase 4.x 可升级)
 
 import { createSignal, createMemo, type Accessor } from "solid-js"
@@ -15,12 +15,12 @@ import { createStore, produce } from "solid-js/store"
 // ---------------------------------------------------------------------------
 
 export const LEADER_TOKEN = "leader"
-export const OPENCODE_BASE_MODE = "base"
+export const CODEPILOT_BASE_MODE = "base"
 export const COMMAND_PALETTE_COMMAND = "command.palette.show"
-export const OPENCODE_MODE_KEY = "opencode.mode"
+export const CODEPILOT_MODE_KEY = "codepilot.mode"
 
 // ---------------------------------------------------------------------------
-// 命令类型 (对应 OpenCode keymap.tsx 的 Command 类型)
+// 命令类型 (对应 CodePilot keymap.tsx 的 Command 类型)
 // ---------------------------------------------------------------------------
 
 export type CommandCategory =
@@ -56,7 +56,7 @@ export interface Command {
 
 // ---------------------------------------------------------------------------
 // 30 个 Palette 命令 (对应 DisplayManager 11 个 Commands 类映射 + 扩展)
-// 命名规则: <scope>.<action> (与 OpenCode 对齐)
+// 命名规则: <scope>.<action> (与 CodePilot 对齐)
 //
 // 来源映射 (Python DisplayManager):
 // - BasicCommands (5): /help /clear /stats /config /history
@@ -72,16 +72,16 @@ export const PALETTE_COMMANDS: ReadonlyArray<Omit<Command, "run"> & { run: () =>
   // --- 来自 DisplayManager.BasicCommands (5) ---
   { name: "help.show", title: "Help", category: "System", slashName: "help", run: () => {} },
   { name: "session.new", title: "New session", category: "Session", slashName: "new", slashAliases: ["clear"], run: () => {} },
-  { name: "opencode.status", title: "View status", category: "System", slashName: "stats", run: () => {} },
-  { name: "opencode.config", title: "View config", category: "System", slashName: "config", run: () => {} },
+  { name: "codepilot.status", title: "View status", category: "System", slashName: "stats", run: () => {} },
+  { name: "codepilot.config", title: "View config", category: "System", slashName: "config", run: () => {} },
   { name: "session.history", title: "View history", category: "Session", slashName: "history", run: () => {} },
   // --- 来自 GoalCommands (2) ---
   { name: "goal.start", title: "Start goal mode", category: "Session", slashName: "goal", run: () => {} },
   { name: "goal.end", title: "End goal mode", category: "Session", slashName: "endgoal", run: () => {} },
   // --- 来自 DebugCommands (3) ---
-  { name: "opencode.debug", title: "View debug info", category: "System", slashName: "debug", run: () => {} },
-  { name: "opencode.inspect", title: "Inspect session", category: "System", slashName: "inspect", run: () => {} },
-  { name: "opencode.profile", title: "Profile session", category: "System", slashName: "prof", run: () => {} },
+  { name: "codepilot.debug", title: "View debug info", category: "System", slashName: "debug", run: () => {} },
+  { name: "codepilot.inspect", title: "Inspect session", category: "System", slashName: "inspect", run: () => {} },
+  { name: "codepilot.profile", title: "Profile session", category: "System", slashName: "prof", run: () => {} },
   // --- 来自 McpCommands (3) ---
   { name: "mcp.list", title: "Toggle MCPs", category: "Agent", slashName: "mcps", slashAliases: ["mcp"], run: () => {} },
   { name: "mcp.reload", title: "Reload MCP servers", category: "Agent", slashName: "mcp-reload", run: () => {} },
@@ -93,7 +93,7 @@ export const PALETTE_COMMANDS: ReadonlyArray<Omit<Command, "run"> & { run: () =>
   // --- 来自 PlanCommands (2) ---
   { name: "plan.create", title: "Create plan", category: "Session", slashName: "plan", run: () => {} },
   { name: "plan.show", title: "Show current plan", category: "Session", slashName: "plan-show", run: () => {} },
-  // --- 扩展 (OpenCode 对齐, 12) ---
+  // --- 扩展 (CodePilot 对齐, 12) ---
   { name: "command.palette.show", title: "Show command palette", category: "System", hidden: true, run: () => {} },
   { name: "session.list", title: "Switch session", category: "Session", slashName: "sessions", slashAliases: ["resume", "continue"], run: () => {} },
   { name: "model.list", title: "Switch model", category: "Agent", slashName: "models", slashAliases: ["mo"], run: () => {} },
@@ -109,7 +109,7 @@ export const PALETTE_COMMANDS: ReadonlyArray<Omit<Command, "run"> & { run: () =>
 ]
 
 // ---------------------------------------------------------------------------
-// 11 个 Input 命令 (输入栏编辑, OpenCode inputCommands 的精简子集)
+// 11 个 Input 命令 (输入栏编辑, CodePilot inputCommands 的精简子集)
 // ---------------------------------------------------------------------------
 
 export const INPUT_COMMANDS = [
@@ -129,7 +129,7 @@ export const INPUT_COMMANDS = [
 export type InputCommand = (typeof INPUT_COMMANDS)[number]
 
 // ---------------------------------------------------------------------------
-// Slash 命令条目 (对应 OpenCode CommandSlashEntry)
+// Slash 命令条目 (对应 CodePilot CommandSlashEntry)
 // ---------------------------------------------------------------------------
 
 export interface CommandSlashEntry {
@@ -160,9 +160,9 @@ export interface KeymapState {
 }
 
 export function createKeymapState(initialCommands: ReadonlyArray<Command> = PALETTE_COMMANDS): KeymapState {
-  const [mode, setMode] = createSignal(OPENCODE_BASE_MODE)
+  const [mode, setMode] = createSignal(CODEPILOT_BASE_MODE)
   const [data, setDataStore] = createStore<Record<string, unknown>>({
-    [OPENCODE_MODE_KEY]: OPENCODE_BASE_MODE,
+    [CODEPILOT_MODE_KEY]: CODEPILOT_BASE_MODE,
   })
   const [commands, setCommands] = createStore<Command[]>([...initialCommands])
   const modeStack: { id: symbol; mode: string }[] = []
@@ -204,14 +204,14 @@ export function createKeymapState(initialCommands: ReadonlyArray<Command> = PALE
       const id = Symbol(newMode)
       modeStack.push({ id, mode: newMode })
       setMode(newMode)
-      setDataStore(OPENCODE_MODE_KEY, newMode)
+      setDataStore(CODEPILOT_MODE_KEY, newMode)
       return () => {
         const idx = modeStack.findIndex((m) => m.id === id)
         if (idx === -1) return
         modeStack.splice(idx, 1)
-        const prev = modeStack.at(-1)?.mode ?? OPENCODE_BASE_MODE
+        const prev = modeStack.at(-1)?.mode ?? CODEPILOT_BASE_MODE
         setMode(prev)
-        setDataStore(OPENCODE_MODE_KEY, prev)
+        setDataStore(CODEPILOT_MODE_KEY, prev)
       }
     },
     setData: (key, value) => setDataStore(key, value),
@@ -220,12 +220,12 @@ export function createKeymapState(initialCommands: ReadonlyArray<Command> = PALE
 }
 
 // ---------------------------------------------------------------------------
-// useBindings (对应 OpenCode keymap.tsx 的 useBindings hook)
+// useBindings (对应 CodePilot keymap.tsx 的 useBindings hook)
 // ---------------------------------------------------------------------------
 
 /**
  * 在组件挂载时注册命令,卸载时移除。
- * 与 OpenCode useBindings 接口对齐 (方便后续替换为 @opentui/keymap/solid)。
+ * 与 CodePilot useBindings 接口对齐 (方便后续替换为 @opentui/keymap/solid)。
  */
 export function useBindings(
   keymap: KeymapState,
@@ -245,7 +245,7 @@ export function useBindings(
 }
 
 // ---------------------------------------------------------------------------
-// useCommandSlashes (派生 slash 命令列表, 对应 OpenCode keymap.tsx)
+// useCommandSlashes (派生 slash 命令列表, 对应 CodePilot keymap.tsx)
 // ---------------------------------------------------------------------------
 
 export function useCommandSlashes(keymap: KeymapState): Accessor<ReadonlyArray<CommandSlashEntry>> {

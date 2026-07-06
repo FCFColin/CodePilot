@@ -2,14 +2,14 @@
 // 对应 ADR-027 数据迁移路径 §1 (配置文件兼容性, 风险 D2)
 //
 // 3 类迁移:
-// 1. .codepilot/ → .local/share/opencode/ 目录迁移 (config.json / memories.json / audit logs 等)
-// 2. CODEPILOT_ → OPENCODE_ 环境变量前缀切换 (如 CODEPILOT_API_KEY → OPENCODE_API_KEY)
-// 3. opencode.jsonc 配置生成 (从 CodePilot config.json 转换)
+// 1. .codepilot/ → .local/share/codepilot/ 目录迁移 (config.json / memories.json / audit logs 等)
+// 2. CODEPILOT_ → CODEPILOT_ 环境变量前缀切换 (如 CODEPILOT_API_KEY → CODEPILOT_API_KEY)
+// 3. codepilot.jsonc 配置生成 (从 CodePilot config.json 转换)
 //
 // 设计要点:
 // - 文件迁移采用"复制不删除"策略 (源数据保留, 风险 B2 不可逆迁移前置条件)
 // - 环境变量映射为静态清单 (避免动态扫描带来的安全风险)
-// - opencode.jsonc 生成时保留 CodePilot 原有配置项作为 metadata
+// - codepilot.jsonc 生成时保留 CodePilot 原有配置项作为 metadata
 
 import { Context, Effect, Layer } from "effect"
 import {
@@ -18,7 +18,7 @@ import {
 } from "./types"
 
 // ---------------------------------------------------------------------------
-// 配置目录与文件迁移清单 (.codepilot/ → .local/share/opencode/)
+// 配置目录与文件迁移清单 (.codepilot/ → .local/share/codepilot/)
 // ---------------------------------------------------------------------------
 
 /**
@@ -32,7 +32,7 @@ import {
  * - <workspace>/.codepilot/memories.json (项目级 JSON fallback)
  * - <workspace>/.codepilot/repomap_cache.db (RepoMap 缓存, 独立 SQLite)
  *
- * 目标: ~/.local/share/opencode/ (OpenCode 标准路径)
+ * 目标: ~/.local/share/codepilot/ (CodePilot 标准路径)
  */
 export const CONFIG_FILE_MIGRATIONS: ReadonlyArray<{
   readonly source: string
@@ -41,7 +41,7 @@ export const CONFIG_FILE_MIGRATIONS: ReadonlyArray<{
 }> = [
   {
     source: "data.db",
-    target: "opencode.db",
+    target: "codepilot.db",
     description: "主 SQLite 数据库 (4 表 → 19 表 schema 迁移)",
   },
   {
@@ -52,7 +52,7 @@ export const CONFIG_FILE_MIGRATIONS: ReadonlyArray<{
   {
     source: "config.json",
     target: "config.json.bak",
-    description: "CodePilot 用户配置 (转换为 opencode.jsonc 后保留备份)",
+    description: "CodePilot 用户配置 (转换为 codepilot.jsonc 后保留备份)",
   },
   {
     source: "audit.jsonl",
@@ -62,16 +62,16 @@ export const CONFIG_FILE_MIGRATIONS: ReadonlyArray<{
 ] as const
 
 // ---------------------------------------------------------------------------
-// 环境变量前缀切换 (CODEPILOT_ → OPENCODE_)
+// 环境变量前缀切换 (CODEPILOT_ → CODEPILOT_)
 // ---------------------------------------------------------------------------
 
 /**
- * CodePilot → OpenCode 环境变量映射清单。
+ * CodePilot → CodePilot 环境变量映射清单。
  *
  * 设计原因:
  * - 不动态扫描 process.env (避免误迁移用户自定义的 CODEPILOT_ 变量)
  * - 仅迁移白名单中的已知变量
- * - 保留原值, 不修改 (切换由调用方在新代码中读取 OPENCODE_ 变量)
+ * - 保留原值, 不修改 (切换由调用方在新代码中读取 CODEPILOT_ 变量)
  */
 export const ENV_VAR_MIGRATIONS: ReadonlyArray<{
   readonly from: string
@@ -80,43 +80,43 @@ export const ENV_VAR_MIGRATIONS: ReadonlyArray<{
 }> = [
   {
     from: "CODEPILOT_API_KEY",
-    to: "OPENCODE_API_KEY",
+    to: "CODEPILOT_API_KEY",
     description: "LLM API 密钥",
   },
   {
     from: "CODEPILOT_MODEL",
-    to: "OPENCODE_MODEL",
+    to: "CODEPILOT_MODEL",
     description: "默认模型 ID",
   },
   {
     from: "CODEPILOT_PROVIDER",
-    to: "OPENCODE_PROVIDER",
+    to: "CODEPILOT_PROVIDER",
     description: "默认 provider",
   },
   {
     from: "CODEPILOT_CONFIG_DIR",
-    to: "OPENCODE_CONFIG_DIR",
+    to: "CODEPILOT_CONFIG_DIR",
     description: "配置目录路径",
   },
   {
     from: "CODEPILOT_DATA_DIR",
-    to: "OPENCODE_DATA_DIR",
+    to: "CODEPILOT_DATA_DIR",
     description: "数据目录路径",
   },
   {
     from: "CODEPILOT_LOG_LEVEL",
-    to: "OPENCODE_LOG_LEVEL",
+    to: "CODEPILOT_LOG_LEVEL",
     description: "日志级别",
   },
   {
     from: "CODEPILOT_DISABLE_TELEMETRY",
-    to: "OPENCODE_DISABLE_TELEMETRY",
+    to: "CODEPILOT_DISABLE_TELEMETRY",
     description: "禁用遥测",
   },
 ] as const
 
 /**
- * 从 process.env 读取 CODEPILOT_ 变量并映射到 OPENCODE_。
+ * 从 process.env 读取 CODEPILOT_ 变量并映射到 CODEPILOT_。
  *
  * 注意:
  * - 仅映射白名单中的变量 (避免误迁移)
@@ -142,32 +142,32 @@ export function mapEnvVarsFromProcess(
 }
 
 // ---------------------------------------------------------------------------
-// opencode.jsonc 生成
+// codepilot.jsonc 生成
 // ---------------------------------------------------------------------------
 
 /**
- * 从 CodePilot config.json 内容生成 opencode.jsonc 配置文本。
+ * 从 CodePilot config.json 内容生成 codepilot.jsonc 配置文本。
  *
  * 转换规则:
  * - CodePilot config.json 的 provider/model 字段直接迁移
- * - 新增 OpenCode 必需字段: schemaVersion / dataDir
+ * - 新增 CodePilot 必需字段: schemaVersion / dataDir
  * - 保留 CodePilot 原配置作为 metadata.codepilot 字段 (向后兼容)
  * - JSONC 格式 (含注释, 便于用户阅读)
  *
  * @param codepilotConfig CodePilot config.json 解析后的对象
- * @returns opencode.jsonc 文本内容
+ * @returns codepilot.jsonc 文本内容
  */
-export function generateOpenCodeJsonc(codepilotConfig: Record<string, unknown>): string {
+export function generateCodePilotJsonc(codepilotConfig: Record<string, unknown>): string {
   const provider = (codepilotConfig.provider as string) ?? ""
   const model = (codepilotConfig.model as string) ?? ""
   const workspace = (codepilotConfig.workspace_root as string) ?? ""
 
   return `{
-  // OpenCode 配置 (由 codepilot-migrate 从 .codepilot/config.json 转换生成)
+  // CodePilot 配置 (由 codepilot-migrate 从 .codepilot/config.json 转换生成)
   // 生成时间: ${new Date().toISOString()}
-  "$schema": "https://opencode.ai/schema.json",
+  "$schema": "https://codepilot.ai/schema.json",
   "schemaVersion": 1,
-  "dataDir": "~/.local/share/opencode",
+  "dataDir": "~/.local/share/codepilot",
 
   // LLM provider 配置 (从 CodePilot 迁移)
   "provider": ${JSON.stringify(provider)},
@@ -192,9 +192,9 @@ export function generateOpenCodeJsonc(codepilotConfig: Record<string, unknown>):
  * 配置迁移 Service。
  *
  * 提供 3 类迁移能力:
- * - migrateConfigDir: .codepilot/ → .local/share/opencode/ 文件迁移
- * - migrateEnvVars: CODEPILOT_ → OPENCODE_ 环境变量映射
- * - generateOpenCodeJsonc: opencode.jsonc 配置生成
+ * - migrateConfigDir: .codepilot/ → .local/share/codepilot/ 文件迁移
+ * - migrateEnvVars: CODEPILOT_ → CODEPILOT_ 环境变量映射
+ * - generateCodePilotJsonc: codepilot.jsonc 配置生成
  */
 export class ConfigMigratorService extends Context.Tag("ConfigMigratorService")<
   ConfigMigratorService,
@@ -204,7 +204,7 @@ export class ConfigMigratorService extends Context.Tag("ConfigMigratorService")<
       sourceDir: string,
       targetDir: string,
     ) => Effect.Effect<ConfigMigrationResult, ConfigMigrationError>
-    /** 映射环境变量 (从 process.env 读取 CODEPILOT_ → OPENCODE_) */
+    /** 映射环境变量 (从 process.env 读取 CODEPILOT_ → CODEPILOT_) */
     readonly migrateEnvVars: () => Effect.Effect<ConfigMigrationResult, ConfigMigrationError>
   }
 >() {}
@@ -246,14 +246,14 @@ export const ConfigMigratorLive = Layer.succeed(
           }
         }
 
-        // 生成 opencode.jsonc 路径 (实际内容由 generateOpenCodeJsonc 纯函数生成)
-        const openCodeJsoncPath = `${targetDir}/opencode.jsonc`
+        // 生成 codepilot.jsonc 路径 (实际内容由 generateCodePilotJsonc 纯函数生成)
+        const CodePilotJsoncPath = `${targetDir}/codepilot.jsonc`
 
         return {
           executed: migratedFiles.length > 0,
           migratedFiles,
           envVarMappings: [],
-          openCodeJsoncPath,
+          CodePilotJsoncPath,
           errors,
         } satisfies ConfigMigrationResult
       }),
@@ -266,7 +266,7 @@ export const ConfigMigratorLive = Layer.succeed(
           executed: mappings.length > 0,
           migratedFiles: [],
           envVarMappings: mappings.map((m) => ({ from: m.from, to: m.to })),
-          openCodeJsoncPath: null,
+          CodePilotJsoncPath: null,
           errors: [],
         } satisfies ConfigMigrationResult
       }),
@@ -290,7 +290,7 @@ export const ConfigMigratorTestLive = (mockEnv: Record<string, string | undefine
             executed: true,
             migratedFiles,
             envVarMappings: [],
-            openCodeJsoncPath: `${targetDir}/opencode.jsonc`,
+            CodePilotJsoncPath: `${targetDir}/codepilot.jsonc`,
             errors: [],
           } satisfies ConfigMigrationResult
         }),
@@ -302,7 +302,7 @@ export const ConfigMigratorTestLive = (mockEnv: Record<string, string | undefine
             executed: mappings.length > 0,
             migratedFiles: [],
             envVarMappings: mappings.map((m) => ({ from: m.from, to: m.to })),
-            openCodeJsoncPath: null,
+            CodePilotJsoncPath: null,
             errors: [],
           } satisfies ConfigMigrationResult
         }),

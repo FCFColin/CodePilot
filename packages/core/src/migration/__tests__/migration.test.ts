@@ -20,8 +20,8 @@ import {
   normalizeWindowsPaths,
 } from "../semantic-loss"
 import {
-  OPENCODE_MIGRATION_COUNT,
-  OPENCODE_MIGRATION_FILES,
+  CODEPILOT_MIGRATION_COUNT,
+  CODEPILOT_MIGRATION_FILES,
   SchemaSyncService,
   SchemaSyncTestLive,
   SchemaSyncDieLive,
@@ -32,7 +32,7 @@ import {
   ENV_VAR_MIGRATIONS,
   ConfigMigratorService,
   ConfigMigratorTestLive,
-  generateOpenCodeJsonc,
+  generateCodePilotJsonc,
   mapEnvVarsFromProcess,
 } from "../config-migrator"
 import {
@@ -97,7 +97,7 @@ const sampleConfig: MigrationConfig = {
   sourceDbUrl: "file::memory:",
   targetDbUrl: "file::memory:",
   sourceConfigDir: "/tmp/.codepilot",
-  targetConfigDir: "/tmp/.local/share/opencode",
+  targetConfigDir: "/tmp/.local/share/codepilot",
   batchSize: 10,
   truncateTarget: false,
   skipExisting: true,
@@ -141,7 +141,7 @@ describe("semantic-loss: AUDIT_EVENT_TYPE_MAP", () => {
     expect(CODEPILOT_AUDIT_EVENT_TYPES).toContain("DRY_RUN")
   })
 
-  it("映射到 OpenCode event.type (点分隔)", () => {
+  it("映射到 CodePilot event.type (点分隔)", () => {
     expect(AUDIT_EVENT_TYPE_MAP.TOOL_EXECUTION).toBe("tool.execution")
     expect(AUDIT_EVENT_TYPE_MAP.AGENT_START).toBe("agent.start")
     expect(AUDIT_EVENT_TYPE_MAP.LLM_CALL).toBe("llm.call")
@@ -343,14 +343,14 @@ describe("semantic-loss: deduplicateDataMigrationRows", () => {
 // 2. schema-sync.ts 测试
 // ===========================================================================
 
-describe("schema-sync: OPENCODE_MIGRATION_FILES", () => {
+describe("schema-sync: CODEPILOT_MIGRATION_FILES", () => {
   it("包含 37 个 migration 文件", () => {
-    expect(OPENCODE_MIGRATION_FILES.length).toBe(OPENCODE_MIGRATION_COUNT)
-    expect(OPENCODE_MIGRATION_COUNT).toBe(37)
+    expect(CODEPILOT_MIGRATION_FILES.length).toBe(CODEPILOT_MIGRATION_COUNT)
+    expect(CODEPILOT_MIGRATION_COUNT).toBe(37)
   })
 
   it("首文件 isInitial=true", () => {
-    const initial = OPENCODE_MIGRATION_FILES.find((f) => f.isInitial)
+    const initial = CODEPILOT_MIGRATION_FILES.find((f) => f.isInitial)
     expect(initial).toBeDefined()
     expect(initial?.id).toBe("20260127222353")
     expect(initial?.slug).toBe("familiar_lady_ursula")
@@ -365,7 +365,7 @@ describe("schema-sync: validateMigrationFiles", () => {
   })
 
   it("数量不匹配时校验失败", () => {
-    const shortList = OPENCODE_MIGRATION_FILES.slice(0, 10)
+    const shortList = CODEPILOT_MIGRATION_FILES.slice(0, 10)
     const result = validateMigrationFiles(shortList)
     expect(result.valid).toBe(false)
     expect(result.errors.some((e) => e.includes("不等于预期"))).toBe(true)
@@ -373,15 +373,15 @@ describe("schema-sync: validateMigrationFiles", () => {
 
   it("重复 id 校验失败", () => {
     const dupList = [
-      ...OPENCODE_MIGRATION_FILES,
-      { ...OPENCODE_MIGRATION_FILES[0] },
+      ...CODEPILOT_MIGRATION_FILES,
+      { ...CODEPILOT_MIGRATION_FILES[0] },
     ]
     const result = validateMigrationFiles(dupList)
     expect(result.valid).toBe(false)
   })
 
   it("无 initial 文件校验失败", () => {
-    const noInit = OPENCODE_MIGRATION_FILES.map((f) => ({
+    const noInit = CODEPILOT_MIGRATION_FILES.map((f) => ({
       ...f,
       isInitial: false,
     }))
@@ -453,16 +453,16 @@ describe("config-migrator: CONFIG_FILE_MIGRATIONS", () => {
     expect(sources).toContain("audit.jsonl")
   })
 
-  it("data.db → opencode.db", () => {
+  it("data.db → codepilot.db", () => {
     const dbMigration = CONFIG_FILE_MIGRATIONS.find((m) => m.source === "data.db")
-    expect(dbMigration?.target).toBe("opencode.db")
+    expect(dbMigration?.target).toBe("codepilot.db")
   })
 })
 
 describe("config-migrator: ENV_VAR_MIGRATIONS", () => {
-  it("CODEPILOT_API_KEY → OPENCODE_API_KEY", () => {
+  it("CODEPILOT_API_KEY → CODEPILOT_API_KEY", () => {
     const apiMapping = ENV_VAR_MIGRATIONS.find((m) => m.from === "CODEPILOT_API_KEY")
-    expect(apiMapping?.to).toBe("OPENCODE_API_KEY")
+    expect(apiMapping?.to).toBe("CODEPILOT_API_KEY")
   })
 
   it("包含 7 个环境变量映射", () => {
@@ -478,8 +478,8 @@ describe("config-migrator: mapEnvVarsFromProcess", () => {
       OTHER_VAR: "ignored",
     })
     expect(mappings.length).toBe(2)
-    expect(mappings.find((m) => m.to === "OPENCODE_API_KEY")?.value).toBe("sk-xxx")
-    expect(mappings.find((m) => m.to === "OPENCODE_MODEL")?.value).toBe("deepseek-chat")
+    expect(mappings.find((m) => m.to === "CODEPILOT_API_KEY")?.value).toBe("sk-xxx")
+    expect(mappings.find((m) => m.to === "CODEPILOT_MODEL")?.value).toBe("deepseek-chat")
     // 未设置的变量计入 unmapped
     expect(unmapped.length).toBe(5)
   })
@@ -501,9 +501,9 @@ describe("config-migrator: mapEnvVarsFromProcess", () => {
   })
 })
 
-describe("config-migrator: generateOpenCodeJsonc", () => {
+describe("config-migrator: generateCodePilotJsonc", () => {
   it("生成包含 schemaVersion 与 provider 的 JSONC 文本", () => {
-    const jsonc = generateOpenCodeJsonc({
+    const jsonc = generateCodePilotJsonc({
       provider: "deepseek",
       model: "deepseek-chat",
       workspace_root: "/workspace",
@@ -512,17 +512,17 @@ describe("config-migrator: generateOpenCodeJsonc", () => {
     expect(jsonc).toContain('"provider": "deepseek"')
     expect(jsonc).toContain('"model": "deepseek-chat"')
     expect(jsonc).toContain('"workspaceRoot": "/workspace"')
-    expect(jsonc).toContain('"dataDir": "~/.local/share/opencode"')
+    expect(jsonc).toContain('"dataDir": "~/.local/share/codepilot"')
   })
 
   it("保留 CodePilot 原配置到 metadata.codepilot", () => {
-    const jsonc = generateOpenCodeJsonc({ custom_field: "value" })
+    const jsonc = generateCodePilotJsonc({ custom_field: "value" })
     expect(jsonc).toContain('"codepilot"')
     expect(jsonc).toContain('"custom_field": "value"')
   })
 
   it("缺少 provider 时填空字符串", () => {
-    const jsonc = generateOpenCodeJsonc({})
+    const jsonc = generateCodePilotJsonc({})
     expect(jsonc).toContain('"provider": ""')
   })
 })
@@ -533,7 +533,7 @@ describe("config-migrator: ConfigMigratorService (TestLive)", () => {
       Effect.provide(
         Effect.gen(function* () {
           const svc = yield* ConfigMigratorService
-          return yield* svc.migrateConfigDir("/tmp/.codepilot", "/tmp/.local/share/opencode")
+          return yield* svc.migrateConfigDir("/tmp/.codepilot", "/tmp/.local/share/codepilot")
         }),
         ConfigMigratorTestLive(),
       ),
@@ -541,8 +541,8 @@ describe("config-migrator: ConfigMigratorService (TestLive)", () => {
     expect(result.executed).toBe(true)
     expect(result.migratedFiles.length).toBe(4)
     expect(result.migratedFiles[0].from).toContain("/tmp/.codepilot/data.db")
-    expect(result.migratedFiles[0].to).toContain("/tmp/.local/share/opencode/opencode.db")
-    expect(result.openCodeJsoncPath).toContain("opencode.jsonc")
+    expect(result.migratedFiles[0].to).toContain("/tmp/.local/share/codepilot/codepilot.db")
+    expect(result.CodePilotJsoncPath).toContain("codepilot.jsonc")
     expect(result.errors).toEqual([])
   })
 
@@ -561,7 +561,7 @@ describe("config-migrator: ConfigMigratorService (TestLive)", () => {
     )
     expect(result.executed).toBe(true)
     expect(result.envVarMappings.length).toBe(2)
-    expect(result.envVarMappings.find((m) => m.from === "CODEPILOT_API_KEY")?.to).toBe("OPENCODE_API_KEY")
+    expect(result.envVarMappings.find((m) => m.from === "CODEPILOT_API_KEY")?.to).toBe("CODEPILOT_API_KEY")
   })
 
   it("migrateEnvVars 无环境变量时返回 executed=false", async () => {
@@ -630,7 +630,7 @@ describe("tool: DataMigrationService migrate (空状态)", () => {
     expect(result.schemaSync.dieInterrupted).toBe(false)
   })
 
-  it("配置迁移生成 opencode.jsonc 路径", async () => {
+  it("配置迁移生成 codepilot.jsonc 路径", async () => {
     const state = createEmptyInMemoryState()
     const result = await runWithMigration(
       state,
@@ -640,7 +640,7 @@ describe("tool: DataMigrationService migrate (空状态)", () => {
       }),
     )
     expect(result.configMigration.executed).toBe(true)
-    expect(result.configMigration.openCodeJsoncPath).toContain("opencode.jsonc")
+    expect(result.configMigration.CodePilotJsoncPath).toContain("codepilot.jsonc")
     expect(result.configMigration.migratedFiles.length).toBe(4)
   })
 })
@@ -750,7 +750,7 @@ describe("tool: DataMigrationService verify", () => {
         executed: true,
         migratedFiles: [],
         envVarMappings: [],
-        openCodeJsoncPath: null,
+        CodePilotJsoncPath: null,
         errors: [],
       },
       schemaSync: {
@@ -798,7 +798,7 @@ describe("tool: DataMigrationService verify", () => {
         executed: false,
         migratedFiles: [],
         envVarMappings: [],
-        openCodeJsoncPath: null,
+        CodePilotJsoncPath: null,
         errors: [],
       },
       schemaSync: {
@@ -835,7 +835,7 @@ describe("tool: DataMigrationService verify", () => {
         executed: false,
         migratedFiles: [],
         envVarMappings: [],
-        openCodeJsoncPath: null,
+        CodePilotJsoncPath: null,
         errors: [],
       },
       schemaSync: {
@@ -903,9 +903,9 @@ describe("tool: MigrationError 类型", () => {
 describe("tool: DEFAULT_MIGRATION_CONFIG", () => {
   it("包含默认路径配置", () => {
     expect(DEFAULT_MIGRATION_CONFIG.sourceDbUrl).toBe("~/.codepilot/data.db")
-    expect(DEFAULT_MIGRATION_CONFIG.targetDbUrl).toBe("~/.local/share/opencode/opencode.db")
+    expect(DEFAULT_MIGRATION_CONFIG.targetDbUrl).toBe("~/.local/share/codepilot/codepilot.db")
     expect(DEFAULT_MIGRATION_CONFIG.sourceConfigDir).toBe("~/.codepilot/")
-    expect(DEFAULT_MIGRATION_CONFIG.targetConfigDir).toBe("~/.local/share/opencode/")
+    expect(DEFAULT_MIGRATION_CONFIG.targetConfigDir).toBe("~/.local/share/codepilot/")
   })
 
   it("默认 batchSize=100, skipExisting=true, backupSource=true", () => {

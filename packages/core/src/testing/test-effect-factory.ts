@@ -6,8 +6,8 @@ import { makeCapturingConsole, makeFixedClock } from "./test-effect"
 /**
  * testEffect 工厂 — bun:test 与 Effect 测试运行时集成（ADR-028）。
  *
- * 迁移自 OpenCode `packages/core/test/lib/effect.ts` 与
- * `packages/opencode/test/lib/effect.ts`，适配本项目 effect@3.21.4：
+ * 迁移自 CodePilot `packages/core/test/lib/effect.ts` 与
+ * `packages/codepilot/test/lib/effect.ts`，适配本项目 effect@3.21.4：
  *
  * - effect@3.21.4 未提供 `effect/testing/TestConsole` 与 `effect/testing/TestClock`，
  *   改用本项目自建的 `makeCapturingConsole` + `makeFixedClock`
@@ -18,8 +18,8 @@ import { makeCapturingConsole, makeFixedClock } from "./test-effect"
  * - `testEffectShared(layer)` — 共享 memoMap，跨测试缓存 Layer
  *
  * 设计参考：
- * - OpenCode `packages/core/test/lib/effect.ts`
- * - OpenCode `packages/opencode/test/lib/effect.ts`
+ * - CodePilot `packages/core/test/lib/effect.ts`
+ * - CodePilot `packages/codepilot/test/lib/effect.ts`
  */
 
 // ---------------------------------------------------------------------------
@@ -102,7 +102,7 @@ const isolatedRun = <A, E, R, E2>(
  * 模块级共享 MemoMap（进程内单例）。
  *
  * 通过 `Layer.makeMemoMap` 创建（effect@3.21.4 的 API；
- * OpenCode 使用 `Layer.makeMemoMapUnsafe()`，本项目需 `Effect.runSync`）。
+ * CodePilot 使用 `Layer.makeMemoMapUnsafe()`，本项目需 `Effect.runSync`）。
  *
  * 用于 `testEffectShared`，使多个测试共享同一个 Layer 构建结果
  * （如 Bus/Session 等有状态服务），与 Server.Default 的实例一致。

@@ -4,7 +4,7 @@
 # 设计:
 #   - 3 通道 (dev/beta/prod) × 6 平台矩阵 (macOS x64/arm64 + Windows x64/arm64 + Linux x64/arm64)
 #   - 平台二进制打包: @lydell/node-pty + mac_window.node + OpenTUI 8 平台 dylib
-#   - 三通道通过 CODEPILOT_CHANNEL 环境变量切换 (与 OpenCode OPENCODE_CHANNEL 一致)
+#   - 三通道通过 CODEPILOT_CHANNEL 环境变量切换 (与 OpenCode CODEPILOT_CHANNEL 一致)
 #   - Linux 仅 AppImage (deb/rpm 留待 Phase 7 发布阶段补齐)
 #   - Windows arm64 通过 nsis 打包 (需要 CI 签名, 见 sign-windows.ps1)
 #

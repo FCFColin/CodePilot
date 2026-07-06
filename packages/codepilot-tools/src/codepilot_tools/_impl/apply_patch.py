@@ -3,7 +3,7 @@
 接受 unified-diff 格式的补丁输入，解析并应用到工作区文件。
 支持多文件修改、新增文件和删除文件。
 
-参考：cline 的 apply-patch-parser.ts + apply-patch.ts、opencode 的 patch.ts。
+参考：cline 的 apply-patch-parser.ts + apply-patch.ts、codepilot 的 patch.ts。
 Python 生态：自研 unified-diff 解析器（无需外部依赖）。
 """
 

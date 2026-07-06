@@ -29,7 +29,7 @@ import {
   filterByNamespace,
   findBySlashName,
   LEADER_TOKEN,
-  OPENCODE_BASE_MODE,
+  CODEPILOT_BASE_MODE,
   type Command,
 } from "../keymap"
 import {
@@ -218,7 +218,7 @@ describe("keymap.ts - 键位映射 + dispatchCommand", () => {
 
   it("createKeymapState 默认 mode=base", () => {
     const k = createKeymapState()
-    expect(k.mode()).toBe(OPENCODE_BASE_MODE)
+    expect(k.mode()).toBe(CODEPILOT_BASE_MODE)
   })
 
   it("createKeymapState dispatchCommand 调用注册的 handler", () => {
@@ -274,11 +274,11 @@ describe("keymap.ts - 键位映射 + dispatchCommand", () => {
 
   it("createKeymapState pushMode 切换模式并恢复", () => {
     const k = createKeymapState()
-    expect(k.mode()).toBe(OPENCODE_BASE_MODE)
+    expect(k.mode()).toBe(CODEPILOT_BASE_MODE)
     const pop = k.pushMode("dialog")
     expect(k.mode()).toBe("dialog")
     pop()
-    expect(k.mode()).toBe(OPENCODE_BASE_MODE)
+    expect(k.mode()).toBe(CODEPILOT_BASE_MODE)
   })
 
   it("createKeymapState setData/getData 任意键值", () => {

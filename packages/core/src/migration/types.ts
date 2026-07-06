@@ -1,5 +1,5 @@
 // Migration 模块类型定义
-// 对应 ADR-027: 全盘 Drizzle (OpenCode 19 表 + 事件溯源)
+// 对应 ADR-027: 全盘 Drizzle (CodePilot 19 表 + 事件溯源)
 // 用途: Phase 5 数据迁移工具的类型契约 (JSON/SQLite 旧 schema → Drizzle 新 schema)
 //
 // 设计要点:
@@ -45,23 +45,23 @@ export class ConfigMigrationError extends Data.TaggedError("ConfigMigrationError
 
 /** 迁移阶段 (按 ADR-027 数据迁移路径 11 项的核心阶段简化) */
 export type MigrationPhase =
-  | "schema-sync" // OpenCode 37 migration 文件同步
+  | "schema-sync" // CodePilot 37 migration 文件同步
   | "sessions" // 旧 sessions 表 → session + session_message
   | "memories" // memories 表 → memory 表
   | "audit_logs" // audit_logs 12 事件 → event 表
   | "data_migration" // data_migration 表去重
-  | "config" // .codepilot → .local/share/opencode
+  | "config" // .codepilot → .local/share/codepilot
   | "verify" // 行数对账
 
 /** 迁移配置 */
 export interface MigrationConfig {
   /** 旧 DB 文件路径 (CodePilot SQLite, 默认 ~/.codepilot/data.db) */
   readonly sourceDbUrl: string
-  /** 新 DB 文件路径 (OpenCode SQLite, 默认 ~/.local/share/opencode/opencode.db) */
+  /** 新 DB 文件路径 (CodePilot SQLite, 默认 ~/.local/share/codepilot/codepilot.db) */
   readonly targetDbUrl: string
   /** 旧配置目录 (默认 ~/.codepilot/) */
   readonly sourceConfigDir: string
-  /** 新配置目录 (默认 ~/.local/share/opencode/) */
+  /** 新配置目录 (默认 ~/.local/share/codepilot/) */
   readonly targetConfigDir: string
   /** 单表批量大小 (默认 100) */
   readonly batchSize: number
@@ -81,9 +81,9 @@ export const DEFAULT_MIGRATION_CONFIG: Pick<
   "sourceDbUrl" | "targetDbUrl" | "sourceConfigDir" | "targetConfigDir" | "batchSize" | "truncateTarget" | "skipExisting" | "backupSource"
 > = {
   sourceDbUrl: "~/.codepilot/data.db",
-  targetDbUrl: "~/.local/share/opencode/opencode.db",
+  targetDbUrl: "~/.local/share/codepilot/codepilot.db",
   sourceConfigDir: "~/.codepilot/",
-  targetConfigDir: "~/.local/share/opencode/",
+  targetConfigDir: "~/.local/share/codepilot/",
   batchSize: 100,
   truncateTarget: false,
   skipExisting: true,
@@ -188,10 +188,10 @@ export interface ConfigMigrationResult {
   readonly executed: boolean
   /** 迁移的文件清单 (源 → 目标) */
   readonly migratedFiles: ReadonlyArray<{ from: string; to: string }>
-  /** 环境变量前缀切换记录 (CODEPILOT_ → OPENCODE_) */
+  /** 环境变量前缀切换记录 (CODEPILOT_ → CODEPILOT_) */
   readonly envVarMappings: ReadonlyArray<{ from: string; to: string }>
-  /** 生成的 opencode.jsonc 路径 */
-  readonly openCodeJsoncPath: string | null
+  /** 生成的 codepilot.jsonc 路径 */
+  readonly CodePilotJsoncPath: string | null
   /** 失败明细 */
   readonly errors: ReadonlyArray<string>
 }
@@ -203,7 +203,7 @@ export interface ConfigMigrationResult {
 export interface SchemaSyncResult {
   /** 是否执行 */
   readonly executed: boolean
-  /** 应用的 migration 文件数 (OpenCode 37 个) */
+  /** 应用的 migration 文件数 (CodePilot 37 个) */
   readonly appliedMigrations: number
   /** 跳过的 migration 文件数 (已应用) */
   readonly skippedMigrations: number
@@ -213,8 +213,8 @@ export interface SchemaSyncResult {
   readonly errors: ReadonlyArray<string>
 }
 
-/** OpenCode 37 个 migration 文件的元数据 (id + 文件名, 内容从上游同步) */
-export interface OpenCodeMigrationFile {
+/** CodePilot 37 个 migration 文件的元数据 (id + 文件名, 内容从上游同步) */
+export interface CodePilotMigrationFile {
   /** 文件名 (格式 {YYYYMMDDHHMMSS}_{slug}.ts) */
   readonly id: string
   /** slug 描述 */
@@ -235,7 +235,7 @@ export interface AuditLogToEventRow {
   readonly aggregateId: string
   /** event.seq (聚合内单调递增, 由 timestamp 排序后下标生成) */
   readonly seq: number
-  /** event.type (映射后的 OpenCode event type) */
+  /** event.type (映射后的 CodePilot event type) */
   readonly type: string
   /** event.data (JSON 序列化, 含原 audit_log 全字段) */
   readonly data: Record<string, unknown>

@@ -6,8 +6,8 @@
  *   1. npm (主包 + 12 平台子包 optionalDependencies)
  *   2. GitHub Releases (二进制归档 .zip / .tar.gz)
  *   3. GHCR Docker (linux/amd64, linux/arm64 multi-arch)
- *   4. AUR (opencode-bin PKGBUILD)
- *   5. Homebrew tap (opencode.rb formula)
+ *   4. AUR (codepilot-bin PKGBUILD)
+ *   5. Homebrew tap (Codepilot.rb formula)
  *   6. Nix derivation (由 nix-hashes.yml 工作流单独维护 hash)
  *
  * 依据:
@@ -17,7 +17,7 @@
  *   - T2.12 §7.3: NPM + Docker + AUR + Homebrew 推送
  *
  * 触发: 由 .github/workflows/release.yml 的 publish job 调用
- *   环境: OPENCODE_VERSION / OPENCODE_RELEASE / GH_REPO / AUR_KEY / GITHUB_TOKEN
+ *   环境: CODEPILOT_VERSION / CODEPILOT_RELEASE / GH_REPO / AUR_KEY / GITHUB_TOKEN
  */
 
 import { $ } from "bun"
@@ -27,18 +27,18 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = fileURLToPath(new URL("..", import.meta.url))
 process.chdir(__dirname)
 
-const VERSION = process.env.OPENCODE_VERSION ?? ""
-const RELEASE = process.env.OPENCODE_RELEASE === "true"
-const CHANNEL = process.env.OPENCODE_CHANNEL ?? "prod"
+const VERSION = process.env.CODEPILOT_VERSION ?? ""
+const RELEASE = process.env.CODEPILOT_RELEASE === "true"
+const CHANNEL = process.env.CODEPILOT_CHANNEL ?? "prod"
 const GH_REPO = process.env.GH_REPO ?? ""
 const AUR_KEY = process.env.AUR_KEY ?? ""
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN ?? ""
-const PREVIEW = process.env.OPENCODE_PREVIEW === "true"
+const PREVIEW = process.env.CODEPILOT_PREVIEW === "true"
 
 const tag = `v${VERSION}`
 
 if (!VERSION) {
-  console.error("OPENCODE_VERSION is required")
+  console.error("CODEPILOT_VERSION is required")
   process.exit(1)
 }
 
@@ -84,7 +84,7 @@ async function publishNpm(dir: string, name: string, version: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 3: 主包 (opencode-ai) 聚合 + 12 平台子包
+// Step 3: 主包 (codepilot) 聚合 + 12 平台子包
 // ---------------------------------------------------------------------------
 
 async function publishCliBinaries() {
@@ -93,36 +93,36 @@ async function publishCliBinaries() {
   await $`bun ./scripts/build-standalone.ts`
 
   const binaries: Record<string, string> = {}
-  for (const filepath of new Bun.Glob("*/package.json").scanSync({ cwd: "./packages/opencode/dist" })) {
-    const pkg = await Bun.file(`./packages/opencode/dist/${filepath}`).json()
+  for (const filepath of new Bun.Glob("*/package.json").scanSync({ cwd: "./packages/codepilot/dist" })) {
+    const pkg = await Bun.file(`./packages/codepilot/dist/${filepath}`).json()
     binaries[pkg.name] = pkg.version
   }
   console.log("binaries:", binaries)
   const version = Object.values(binaries)[0] ?? VERSION
 
   // 主包 postinstall 路由到平台子包
-  await $`mkdir -p ./packages/opencode/dist/opencode/bin`
-  await $`cp ./packages/opencode/script/postinstall.mjs ./packages/opencode/dist/opencode/postinstall.mjs`
-  await Bun.file(`./packages/opencode/dist/opencode/LICENSE`).write(
+  await $`mkdir -p ./packages/codepilot/dist/Codepilot/bin`
+  await $`cp ./packages/codepilot/script/postinstall.mjs ./packages/codepilot/dist/Codepilot/postinstall.mjs`
+  await Bun.file(`./packages/codepilot/dist/Codepilot/LICENSE`).write(
     await Bun.file("./LICENSE").text(),
   )
   // 占位 .exe (postinstall 未运行时报错提示)
-  await Bun.file(`./packages/opencode/dist/opencode/bin/opencode.exe`).write(
+  await Bun.file(`./packages/codepilot/dist/Codepilot/bin/codepilot.exe`).write(
     [
-      `echo "Error: opencode-ai's postinstall script was not run." >&2`,
+      `echo "Error: codepilot's postinstall script was not run." >&2`,
       'echo "" >&2',
       'echo "This occurs when using --ignore-scripts during installation." >&2',
-      `echo "To fix: cd node_modules/opencode-ai && node postinstall.mjs" >&2`,
+      `echo "To fix: cd node_modules/codepilot && node postinstall.mjs" >&2`,
       "exit 1",
       "",
     ].join("\n"),
   )
 
-  await Bun.file(`./packages/opencode/dist/opencode/package.json`).write(
+  await Bun.file(`./packages/codepilot/dist/Codepilot/package.json`).write(
     JSON.stringify(
       {
-        name: "opencode-ai",
-        bin: { opencode: "./bin/opencode.exe" },
+        name: "codepilot",
+        bin: { Codepilot: "./bin/codepilot.exe" },
         scripts: { postinstall: "node ./postinstall.mjs" },
         version,
         license: "MIT",
@@ -137,10 +137,10 @@ async function publishCliBinaries() {
 
   // 并行发布 12 个平台子包 + 主包
   const tasks = Object.entries(binaries).map(async ([name]) => {
-    await publishNpm(`./packages/opencode/dist/${name}`, name, binaries[name])
+    await publishNpm(`./packages/codepilot/dist/${name}`, name, binaries[name])
   })
   await Promise.all(tasks)
-  await publishNpm(`./packages/opencode/dist/opencode`, "opencode-ai", version)
+  await publishNpm(`./packages/codepilot/dist/Codepilot`, "codepilot", version)
 }
 
 // ---------------------------------------------------------------------------
@@ -153,7 +153,7 @@ async function publishDocker() {
     return
   }
   console.log("\n=== docker ghcr ===")
-  const image = "ghcr.io/codepilot/opencode"
+  const image = "ghcr.io/codepilot/codepilot"
   const platforms = "linux/amd64,linux/arm64"
   const tags = [`${image}:${VERSION}`, `${image}:${CHANNEL}`]
   const tagFlags = tags.flatMap((t) => ["-t", t])
@@ -166,23 +166,23 @@ async function publishDocker() {
 // ---------------------------------------------------------------------------
 
 async function computeShas() {
-  const arm64Sha = await $`sha256sum ./packages/opencode/dist/opencode-linux-arm64.tar.gz | cut -d' ' -f1`
+  const arm64Sha = await $`sha256sum ./packages/codepilot/dist/Codepilot-linux-arm64.tar.gz | cut -d' ' -f1`
     .text()
     .then((x) => x.trim())
-  const x64Sha = await $`sha256sum ./packages/opencode/dist/opencode-linux-x64.tar.gz | cut -d' ' -f1`
+  const x64Sha = await $`sha256sum ./packages/codepilot/dist/Codepilot-linux-x64.tar.gz | cut -d' ' -f1`
     .text()
     .then((x) => x.trim())
-  const macX64Sha = await $`sha256sum ./packages/opencode/dist/opencode-darwin-x64.zip | cut -d' ' -f1`
+  const macX64Sha = await $`sha256sum ./packages/codepilot/dist/Codepilot-darwin-x64.zip | cut -d' ' -f1`
     .text()
     .then((x) => x.trim())
-  const macArm64Sha = await $`sha256sum ./packages/opencode/dist/opencode-darwin-arm64.zip | cut -d' ' -f1`
+  const macArm64Sha = await $`sha256sum ./packages/codepilot/dist/Codepilot-darwin-arm64.zip | cut -d' ' -f1`
     .text()
     .then((x) => x.trim())
   return { arm64Sha, x64Sha, macX64Sha, macArm64Sha }
 }
 
 // ---------------------------------------------------------------------------
-// Step 6: AUR PKGBUILD push (opencode-bin)
+// Step 6: AUR PKGBUILD push (codepilot-bin)
 // ---------------------------------------------------------------------------
 
 async function publishAur(shas: { arm64Sha: string; x64Sha: string }) {
@@ -190,12 +190,12 @@ async function publishAur(shas: { arm64Sha: string; x64Sha: string }) {
     console.log("\n=== aur (skipped) ===")
     return
   }
-  console.log("\n=== aur opencode-bin ===")
+  console.log("\n=== aur codepilot-bin ===")
   const [pkgver, _subver = ""] = VERSION.split(/(-.*)/, 2)
   const pkgbuild = [
     "# Maintainer: codepilot-team",
     "",
-    "pkgname='opencode-bin'",
+    "pkgname='codepilot-bin'",
     `pkgver=${pkgver}`,
     `_subver=${_subver}`,
     "options=('!debug' '!strip')",
@@ -204,44 +204,44 @@ async function publishAur(shas: { arm64Sha: string; x64Sha: string }) {
     "url='https://github.com/codepilot/cli'",
     "arch=('aarch64' 'x86_64')",
     "license=('MIT')",
-    "provides=('opencode')",
-    "conflicts=('opencode')",
+    "provides=('Codepilot')",
+    "conflicts=('Codepilot')",
     "depends=('ripgrep')",
     "",
-    `source_aarch64=("\${pkgname}_\${pkgver}_aarch64.tar.gz::https://github.com/codepilot/cli/releases/download/v\${pkgver}\${_subver}/opencode-linux-arm64.tar.gz")`,
+    `source_aarch64=("\${pkgname}_\${pkgver}_aarch64.tar.gz::https://github.com/codepilot/cli/releases/download/v\${pkgver}\${_subver}/Codepilot-linux-arm64.tar.gz")`,
     `sha256sums_aarch64=('${shas.arm64Sha}')`,
     "",
-    `source_x86_64=("\${pkgname}_\${pkgver}_x86_64.tar.gz::https://github.com/codepilot/cli/releases/download/v\${pkgver}\${_subver}/opencode-linux-x64.tar.gz")`,
+    `source_x86_64=("\${pkgname}_\${pkgver}_x86_64.tar.gz::https://github.com/codepilot/cli/releases/download/v\${pkgver}\${_subver}/Codepilot-linux-x64.tar.gz")`,
     `sha256sums_x86_64=('${shas.x64Sha}')`,
     "",
     "package() {",
-    '  install -Dm755 ./opencode "${pkgdir}/usr/bin/opencode"',
+    '  install -Dm755 ./Codepilot "${pkgdir}/usr/bin/Codepilot"',
     "}",
     "",
   ].join("\n")
 
   for (let i = 0; i < 30; i++) {
     try {
-      await $`rm -rf ./packages/opencode/dist/aur-opencode-bin`
-      await $`git clone ssh://aur@aur.archlinux.org/opencode-bin.git ./packages/opencode/dist/aur-opencode-bin`
-      await $`cd ./packages/opencode/dist/aur-opencode-bin && git checkout master`
-      await Bun.file(`./packages/opencode/dist/aur-opencode-bin/PKGBUILD`).write(pkgbuild)
-      await $`cd ./packages/opencode/dist/aur-opencode-bin && makepkg --printsrcinfo > .SRCINFO`
-      await $`cd ./packages/opencode/dist/aur-opencode-bin && git add PKGBUILD .SRCINFO`
-      if ((await $`cd ./packages/opencode/dist/aur-opencode-bin && git diff --cached --quiet`.nothrow()).exitCode === 0)
+      await $`rm -rf ./packages/codepilot/dist/aur-codepilot-bin`
+      await $`git clone ssh://aur@aur.archlinux.org/codepilot-bin.git ./packages/codepilot/dist/aur-codepilot-bin`
+      await $`cd ./packages/codepilot/dist/aur-codepilot-bin && git checkout master`
+      await Bun.file(`./packages/codepilot/dist/aur-codepilot-bin/PKGBUILD`).write(pkgbuild)
+      await $`cd ./packages/codepilot/dist/aur-codepilot-bin && makepkg --printsrcinfo > .SRCINFO`
+      await $`cd ./packages/codepilot/dist/aur-codepilot-bin && git add PKGBUILD .SRCINFO`
+      if ((await $`cd ./packages/codepilot/dist/aur-codepilot-bin && git diff --cached --quiet`.nothrow()).exitCode === 0)
         break
-      await $`cd ./packages/opencode/dist/aur-opencode-bin && git commit -m "Update to v${VERSION}"`
-      await $`cd ./packages/opencode/dist/aur-opencode-bin && git push`
+      await $`cd ./packages/codepilot/dist/aur-codepilot-bin && git commit -m "Update to v${VERSION}"`
+      await $`cd ./packages/codepilot/dist/aur-codepilot-bin && git push`
       break
     } catch {
       continue
     }
   }
-  console.log("aur opencode-bin updated")
+  console.log("aur codepilot-bin updated")
 }
 
 // ---------------------------------------------------------------------------
-// Step 7: Homebrew formula push (opencode.rb)
+// Step 7: Homebrew formula push (Codepilot.rb)
 // ---------------------------------------------------------------------------
 
 async function publishHomebrew(shas: {
@@ -259,7 +259,7 @@ async function publishHomebrew(shas: {
     "# typed: false",
     "# frozen_string_literal: true",
     "",
-    "class Opencode < Formula",
+    "class Codepilot < Formula",
     `  desc "AI coding agent built for the terminal."`,
     `  homepage "https://github.com/codepilot/cli"`,
     `  version "${VERSION.split("-")[0]}"`,
@@ -268,34 +268,34 @@ async function publishHomebrew(shas: {
     "",
     "  on_macos do",
     "    if Hardware::CPU.intel?",
-    `      url "https://github.com/codepilot/cli/releases/download/v${VERSION}/opencode-darwin-x64.zip"`,
+    `      url "https://github.com/codepilot/cli/releases/download/v${VERSION}/Codepilot-darwin-x64.zip"`,
     `      sha256 "${shas.macX64Sha}"`,
     "      def install",
-    '        bin.install "opencode"',
+    '        bin.install "Codepilot"',
     "      end",
     "    end",
     "    if Hardware::CPU.arm?",
-    `      url "https://github.com/codepilot/cli/releases/download/v${VERSION}/opencode-darwin-arm64.zip"`,
+    `      url "https://github.com/codepilot/cli/releases/download/v${VERSION}/Codepilot-darwin-arm64.zip"`,
     `      sha256 "${shas.macArm64Sha}"`,
     "      def install",
-    '        bin.install "opencode"',
+    '        bin.install "Codepilot"',
     "      end",
     "    end",
     "  end",
     "",
     "  on_linux do",
     "    if Hardware::CPU.intel? and Hardware::CPU.is_64_bit?",
-    `      url "https://github.com/codepilot/cli/releases/download/v${VERSION}/opencode-linux-x64.tar.gz"`,
+    `      url "https://github.com/codepilot/cli/releases/download/v${VERSION}/Codepilot-linux-x64.tar.gz"`,
     `      sha256 "${shas.x64Sha}"`,
     "      def install",
-    '        bin.install "opencode"',
+    '        bin.install "Codepilot"',
     "      end",
     "    end",
     "    if Hardware::CPU.arm? and Hardware::CPU.is_64_bit?",
-    `      url "https://github.com/codepilot/cli/releases/download/v${VERSION}/opencode-linux-arm64.tar.gz"`,
+    `      url "https://github.com/codepilot/cli/releases/download/v${VERSION}/Codepilot-linux-arm64.tar.gz"`,
     `      sha256 "${shas.arm64Sha}"`,
     "      def install",
-    '        bin.install "opencode"',
+    '        bin.install "Codepilot"',
     "      end",
     "    end",
     "  end",
@@ -304,16 +304,16 @@ async function publishHomebrew(shas: {
   ].join("\n")
 
   const tap = `https://x-access-token:${GITHUB_TOKEN}@github.com/codepilot/homebrew-tap.git`
-  await $`rm -rf ./packages/opencode/dist/homebrew-tap`
-  await $`git clone ${tap} ./packages/opencode/dist/homebrew-tap`
-  await Bun.file("./packages/opencode/dist/homebrew-tap/opencode.rb").write(formula)
-  await $`cd ./packages/opencode/dist/homebrew-tap && git add opencode.rb`
+  await $`rm -rf ./packages/codepilot/dist/homebrew-tap`
+  await $`git clone ${tap} ./packages/codepilot/dist/homebrew-tap`
+  await Bun.file("./packages/codepilot/dist/homebrew-tap/Codepilot.rb").write(formula)
+  await $`cd ./packages/codepilot/dist/homebrew-tap && git add Codepilot.rb`
   if (
-    (await $`cd ./packages/opencode/dist/homebrew-tap && git diff --cached --quiet`.nothrow())
+    (await $`cd ./packages/codepilot/dist/homebrew-tap && git diff --cached --quiet`.nothrow())
       .exitCode !== 0
   ) {
-    await $`cd ./packages/opencode/dist/homebrew-tap && git commit -m "Update to v${VERSION}"`
-    await $`cd ./packages/opencode/dist/homebrew-tap && git push`
+    await $`cd ./packages/codepilot/dist/homebrew-tap && git commit -m "Update to v${VERSION}"`
+    await $`cd ./packages/codepilot/dist/homebrew-tap && git push`
     console.log("homebrew tap updated")
   } else {
     console.log("homebrew tap unchanged")

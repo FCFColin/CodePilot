@@ -14,7 +14,7 @@
  * EvalRunner 评估框架保持等价语义。
  *
  * 注：Python testing/__init__.py 仅导出 VCRManager；TS 中 VCR 录制功能
- * 由 recordedTests 骨架提供（完整实现需安装 @opencode-ai/http-recorder）。
+ * 由 recordedTests 骨架提供（完整实现需安装 @codepilot/http-recorder）。
  */
 
 export * from "./test-effect"

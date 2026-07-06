@@ -24,7 +24,7 @@ import {
 // 来源: docs/migration/sections/T2.7-sqlite-drizzle.md §4.2 (核实日期 2026-07-06)
 // ---------------------------------------------------------------------------
 
-export const OPENCODE_MIGRATION_FILES: ReadonlyArray<OpenCodeMigrationFile> = [
+export const CODEPILOT_MIGRATION_FILES: ReadonlyArray<OpenCodeMigrationFile> = [
   { id: "20260127222353", slug: "familiar_lady_ursula", isInitial: true },
   { id: "20260211171708", slug: "add_project_commands", isInitial: false },
   { id: "20260213144116", slug: "wakeful_the_professor", isInitial: false },
@@ -43,7 +43,7 @@ export const OPENCODE_MIGRATION_FILES: ReadonlyArray<OpenCodeMigrationFile> = [
 ]
 
 /** OpenCode migration 文件总数 (T2.7 §4.2 实测) */
-export const OPENCODE_MIGRATION_COUNT = 37
+export const CODEPILOT_MIGRATION_COUNT = 37
 
 /**
  * 生成占位 migration 元数据 (用于补足 37 个总数)。
@@ -71,18 +71,18 @@ function generatePlaceholderMigrationFiles(
  * 校验 OpenCode migration 文件清单完整性。
  *
  * 规则:
- * - 总数必须等于 OPENCODE_MIGRATION_COUNT (37)
+ * - 总数必须等于 CODEPILOT_MIGRATION_COUNT (37)
  * - id 必须唯一 (前 14 位时间戳)
  * - isInitial=true 的文件必须恰好 1 个 (首文件)
  */
 export function validateMigrationFiles(
-  files: ReadonlyArray<OpenCodeMigrationFile> = OPENCODE_MIGRATION_FILES,
+  files: ReadonlyArray<OpenCodeMigrationFile> = CODEPILOT_MIGRATION_FILES,
 ): { valid: boolean; errors: ReadonlyArray<string> } {
   const errors: string[] = []
 
-  if (files.length !== OPENCODE_MIGRATION_COUNT) {
+  if (files.length !== CODEPILOT_MIGRATION_COUNT) {
     errors.push(
-      `migration 文件数 ${files.length} 不等于预期 ${OPENCODE_MIGRATION_COUNT}`,
+      `migration 文件数 ${files.length} 不等于预期 ${CODEPILOT_MIGRATION_COUNT}`,
     )
   }
 
@@ -164,7 +164,7 @@ export const SchemaSyncLive = Layer.succeed(
         }
         // 当前为骨架, 假设所有文件已存在 (实际实现应检查文件系统 + 同步上游)
         return {
-          synced: OPENCODE_MIGRATION_COUNT,
+          synced: CODEPILOT_MIGRATION_COUNT,
           skipped: 0,
         }
       }),
@@ -196,7 +196,7 @@ export const SchemaSyncLive = Layer.succeed(
             // 模拟: 库非空但无 session 表时, drizzle 会抛 Effect.die
             // 实际实现: const migrator = drizzle(db, { migrationsFolder: ... }); await migrator.migrate()
             return {
-              applied: OPENCODE_MIGRATION_COUNT,
+              applied: CODEPILOT_MIGRATION_COUNT,
               skipped: 0,
               dieInterrupted: false,
             } satisfies MigrationExecResult
@@ -263,13 +263,13 @@ export const SchemaSyncTestLive = Layer.succeed(
             }),
           )
         }
-        return { synced: OPENCODE_MIGRATION_COUNT, skipped: 0 }
+        return { synced: CODEPILOT_MIGRATION_COUNT, skipped: 0 }
       }),
 
     applyMigrations: (_dbUrl: string) =>
       Effect.succeed({
         executed: true,
-        appliedMigrations: OPENCODE_MIGRATION_COUNT,
+        appliedMigrations: CODEPILOT_MIGRATION_COUNT,
         skippedMigrations: 0,
         dieInterrupted: false,
         errors: [],
@@ -284,7 +284,7 @@ export const SchemaSyncDieLive = Layer.succeed(
   SchemaSyncService,
   SchemaSyncService.of({
     syncMigrationFiles: () =>
-      Effect.succeed({ synced: 0, skipped: OPENCODE_MIGRATION_COUNT }),
+      Effect.succeed({ synced: 0, skipped: CODEPILOT_MIGRATION_COUNT }),
 
     applyMigrations: (_dbUrl: string) =>
       Effect.succeed({

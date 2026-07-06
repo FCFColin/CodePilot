@@ -42,6 +42,26 @@ class LSPManagerProtocol(Protocol):
     async def workspace_symbols(self, query: str) -> list[dict[str, Any]]: ...
 
 
+class LSPBaseTool(BaseTool):
+    """LSP 工具基类，封装公共的 LSP 可用性检查。"""
+
+    readonly = True
+    idempotent = True
+    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
+    _LSP_UNAVAILABLE_MSG = (
+        "LSP 功能不可用（multilspy 未安装）。"
+        "请安装 multilspy: pip install multilspy"
+    )
+
+    def __init__(self, lsp_manager: LSPManagerProtocol | None = None) -> None:
+        self._lsp = lsp_manager
+
+    def _check_lsp(self) -> ToolResult | None:
+        if self._lsp is None or not self._lsp.available:
+            return ToolResult.fail(self._LSP_UNAVAILABLE_MSG)
+        return None
+
+
 # ============================================================================
 # goto_definition 工具
 # ============================================================================
@@ -55,22 +75,16 @@ class GotoDefinitionParams(BaseModel):
     column: int = Field(ge=0, description="列号（0-based）")
 
 
-class GotoDefinitionTool(BaseTool):
+class GotoDefinitionTool(LSPBaseTool):
     """跳转到符号定义位置。"""
 
     name = "goto_definition"
     params_model = GotoDefinitionParams
-    readonly = True
-    idempotent = True
-    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "跳转到指定文件中某个符号的定义位置。"
         "需要提供文件路径、行号和列号（均为 0-based）。"
         "返回定义所在文件和位置。"
     )
-
-    def __init__(self, lsp_manager: LSPManagerProtocol | None = None) -> None:
-        self._lsp = lsp_manager
 
     async def _execute(
         self,
@@ -78,11 +92,9 @@ class GotoDefinitionTool(BaseTool):
         sandbox: Any | None = None,
         approval: Any | None = None,
     ) -> ToolResult:
-        if self._lsp is None or not self._lsp.available:
-            return ToolResult.fail(
-                "LSP 功能不可用（multilspy 未安装）。"
-                "请安装 multilspy: pip install multilspy"
-            )
+        lsp_err = self._check_lsp()
+        if lsp_err:
+            return lsp_err
 
         file_path = arguments["file_path"]
         line = arguments["line"]
