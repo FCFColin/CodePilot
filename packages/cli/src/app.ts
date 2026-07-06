@@ -2,7 +2,7 @@
 // 应用组装根 — 对应 Python app.py + app_factory.py
 // 用 Effect Layer 组装所有组件
 
-import { Effect, Layer, Runtime } from "effect"
+import { Effect, Layer } from "effect"
 import {
   AgentLoopService,
   makeAgentLoopLive,
@@ -38,7 +38,7 @@ export interface AppConfig {
 
 export interface AppRuntime {
   readonly config: AppConfig
-  readonly runtime: Runtime.Runtime<any>
+  readonly layer: Layer.Layer<AgentLoopService>
   readonly display: UICallback
   readonly toolRegistry: ToolRegistry
 }
@@ -113,13 +113,10 @@ export async function createApp(config: AppConfig): Promise<AppRuntime> {
 
   // 7. 合并 Layer 构建运行时
   const fullLayer = Layer.merge(agentLayer, SessionStoreLive)
-  const runtime = await Effect.runPromise(
-    Effect.runtime.pipe(Effect.provide(fullLayer)),
-  )
 
   return {
     config,
-    runtime,
+    layer: fullLayer,
     display,
     toolRegistry,
   }
@@ -142,17 +139,48 @@ export function configFromArgs(args: CliArgs): AppConfig {
     process.env.ANTHROPIC_API_KEY ??
     process.env.OPENAI_API_KEY ??
     ""
+
+  // 根据 provider 设置默认 baseUrl 和 model
+  const defaults = PROVIDER_DEFAULTS[providerName] ?? PROVIDER_DEFAULTS["openai-compat"]!
+  const baseUrl =
+    process.env.CODEPILOT_BASE_URL ??
+    process.env[`${providerName.toUpperCase()}_BASE_URL`] ??
+    defaults.baseUrl
   const model =
     args.model ??
     process.env.CODEPILOT_MODEL ??
-    (providerType === "anthropic" ? "claude-3-5-sonnet-20241022" : "gpt-4o")
+    defaults.model
 
   return {
     providerType,
     apiKey,
     model,
     providerName,
+    baseUrl,
     workspace: args.workspace ?? process.cwd(),
     verbose: args.verbose,
   }
+}
+
+// ============================================================================
+// Provider 默认配置
+// ============================================================================
+
+const PROVIDER_DEFAULTS: Record<string, { readonly baseUrl: string; readonly model: string }> = {
+  anthropic: {
+    baseUrl: "https://api.anthropic.com",
+    model: "claude-3-5-sonnet-20241022",
+  },
+  "openai-compat": {
+    baseUrl: process.env.OPENAI_BASE_URL ?? "https://api.openai.com",
+    model: "gpt-4o",
+  },
+  sensenova: {
+    baseUrl: "https://token.sensenova.cn",
+    model: "sensenova-6.7-flash-lite",
+  },
+  openai: {
+    baseUrl: "https://api.openai.com",
+    model: "gpt-4o",
+  },
 }

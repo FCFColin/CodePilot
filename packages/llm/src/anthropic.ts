@@ -127,13 +127,20 @@ export function makeAnthropicLive(config: AnthropicConfig): Layer.Layer<LLMProvi
 
           // 将 ReadableStream<Uint8Array> 转换为 Effect Stream
           const reader = response.body.getReader()
-          const chunkStream = Stream.fromIterator(async function* () {
-            while (true) {
-              const { done, value } = await reader.read()
-              if (done) break
-              yield value
-            }
-          }())
+          const chunkStream = Stream.async<Uint8Array>((emit) => {
+            (async () => {
+              try {
+                while (true) {
+                  const { done, value } = await reader.read()
+                  if (done) break
+                  emit.single(value!)
+                }
+                emit.end()
+              } catch (e) {
+                emit.fail(e instanceof Error ? e : new Error(String(e)))
+              }
+            })()
+          })
 
           return chunkStream.pipe(
             sseFraming,

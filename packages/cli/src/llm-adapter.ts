@@ -29,10 +29,16 @@ export function adaptLLMProvider(
   llm: LLMProviderService,
   config: { model: string; provider: string; maxTokens?: number; temperature?: number },
 ): Provider {
+  const isOpenAICompat = config.provider !== "anthropic"
+
   return {
     chat: (params) =>
       Effect.gen(function* () {
-        // 构造 LLMRequest
+        // 构造 LLMRequest — 转换工具格式
+        const tools = isOpenAICompat
+          ? convertToolsToOpenAI(params.tools)
+          : params.tools
+
         const request: LLMRequest = {
           model: {
             provider: config.provider,
@@ -43,7 +49,7 @@ export function adaptLLMProvider(
             content: m.content,
           })),
           systemPrompt: params.systemPrompt,
-          tools: params.tools,
+          tools,
           stream: false,
           maxTokens: config.maxTokens ?? 8192,
           temperature: config.temperature ?? 0,
@@ -115,4 +121,33 @@ function collectEventsToResponse(events: ReadonlyArray<LLMEvent>): ProviderRespo
     stopReason,
     usage: { inputTokens, outputTokens },
   }
+}
+
+// ============================================================================
+// 内部：将 Anthropic 格式工具转换为 OpenAI 格式
+// ============================================================================
+
+/**
+ * Anthropic 格式: { name, description, input_schema }
+ * OpenAI 格式: { type: "function", function: { name, description, parameters } }
+ */
+function convertToolsToOpenAI(
+  tools: ReadonlyArray<unknown>,
+): unknown[] {
+  return tools.map((t) => {
+    const tool = t as Record<string, unknown>
+    // 已经是 OpenAI 格式
+    if (tool["type"] === "function" && tool["function"]) {
+      return t
+    }
+    // 从 Anthropic 格式转换
+    const fn: Record<string, unknown> = {
+      name: tool["name"],
+      description: tool["description"] ?? "",
+    }
+    if (tool["input_schema"]) {
+      fn["parameters"] = tool["input_schema"]
+    }
+    return { type: "function", function: fn }
+  })
 }

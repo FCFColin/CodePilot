@@ -1,8 +1,7 @@
 // packages/cli/src/repl.ts
 // 交互式 REPL + 单次执行 + goal 模式
-// 对应 Python: app.py run_repl / run_single / run_goal
 
-import { Effect, Runtime, Stream } from "effect"
+import { Effect, Stream } from "effect"
 import type { AppRuntime } from "./app"
 import { AgentLoopService, SessionStore } from "@codepilot/core"
 
@@ -19,7 +18,7 @@ export async function runSingle(app: AppRuntime, prompt: string): Promise<void> 
     yield* Stream.runDrain(stream)
   })
 
-  await Runtime.runPromise(app.runtime)(program)
+  await Effect.runPromise(Effect.provide(program, app.layer))
 }
 
 // ============================================================================
@@ -35,7 +34,7 @@ export async function runGoal(app: AppRuntime, goal: string): Promise<void> {
     yield* Stream.runDrain(stream)
   })
 
-  await Runtime.runPromise(app.runtime)(program)
+  await Effect.runPromise(Effect.provide(program, app.layer))
 }
 
 // ============================================================================
@@ -49,11 +48,14 @@ export async function runRepl(app: AppRuntime): Promise<void> {
     output: process.stdout,
   })
 
-  const sid = await Runtime.runPromise(app.runtime)(
-    Effect.gen(function* () {
-      const store = yield* SessionStore
-      return yield* store.create()
-    }),
+  const sid = await Effect.runPromise(
+    Effect.provide(
+      Effect.gen(function* () {
+        const store = yield* SessionStore
+        return yield* store.create()
+      }),
+      app.layer,
+    ),
   )
 
   const ask = (question: string): Promise<string> =>
@@ -79,7 +81,7 @@ export async function runRepl(app: AppRuntime): Promise<void> {
         const stream = yield* svc.run({ userInput: trimmed, sessionId: sid })
         yield* Stream.runDrain(stream)
       })
-      await Runtime.runPromise(app.runtime)(program)
+      await Effect.runPromise(Effect.provide(program, app.layer))
     } catch (e) {
       process.stderr.write(`错误: ${e instanceof Error ? e.message : String(e)}\n`)
     }
