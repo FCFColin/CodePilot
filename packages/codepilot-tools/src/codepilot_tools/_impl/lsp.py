@@ -218,21 +218,15 @@ class WorkspaceSymbolsParams(BaseModel):
     query: str = Field(description="符号搜索查询字符串")
 
 
-class WorkspaceSymbolsTool(BaseTool):
+class WorkspaceSymbolsTool(LSPBaseTool):
     """搜索工作区中的符号。"""
 
     name = "workspace_symbols"
     params_model = WorkspaceSymbolsParams
-    readonly = True
-    idempotent = True
-    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "在整个工作区中搜索符号（函数、类、变量等）。"
         "支持模糊匹配。返回符号名称、类型和位置。"
     )
-
-    def __init__(self, lsp_manager: LSPManagerProtocol | None = None) -> None:
-        self._lsp = lsp_manager
 
     async def _execute(
         self,
@@ -240,11 +234,9 @@ class WorkspaceSymbolsTool(BaseTool):
         sandbox: Any | None = None,
         approval: Any | None = None,
     ) -> ToolResult:
-        if self._lsp is None or not self._lsp.available:
-            return ToolResult.fail(
-                "LSP 功能不可用（multilspy 未安装）。"
-                "请安装 multilspy: pip install multilspy"
-            )
+        lsp_err = self._check_lsp()
+        if lsp_err:
+            return lsp_err
 
         query = arguments["query"]
         if not query or not query.strip():
