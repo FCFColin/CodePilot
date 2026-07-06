@@ -38,7 +38,6 @@ env/
 Thumbs.db
 
 # Project
-temp.md
 .codepilot.yml
 .codepilot/
 .codepilot_cache/
@@ -46,28 +45,10 @@ codepilot-session-*.md
 codepilot-session-*.json
 codepilot-log-*
 .codepilot_history.jsonl
-_fix*.py
-test_website/
-flask_demo/
-portfolio_site/
-pytest_out.txt
-pytest_cov.txt
-_test_write.txt
-_cov_out.txt
-_write_events.py
-_simplify_hooks.py
-coverage_final.json
-
-# Lint / typecheck / test 临时输出产物
-mypy_out*.txt
-ruff_out.txt
-ruff_errors.txt
-test_write_tmp*.txt
 
 # 环境变量文件（可能包含 API 密钥）
 *.env
 .env*
-.codepilot.env
 
 # 证书和密钥文件
 *.pem
@@ -75,9 +56,6 @@ test_write_tmp*.txt
 
 # 通用日志文件
 *.log
-
-# tox 测试环境
-.tox/
 
 # 审计日志
 audit.jsonl
@@ -97,7 +75,8 @@ legacy/python/**/.venv/
 legacy/python/**/dist/
 legacy/python/**/build/
 legacy/python/**/*.egg-info/
-# === Phase1 Migration (TS + Electron + Bun) ===
+
+# === TypeScript Migration (TS + Electron + Bun) ===
 # TypeScript build artifacts
 *.tsbuildinfo
 .turbo/

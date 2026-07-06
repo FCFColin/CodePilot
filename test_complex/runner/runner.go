@@ -1,5 +1,4 @@
 // Package runner provides the core E2E test framework for CodePilot.
-// 对应 Python: test_complex/suite/runner.py
 package runner
 
 import (
@@ -15,9 +14,7 @@ import (
 	"time"
 )
 
-// ============================================================================
 // 路径常量
-// ============================================================================
 
 var (
 	ProjectRoot string
@@ -36,9 +33,7 @@ func init() {
 	OutputDir = filepath.Join(runnerDir, "output")
 }
 
-// ============================================================================
 // CheckItem — 单个检查项
-// ============================================================================
 
 type CheckItem struct {
 	Name   string `json:"name"`
@@ -46,9 +41,7 @@ type CheckItem struct {
 	Detail string `json:"detail"`
 }
 
-// ============================================================================
 // TestResult — 测试结果
-// ============================================================================
 
 type TestResult struct {
 	TestName  string      `json:"test_name"`
@@ -76,9 +69,7 @@ func (r *TestResult) Summary() string {
 	return strings.Join(lines, "\n")
 }
 
-// ============================================================================
 // TestCase — 测试用例接口
-// ============================================================================
 
 type TestCase interface {
 	Name() string
@@ -104,9 +95,7 @@ func NewBaseTest(name, desc string, timeout int) BaseTest {
 	return BaseTest{name: name, description: desc, timeout: timeout}
 }
 
-// ============================================================================
 // RunCodepilot — 在子进程中运行 codepilot CLI
-// ============================================================================
 
 var CodepilotAPIKey = func() string {
 	if k := os.Getenv("CODEPILOT_API_KEY"); k != "" {
@@ -159,9 +148,7 @@ func (b *BaseTest) RunCodepilot(prompt, workspace string, timeout ...int) (strin
 	}
 }
 
-// ============================================================================
 // CountToolCalls — 从输出中统计工具调用次数
-// ============================================================================
 
 func (b *BaseTest) CountToolCalls(output string) int {
 	re := regexp.MustCompile(`"tool_calls":\s*(\d+)`)
@@ -179,9 +166,7 @@ func (b *BaseTest) CountToolCalls(output string) int {
 	return 0
 }
 
-// ============================================================================
 // SaveArtifacts — 保存生成的成品和日志
-// ============================================================================
 
 func (b *BaseTest) SaveArtifacts(workspace string, result *TestResult) {
 	testDir := filepath.Join(OutputDir, b.name)
@@ -224,9 +209,7 @@ func (b *BaseTest) SaveArtifacts(workspace string, result *TestResult) {
 	os.WriteFile(filepath.Join(testDir, "result.json"), data, 0644)
 }
 
-// ============================================================================
 // 检查方法
-// ============================================================================
 
 func (b *BaseTest) CheckFileExists(path, ws string) CheckItem {
 	full := filepath.Join(ws, path)
@@ -411,9 +394,7 @@ func (b *BaseTest) CheckSessionMatches(output, pattern string) CheckItem {
 	return CheckItem{Name: "会话日志匹配: " + truncStr(pattern, 40), Passed: found, Detail: ternary(found, "匹配", "未匹配")}
 }
 
-// ============================================================================
 // 辅助函数
-// ============================================================================
 
 func truncStr(s string, n int) string {
 	if len(s) <= n {

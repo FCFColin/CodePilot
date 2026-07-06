@@ -1,12 +1,12 @@
-// E2E 测试运行器 CLI — 对应 Python run.py
+// E2E 测试运行器 CLI
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 
 	"codepilot/test_complex/runner"
@@ -55,6 +55,25 @@ func runSingle(name string) bool {
 	return result.Passed
 }
 
+// loadRecentResults 从 summary.jsonl 读取最近一次每个测试的结果
+func loadRecentResults() map[string]runner.TestResult {
+	results := make(map[string]runner.TestResult)
+	path := runner.OutputDir + "/summary.jsonl"
+	f, err := os.Open(path)
+	if err != nil {
+		return results
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		var r runner.TestResult
+		if json.Unmarshal(scanner.Bytes(), &r) == nil {
+			results[r.TestName] = r // 后出现的覆盖先出现的
+		}
+	}
+	return results
+}
+
 func runAll() int {
 	names := make([]string, 0, len(tests.AllTests))
 	for name := range tests.AllTests {
@@ -75,12 +94,18 @@ func runAll() int {
 		pct = float64(passed) / float64(total) * 100
 	}
 	fmt.Printf("\n%s\n汇总: %d/%d 通过 (%.1f%%)\n%s\n", strings.Repeat("=", 60), passed, total, pct, strings.Repeat("=", 60))
+	results := loadRecentResults()
 	for _, name := range names {
 		tc := tests.AllTests[name]
-		ok := "❌"
-		// 检查最近结果...
-		_ = ok
-		fmt.Printf("  %s %s: %s\n", "·", name, tc.Description())
+		icon := "·"
+		if r, ok := results[name]; ok {
+			if r.Passed {
+				icon = "✅"
+			} else {
+				icon = "❌"
+			}
+		}
+		fmt.Printf("  %s %s: %s\n", icon, name, tc.Description())
 	}
 	return failed
 }
@@ -104,9 +129,6 @@ func main() {
 	default:
 		failed := 0
 		for _, name := range args {
-			if _, err := strconv.Atoi(name); err != nil {
-				// 不是纯数字，可能是 T1 格式
-			}
 			if !runSingle(name) {
 				failed++
 			}

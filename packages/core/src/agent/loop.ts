@@ -469,40 +469,26 @@ export function makeAgentLoopLive(config: AgentLoopConfig): Layer.Layer<AgentLoo
           // 9. 包装：将 ui callback 透传到每个事件
           if (config.uiCallback) {
             const cb = config.uiCallback
+            const UI_DISPATCHERS: Record<string, (event: any, cb: any) => void> = {
+              text_delta: (ev, cb) => cb.onTextDelta(ev.text),
+              thinking_delta: (ev, cb) => cb.onThinkingDelta(ev.text),
+              tool_call: (ev, cb) => cb.onToolCall(ev.name, ev.arguments),
+              tool_result: (ev, cb) => cb.onToolResult(ev.name, ev.result, ev.success),
+              usage: (ev, cb) => cb.onUsage(ev.inputTokens, ev.outputTokens),
+              error: (ev, cb) => cb.onError(ev.error),
+              turn_end: (ev, cb) => cb.onTurnEnd(),
+              goal_achieved: () => {},
+            }
             return stream.pipe(
-Stream.tap((event) =>
+              Stream.tap((event) =>
                 Effect.sync(() => {
                   try {
-                    switch (event.type) {
-                      case "text_delta":
-                        cb.onTextDelta(event.text)
-                        break
-                      case "thinking_delta":
-                        cb.onThinkingDelta(event.text)
-                        break
-                      case "tool_call":
-                        cb.onToolCall(event.name, event.arguments)
-                        break
-                      case "tool_result":
-                        cb.onToolResult(event.name, event.result, event.success)
-                        break
-                      case "usage":
-                        cb.onUsage(event.inputTokens, event.outputTokens)
-                        break
-                      case "error":
-                        cb.onError(event.error)
-                        break
-                      case "turn_end":
-                        cb.onTurnEnd()
-                        break
-                      case "goal_achieved":
-                        break
-                    }
+                    UI_DISPATCHERS[event.type]?.(event, cb)
                   } catch {
                     // UI 回调静默失败
                   }
                 }),
-              )
+              ),
             )
           }
 
