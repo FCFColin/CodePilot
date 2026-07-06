@@ -126,22 +126,16 @@ class HoverParams(BaseModel):
     column: int = Field(ge=0, description="列号（0-based）")
 
 
-class HoverTool(BaseTool):
+class HoverTool(LSPBaseTool):
     """获取符号的悬停信息（类型、文档等）。"""
 
     name = "hover"
     params_model = HoverParams
-    readonly = True
-    idempotent = True
-    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "获取指定文件中某个位置的悬停信息，"
         "包括类型签名、文档字符串等。"
         "需要提供文件路径、行号和列号（均为 0-based）。"
     )
-
-    def __init__(self, lsp_manager: LSPManagerProtocol | None = None) -> None:
-        self._lsp = lsp_manager
 
     async def _execute(
         self,
@@ -149,11 +143,9 @@ class HoverTool(BaseTool):
         sandbox: Any | None = None,
         approval: Any | None = None,
     ) -> ToolResult:
-        if self._lsp is None or not self._lsp.available:
-            return ToolResult.fail(
-                "LSP 功能不可用（multilspy 未安装）。"
-                "请安装 multilspy: pip install multilspy"
-            )
+        lsp_err = self._check_lsp()
+        if lsp_err:
+            return lsp_err
 
         file_path = arguments["file_path"]
         line = arguments["line"]

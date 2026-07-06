@@ -109,6 +109,12 @@ function makeMockToolRegistry(tools: ReadonlyArray<MockToolOpts>): ToolRegistry 
     get: (name) => defs[name],
     list: () => Object.values(defs),
     filterByPolicy: () => Object.values(defs),
+    formatToolsForLLM: () =>
+      Object.values(defs).map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: { type: "object", properties: {} },
+      })),
   }
 }
 

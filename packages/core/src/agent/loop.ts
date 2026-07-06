@@ -75,6 +75,8 @@ export interface ToolRegistry {
   readonly get: (name: string) => ToolDefinition | undefined
   readonly list: () => ReadonlyArray<ToolDefinition>
   readonly filterByPolicy: (opts: { readonly readonly: boolean }) => ReadonlyArray<ToolDefinition>
+  /** 返回 LLM 可识别的工具定义列表（由具体 registry 实现格式转换）。 */
+  readonly formatToolsForLLM: () => ReadonlyArray<unknown>
 }
 
 /** 单个工具定义。 */
@@ -344,7 +346,7 @@ function loopIteration(
       .chat({
         messages,
         systemPrompt: state.effectiveSystemPrompt,
-        tools: [],
+        tools: config.toolRegistry.formatToolsForLLM(),
       })
       .pipe(Effect.either)
 

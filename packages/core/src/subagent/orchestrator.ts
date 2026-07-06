@@ -57,6 +57,15 @@ export function filterToolRegistry(
     list: () => registry.list().filter((t) => allowed.has(t.name)),
     filterByPolicy: (opts: { readonly readonly: boolean }) =>
       registry.filterByPolicy(opts).filter((t) => allowed.has(t.name)),
+    formatToolsForLLM: () =>
+      registry
+        .list()
+        .filter((t) => allowed.has(t.name))
+        .map((t) => ({
+          name: t.name,
+          description: t.description,
+          input_schema: { type: "object", properties: {} },
+        })),
   }
 }
 

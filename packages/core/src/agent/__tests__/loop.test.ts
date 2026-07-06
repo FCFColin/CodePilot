@@ -43,8 +43,10 @@ interface MockProviderOptions {
 function makeMockProvider(opts: MockProviderOptions): Provider {
   let idx = 0
   return {
-    chat: (_params) =>
+    chat: (params) =>
       Effect.gen(function* () {
+        // 记录传入的 tools 供测试验证
+        lastChatTools = params.tools
         if (idx >= opts.responses.length) {
           // 重复最后一个响应（避免越界）
           return opts.responses[opts.responses.length - 1]
@@ -57,6 +59,9 @@ function makeMockProvider(opts: MockProviderOptions): Provider {
         JSON.stringify({ role: "assistant", text, toolCalls })),
   }
 }
+
+/** 记录最近一次 chat 调用传入的 tools 参数（供测试断言）。 */
+let lastChatTools: ReadonlyArray<unknown> = []
 
 /** 构造一个简单 ProviderResponse。 */
 function resp(
@@ -109,6 +114,12 @@ function makeMockToolRegistry(tools: MockToolOpts[]): ToolRegistry {
     get: (name) => defs[name],
     list: () => Object.values(defs),
     filterByPolicy: (opts) => (opts.readonly ? Object.values(defs) : Object.values(defs)),
+    formatToolsForLLM: () =>
+      Object.values(defs).map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: { type: "object", properties: {} },
+      })),
   }
 }
 
@@ -497,6 +508,35 @@ describe("AgentLoopService", () => {
     expect(seen).toContain("text:hello")
     expect(seen).toContain("usage")
     expect(seen).toContain("turn_end")
+  })
+
+  // --------------------------------------------------------------------------
+  // 11. 工具定义传递给 provider
+  // --------------------------------------------------------------------------
+  it("工具定义：formatToolsForLLM 的结果传递给 provider.chat", async () => {
+    const provider = makeMockProvider({ responses: [resp("ok")] })
+    const toolRegistry = makeMockToolRegistry([
+      { name: "read_file" },
+      { name: "write_file" },
+    ])
+    const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry })
+    const fullLayer = Layer.merge(AgentLoopLive, SessionStoreLive)
+
+    const program = Effect.gen(function* () {
+      const store = yield* SessionStore
+      const sid = yield* store.create()
+      const svc = yield* AgentLoopService
+      const stream = yield* svc.run({ userInput: "hi", sessionId: sid })
+      yield* collectEvents(stream)
+    })
+
+    await Effect.runPromise(Effect.provide(program, fullLayer))
+
+    // provider 应收到 2 个工具定义
+    expect(lastChatTools).toHaveLength(2)
+    const toolNames = (lastChatTools as Array<{ name: string }>).map((t) => t.name)
+    expect(toolNames).toContain("read_file")
+    expect(toolNames).toContain("write_file")
   })
 })
 
