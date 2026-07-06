@@ -205,6 +205,10 @@ class WebFetchTool(BaseTool):
 
         return None
 
+    def _log_ssrf_blocked(self, url: str, reason: str) -> None:
+        if self._audit_logger is not None:
+            self._audit_logger.log_ssrf_blocked(url=url, reason=reason)
+
     async def _ssrf_resolve(self, url: str) -> _PinnedDNSResolver | ToolResult:
         parsed = urlparse(url)
         hostname = parsed.hostname
@@ -223,10 +227,7 @@ class WebFetchTool(BaseTool):
             logger.warning(
                 "web_fetch DNS 解析失败", hostname=hostname, error=str(exc),
             )
-            if self._audit_logger is not None:
-                self._audit_logger.log_ssrf_blocked(
-                    url=url[:200], reason="dns_resolution_failed",
-                )
+            self._log_ssrf_blocked(url[:200], "dns_resolution_failed")
             return ToolResult.fail(f"DNS 解析失败，拒绝请求: {hostname}")
 
         for ip_str in resolved_ips:
@@ -234,10 +235,7 @@ class WebFetchTool(BaseTool):
                 logger.warning(
                     "web_fetch SSRF 防护拦截", hostname=hostname, ip=ip_str,
                 )
-                if self._audit_logger is not None:
-                    self._audit_logger.log_ssrf_blocked(
-                        url=url[:200], reason="private_ip", ip=ip_str,
-                    )
+                self._log_ssrf_blocked(url[:200], "private_ip")
                 return ToolResult.fail("不允许访问内网或保留地址")
 
         pinned_ip = resolved_ips[0]

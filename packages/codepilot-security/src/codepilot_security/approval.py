@@ -148,16 +148,9 @@ class ApprovalManager:
     # 内部实现
     # ------------------------------------------------------------------
 
-    async def _prompt_user(self, operation: str, details: dict[str, Any]) -> bool:  # noqa: PLR0915
-        """显示审批面板并循环读取用户输入，直到获得有效选择。
-
-        捕获 KeyboardInterrupt/EOFError 返回 False。
-        使用 asyncio.to_thread 避免同步 input() 阻塞事件循环。
-        """
-        # 渲染审批面板
+    async def _prompt_user(self, operation: str, details: dict[str, Any]) -> bool:
         self._render_panel(operation, details)
 
-        # 循环读取输入
         while True:
             try:
                 choice = (
@@ -170,7 +163,6 @@ class ApprovalManager:
                     .lower()
                 )
             except (KeyboardInterrupt, EOFError):
-                # Ctrl+C / Ctrl+D 视为拒绝
                 self._console.print("[yellow]已拒绝（中断）[/yellow]")
                 logger.info("用户中断审批", operation=operation)
                 self._audit_logger.log_operation_rejected(
@@ -178,51 +170,62 @@ class ApprovalManager:
                 )
                 return False
 
-            if choice in ("y", "yes"):
-                logger.info("用户批准操作", operation=operation)
-                self._audit_logger.log_operation_approved(
-                    operation=operation, decision="yes"
-                )
-                return True
-            if choice in ("n", "no"):
-                logger.info("用户拒绝操作", operation=operation)
-                self._audit_logger.log_operation_rejected(
-                    operation=operation, decision="no"
-                )
-                return False
-            if choice == "a":
-                self._auto_approved.add(operation)
-                self._console.print(
-                    f"[green]本会话后续 '{operation}' 操作将自动批准[/green]"
-                )
-                logger.info("会话级自动批准已开启", operation=operation)
-                self._audit_logger.log_operation_approved(
-                    operation=operation, decision="always"
-                )
-                return True
-            if choice == "!":
-                self._console.print(
-                    "[bold yellow]请输入 'I UNDERSTAND THE RISKS'"
-                    " 以确认开启 YOLO 模式:[/bold yellow]"
-                )
-                try:
-                    confirmation = (await asyncio.to_thread(input, "> ")).strip()
-                except (KeyboardInterrupt, EOFError):
-                    self._console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
+            handlers = {
+                "y": self._handle_yes_choice,
+                "yes": self._handle_yes_choice,
+                "n": self._handle_no_choice,
+                "no": self._handle_no_choice,
+                "a": self._handle_always_choice,
+                "!": self._handle_yolo_choice,
+            }
+            handler = handlers.get(choice)
+            if handler:
+                result = await handler(operation)
+                if result is None:
                     continue
-                if self.confirm_yolo_mode(confirmation):
-                    self._console.print(
-                        "[bold red]YOLO 模式已开启，后续所有操作自动批准[/bold red]"
-                    )
-                    logger.critical("用户通过确认文本开启 YOLO 模式")
-                    self._audit_logger.log_operation_approved(
-                        operation=operation, decision="yolo"
-                    )
-                    return True
-                self._console.print("[yellow]确认文本不匹配，YOLO 模式未开启[/yellow]")
-                continue
-            # 无效输入，重新提示
+                return result
             self._console.print("[yellow]无效选择，请输入 y/n/a/! [/yellow]")
+
+    async def _handle_yes_choice(self, operation: str) -> bool:
+        logger.info("用户批准操作", operation=operation)
+        self._audit_logger.log_operation_approved(operation=operation, decision="yes")
+        return True
+
+    async def _handle_no_choice(self, operation: str) -> bool:
+        logger.info("用户拒绝操作", operation=operation)
+        self._audit_logger.log_operation_rejected(operation=operation, decision="no")
+        return False
+
+    async def _handle_always_choice(self, operation: str) -> bool:
+        self._auto_approved.add(operation)
+        self._console.print(
+            f"[green]本会话后续 '{operation}' 操作将自动批准[/green]"
+        )
+        logger.info("会话级自动批准已开启", operation=operation)
+        self._audit_logger.log_operation_approved(operation=operation, decision="always")
+        return True
+
+    async def _handle_yolo_choice(self, operation: str) -> bool | None:
+        self._console.print(
+            "[bold yellow]请输入 'I UNDERSTAND THE RISKS'"
+            " 以确认开启 YOLO 模式:[/bold yellow]"
+        )
+        try:
+            confirmation = (await asyncio.to_thread(input, "> ")).strip()
+        except (KeyboardInterrupt, EOFError):
+            self._console.print("[yellow]已取消 YOLO 模式确认[/yellow]")
+            return None
+        if self.confirm_yolo_mode(confirmation):
+            self._console.print(
+                "[bold red]YOLO 模式已开启，后续所有操作自动批准[/bold red]"
+            )
+            logger.critical("用户通过确认文本开启 YOLO 模式")
+            self._audit_logger.log_operation_approved(
+                operation=operation, decision="yolo"
+            )
+            return True
+        self._console.print("[yellow]确认文本不匹配，YOLO 模式未开启[/yellow]")
+        return None
 
     def _render_panel(self, operation: str, details: dict[str, Any]) -> None:
         """渲染审批面板。"""

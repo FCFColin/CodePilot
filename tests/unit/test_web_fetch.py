@@ -7,21 +7,24 @@ import httpx
 from codepilot.security.ssrf import SSRFProtectionError
 from codepilot.tools._impl.web_fetch import WebFetchTool, _PinnedDNSResolver
 
+_EXAMPLE_DOT_COM_IP = "93.184.216.34"
+_EXAMPLE_DOT_COM = "example.com"
+
 
 class TestPinnedDNSResolver:
     async def test_ipv4_pins_correctly(self) -> None:
         mock_transport = AsyncMock()
         resolver = _PinnedDNSResolver(
-            pinned_ip="93.184.216.34",
-            hostname="example.com",
+            pinned_ip=_EXAMPLE_DOT_COM_IP,
+            hostname=_EXAMPLE_DOT_COM,
             port=443,
             transport=mock_transport,
         )
         request = httpx.Request("GET", "https://example.com/path")
         await resolver.handle_async_request(request)
         called_request = mock_transport.handle_async_request.call_args[0][0]
-        assert "93.184.216.34" in str(called_request.url)
-        assert "example.com" in called_request.headers.get("host", "").lower()
+        assert _EXAMPLE_DOT_COM_IP in str(called_request.url)
+        assert _EXAMPLE_DOT_COM in called_request.headers.get("host", "").lower()
 
     async def test_ipv6_pins_with_brackets(self) -> None:
         mock_transport = AsyncMock()
@@ -39,8 +42,8 @@ class TestPinnedDNSResolver:
     async def test_close_transport(self) -> None:
         mock_transport = AsyncMock()
         resolver = _PinnedDNSResolver(
-            pinned_ip="93.184.216.34",
-            hostname="example.com",
+            pinned_ip=_EXAMPLE_DOT_COM_IP,
+            hostname=_EXAMPLE_DOT_COM,
             port=443,
             transport=mock_transport,
         )
@@ -129,7 +132,7 @@ class TestHTTPRequests:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         response = _make_mock_response(
@@ -151,7 +154,7 @@ class TestHTTPRequests:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         response = _make_mock_response(
@@ -174,7 +177,7 @@ class TestHTTPRequests:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         response = _make_mock_response(
@@ -197,7 +200,7 @@ class TestHTTPRequests:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         large_text = "x" * (60 * 1024)
@@ -222,7 +225,7 @@ class TestHTTPErrors:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         mock_client = AsyncMock()
@@ -244,7 +247,7 @@ class TestHTTPErrors:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         mock_response = MagicMock()
@@ -272,7 +275,7 @@ class TestHTTPErrors:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         mock_client = AsyncMock()
@@ -294,7 +297,7 @@ class TestHTTPErrors:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         mock_client = AsyncMock()
@@ -316,7 +319,7 @@ class TestHTTPErrors:
         mock_private: MagicMock,
         mock_resolve: MagicMock,
     ) -> None:
-        mock_resolve.return_value = ["93.184.216.34"]
+        mock_resolve.return_value = [_EXAMPLE_DOT_COM_IP]
         mock_private.return_value = False
 
         mock_client = AsyncMock()

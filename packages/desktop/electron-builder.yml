@@ -1,0 +1,160 @@
+# @codepilot/desktop - electron-builder 配置 (ADR-026 Option 1, 6 矩阵)
+#
+# 参考: OpenCode packages/desktop/electron-builder.config.ts (v1.17.13)
+# 设计:
+#   - 3 通道 (dev/beta/prod) × 6 平台矩阵 (macOS x64/arm64 + Windows x64/arm64 + Linux x64/arm64)
+#   - 平台二进制打包: @lydell/node-pty + mac_window.node + OpenTUI 8 平台 dylib
+#   - 三通道通过 CODEPILOT_CHANNEL 环境变量切换 (与 OpenCode OPENCODE_CHANNEL 一致)
+#   - Linux 仅 AppImage (deb/rpm 留待 Phase 7 发布阶段补齐)
+#   - Windows arm64 通过 nsis 打包 (需要 CI 签名, 见 sign-windows.ps1)
+#
+# 注意:
+#   - 本 yml 为 dev 通道静态基线 (appId: ai.codepilot.desktop.dev)
+#   - beta/prod 通道需用 electron-builder.config.ts (TS 动态版本) 切换 appId/productName/publish
+#   - 实际打包需 CI 环境 (electron + electron-builder 安装), 本文件仅为配置骨架
+
+# dev 通道 appId (beta/prod 通过 TS 配置切换)
+appId: ai.codepilot.desktop.dev
+productName: CodePilot Dev
+
+# 输出目录与构建资源
+directories:
+  output: dist
+  buildResources: resources
+
+# 打包产物命名: codepilot-desktop-${os}-${arch}.${ext}
+# ${os} 与 ${arch} 是 electron-builder 内置模板变量
+artifactName: "codepilot-desktop-${os}-${arch}.${ext}"
+
+# Linux .desktop 文件名 (与 appId 对齐)
+extraMetadata:
+  desktopName: "ai.codepilot.desktop.desktop"
+
+# 主进程 + 渲染进程产物
+files:
+  - "out/**/*"
+  - "resources/**/*"
+  - "package.json"
+  - "!**/*.map"
+  - "!**/*.ts"
+
+# 平台二进制打包 (T2.6 §1.2 平台二进制处理)
+# ${os} / ${arch} 由 electron-builder 在打包时按当前平台替换;
+# Linux libc 变体 (glibc/musl) 需在 TS 配置中按 process.report 区分。
+extraResources:
+  # @lydell/node-pty 平台二进制 (6 平台, 与 optionalDependencies 一致)
+  - from: node_modules/@lydell/node-pty-${os}-${arch}/
+    to: native/@lydell/node-pty-${os}-${arch}/
+    filter:
+      - "package.json"
+      - "build/Release/**/*"
+  # mac_window.node (macOS 窗口管理 native 模块, 仅 macOS)
+  - from: native/
+    to: native/
+    filter:
+      - "index.js"
+      - "index.d.ts"
+      - "build/Release/mac_window.node"
+      - "swift-build/**"
+  # OpenTUI 8 平台预编译 dylib (ADR-023 FFI+Zig 全量)
+  # - darwin-arm64 / darwin-x64  → libopentui.dylib
+  # - linux-arm64-glibc / linux-arm64-musl / linux-x64-glibc / linux-x64-musl → libopentui.so
+  # - win32-arm64 / win32-x64 → opentui.dll
+  - from: node_modules/@opentui/native-platform-${os}-${arch}/
+    to: opentui/native-platform-${os}-${arch}/
+    filter:
+      - "build/Release/libopentui.*"
+      - "build/Release/opentui.*"
+
+# ─── 协议注册 (codepilot:// 深链) ───────────────────────────────────────
+protocols:
+  name: CodePilot
+  schemes:
+    - codepilot
+
+# ─── macOS: dmg + zip (x64 + arm64), hardenedRuntime + notarize ──────
+mac:
+  category: public.app-category.developer-tools
+  icon: resources/icons/icon.icns
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: resources/entitlements.plist
+  entitlementsInherit: resources/entitlements.plist
+  notarize: true
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+    - target: zip
+      arch:
+        - x64
+        - arm64
+
+dmg:
+  sign: true
+
+# ─── Windows: nsis (x64 + arm64) ──────────────────────────────────────
+win:
+  icon: resources/icons/icon.ico
+  signtoolOptions:
+    # 实际签名通过 sign-windows.ps1 在 CI 中执行 (与 OpenCode 一致)
+    sign: ./scripts/sign-windows.ps1
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+  verifyUpdateCodeSignature: false
+
+nsis:
+  oneClick: true
+  perMachine: false
+  installerIcon: resources/icons/icon.ico
+  installerHeaderIcon: resources/icons/icon.ico
+
+# ─── Linux: AppImage (x64 + arm64) ────────────────────────────────────
+linux:
+  icon: resources/icons
+  category: Development
+  executableName: codepilot-desktop
+  desktop:
+    entry:
+      # 与已安装的 .desktop 文件 + hicolor 图标 basename 对齐, 让 Linux shell
+      # 能将运行中的 Electron 窗口与 launcher 关联
+      StartupWMClass: ai.codepilot.desktop
+  target:
+    - target: AppImage
+      arch:
+        - x64
+        - arm64
+
+# ─── 6 矩阵打包目标汇总 (T2.6 §1.5 + T2.12 §六.3 build-electron job) ────
+# 1. macOS x64    → dmg + zip (darwin-x64)
+# 2. macOS arm64  → dmg + zip (darwin-arm64)
+# 3. Windows x64  → nsis (win32-x64)
+# 4. Windows arm64 → nsis (win32-arm64)
+# 5. Linux x64    → AppImage (linux-x64)
+# 6. Linux arm64  → AppImage (linux-arm64)
+#
+# CI 矩阵示例 (GitHub Actions):
+#   matrix:
+#     include:
+#       - os: macos-latest
+#         arch: x64
+#         target: dmg
+#       - os: macos-latest
+#         arch: arm64
+#         target: dmg
+#       - os: windows-latest
+#         arch: x64
+#         target: nsis
+#       - os: windows-latest
+#         arch: arm64
+#         target: nsis
+#       - os: ubuntu-latest
+#         arch: x64
+#         target: AppImage
+#       - os: ubuntu-latest
+#         arch: arm64
+#         target: AppImage

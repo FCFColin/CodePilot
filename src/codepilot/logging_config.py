@@ -68,7 +68,7 @@ def setup_logging(  # noqa: PLR0915
     use_json = json_logs and not verbose
 
     shared_processors: list[Processor] = [
-        # 合并 contextvars 中的上下文变量，必须放在首位
+        # Must be first
         structlog.contextvars.merge_contextvars,
         # 从 contextvars 中提取 request_id 注入日志事件
         _add_request_id_from_contextvars,

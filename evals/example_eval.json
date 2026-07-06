@@ -1,0 +1,9 @@
+{
+  "name": "read_file_basic",
+  "prompt": "请读取 src/codepilot/cli.py 文件并告诉我它的主要功能",
+  "expected_tools": ["read_file"],
+  "expected_files": [],
+  "expected_output_contains": ["cli", "main"],
+  "max_turns": 5,
+  "category": "file_operations"
+}

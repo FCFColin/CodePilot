@@ -75,6 +75,19 @@ mcp = [
     "starlette>=0.37,<1.0",
     "uvicorn>=0.27,<1.0",
 ]
+lsp = [
+    "multilspy>=0.1,<1.0",
+]
+browser = [
+    "playwright>=1.40,<2.0",
+]
+vcr = [
+    "vcrpy>=6.0,<7.0",
+    "pyyaml>=6.0,<7.0",
+]
+scheduler = [
+    "apscheduler>=3.10,<4.0",
+]
 # 可选依赖组见下方 [project.optional-dependencies]
 
 # 依赖安全约束（修复已知 CVE）
@@ -129,6 +142,13 @@ module = [
     "opentelemetry.*",
     "opentelemetry.exporter.*",
     "opentelemetry.sdk.*",
+    "multilspy",
+    "multilspy.*",
+    "playwright",
+    "playwright.*",
+    "vcr",
+    "apscheduler",
+    "apscheduler.*",
 ]
 ignore_missing_imports = true
 

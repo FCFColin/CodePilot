@@ -1,0 +1,187 @@
+/**
+ * Agent 模块类型定义。
+ *
+ * 聚合所有 agent 子模块对外暴露的契约类型：
+ * - AgentRequest / AgentEvent: AgentLoopService 输入输出
+ * - ToolCall / ToolResult: 工具调用相关
+ * - ModeConfig / AgentMode / AgentRole: 角色与模式
+ * - UICallback: UI 回调接口（可选）
+ *
+ * 注意：TS 中所有引用符号均显式 import，修复 Python 版 loop.py 的未导入符号问题。
+ */
+
+// ============================================================================
+// Agent 标识与角色
+// ============================================================================
+
+/** Agent 标识符（branded string，运行时为普通 string）。 */
+declare const __AgentIdBrand: unique symbol
+export type AgentId = string & { readonly [__AgentIdBrand]: true }
+
+/** AgentId 构造器：将普通 string 标记为 AgentId（无运行时开销）。 */
+export function makeAgentId(s: string): AgentId {
+  return s as AgentId
+}
+
+/** Agent 模式名：code（默认）/ plan（只读规划）/ ask（只读问答）。 */
+export type AgentModeName = "code" | "plan" | "ask"
+
+/** Agent 角色：决定 system prompt、可用工具集、单轮工具调用上限。 */
+export interface AgentRole {
+  readonly name: AgentModeName
+  readonly description: string
+  readonly onlyReadonly: boolean
+  readonly maxToolCallsPerTurn: number
+}
+
+// ============================================================================
+// 工具调用相关类型（与 providers 模块对接）
+// ============================================================================
+
+/** LLM 请求的工具调用。 */
+export interface ToolCall {
+  readonly id: string
+  readonly name: string
+  readonly arguments: Readonly<Record<string, unknown>>
+}
+
+/** 单个工具调用的执行结果。 */
+export interface ToolResult {
+  readonly toolCallId: string
+  readonly name: string
+  readonly content: string
+  readonly success: boolean
+  readonly durationMs: number
+}
+
+/** Provider 返回的累积响应。 */
+export interface ProviderResponse {
+  readonly text: string
+  readonly thinking: string
+  readonly toolCalls: ReadonlyArray<ToolCall>
+  readonly stopReason: string
+  readonly usage: {
+    readonly inputTokens: number
+    readonly outputTokens: number
+  }
+}
+
+/** Provider 调用结果（含可能的错误）。 */
+export interface ProviderCallResult {
+  readonly response: ProviderResponse | null
+  readonly errorMsg: string | null
+  readonly loopDetected: boolean
+}
+
+// ============================================================================
+// AgentRequest / AgentEvent: AgentLoopService 的输入输出
+// ============================================================================
+
+/** AgentLoopService 的输入请求。 */
+export interface AgentRequest {
+  /** 用户输入文本。 */
+  readonly userInput: string
+  /** 当前会话 ID（必须存在）。 */
+  readonly sessionId: string
+  /** 模式名，默认 "code"。 */
+  readonly mode?: AgentModeName
+  /** 是否启用 Goal Mode（持续循环直到目标完成）。 */
+  readonly goalMode?: boolean
+  /** Goal 描述（goalMode=true 时必填）。 */
+  readonly goal?: string
+}
+
+/** Agent 流式事件标签。 */
+export type AgentEventTag =
+  | "text_delta"
+  | "thinking_delta"
+  | "tool_call"
+  | "tool_result"
+  | "usage"
+  | "error"
+  | "turn_end"
+  | "goal_achieved"
+
+/** AgentLoopService.run 返回的流事件。 */
+export type AgentEvent =
+  | { readonly type: "text_delta"; readonly text: string }
+  | { readonly type: "thinking_delta"; readonly text: string }
+  | { readonly type: "tool_call"; readonly name: string; readonly arguments: Readonly<Record<string, unknown>> }
+  | { readonly type: "tool_result"; readonly name: string; readonly result: string; readonly success: boolean }
+  | { readonly type: "usage"; readonly inputTokens: number; readonly outputTokens: number }
+  | { readonly type: "error"; readonly error: string }
+  | { readonly type: "turn_end" }
+  | { readonly type: "goal_achieved"; readonly text: string }
+
+/** AgentEvent 构造器（便于流中 emit）。 */
+export const AgentEvent = {
+  textDelta: (text: string): AgentEvent => ({ type: "text_delta", text }),
+  thinkingDelta: (text: string): AgentEvent => ({ type: "thinking_delta", text }),
+  toolCall: (name: string, args: Readonly<Record<string, unknown>>): AgentEvent => ({
+    type: "tool_call",
+    name,
+    arguments: args,
+  }),
+  toolResult: (name: string, result: string, success: boolean): AgentEvent => ({
+    type: "tool_result",
+    name,
+    result,
+    success,
+  }),
+  usage: (inputTokens: number, outputTokens: number): AgentEvent => ({
+    type: "usage",
+    inputTokens,
+    outputTokens,
+  }),
+  error: (error: string): AgentEvent => ({ type: "error", error }),
+  turnEnd: (): AgentEvent => ({ type: "turn_end" }),
+  goalAchieved: (text: string): AgentEvent => ({ type: "goal_achieved", text }),
+} as const
+
+// ============================================================================
+// 模式配置（pipeline.ts 使用）
+// ============================================================================
+
+/** 模式配置：决定 Agent 行为。 */
+export interface ModeConfig {
+  readonly name: AgentModeName
+  readonly systemPrompt: string
+  readonly onlyReadonly: boolean
+  readonly maxToolCallsPerTurn: number
+}
+
+// ============================================================================
+// UICallback（可选；与 AgentEvent 流并行）
+// ============================================================================
+
+/**
+ * UI 回调接口（可选）。
+ *
+ * 由 DisplayManager 实现，AgentLoopService 在 emit AgentEvent 时同步触发。
+ * 所有方法返回 void，异常会被静默吞掉，不影响主流程。
+ */
+export interface UICallback {
+  onTextDelta(text: string): void
+  onThinkingDelta(text: string): void
+  onToolCall(name: string, arguments: Readonly<Record<string, unknown>>): void
+  onToolResult(name: string, result: string, success: boolean): void
+  onUsage(inputTokens: number, outputTokens: number): void
+  onError(error: string): void
+  onTurnEnd(): void
+}
+
+// ============================================================================
+// 内部错误类型
+// ============================================================================
+
+/** Agent 循环错误（用 Effect.fail 抛出，被 Stream 捕获并转为 error 事件）。 */
+export class AgentLoopError {
+  readonly _tag = "AgentLoopError"
+  constructor(readonly message: string, readonly cause?: unknown) {}
+}
+
+/** 工具执行错误。 */
+export class ToolExecutionError {
+  readonly _tag = "ToolExecutionError"
+  constructor(readonly toolName: string, readonly message: string, readonly cause?: unknown) {}
+}

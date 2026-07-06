@@ -1,18 +1,419 @@
 name: Release
 
+# Phase 7 发布流水线
+#
+# Job 拓扑:
+#   version ──┬─→ build-cli ──┬─→ sign-cli-windows ──┐
+#             │               └─→ build-electron ───┴─→ publish
+#
+# 发布渠道 (6): npm + GitHub Releases + GHCR Docker + AUR + Homebrew + Nix
+# 签名公证: Azure Trusted Signing(Windows) + Apple Developer ID+notarize(macOS) + AWS IAM
+# 供应链冷却: bunfig.toml minimumReleaseAge = 259200 (3 天)
+#
+# 依据:
+#   - ADR-022 Option 3: Bun+Node 双栈 (Bun compile 12 目标 + Electron 6 矩阵)
+#   - ADR-026 Option 1: Electron 桌面端
+#   - T2.12 §6.2: publish.yml 五段流水线
+
 on:
   push:
-    branches: [main]
+    branches: [main, dev, beta]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump type (patch/minor/major)"
+        required: false
+        default: "patch"
+
+# 并发控制: 同分支仅一个发布流水线运行, 新触发取消旧
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  id-token: write # OIDC, 用于签名公证与 AWS role-to-assume
+  contents: write # GitHub Release 创建/编辑
+  packages: write # GHCR Docker push
 
 jobs:
-  release:
+  # ===========================================================================
+  # Job 1: version - 计算下一个版本号 + tag + repo
+  # ===========================================================================
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+      tag: ${{ steps.version.outputs.tag }}
+      repo: ${{ steps.version.outputs.repo }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - uses: googleapis/release-please-action@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          release-type: python
-          package-name: codepilot
+          bun-version: "1.3.14"
+
+      - name: Setup git committer (GitHub App)
+        id: committer
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.OPENCODE_APP_ID }}
+          private-key: ${{ secrets.OPENCODE_APP_SECRET }}
+
+      - name: Compute next version
+        id: version
+        run: |
+          bun ./scripts/version.ts --bump="${{ inputs.bump || 'patch' }}"
+        env:
+          GH_TOKEN: ${{ steps.committer.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+
+  # ===========================================================================
+  # Job 2: build-cli - 12 个 Bun standalone 目标 (Ubuntu 单机跨平台编译非 Windows)
+  # ===========================================================================
+  build-cli:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Restore Bun dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.bun-cache.outputs.dir || '~/.bun/install/cache' }}
+          key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build standalone binaries (12 targets)
+        run: bun ./scripts/build-standalone.ts
+        env:
+          OPENCODE_VERSION: ${{ needs.version.outputs.version }}
+          OPENCODE_RELEASE: ${{ needs.version.outputs.release }}
+          OPENCODE_CHANNEL: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
+          GH_REPO: ${{ needs.version.outputs.repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload CLI artifacts (non-Windows)
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-cli
+          path: |
+            packages/opencode/dist/opencode-darwin-*
+            packages/opencode/dist/opencode-linux-*
+
+      - name: Upload CLI artifacts (Windows, 待签名)
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-cli-windows
+          path: packages/opencode/dist/opencode-windows-*
+
+  # ===========================================================================
+  # Job 3: sign-cli-windows - Azure Trusted Signing 签名 + 重新归档
+  # ===========================================================================
+  sign-cli-windows:
+    needs: [version, build-cli]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Windows CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: opencode-cli-windows
+          path: packages/opencode/dist
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Windows binaries (Azure Trusted Signing)
+        uses: azure/artifact-signing-action@v1
+        with:
+          endpoint: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
+          files: |
+            packages/opencode/dist/opencode-windows-arm64/bin/opencode.exe
+            packages/opencode/dist/opencode-windows-x64/bin/opencode.exe
+            packages/opencode/dist/opencode-windows-x64-baseline/bin/opencode.exe
+          file-digest: SHA256
+          timestamp-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+
+      - name: Verify Windows signatures
+        shell: pwsh
+        run: |
+          $files = @(
+            "packages/opencode/dist/opencode-windows-arm64/bin/opencode.exe",
+            "packages/opencode/dist/opencode-windows-x64/bin/opencode.exe",
+            "packages/opencode/dist/opencode-windows-x64-baseline/bin/opencode.exe"
+          )
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature $file
+            if ($sig.Status -ne "Valid") {
+              throw "Invalid signature for ${file}: $($sig.Status)"
+            }
+            Write-Host "OK: $file -> $($sig.SignerCertificate.Subject)"
+          }
+
+      - name: Repack Windows archives
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "packages/opencode/dist/opencode-windows-arm64/bin/*" -DestinationPath "packages/opencode/dist/opencode-windows-arm64.zip" -Force
+          Compress-Archive -Path "packages/opencode/dist/opencode-windows-x64/bin/*" -DestinationPath "packages/opencode/dist/opencode-windows-x64.zip" -Force
+          Compress-Archive -Path "packages/opencode/dist/opencode-windows-x64-baseline/bin/*" -DestinationPath "packages/opencode/dist/opencode-windows-x64-baseline.zip" -Force
+
+      - name: Upload signed Windows release assets
+        if: needs.version.outputs.release != ''
+        run: |
+          gh release upload "v${{ needs.version.outputs.version }}" `
+            "packages/opencode/dist/opencode-windows-arm64.zip" `
+            "packages/opencode/dist/opencode-windows-x64.zip" `
+            "packages/opencode/dist/opencode-windows-x64-baseline.zip" `
+            --clobber --repo "${{ needs.version.outputs.repo }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload signed Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-cli-windows-signed
+          path: |
+            packages/opencode/dist/opencode-windows-*.zip
+
+  # ===========================================================================
+  # Job 4: build-electron - 6 矩阵 (macOS x64/arm64 + Windows arm64/x64 + Linux x64/arm64)
+  # ===========================================================================
+  build-electron:
+    needs: [version, build-cli]
+    strategy:
+      fail-fast: false
+      matrix:
+        settings:
+          - host: macos-13
+            target: x86_64-apple-darwin
+            platform_flag: --mac --x64
+            bun_install_flags: --os=darwin --cpu=x64
+          - host: macos-14
+            target: aarch64-apple-darwin
+            platform_flag: --mac --arm64
+            bun_install_flags: --os=darwin --cpu=arm64
+          - host: windows-latest
+            target: aarch64-pc-windows-msvc
+            platform_flag: --win --arm64
+            bun_install_flags: --os=win32 --cpu=arm64
+          - host: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform_flag: --win
+            bun_install_flags: --os=win32 --cpu=x64
+          - host: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            platform_flag: --linux
+            bun_install_flags: --os=linux --cpu=x64
+          - host: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            platform_flag: --linux --arm64
+            bun_install_flags: --os=linux --cpu=arm64
+    runs-on: ${{ matrix.settings.host }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Download CLI artifacts (Windows 用 windows 变体)
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ runner.os == 'Windows' && 'opencode-cli-windows-signed' || 'opencode-cli' }}
+          path: packages/opencode/dist
+
+      - name: Import Apple codesign certs (macOS only)
+        if: runner.os == 'macOS'
+        uses: apple-actions/import-codesign-certs@v2
+        with:
+          keychain: build
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      - name: Setup Apple API Key (macOS notarize)
+        if: runner.os == 'macOS'
+        run: echo "${{ secrets.APPLE_API_KEY_PATH }}" > $RUNNER_TEMP/apple-api-key.p8
+
+      - name: Prepare Electron build
+        working-directory: packages/desktop
+        run: bun ./scripts/prepare.ts
+        env:
+          OPENCODE_VERSION: ${{ needs.version.outputs.version }}
+          OPENCODE_CLI_ARTIFACT: ${{ runner.os == 'Windows' && 'opencode-cli-windows-signed' || 'opencode-cli' }}
+          RUST_TARGET: ${{ matrix.settings.target }}
+
+      - name: Build Electron
+        working-directory: packages/desktop
+        run: bun run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      - name: Package Electron (release only)
+        if: needs.version.outputs.release != ''
+        working-directory: packages/desktop
+        run: npx electron-builder ${{ matrix.settings.platform_flag }} --publish never --config electron-builder.yml
+        timeout-minutes: 60
+        env:
+          # macOS: Apple Developer ID + notarize
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ runner.temp }}/apple-api-key.p8
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          # Windows: Azure Trusted Signing (via afterSign hook)
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE: ${{ vars.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
+
+      - name: Upload Electron artifacts
+        if: needs.version.outputs.release != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-electron-${{ matrix.settings.target }}
+          path: |
+            packages/desktop/dist/*.dmg
+            packages/desktop/dist/*.zip
+            packages/desktop/dist/*.AppImage
+            packages/desktop/dist/*.deb
+            packages/desktop/dist/*.rpm
+            packages/desktop/dist/*.exe
+            packages/desktop/dist/*.app.tar.gz
+            packages/desktop/dist/latest*.yml
+
+  # ===========================================================================
+  # Job 5: publish - 聚合 6 渠道推送
+  # ===========================================================================
+  publish:
+    needs: [version, build-cli, sign-cli-windows, build-electron]
+    if: always() && !failure() && !cancelled() && needs.version.outputs.release != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Download all CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: opencode-cli
+          path: packages/opencode/dist
+
+      - name: Download signed Windows CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: opencode-cli-windows-signed
+          path: packages/opencode/dist
+
+      - name: Download all Electron artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: opencode-electron-*
+          merge-multiple: true
+          path: packages/desktop/dist
+
+      - name: Configure AWS credentials (IAM role-to-assume for GHCR/S3)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: opencode-release-${{ github.run_id }}
+          aws-region: us-east-1
+
+      - name: Setup QEMU (Docker multi-arch)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup AUR SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.AUR_KEY }}" > ~/.ssh/aur_rsa
+          chmod 600 ~/.ssh/aur_rsa
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts
+
+      - name: Run publish orchestration
+        run: bun ./scripts/publish.ts
+        env:
+          OPENCODE_VERSION: ${{ needs.version.outputs.version }}
+          OPENCODE_RELEASE: ${{ needs.version.outputs.release }}
+          OPENCODE_CHANNEL: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
+          GH_REPO: ${{ needs.version.outputs.repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUR_KEY: ${{ secrets.AUR_KEY }}
+          NPM_CONFIG_PROVENANCE: "false"
+          LATEST_YML_DIR: /tmp/latest-yml
+
+      - name: Upload Electron release assets to GitHub Release
+        run: |
+          gh release upload "v${{ needs.version.outputs.version }}" \
+            packages/desktop/dist/*.dmg \
+            packages/desktop/dist/*.zip \
+            packages/desktop/dist/*.AppImage \
+            packages/desktop/dist/*.deb \
+            packages/desktop/dist/*.rpm \
+            packages/desktop/dist/*.exe \
+            packages/desktop/dist/*.app.tar.gz \
+            packages/desktop/dist/latest*.yml \
+            --clobber --repo "${{ needs.version.outputs.repo }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ===========================================================================
+  # Job 6: nix-hashes (bun.lock 变更时重新计算 4 平台 node_modules hash)
+  # ===========================================================================
+  nix-hashes:
+    needs: version
+    if: needs.version.outputs.release != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute Nix hashes
+        run: bun ./scripts/nix/compute-hashes.ts
+      - name: Commit hashes.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add nix/hashes.json
+          git diff --cached --quiet || git commit -m "chore(nix): update hashes for v${{ needs.version.outputs.version }}"
+          git push

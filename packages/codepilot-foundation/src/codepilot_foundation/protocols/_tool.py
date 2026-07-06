@@ -20,9 +20,7 @@ class ToolResult:
         return ToolResult(success=False, error=error, metadata=metadata or None)
 
     def __str__(self) -> str:
-        if self.success:
-            return self.data
-        return f"Error: {self.error}"
+        return self.data if self.success else f"Error: {self.error}"
 
 
 @runtime_checkable

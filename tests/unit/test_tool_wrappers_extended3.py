@@ -10,45 +10,14 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
+from conftest import _MockTool, _MockUndoTracker
+
 from codepilot.tool_wrappers import (
     MCPToolWrapper,
     TrackedToolWrapper,
     _UICallbackWithCost,
 )
 from codepilot.tools.registry import ToolResult
-
-
-class _MockTool:
-    name = "test_tool"
-    description = "A mock tool"
-    idempotent = True
-
-    def get_parameters(self):
-        return {"type": "object", "properties": {}}
-
-    async def execute(self, arguments, sandbox=None, approval=None):
-        return ToolResult.ok("done")
-
-    def to_openai_format(self):
-        return {"type": "function", "function": {"name": "test_tool"}}
-
-    def to_anthropic_format(self):
-        return {"name": "test_tool"}
-
-
-class _MockUndoTracker:
-    def __init__(self):
-        self.pushed = []
-
-    def read_file(self, path):
-        import os as _os
-        if _os.path.isfile(path):
-            with open(path, encoding="utf-8") as f:
-                return f.read()
-        return None
-
-    def push(self, path, content):
-        self.pushed.append((path, content))
 
 
 class TestTrackedToolWrapper_Supplement:

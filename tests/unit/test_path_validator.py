@@ -18,6 +18,8 @@ from codepilot.security._path_validator import (
     validate_path,
 )
 
+_VALIDATION_OK = "OK"
+
 
 @pytest.fixture
 def workspace(tmp_path: Path) -> str:
@@ -44,7 +46,7 @@ class TestValidatePathBasic:
             audit_logger=audit_logger,
         )
         assert result.is_safe
-        assert result.reason == "OK"
+        assert result.reason == _VALIDATION_OK
 
     def test_write_allowed_path(self, workspace: str, audit_logger: Mock) -> None:
         sub = os.path.join(workspace, "subdir")
@@ -343,9 +345,9 @@ class TestValidationResult:
     """ValidationResult NamedTuple。"""
 
     def test_construction(self) -> None:
-        result = ValidationResult(True, "OK")
+        result = ValidationResult(True, _VALIDATION_OK)
         assert result.is_safe
-        assert result.reason == "OK"
+        assert result.reason == _VALIDATION_OK
 
     def test_unpacking(self) -> None:
         result = ValidationResult(False, "blocked")

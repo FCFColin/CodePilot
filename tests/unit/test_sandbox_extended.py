@@ -23,6 +23,8 @@ from codepilot_foundation.exceptions import SecurityError
 from codepilot.security.sandbox import Sandbox, ValidationResult
 from codepilot.security._path_validator import _is_subpath, _norm
 
+_VALIDATION_OK = "OK"
+
 # ============================================================================
 # 辅助函数（与 test_security.py 保持一致）
 # ============================================================================
@@ -829,9 +831,9 @@ class TestValidationResult:
 
     def test_safe_result(self) -> None:
         """安全结果字段正确。"""
-        r = ValidationResult(True, "OK")
+        r = ValidationResult(True, _VALIDATION_OK)
         assert r.is_safe is True
-        assert r.reason == "OK"
+        assert r.reason == _VALIDATION_OK
 
     def test_unsafe_result(self) -> None:
         """不安全结果字段正确。"""
@@ -841,11 +843,11 @@ class TestValidationResult:
 
     def test_unpacking(self) -> None:
         """支持解包。"""
-        is_safe, reason = ValidationResult(True, "OK")
+        is_safe, reason = ValidationResult(True, _VALIDATION_OK)
         assert is_safe is True
-        assert reason == "OK"
+        assert reason == _VALIDATION_OK
 
     def test_namedtuple_fields(self) -> None:
         """字段名正确。"""
-        r = ValidationResult(True, "OK")
+        r = ValidationResult(True, _VALIDATION_OK)
         assert r._fields == ("is_safe", "reason")

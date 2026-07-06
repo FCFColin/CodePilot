@@ -1,0 +1,9 @@
+# Default owner
+* @codepilot/maintainers
+
+# Migration critical paths
+/packages/core/ @codepilot/core-maintainers
+/packages/tui/ @codepilot/ui-maintainers
+/packages/desktop/ @codepilot/desktop-maintainers
+/docs/adr/ @codepilot/architects
+/docs/migration/ @codepilot/migration-leads

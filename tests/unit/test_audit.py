@@ -26,6 +26,12 @@ from codepilot.audit import (
     log_audit,
 )
 
+_YOLO_MODE_TOGGLE = "YOLO_MODE_TOGGLE"
+_COMMAND_BLOCKED = "COMMAND_BLOCKED"
+_PATH_BLOCKED = "PATH_BLOCKED"
+_OPERATION_APPROVED = "OPERATION_APPROVED"
+_OPERATION_REJECTED = "OPERATION_REJECTED"
+
 # ============================================================================
 # Fixtures
 # ============================================================================
@@ -311,7 +317,7 @@ class TestConvenienceMethods:
         logger = AuditLogger(audit_file=audit_file)
         logger.log_yolo_toggle(True, source="cli")
         data = json.loads(audit_file.read_text(encoding="utf-8").strip())
-        assert data["event_type"] == "YOLO_MODE_TOGGLE"
+        assert data["event_type"] == _YOLO_MODE_TOGGLE
         assert data["details"]["enabled"] is True
 
     def test_log_command_blocked(self, tmp_path: Path) -> None:
@@ -319,7 +325,7 @@ class TestConvenienceMethods:
         logger = AuditLogger(audit_file=audit_file)
         logger.log_command_blocked("rm -rf /", "blacklisted")
         data = json.loads(audit_file.read_text(encoding="utf-8").strip())
-        assert data["event_type"] == "COMMAND_BLOCKED"
+        assert data["event_type"] == _COMMAND_BLOCKED
         assert data["details"]["reason"] == "blacklisted"
 
     def test_log_path_blocked(self, tmp_path: Path) -> None:
@@ -327,18 +333,18 @@ class TestConvenienceMethods:
         logger = AuditLogger(audit_file=audit_file)
         logger.log_path_blocked("/etc/passwd", "outside workspace")
         data = json.loads(audit_file.read_text(encoding="utf-8").strip())
-        assert data["event_type"] == "PATH_BLOCKED"
+        assert data["event_type"] == _PATH_BLOCKED
 
     def test_log_operation_approved(self, tmp_path: Path) -> None:
         audit_file = tmp_path / "audit.jsonl"
         logger = AuditLogger(audit_file=audit_file)
         logger.log_operation_approved("shell_exec", command="ls")
         data = json.loads(audit_file.read_text(encoding="utf-8").strip())
-        assert data["event_type"] == "OPERATION_APPROVED"
+        assert data["event_type"] == _OPERATION_APPROVED
 
     def test_log_operation_rejected(self, tmp_path: Path) -> None:
         audit_file = tmp_path / "audit.jsonl"
         logger = AuditLogger(audit_file=audit_file)
         logger.log_operation_rejected("shell_exec", command="rm")
         data = json.loads(audit_file.read_text(encoding="utf-8").strip())
-        assert data["event_type"] == "OPERATION_REJECTED"
+        assert data["event_type"] == _OPERATION_REJECTED

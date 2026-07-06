@@ -70,7 +70,7 @@ def _is_subpath(child: str, parent: str) -> bool:
     return n_child.startswith(n_parent + os.sep)
 
 
-def validate_path(  # noqa: PLR0915
+def validate_path(
     path: str,
     operation: str,
     workspace_root: str,
@@ -78,7 +78,6 @@ def validate_path(  # noqa: PLR0915
     blocked_paths: list[str],
     audit_logger: AuditLoggerProtocol | None = None,
 ) -> ValidationResult:
-    """校验路径是否允许指定操作。"""
     if audit_logger is None:
         audit_logger = _NULL_AUDIT
     if not path:
@@ -98,7 +97,27 @@ def validate_path(  # noqa: PLR0915
 
     logger.debug("路径校验开始", path=path, operation=operation)
 
-    # 1. 解析为绝对路径
+    resolved = _resolve_absolute_path(path, workspace_root, allowed_dirs)
+
+    result = _check_blocked_paths(resolved, path, blocked_paths, audit_logger)
+    if result is not None:
+        return result
+
+    result = _check_access_allowed(resolved, path, workspace_root, allowed_dirs, audit_logger)
+    if result is not None:
+        return result
+
+    result = _check_sensitive_write(resolved, path, operation, audit_logger)
+    if result is not None:
+        return result
+
+    logger.debug("路径校验通过", path=path, operation=operation)
+    return ValidationResult(True, "OK")
+
+
+def _resolve_absolute_path(
+    path: str, workspace_root: str, allowed_dirs: list[str]
+) -> str:
     try:
         resolved = resolve_workspace_path(
             path, workspace_root, allowed_dirs=allowed_dirs
@@ -115,15 +134,23 @@ def validate_path(  # noqa: PLR0915
     except OSError as e:
         logger.exception("路径解析失败", path=path)
         raise SecurityError(f"路径解析失败: {path}: {e}") from e
+    return resolved
 
-    # 2. 检查 blocked_paths
+
+def _check_blocked_paths(
+    resolved: str, path: str, blocked_paths: list[str], audit_logger: AuditLoggerProtocol
+) -> ValidationResult | None:
     for bp in blocked_paths:
         if _is_subpath(resolved, bp):
             logger.warning("路径被阻止", path=path, blocked=bp)
             audit_logger.log_path_blocked(path=path, reason=f"path is blocked: {bp}")
             return ValidationResult(False, f"path is blocked: {bp}")
+    return None
 
-    # 3. 检查是否在 workspace_root 或 allowed_dirs 内
+
+def _check_access_allowed(
+    resolved: str, path: str, workspace_root: str, allowed_dirs: list[str], audit_logger: AuditLoggerProtocol
+) -> ValidationResult | None:
     if not _is_path_allowed(resolved, workspace_root, allowed_dirs):
         logger.warning(
             "路径逃逸工作区",
@@ -134,8 +161,12 @@ def validate_path(  # noqa: PLR0915
         reason = f"path escapes workspace root: {resolved} (workspace={workspace_root})"
         audit_logger.log_path_blocked(path=path, reason=reason)
         return ValidationResult(False, reason)
+    return None
 
-    # 4. write 操作额外检查敏感文件
+
+def _check_sensitive_write(
+    resolved: str, path: str, operation: str, audit_logger: AuditLoggerProtocol
+) -> ValidationResult | None:
     if operation.lower() == "write":
         sensitive = _check_sensitive_path(resolved)
         if sensitive:
@@ -143,9 +174,7 @@ def validate_path(  # noqa: PLR0915
             reason = f"writing to sensitive path is not allowed: {sensitive}"
             audit_logger.log_path_blocked(path=path, reason=reason)
             return ValidationResult(False, reason)
-
-    logger.debug("路径校验通过", path=path, operation=operation)
-    return ValidationResult(True, "OK")
+    return None
 
 
 def _is_path_allowed(

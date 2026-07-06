@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> None:  # noqa: PLR0915
     # slash 命令的 v2 新命令使用 /v2: 前缀机制。
     # argparse choices=["v1", "v2"] 已保证 api_version 合法性
 
-    # 加载配置（fail-fast 校验 API Key）
+    # fail-fast 校验 API Key
     try:
         config = load_config(args)
     except ConfigError as e:

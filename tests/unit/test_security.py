@@ -18,6 +18,8 @@ from codepilot.security.approval import ApprovalManager
 from codepilot.security.command_filter import CommandFilter
 from codepilot.security.sandbox import Sandbox, ValidationResult
 
+_VALIDATION_OK = "OK"
+
 # ============================================================================
 # 默认黑名单/白名单（与 config.py 中 SecurityConfig 默认值一致）
 # ============================================================================
@@ -520,13 +522,13 @@ class TestSandboxValidatePath:
 
     def test_validation_result_namedtuple(self) -> None:
         """ValidationResult 是 NamedTuple，支持解包与字段访问。"""
-        r = ValidationResult(True, "OK")
+        r = ValidationResult(True, _VALIDATION_OK)
         assert r.is_safe is True
-        assert r.reason == "OK"
+        assert r.reason == _VALIDATION_OK
         # 支持解包
         is_safe, reason = r
         assert is_safe is True
-        assert reason == "OK"
+        assert reason == _VALIDATION_OK
 
     def test_validate_command_returns_validation_result(self, tmp_path: Path) -> None:
         """validate_command 返回 ValidationResult。"""

@@ -14,26 +14,11 @@ from typing import Any
 import pytest
 from aiolimiter import AsyncLimiter
 
+from conftest import _make_record
+
 from codepilot.memory.manager import MemoryManager
 from codepilot.session._record import SessionRecord
 from codepilot.session.storage import SessionStorage
-
-
-def _make_record(
-    session_id: str, messages: list[dict[str, Any]] | None = None
-) -> SessionRecord:
-    """构造测试用 SessionRecord。"""
-    return SessionRecord(
-        session_id=session_id,
-        start_time="2026-01-01T00:00:00",
-        end_time=None,
-        workspace_root="/tmp/test",
-        messages=messages if messages is not None else [],
-        tool_calls=[],
-        token_usage={"input_tokens": 0, "output_tokens": 0, "total": 0},
-        provider="deepseek",
-        model="test-model",
-    )
 
 
 class TestSessionStorageConcurrency:

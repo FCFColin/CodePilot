@@ -15,6 +15,7 @@ from codepilot.commands.plan import PlanCommands
 from codepilot.commands.provider import ProviderCommands
 from codepilot.commands.security import _DEFAULT_APPROVAL_OPS, SecurityCommands
 from codepilot.commands.session import SessionCommands
+from codepilot.commands.worktree import WorktreeCommands
 from codepilot.tools._impl._formatting import DEFAULT_APPROVAL_OPS
 
 _DEFAULT_APPROVAL_OPS.extend(list(DEFAULT_APPROVAL_OPS))
@@ -33,6 +34,7 @@ class SlashCommandHandler:
         self._memory = MemoryCommands(ctx)
         self._debug = DebugCommands(ctx)
         self._plan = PlanCommands(ctx)
+        self._worktree = WorktreeCommands(ctx)
         self._goal: GoalCommands | None = None
 
     def set_goal_commands(self, goal_commands: GoalCommands) -> None:
@@ -64,6 +66,7 @@ class SlashCommandHandler:
         "handle_memory_command": "_memory",
         "handle_debug_command": "_debug",
         "handle_plan_command": "_plan",
+        "handle_worktree": "_worktree",
         "handle_goal": "_goal",
     }
 
@@ -97,6 +100,7 @@ class SlashCommandHandler:
         "/code": "handle_code_command",
         "/ask": "handle_ask_command",
         "/subagents": "handle_subagents",
+        "/worktree": "handle_worktree",
         "/goal": "handle_goal",
     }
 

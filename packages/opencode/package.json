@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "opencode-ai",
+  "version": "0.0.0",
+  "description": "AI-powered coding agent built for the terminal (Phase 7 TS+OpenTUI migration)",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "bin": {
+    "opencode": "./bin/opencode.exe"
+  },
+  "os": ["darwin", "linux", "win32"],
+  "cpu": ["arm64", "x64"],
+  "engines": {
+    "bun": ">=1.3.0"
+  },
+  "scripts": {
+    "build": "bun run ../../scripts/build-standalone.ts",
+    "build:single": "bun run ../../scripts/build-standalone.ts --single",
+    "publish": "bun run ../../scripts/publish.ts",
+    "test": "bun test --timeout 30000 --only-failures",
+    "lint": "tsc --noEmit",
+    "schema": "bun run ./script/schema.ts schema.json"
+  },
+  "scripts.postinstall": "node ./script/postinstall.mjs",
+  "optionalDependencies": {
+    "opencode-linux-arm64": "0.0.0",
+    "opencode-linux-x64": "0.0.0",
+    "opencode-linux-x64-baseline": "0.0.0",
+    "opencode-linux-arm64-musl": "0.0.0",
+    "opencode-linux-x64-musl": "0.0.0",
+    "opencode-linux-x64-musl-baseline": "0.0.0",
+    "opencode-darwin-arm64": "0.0.0",
+    "opencode-darwin-x64": "0.0.0",
+    "opencode-darwin-x64-baseline": "0.0.0",
+    "opencode-windows-arm64": "0.0.0",
+    "opencode-windows-x64": "0.0.0",
+    "opencode-windows-x64-baseline": "0.0.0"
+  },
+  "dependencies": {
+    "@codepilot/core": "workspace:*",
+    "@codepilot/llm": "workspace:*",
+    "@codepilot/plugin": "workspace:*",
+    "@codepilot/schema": "workspace:*",
+    "@codepilot/sdk": "workspace:*",
+    "@codepilot/server": "workspace:*",
+    "@codepilot/tui": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": false
+  }
+}

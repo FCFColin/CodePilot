@@ -62,7 +62,6 @@ from codepilot.tool_wrappers import (
     TrackedToolWrapper,
     _UICallbackWithCost,
 )
-from codepilot.tools.registry import DEFAULT_APPROVAL_OPS
 from codepilot.ui.display import DisplayManager
 
 # 向后兼容：以下符号历史上定义于本模块，保留再导出以兼容 `from codepilot.app import ...`
@@ -74,9 +73,6 @@ __all__ = [
     "UndoTracker",
     "_UICallbackWithCost",
 ]
-
-# 默认需审批的操作类型（/approve 关闭 YOLO 时恢复）
-_DEFAULT_APPROVAL_OPS: list[str] = list(DEFAULT_APPROVAL_OPS)
 
 logger = structlog.get_logger(__name__)
 
@@ -167,10 +163,31 @@ class App:
         # P0-1: 创建 QuestionManager 用于 question 工具
         from codepilot.security.question import QuestionManager
         self.question_manager = QuestionManager()
+        # P2-12: 创建 LSPManager（multilspy 可选依赖）
+        try:
+            from codepilot.lsp import LSPManager
+            self.lsp_manager = LSPManager(config.security.workspace_root)
+        except Exception:
+            self.lsp_manager = None
+        # P2-13: 创建 BrowserSession（playwright 可选依赖）
+        try:
+            from codepilot.browser import BrowserSession
+            self.browser_session = BrowserSession()
+        except Exception:
+            self.browser_session = None
+        # P2-15: 创建 SchedulerManager（apscheduler 可选依赖）
+        try:
+            from codepilot.scheduler import SchedulerManager
+            self.scheduler_manager = SchedulerManager()
+        except Exception:
+            self.scheduler_manager = None
         self.tool_registry = create_tool_registry(
             config, self.context_manager, self.undo_tracker,
             self.git_manager, audit_logger=self._audit_logger,
             question_handler=self.question_manager,
+            lsp_manager=self.lsp_manager,
+            browser_session=self.browser_session,
+            scheduler_manager=self.scheduler_manager,
         )
         self.session_storage = SessionStorage()
         self.session_manager = SessionManager(
@@ -364,7 +381,6 @@ class App:
         return await resume_from_history(self, session_id)
 
     async def _handle_slash_command(self, command: str) -> bool:
-        """处理 slash 命令（委托 commands 模块）。"""
         return await self.commands.handle(command)
 
 

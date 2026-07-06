@@ -131,16 +131,6 @@ def from_config(
     return rules
 
 
-def to_policy_action(action: PermissionAction) -> str:
-    """将 PermissionAction 映射为 ToolPolicy 兼容的字符串。"""
-    mapping = {
-        PermissionAction.ALLOW: "allowed_without_permission",
-        PermissionAction.ASK: "allowed_with_permission",
-        PermissionAction.DENY: "denied",
-    }
-    return mapping[action]
-
-
 # 内置安全规则（系统级 deny，不可被用户配置覆盖）
 # 这些是 CommandFilter 的替代
 _BUILTIN_DENY_RULES: PermissionRuleset = [

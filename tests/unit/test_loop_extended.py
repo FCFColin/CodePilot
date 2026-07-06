@@ -1,120 +1,15 @@
 from __future__ import annotations
 
-import json
 from unittest.mock import AsyncMock, MagicMock
 
 from aiolimiter import AsyncLimiter
 
+from conftest import _MockUI, _ScriptedProvider, _make_context_manager, _make_loop
+
 from codepilot.agent.loop import AgentLoop
-from codepilot.config import ContextConfig
-from codepilot.context.manager import ContextManager
-from codepilot.context.token_counter import TokenCounter
 from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers.base import Done, TextDelta, ThinkingDelta, ToolCall
 from codepilot.tools.registry import ToolRegistry, ToolResult
-
-
-class _MockUI:
-    def __init__(self):
-        self.text_deltas = []
-        self.thinking_deltas = []
-        self.tool_calls = []
-        self.tool_results = []
-        self.errors = []
-        self.usage_events = []
-        self.turn_ends = 0
-
-    async def on_text_delta(self, text):
-        self.text_deltas.append(text)
-
-    async def on_thinking_delta(self, text):
-        self.thinking_deltas.append(text)
-
-    async def on_tool_call(self, name, args):
-        self.tool_calls.append((name, args))
-
-    async def on_tool_result(self, name, result, success):
-        self.tool_results.append((name, result, success))
-
-    async def on_usage(self, inp, out):
-        self.usage_events.append((inp, out))
-
-    async def on_error(self, error):
-        self.errors.append(error)
-
-    async def on_turn_end(self):
-        self.turn_ends += 1
-
-
-class _ScriptedProvider:
-    model = "test-model"
-
-    def __init__(self, sequences=None, raise_exc=None, raise_on_call=None):
-        self._seq = sequences or []
-        self._exc = raise_exc
-        self._roc = raise_on_call
-        self.call_count = 0
-
-    def native_tools(self, r):
-        return list(r.to_openai_format())
-
-    @property
-    def tool_result_role(self):
-        return "tool"
-
-    async def chat(self, messages, tools=None, system_prompt="", stream=True):
-        if self._exc is not None and self.call_count == self._roc:
-            self.call_count += 1
-            raise self._exc
-        idx = min(self.call_count, len(self._seq) - 1) if self._seq else 0
-        events = self._seq[idx] if self._seq else []
-        self.call_count += 1
-        for e in events:
-            yield e
-
-    def format_assistant_message(self, text, tool_calls):
-        msg = {"role": "assistant", "content": text}
-        if tool_calls:
-            msg["tool_calls"] = [
-                {
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {
-                        "name": tc.name,
-                        "arguments": json.dumps(tc.arguments),
-                    },
-                }
-                for tc in tool_calls
-            ]
-        return msg
-
-    def format_tool_result(self, role, tid, content):
-        return {"role": role, "tool_call_id": tid, "content": content}
-
-
-def _make_cm():
-    return ContextManager(
-        config=ContextConfig(),
-        token_counter=TokenCounter(),
-        compressor=None,
-        system_prompt="",
-    )
-
-
-def _make_loop(provider=None, cm=None, registry=None, **kw):
-    if provider is None:
-        provider = _ScriptedProvider(
-            sequences=[[TextDelta(text="ok"), Done(stop_reason="end_turn")]]
-        )
-    kw.setdefault("llm_limiter", AsyncLimiter(100000, 1))
-    kw.setdefault("tool_limiter", AsyncLimiter(100000, 1))
-    return AgentLoop(
-        provider=provider,
-        context_manager=cm or _make_cm(),
-        tool_registry=registry or ToolRegistry(),
-        system_prompt="test",
-        **kw,
-    )
 
 
 class TestThinkingDelta:
@@ -188,7 +83,7 @@ class TestLoopDetection:
             ]
         )
         ui = _MockUI()
-        loop = _make_loop(provider=provider, registry=registry, ui_callback=ui)
+        loop = _make_loop(provider=provider, tool_registry=registry, ui_callback=ui)
         await loop.run("test")
         assert True  # loop detection resets per iteration
 
@@ -267,7 +162,7 @@ class TestCallLlmForRetry:
                 ]
             ]
         )
-        loop = _make_loop(provider=provider, registry=registry)
+        loop = _make_loop(provider=provider, tool_registry=registry)
         tc = ToolCall(id="c1", name="write_file", arguments={"path": "a.py"})
         result = await loop._call_llm_for_retry(tc)
         assert result is not None
@@ -331,7 +226,7 @@ class TestToolLimiter:
         registry = ToolRegistry()
         registry.register(tool)
         limiter = AsyncLimiter(100, 1)
-        loop = _make_loop(registry=registry, tool_limiter=limiter)
+        loop = _make_loop(tool_registry=registry, tool_limiter=limiter)
         tcs = [ToolCall(id="c1", name="read_file", arguments={})]
         result = await loop._execute_tools(tcs, 0)
         assert result.early_return is None
@@ -368,7 +263,7 @@ class TestRunWithFinalText:
             ]
         )
         ui = _MockUI()
-        loop = _make_loop(provider=provider, registry=registry, ui_callback=ui)
+        loop = _make_loop(provider=provider, tool_registry=registry, ui_callback=ui)
         result = await loop.run("read the file")
         assert "final answer" in result
         assert ui.turn_ends == 1

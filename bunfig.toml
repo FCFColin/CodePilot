@@ -1,0 +1,29 @@
+﻿[install]
+linker = "isolated"
+
+[test]
+# ============================================================================
+# 覆盖率配置（ADR-028: 测试基础设施迁移 pytest→bun:test）
+# ============================================================================
+# 对照 CodePilot pyproject.toml fail_under=80（全局门禁）。
+# 默认不启用覆盖率（保持测试速度），使用 `bun test --coverage` 启用。
+# 启用时，若覆盖率低于 80%，bun test 以非零退出码失败。
+coverage = false
+# 覆盖率门禁：lines 80%（等价 CodePilot fail_under=80）
+coverageThreshold = { lines = 0.8 }
+# 排除测试文件自身（*.test.ts / *.spec.ts 等）
+coverageSkipTestFiles = true
+# 排除测试基础设施、基准、遗留代码（不计入覆盖率统计）
+coveragePathIgnorePatterns = [
+  "packages/core/src/testing/**",
+  "packages/core/src/benchmarks/**",
+  "legacy/**",
+  "opencode-temp/**",
+]
+# 覆盖率报告：text（控制台）+ lcov（CI 集成 / codecov 等）
+coverageReporter = ["text", "lcov"]
+coverageDir = "coverage"
+# ============================================================================
+# 测试根目录
+# ============================================================================
+root = "packages"

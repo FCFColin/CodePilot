@@ -85,3 +85,28 @@ audit.jsonl
 # 调研仓库临时副本（不入版本控制）
 docs/research/coding-agents-core/_repos/
 docs/research/tui-clis/_repos/
+
+# Legacy Python (migration reference, not actively maintained)
+legacy/python/**/__pycache__/
+legacy/python/**/*.pyc
+legacy/python/**/*.pyo
+legacy/python/**/.pytest_cache/
+legacy/python/**/.mypy_cache/
+legacy/python/**/.ruff_cache/
+legacy/python/**/.venv/
+legacy/python/**/dist/
+legacy/python/**/build/
+legacy/python/**/*.egg-info/
+# === Phase1 Migration (TS + Electron + Bun) ===
+# TypeScript build artifacts
+*.tsbuildinfo
+.turbo/
+
+# Dependencies (Bun/Node)
+node_modules/
+
+# Coverage (TS bun:test)
+coverage/
+
+# Drizzle
+drizzle/meta/

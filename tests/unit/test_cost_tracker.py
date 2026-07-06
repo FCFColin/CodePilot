@@ -4,6 +4,8 @@ import pytest
 
 from codepilot.cost.tracker import CostTracker, estimate_cost
 
+_FIXED_TIMESTAMP = 12345.0
+
 
 class TestEstimateCost:
     def test_known_model_returns_correct_cost(self) -> None:
@@ -79,8 +81,8 @@ class TestCostTrackerSessionTotals:
 
     def test_timestamp_passthrough(self) -> None:
         tracker = CostTracker()
-        tracker.record_usage("gpt-4o", 1, 1, timestamp=12345.0)
-        assert tracker.records[0].timestamp == 12345.0
+        tracker.record_usage("gpt-4o", 1, 1, timestamp=_FIXED_TIMESTAMP)
+        assert tracker.records[0].timestamp == _FIXED_TIMESTAMP
 
 
 class TestCostTrackerFormatReport:

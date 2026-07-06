@@ -1,0 +1,20 @@
+﻿{
+  "name": "@codepilot/tui",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsup src/index.ts --format esm",
+    "test": "bun test",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opentui/core": "^0.4.3",
+    "@opentui/solid": "^0.4.3",
+    "solid-js": "^1.9.3"
+  },
+  "peerDependencies": {
+    "effect": "^3.21.4"
+  }
+}

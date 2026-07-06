@@ -1,204 +1,54 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
 
-permissions:
-  id-token: write
-  packages: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-      - run: uv sync --frozen --extra dev
-      - name: Check commit message format
-        run: uv run cz check --rev-range HEAD~1..HEAD
-      - name: Run mypy type check
-        run: uv run mypy --strict --ignore-missing-imports --no-warn-unused-ignores src/
-      - name: Run ruff lint
-        run: uv run ruff check --fix src/
-      - name: Run ruff format check
-        run: uv run ruff format --check src/
-      - name: Run import-linter
-        run: uv run lint-imports
-
-  test:
-    # 跨平台发布门禁：三平台均须通过单元/集成测试与覆盖率阈值。
+  build-and-test:
+    name: ${{ matrix.os }} / Bun ${{ matrix.bun-version }}
     runs-on: ${{ matrix.os }}
-    needs: lint
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ['3.11', '3.12', '3.13']
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        bun-version: [1.2.0, latest]
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-      - run: uv sync --frozen --extra dev
-      - name: Run unit tests
-        run: uv run pytest tests/unit/ -v --cov=src/codepilot --cov-report=term-missing --cov-fail-under=80
-      - name: Run integration tests
-        run: uv run pytest tests/integration/ -v --no-cov
-      - name: Upload coverage report
-        if: always()
+          bun-version: ${{ matrix.bun-version }}
+
+      - name: Setup Node.js (for FFI sidecar, ADR-022)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Build
+        run: bun run build
+
+      - name: Test
+        run: bun run test
+
+      - name: Upload coverage
+        if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-report-${{ matrix.os }}
-          path: .coverage
-
-  security:
-    runs-on: ubuntu-latest
-    needs: lint
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-      - run: uv sync --frozen --extra dev
-      - name: Run bandit security scan
-        run: uv run bandit -c pyproject.toml -r src/codepilot/
-      - name: Run pip-audit dependency scan
-        run: uv run pip-audit
-
-  codeql:
-    runs-on: ubuntu-latest
-    needs: lint
-    permissions:
-      security-events: write
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
-        with:
-          languages: python
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
-        with:
-          category: "/language:python"
-
-  semgrep:
-    runs-on: ubuntu-latest
-    needs: lint
-    steps:
-      - uses: actions/checkout@v4
-      - name: Run Semgrep
-        uses: semgrep/semgrep-action@v1
-        env:
-          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
-        with:
-          config: >-
-            p/security-audit
-            p/secrets
-            p/python
-            p/ci
-          rules: semgrep-rules.yaml
-          fail-on-findings: true
-
-  build:
-    runs-on: ubuntu-latest
-    needs: [lint, test, security, codeql, semgrep]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-      - run: uv sync --frozen --extra dev
-
-      - name: Generate SBOM
-        run: uv run cyclonedx-py environment -o sbom.json
-
-      - name: Sign SBOM with Sigstore
-        uses: sigstore/gh-action-sigstore-python@v3
-        with:
-          inputs: sbom.json
-
-      - name: Upload SBOM and signature artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: sbom-and-signature
-          path: |
-            sbom.json
-            sbom.json.sigstore
-
-  bench:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-      - run: uv sync --frozen --extra dev
-      - run: uv run pytest tests/bench/ --benchmark-only --benchmark-compare=baseline
-
-  container-scan:
-    runs-on: ubuntu-latest
-    needs: bench
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Build image
-        run: docker build -t codepilot:scan .
-
-      - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: 'codepilot:scan'
-          format: 'table'
-          exit-code: '1'
-          severity: 'CRITICAL,HIGH'
-
-      - name: Generate SBOM
-        uses: anchore/sbom-action@v0
-        with:
-          image: codepilot:scan
-          format: spdx-json
-
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@v3
-      - name: Sign image with Cosign (keyless OIDC)
-        run: cosign sign --yes codepilot:scan
-        env:
-          COSIGN_EXPERIMENTAL: '1'
-
-  docker:
-    runs-on: ubuntu-latest
-    needs: [lint, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:latest
-            ghcr.io/${{ github.repository }}:${{ github.sha }}
+          name: coverage-${{ matrix.bun-version }}
+          path: coverage/

@@ -20,6 +20,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import structlog
 
+from conftest import _make_record
+
 from codepilot.config import ContextConfig
 from codepilot.context.manager import ContextManager
 from codepilot.context.token_counter import TokenCounter
@@ -31,32 +33,6 @@ from codepilot.session import (
     SessionRecord,
     SessionStorage,
 )
-
-# ============================================================================
-# 辅助函数
-# ============================================================================
-
-
-def _make_record(
-    session_id: str = "test1234-1700000000",
-    start_time: str = "2026-01-01T00:00:00",
-    messages: list[dict[str, Any]] | None = None,
-    tool_calls: list[dict[str, Any]] | None = None,
-    provider: str = "deepseek",
-    model: str = "astron-code-latest",
-) -> SessionRecord:
-    """构造测试用 SessionRecord。"""
-    return SessionRecord(
-        session_id=session_id,
-        start_time=start_time,
-        end_time=None,
-        workspace_root="/tmp/test",
-        messages=messages if messages is not None else [],
-        tool_calls=tool_calls if tool_calls is not None else [],
-        token_usage={"input_tokens": 100, "output_tokens": 50, "total": 150},
-        provider=provider,
-        model=model,
-    )
 
 
 # ============================================================================

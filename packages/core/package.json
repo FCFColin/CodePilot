@@ -1,0 +1,30 @@
+{
+  "name": "@codepilot/core",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsup src/index.ts --format esm",
+    "test": "bun test",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@codepilot/llm": "workspace:*",
+    "@effect/platform": "^0.96.2",
+    "@effect/platform-node": "^0.107.0",
+    "@effect/schema": "^0.75.5",
+    "@libsql/client": "^0.17.4",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "drizzle-orm": "^0.45.2",
+    "effect": "^3.21.4",
+    "node-cron": "^4.6.0",
+    "simple-git": "^3.36.0",
+    "web-tree-sitter": "0.25.10",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node-cron": "^3.0.11",
+    "drizzle-kit": "^0.30.0"
+  }
+}

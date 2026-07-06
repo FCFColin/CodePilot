@@ -7,6 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from conftest import _MockUndoTracker
+
 from codepilot.tool_wrappers import TrackedToolWrapper
 from codepilot.tools.registry import ToolResult
 
@@ -51,24 +53,12 @@ class _MockGitManager:
         return "abc1234"
 
 
-class _MockUndoTrackerExtended:
-    def __init__(self):
-        self.pushed = []
-        self._existing = {}
-
-    def read_file(self, path):
-        return self._existing.get(path)
-
-    def push(self, path, content):
-        self.pushed.append((path, content))
-
-
 class TestTrackedToolWrapperExtended:
     """TrackedToolWrapper 遗漏边界测试。"""
 
     async def test_execute_with_oserror_path(self, tmp_path: Path) -> None:
         tool = _MockToolWithPath()
-        undo = _MockUndoTrackerExtended()
+        undo = _MockUndoTracker()
         wrapper = TrackedToolWrapper(tool, undo, workspace_root=str(tmp_path))
         # A path that causes os.path.realpath to raise
         result = await wrapper._execute({"path": "\x00invalid"}, sandbox=None)
@@ -76,7 +66,7 @@ class TestTrackedToolWrapperExtended:
 
     async def test_execute_with_auto_commit_enabled(self, tmp_path: Path) -> None:
         tool = _MockToolWithPath()
-        undo = _MockUndoTrackerExtended()
+        undo = _MockUndoTracker()
         git_mgr = _MockGitManager(is_git=True)
         wrapper = TrackedToolWrapper(
             tool, undo, workspace_root=str(tmp_path),
@@ -88,7 +78,7 @@ class TestTrackedToolWrapperExtended:
 
     async def test_execute_with_auto_commit_update(self, tmp_path: Path) -> None:
         tool = _MockToolWithPath()
-        undo = _MockUndoTrackerExtended()
+        undo = _MockUndoTracker()
         f = tmp_path / "existing_file.py"
         f.write_text("old", encoding="utf-8")
         undo._existing[str(f)] = "old"
@@ -103,7 +93,7 @@ class TestTrackedToolWrapperExtended:
 
     async def test_auto_commit_disabled_skips(self, tmp_path: Path) -> None:
         tool = _MockToolWithPath()
-        undo = _MockUndoTrackerExtended()
+        undo = _MockUndoTracker()
         git_mgr = _MockGitManager(is_git=True)
         wrapper = TrackedToolWrapper(
             tool, undo, workspace_root=str(tmp_path),
@@ -114,7 +104,7 @@ class TestTrackedToolWrapperExtended:
 
     async def test_auto_commit_no_git_repo_skips(self, tmp_path: Path) -> None:
         tool = _MockToolWithPath()
-        undo = _MockUndoTrackerExtended()
+        undo = _MockUndoTracker()
         git_mgr = _MockGitManager(is_git=False)
         wrapper = TrackedToolWrapper(
             tool, undo, workspace_root=str(tmp_path),
@@ -128,7 +118,7 @@ class TestTrackedToolWrapperExtended:
             async def execute(self, arguments, sandbox=None, approval=None):
                 return ToolResult.fail("failed")
         tool = _FailTool()
-        undo = _MockUndoTrackerExtended()
+        undo = _MockUndoTracker()
         git_mgr = _MockGitManager(is_git=True)
         wrapper = TrackedToolWrapper(
             tool, undo, workspace_root=str(tmp_path),
@@ -139,14 +129,14 @@ class TestTrackedToolWrapperExtended:
 
     async def test_no_path_skips_undo(self, tmp_path: Path) -> None:
         tool = _MockToolWithPath()
-        undo = _MockUndoTrackerExtended()
+        undo = _MockUndoTracker()
         wrapper = TrackedToolWrapper(tool, undo, workspace_root=str(tmp_path))
         await wrapper._execute({}, sandbox=None)
         assert len(undo.pushed) == 0
 
     async def test_sandbox_validates_path_before_undo(self, tmp_path: Path) -> None:
         tool = _MockToolWithPath()
-        undo = _MockUndoTrackerExtended()
+        undo = _MockUndoTracker()
         wrapper = TrackedToolWrapper(tool, undo, workspace_root=str(tmp_path))
         sandbox = _MockSandbox(is_safe=False, reason="blocked")
         result = await wrapper._execute({"path": "test.txt"}, sandbox=sandbox)

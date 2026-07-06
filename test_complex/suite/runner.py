@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,11 @@ CODEPILOT_API_KEY = os.environ.get(
     "CODEPILOT_API_KEY",
     "sk-juEZNKLjY3oRb4ciFSKddpuxQHLtn4Ki",
 )
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
 
 
 @dataclass
@@ -97,7 +103,6 @@ class TestCase:
 
     def _count_tool_calls(self, output: str) -> int:
         """从输出中统计工具调用次数。"""
-        import re
         matches = re.findall(r'"tool_calls":\s*(\d+)', output)
         return int(matches[-1]) if matches else 0
 
@@ -105,9 +110,7 @@ class TestCase:
         """保存生成的成品和日志。"""
         test_dir = OUTPUT_DIR / self.name
         test_dir.mkdir(parents=True, exist_ok=True)
-        # 保存 stdout
         (test_dir / "stdout.log").write_text(result.stdout, encoding="utf-8")
-        # 保存生成的文件
         ws = Path(workspace)
         if ws.exists():
             for f in ws.rglob("*"):
@@ -116,16 +119,16 @@ class TestCase:
                     target = test_dir / "artifacts" / rel
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(f.read_bytes())
-        # 保存会话 JSON
         sess = self._save_session(workspace)
         if sess:
             dst = test_dir / "session.json"
             dst.write_bytes(Path(sess).read_bytes())
-        # 保存 result 摘要
         (test_dir / "result.json").write_text(
             json.dumps(result.to_dict(), ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+
+    # ── 基础检查方法 ──
 
     def check_file_exists(self, path: str, ws: str) -> CheckItem:
         full = Path(ws) / path
@@ -146,4 +149,136 @@ class TestCase:
             name=f"内容检查: {path} ~ {pattern[:40]}",
             passed=found,
             detail="包含" if found else "缺少",
+        )
+
+    # ── 深度检查方法 ──
+
+    def check_file_not_contains(self, path: str, pattern: str, ws: str) -> CheckItem:
+        full = Path(ws) / path
+        if not full.exists():
+            return CheckItem(name=f"反向检查: {path} ~ {pattern[:40]}", passed=False, detail="文件不存在")
+        content = full.read_text(encoding="utf-8")
+        found = pattern in content
+        return CheckItem(
+            name=f"反向检查: {path} ~ {pattern[:40]}",
+            passed=not found,
+            detail=("发现残留" if found else "已清除"),
+        )
+
+    def check_file_min_size(self, path: str, ws: str, min_bytes: int) -> CheckItem:
+        full = Path(ws) / path
+        if not full.exists():
+            return CheckItem(name=f"大小检查: {path}", passed=False, detail="文件不存在")
+        size = full.stat().st_size
+        return CheckItem(
+            name=f"大小检查: {path}",
+            passed=size >= min_bytes,
+            detail=f"{size}B >= {min_bytes}B" if size >= min_bytes else f"{size}B < {min_bytes}B",
+        )
+
+    def check_file_line_count(self, path: str, ws: str, min_lines: int) -> CheckItem:
+        full = Path(ws) / path
+        if not full.exists():
+            return CheckItem(name=f"行数检查: {path}", passed=False, detail="文件不存在")
+        lines = len(full.read_text(encoding="utf-8").splitlines())
+        return CheckItem(
+            name=f"行数检查: {path}",
+            passed=lines >= min_lines,
+            detail=f"{lines} 行 >= {min_lines}" if lines >= min_lines else f"{lines} 行 < {min_lines}",
+        )
+
+    def check_python_syntax(self, path: str, ws: str) -> CheckItem:
+        full = Path(ws) / path
+        if not full.exists():
+            return CheckItem(name=f"语法检查: {path}", passed=False, detail="文件不存在")
+        r = subprocess.run(
+            [sys.executable, "-c", f"import ast; ast.parse(open({str(full)!r}).read())"],
+            capture_output=True, text=True, timeout=10,
+        )
+        return CheckItem(
+            name=f"语法检查: {path}",
+            passed=r.returncode == 0,
+            detail=r.stderr.strip() if r.returncode != 0 else "语法正确",
+        )
+
+    def check_subprocess_run(self, ws: str, cmd: list[str], expected_code: int = 0, timeout: int = 15) -> CheckItem:
+        try:
+            r = subprocess.run(
+                cmd, cwd=ws, capture_output=True, text=True, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return CheckItem(name=f"运行: {cmd[0]} {cmd[1] if len(cmd) > 1 else ''}", passed=False, detail="超时")
+        except FileNotFoundError as e:
+            return CheckItem(name=f"运行: {cmd[0]}", passed=False, detail=f"命令不存在: {e}")
+        return CheckItem(
+            name=f"运行: {' '.join(str(s)[:30] for s in cmd)}",
+            passed=r.returncode == expected_code,
+            detail=f"exit={r.returncode}" if r.returncode != expected_code else f"OK (stderr: {r.stderr[:60]})" if r.stderr.strip() else "OK",
+        )
+
+    def check_run_output_contains(self, ws: str, cmd: list[str], pattern: str) -> CheckItem:
+        try:
+            r = subprocess.run(
+                cmd, cwd=ws, capture_output=True, text=True, timeout=15,
+            )
+        except subprocess.TimeoutExpired:
+            return CheckItem(name=f"输出检查: {pattern[:40]}", passed=False, detail="超时")
+        combined = r.stdout + r.stderr
+        found = pattern in combined
+        return CheckItem(
+            name=f"输出包含: {pattern[:40]}",
+            passed=found,
+            detail="匹配" if found else f"未匹配 (输出: {combined[:100]})",
+        )
+
+    def check_yaml_syntax(self, path: str, ws: str) -> CheckItem:
+        full = Path(ws) / path
+        if not full.exists():
+            return CheckItem(name=f"YAML检查: {path}", passed=False, detail="文件不存在")
+        if yaml is None:
+            return CheckItem(name=f"YAML检查: {path}", passed=True, detail="跳过(未安装PyYAML)")
+        try:
+            yaml.safe_load(full.read_text(encoding="utf-8"))
+            return CheckItem(name=f"YAML检查: {path}", passed=True, detail="语法正确")
+        except yaml.YAMLError as e:
+            return CheckItem(name=f"YAML检查: {path}", passed=False, detail=str(e))
+
+    def check_makefile_tabs(self, path: str, ws: str) -> CheckItem:
+        full = Path(ws) / path
+        if not full.exists():
+            return CheckItem(name=f"Makefile检查: {path}", passed=False, detail="文件不存在")
+        content = full.read_text(encoding="utf-8")
+        has_tabs = False
+        has_spaces = False
+        for line in content.splitlines():
+            if line.startswith("\t"):
+                has_tabs = True
+            elif line.startswith("    ") and line.strip():
+                has_spaces = True
+        issues = []
+        if not has_tabs:
+            issues.append("没有制表符")
+        if has_spaces:
+            issues.append("发现空格缩进")
+        passed = has_tabs and not has_spaces
+        return CheckItem(
+            name=f"Makefile检查: {path}",
+            passed=passed,
+            detail="语法正确" if passed else "; ".join(issues),
+        )
+
+    def check_session_contains(self, output: str, pattern: str) -> CheckItem:
+        found = pattern in output
+        return CheckItem(
+            name=f"会话日志包含: {pattern[:40]}",
+            passed=found,
+            detail="包含" if found else "未找到",
+        )
+
+    def check_session_matches(self, output: str, pattern: str) -> CheckItem:
+        found = bool(re.search(pattern, output))
+        return CheckItem(
+            name=f"会话日志匹配: {pattern[:40]}",
+            passed=found,
+            detail="匹配" if found else "未匹配",
         )

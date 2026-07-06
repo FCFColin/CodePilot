@@ -1,0 +1,330 @@
+// @codepilot/core — Hook 模块类型定义
+// 对应 Python: src/codepilot/hooks/{registry,lint,commit,_protocols}.py
+// ADR-024 (全盘 Effect-TS): 所有 hook I/O 通过 Effect 表达
+//
+// 设计要点:
+// - 14 HookEvent 保留原枚举值（兼容 Python 语义）
+// - 8 HookDomain (transform 域): 14 事件按语义分组到 8 域
+//   tool / session / compact / turn / prompt / agent / error / transform
+// - HookResult 重新设计: 用 HookAction 判别联合替代 Python 多 bool 字段
+//   (should_retry/retry_message → retry; override_input → modify_input;
+//    review → review_required; cancel → cancel; context_modification → modify_context)
+// - HookError 用 Data.TaggedError，与 GitError/CommitGenError 一致
+
+import { Data, Effect } from "effect"
+
+// ============================================================================
+// HookEvent 枚举（14 种事件，对应 Python HookEvent）
+// ============================================================================
+
+/**
+ * Hook 事件类型（14 种，对应 Python HookEvent enum）。
+ *
+ * 保留所有 14 个事件以兼容 Python 行为；执行时通过 EVENT_TO_DOMAIN
+ * 映射到 8 个 transform 域进行路由分发。
+ */
+export enum HookEvent {
+  // --- 工具调用（2）---
+  ToolCallBefore = "tool_call_before",
+  ToolCallAfter = "tool_call_after",
+  // --- 单轮 / 会话（4）---
+  TurnEnd = "turn_end",
+  SessionStart = "session_start",
+  SessionEnd = "session_end",
+  SessionShutdown = "session_shutdown",
+  // --- 错误（1）---
+  Error = "error",
+  // --- 压缩（2）---
+  PreCompact = "pre_compact",
+  PostCompact = "post_compact",
+  // --- 用户输入（1）---
+  UserPromptSubmit = "user_prompt_submit",
+  // --- Agent 生命周期（4）---
+  AgentStart = "agent_start",
+  AgentEnd = "agent_end",
+  AgentError = "agent_error",
+  AgentAbort = "agent_abort",
+}
+
+/** 全部 HookEvent 值列表（用于校验）。 */
+export const ALL_HOOK_EVENTS: ReadonlyArray<HookEvent> = Object.freeze([
+  HookEvent.ToolCallBefore,
+  HookEvent.ToolCallAfter,
+  HookEvent.TurnEnd,
+  HookEvent.SessionStart,
+  HookEvent.SessionEnd,
+  HookEvent.SessionShutdown,
+  HookEvent.Error,
+  HookEvent.PreCompact,
+  HookEvent.PostCompact,
+  HookEvent.UserPromptSubmit,
+  HookEvent.AgentStart,
+  HookEvent.AgentEnd,
+  HookEvent.AgentError,
+  HookEvent.AgentAbort,
+])
+
+// ============================================================================
+// HookDomain — 8 个 transform 域
+// ============================================================================
+
+/**
+ * Hook transform 域（8 个）。
+ *
+ * 14 个 HookEvent 按语义分组到 8 个域，Hook 注册时声明所属域，
+ * Service 执行时按域过滤分发。这样：
+ * - 减少注册样板（一个 hook 接收同域内所有事件）
+ * - 简化路由表（8 域 vs 14 事件）
+ * - 与 OpenCode v2 PluginCapabilities 的 9 个 hook 名近似（合并 pre/post_tool_use → tool）
+ *
+ * 8 域定义:
+ * 1. tool      — 工具调用前后（tool_call_before + tool_call_after）
+ * 2. session   — 会话生命周期（session_start + session_end + session_shutdown）
+ * 3. compact   — 上下文压缩前后（pre_compact + post_compact）
+ * 4. turn      — 单轮结束（turn_end）
+ * 5. prompt    — 用户输入提交（user_prompt_submit）
+ * 6. agent     — Agent 生命周期（agent_start + agent_end + agent_error + agent_abort）
+ * 7. error     — 错误事件（error）
+ * 8. transform — 通用数据转换（messages/tools/system_prompt，对应 OpenCode v2 transform_* hook）
+ */
+export type HookDomain =
+  | "tool"
+  | "session"
+  | "compact"
+  | "turn"
+  | "prompt"
+  | "agent"
+  | "error"
+  | "transform"
+
+/** 全部 HookDomain 列表。 */
+export const ALL_HOOK_DOMAINS: ReadonlyArray<HookDomain> = Object.freeze([
+  "tool",
+  "session",
+  "compact",
+  "turn",
+  "prompt",
+  "agent",
+  "error",
+  "transform",
+])
+
+/**
+ * 14 事件 → 8 域映射表。
+ *
+ * Hook 执行时按此表查找事件所属域，再按域路由到已注册 hook。
+ */
+export const EVENT_TO_DOMAIN: Readonly<Record<HookEvent, HookDomain>> = Object.freeze({
+  [HookEvent.ToolCallBefore]: "tool",
+  [HookEvent.ToolCallAfter]: "tool",
+  [HookEvent.SessionStart]: "session",
+  [HookEvent.SessionEnd]: "session",
+  [HookEvent.SessionShutdown]: "session",
+  [HookEvent.PreCompact]: "compact",
+  [HookEvent.PostCompact]: "compact",
+  [HookEvent.TurnEnd]: "turn",
+  [HookEvent.UserPromptSubmit]: "prompt",
+  [HookEvent.AgentStart]: "agent",
+  [HookEvent.AgentEnd]: "agent",
+  [HookEvent.AgentError]: "agent",
+  [HookEvent.AgentAbort]: "agent",
+  [HookEvent.Error]: "error",
+})
+
+/** 将事件映射到所属域。未注册事件返回 null。 */
+export function domainOf(event: HookEvent): HookDomain {
+  return EVENT_TO_DOMAIN[event]
+}
+
+// ============================================================================
+// HookError — 标签化错误（Data.TaggedError）
+// ============================================================================
+
+/**
+ * Hook 执行错误。
+ *
+ * - Execution: hook 抛异常或返回失败结果（对应 Python HookResult.success=False）
+ * - NotFound: hook 名称未注册
+ * - Registration: 注册参数非法（对应 Python validate 失败）
+ * - Timeout: hook 执行超时
+ */
+export class HookError extends Data.TaggedError("HookError")<{
+  readonly message: string
+  readonly hookName?: string
+  readonly domain?: HookDomain
+  readonly event?: HookEvent
+  readonly cause?: unknown
+}> {
+  static execution(hookName: string, message: string, cause?: unknown): HookError {
+    return new HookError({ message, hookName, cause })
+  }
+  static notFound(name: string): HookError {
+    return new HookError({ message: `Hook not found: ${name}`, hookName: name })
+  }
+  static registration(name: string, message: string): HookError {
+    return new HookError({ message, hookName: name })
+  }
+  static timeout(hookName: string, timeoutMs: number): HookError {
+    return new HookError({
+      message: `Hook timeout after ${timeoutMs}ms: ${hookName}`,
+      hookName,
+    })
+  }
+}
+
+// ============================================================================
+// HookAction — 判别联合（重新设计的 HookResult 核心）
+// ============================================================================
+
+/**
+ * Hook 动作判别联合（替代 Python HookResult 多 bool 字段）。
+ *
+ * Python 原版字段映射:
+ * - should_retry + retry_message       → { kind: "retry"; message }
+ * - override_input                     → { kind: "modify_input"; input }
+ * - context_modification               → { kind: "modify_context"; patch }
+ * - review                             → { kind: "review_required"; reason }
+ * - cancel                             → { kind: "cancel"; reason? }
+ * - 无任何标志位 (success=True)        → { kind: "pass" }
+ *
+ * 短路语义: cancel / retry / modify_input / review_required 触发时停止执行后续 hook；
+ * pass / modify_context 不短路，继续执行后续 hook（modify_context 累积合并 patch）。
+ */
+export type HookAction =
+  | { readonly kind: "pass"; readonly output?: string }
+  | { readonly kind: "cancel"; readonly reason?: string; readonly output?: string }
+  | { readonly kind: "modify_input"; readonly input: Record<string, unknown>; readonly output?: string }
+  | {
+      readonly kind: "modify_context"
+      readonly patch: Record<string, unknown>
+      readonly output?: string
+    }
+  | { readonly kind: "retry"; readonly message: string; readonly output?: string }
+  | { readonly kind: "review_required"; readonly reason: string; readonly output?: string }
+
+/** 是否触发短路（停止后续 hook 执行）。 */
+export function isShortCircuit(action: HookAction): boolean {
+  return (
+    action.kind === "cancel" ||
+    action.kind === "retry" ||
+    action.kind === "modify_input" ||
+    action.kind === "review_required"
+  )
+}
+
+/** 便捷构造器（对应 Python HookResult 各字段组合的常见形态）。 */
+export const HookAction = {
+  pass: (output?: string): HookAction => ({ kind: "pass", output }),
+  cancel: (reason?: string, output?: string): HookAction => ({ kind: "cancel", reason, output }),
+  modifyInput: (input: Record<string, unknown>, output?: string): HookAction => ({
+    kind: "modify_input",
+    input,
+    output,
+  }),
+  modifyContext: (patch: Record<string, unknown>, output?: string): HookAction => ({
+    kind: "modify_context",
+    patch,
+    output,
+  }),
+  retry: (message: string, output?: string): HookAction => ({ kind: "retry", message, output }),
+  reviewRequired: (reason: string, output?: string): HookAction => ({
+    kind: "review_required",
+    reason,
+    output,
+  }),
+}
+
+// ============================================================================
+// HookResult — hook 执行结果
+// ============================================================================
+
+/**
+ * Hook 执行结果。
+ *
+ * Python HookResult 8 字段重新设计:
+ * - success / output → 通过 Effect success/fail 表达；output 保留为可选
+ * - should_retry / retry_message / override_input / review / cancel / context_modification
+ *   → 统一收敛到 HookAction 判别联合
+ *
+ * 单 hook 的 Effect 失败（Effect.fail）会被 HookService 捕获并转为
+ * `{ action: { kind: "pass" } }` + warning 日志（与 Python "禁止抛异常" 语义一致）。
+ */
+export interface HookResult {
+  /** hook 名称（运行时由 Service 填充）。 */
+  readonly hookName: string
+  /** 触发事件（运行时由 Service 填充）。 */
+  readonly event: HookEvent
+  /** 所属域（运行时由 Service 填充）。 */
+  readonly domain: HookDomain
+  /** hook 输出的动作（核心字段）。 */
+  readonly action: HookAction
+}
+
+// ============================================================================
+// HookInput — hook 执行输入上下文
+// ============================================================================
+
+/**
+ * Hook 执行输入（对应 Python on_event 的 context 参数）。
+ *
+ * 字段:
+ * - event / domain: 触发事件与所属域
+ * - toolName / path / arguments / result: 工具调用上下文（仅 tool 域有值）
+ * - context: 通用上下文 bag（对应 Python context 的其他字段）
+ */
+export interface HookInput {
+  readonly event: HookEvent
+  readonly domain: HookDomain
+  /** 工具名（仅 tool 域有值，对应 Python context["tool_name"]）。 */
+  readonly toolName?: string
+  /** 文件路径（仅 tool 域有值，对应 Python context["path"]）。 */
+  readonly path?: string
+  /** 工具参数（tool_call_before 有值，对应 Python context["arguments"]）。 */
+  readonly arguments?: Record<string, unknown>
+  /** 工具执行结果文本（tool_call_after 有值，对应 Python context["result"]）。 */
+  readonly result?: string
+  /** 通用上下文 bag（对应 Python context 的其他字段）。 */
+  readonly context: Readonly<Record<string, unknown>>
+}
+
+// ============================================================================
+// HookDef — hook 定义（注册接口）
+// ============================================================================
+
+/** Hook 名称校验模式（与 ToolName / PluginName 一致）。 */
+export const HOOK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
+
+/** 校验 hook 名称合法性。 */
+export function validateHookName(name: string): boolean {
+  return HOOK_NAME_PATTERN.test(name)
+}
+
+/** 默认 hook 优先级（数字小先执行）。 */
+export const DEFAULT_HOOK_PRIORITY = 100
+
+/**
+ * Hook 定义（注册接口）。
+ *
+ * 内置 LintHook / GitCommitHook 通过此接口注册（plugin transform 形态）。
+ *
+ * 字段:
+ * - name: 唯一标识（与 Python BaseHook.name() 一致）
+ * - domain: 所属 transform 域（8 选 1）
+ * - events: 同域内仅在这些事件触发（不指定则全域事件都触发）
+ * - priority: 优先级，数字小先执行（默认 100）
+ * - timeoutMs: 单 hook 执行超时（默认 3000ms，对应 PluginManifest.hook_timeout_ms）
+ * - execute: Effect 实现（接收 HookInput，返回 HookResult 或失败为 HookError）
+ */
+export interface HookDef {
+  readonly name: string
+  readonly domain: HookDomain
+  readonly events?: ReadonlyArray<HookEvent>
+  readonly priority?: number
+  readonly timeoutMs?: number
+  readonly execute: (
+    input: HookInput,
+  ) => Effect.Effect<HookResult, HookError>
+}
+
+/** 默认 hook 超时（毫秒，对应 PluginManifest.hook_timeout_ms=3000）。 */
+export const DEFAULT_HOOK_TIMEOUT_MS = 3000

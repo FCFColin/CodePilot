@@ -1,0 +1,55 @@
+{
+  "name": "@codepilot/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "CodePilot Electron desktop shell (ADR-026 Option 1, Electron 42+)",
+  "license": "MIT",
+  "main": "./out/main.js",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "package": "electron-builder --config electron-builder.yml",
+    "package:mac": "electron-builder --mac --config electron-builder.yml",
+    "package:win": "electron-builder --win --config electron-builder.yml",
+    "package:linux": "electron-builder --linux --config electron-builder.yml",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@codepilot/tui": "workspace:*",
+    "@zip.js/zip.js": "^2.7.62",
+    "electron-context-menu": "^4.1.2",
+    "electron-log": "^5.0.0",
+    "electron-store": "^11.0.2",
+    "electron-updater": "^6.8.9",
+    "electron-window-state": "^5.0.3",
+    "marked": "^15.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^22.9.0",
+    "electron": "42.3.3",
+    "electron-builder": "^26.0.0",
+    "electron-vite": "^5.0.0",
+    "typescript": "~5.6.3",
+    "vite": "^5.4.0"
+  },
+  "optionalDependencies": {
+    "@lydell/node-pty-darwin-arm64": "1.2.0-beta.12",
+    "@lydell/node-pty-darwin-x64": "1.2.0-beta.12",
+    "@lydell/node-pty-linux-arm64": "1.2.0-beta.12",
+    "@lydell/node-pty-linux-x64": "1.2.0-beta.12",
+    "@lydell/node-pty-win32-arm64": "1.2.0-beta.12",
+    "@lydell/node-pty-win32-x64": "1.2.0-beta.12",
+    "@parcel/watcher-darwin-arm64": "2.5.1",
+    "@parcel/watcher-darwin-x64": "2.5.1",
+    "@parcel/watcher-linux-arm64-glibc": "2.5.1",
+    "@parcel/watcher-linux-arm64-musl": "2.5.1",
+    "@parcel/watcher-linux-x64-glibc": "2.5.1",
+    "@parcel/watcher-linux-x64-musl": "2.5.1",
+    "@parcel/watcher-win32-arm64": "2.5.1",
+    "@parcel/watcher-win32-x64": "2.5.1"
+  }
+}

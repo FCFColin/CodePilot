@@ -84,49 +84,16 @@ class ListFilesTool(BaseTool):
             "additionalProperties": False,
         }
 
-    async def _execute(  # noqa: PLR0915
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
     ) -> ToolResult:
-        """执行目录列表。
-
-        Args:
-            arguments: 工具参数，可选 path/max_depth/ignore。
-            sandbox: 可选沙箱校验器。
-            approval: 可选审批器（列表操作默认无需审批）。
-
-        Returns:
-            ToolResult，成功时 data 为目录树字符串；失败时 success 为 False。
-        """
-        path = arguments.get("path", ".")
-        max_depth = arguments.get("max_depth", 3)
-        ignore = arguments.get("ignore", _DEFAULT_IGNORE)
-
-        # 路径长度限制
-        if len(path) > _MAX_PATH_LENGTH:
-            logger.warning("路径超长", path_length=len(path))
-            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
-
-        # sandbox 路径校验
-        if sandbox is not None:
-            result = sandbox.validate_path(path, "read")
-            if not result.is_safe:
-                logger.warning("路径校验失败", path=path, reason=result.reason)
-                return ToolResult.fail(f"path validation failed: {result.reason}")
-
-        # 解析绝对路径（安全修复：使用 resolve_workspace_path）
-        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
-        try:
-            abs_path = str(
-                resolve_workspace_path(
-                    path, self.workspace_root, allowed_dirs=_allowed_dirs
-                )
-            )
-        except SecurityError as e:
-            logger.warning("路径校验失败", path=path, error=str(e))
-            return ToolResult.fail(f"path validation failed: {e}")
+        validated = self._validate_path(arguments, sandbox)
+        if isinstance(validated, ToolResult):
+            return validated
+        path, max_depth, ignore, abs_path = validated
 
         try:
             entries = await asyncio.to_thread(
@@ -144,7 +111,43 @@ class ListFilesTool(BaseTool):
             )
 
         total = len(entries)
-        # 截断到 200 条
+        tree = self._format_tree_output(entries)
+        logger.debug("列目录成功", path=path, total=total)
+        return ToolResult.ok(f"Listed {total} entries in {path}:\n{tree}", path=path)
+
+    def _validate_path(
+        self, arguments: dict[str, Any], sandbox: SandboxProtocol | None = None
+    ) -> tuple[str, int, list[str], str] | ToolResult:
+        path = arguments.get("path", ".")
+        max_depth = arguments.get("max_depth", 3)
+        ignore = arguments.get("ignore", _DEFAULT_IGNORE)
+
+        if len(path) > _MAX_PATH_LENGTH:
+            logger.warning("路径超长", path_length=len(path))
+            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
+
+        if sandbox is not None:
+            result = sandbox.validate_path(path, "read")
+            if not result.is_safe:
+                logger.warning("路径校验失败", path=path, reason=result.reason)
+                return ToolResult.fail(f"path validation failed: {result.reason}")
+
+        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
+        try:
+            abs_path = str(
+                resolve_workspace_path(
+                    path, self.workspace_root, allowed_dirs=_allowed_dirs
+                )
+            )
+        except SecurityError as e:
+            logger.warning("路径校验失败", path=path, error=str(e))
+            return ToolResult.fail(f"path validation failed: {e}")
+
+        return (path, max_depth, ignore, abs_path)
+
+    @staticmethod
+    def _format_tree_output(entries: list[str]) -> str:
+        total = len(entries)
         if total > _MAX_ENTRIES:
             displayed = entries[:_MAX_ENTRIES]
             remaining = total - _MAX_ENTRIES
@@ -152,9 +155,7 @@ class ListFilesTool(BaseTool):
             tree += f"\n[... {remaining} more entries ...]"
         else:
             tree = "\n".join(entries)
-
-        logger.debug("列目录成功", path=path, total=total)
-        return ToolResult.ok(f"Listed {total} entries in {path}:\n{tree}", path=path)
+        return tree
 
     def _build_tree(
         self, abs_path: str, rel_path: str, max_depth: int, ignore: list[str]

@@ -10,20 +10,17 @@ mock provider 模拟 LLM 响应。
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
-from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 import structlog
 
+from conftest import _MockUI, _ScriptedProvider, _make_context_manager
+
 from codepilot.agent.loop import AgentLoop
-from codepilot.config import ContextConfig
-from codepilot.context.manager import ContextManager
-from codepilot.context.token_counter import TokenCounter
 from codepilot.hooks import (
     BaseHook,
     GitCommitHook,
@@ -37,7 +34,7 @@ from codepilot.tools._impl.file_write import WriteFileTool
 from codepilot.tools.registry import ToolRegistry
 
 # ============================================================================
-# 辅助函数与 Mock
+# 辅助函数
 # ============================================================================
 
 
@@ -53,109 +50,6 @@ def _ruff_available() -> bool:
         return result.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
-
-
-class _MockUI:
-    """收集 UI 事件用于断言的最简 mock。"""
-
-    def __init__(self) -> None:
-        self.tool_results: list[tuple[str, str, bool]] = []
-
-    async def on_text_delta(self, text: str) -> None:
-        pass
-
-    async def on_thinking_delta(self, text: str) -> None:
-        pass
-
-    async def on_tool_call(self, name: str, arguments: dict[str, Any]) -> None:
-        pass
-
-    async def on_tool_result(self, name: str, result: str, success: bool) -> None:
-        self.tool_results.append((name, result, success))
-
-    async def on_usage(self, input_tokens: int, output_tokens: int) -> None:
-        pass
-
-    async def on_error(self, error: str) -> None:
-        pass
-
-    async def on_turn_end(self) -> None:
-        pass
-
-
-class _ScriptedProvider:
-    """按预设序列返回 AgentEvent 的 mock provider。
-
-    每次 chat() 调用按顺序消费 event_sequences 中的一个序列。
-    """
-
-    def __init__(self, event_sequences: list[list[Any]]) -> None:
-        self.event_sequences = event_sequences
-        self.call_count: int = 0
-
-    def native_tools(self, registry: Any) -> list[dict[str, Any]]:
-        return list(registry.to_openai_format())
-
-    @property
-    def tool_result_role(self) -> str:
-        return "tool"
-
-    async def chat(
-        self,
-        messages: list[Any],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str = "",
-        stream: bool = True,
-    ) -> AsyncIterator[Any]:
-        idx = min(self.call_count, len(self.event_sequences) - 1)
-        events = self.event_sequences[idx]
-        self.call_count += 1
-        for event in events:
-            yield event
-
-    def format_assistant_message(
-        self,
-        text: str,
-        tool_calls: list[ToolCall],
-    ) -> dict[str, Any]:
-        msg: dict[str, Any] = {"role": "assistant", "content": text}
-        if tool_calls:
-            msg["tool_calls"] = [
-                {
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {
-                        "name": tc.name,
-                        "arguments": json.dumps(tc.arguments),
-                    },
-                }
-                for tc in tool_calls
-            ]
-        return msg
-
-    def format_tool_result(
-        self,
-        role: str,
-        tool_call_id: str,
-        content: str,
-    ) -> dict[str, Any]:
-        return {
-            "role": role,
-            "tool_call_id": tool_call_id,
-            "content": content,
-        }
-
-
-def _make_context_manager() -> ContextManager:
-    """创建测试用 ContextManager（短配置，无压缩器）。"""
-    config = ContextConfig()
-    token_counter = TokenCounter()
-    return ContextManager(
-        config=config,
-        token_counter=token_counter,
-        compressor=None,
-        system_prompt="",
-    )
 
 
 # ============================================================================
@@ -802,7 +696,7 @@ class TestLintRetryLoopInAgent:
         # 第一次：写入未使用 import 的代码（触发 F401）
         # 第二次：写入修复后的代码（空文件或 pass）
         provider = _ScriptedProvider(
-            event_sequences=[
+            sequences=[
                 [
                     ToolCall(
                         id="call_1",

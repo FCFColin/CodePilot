@@ -129,7 +129,6 @@ def create_context_providers(
     if providers_config.use_git_status:
         registry.register(GitStatusProvider(workspace_root=workspace))
 
-    # 构建启用的 SystemContext
     system_context = registry.build_system_context(enabled_names=enabled if enabled else None)
     context_manager.system_context = system_context
 
@@ -155,6 +154,9 @@ def create_tool_registry(
     git_manager: GitManager,
     audit_logger: Any | None = None,
     question_handler: Any | None = None,
+    lsp_manager: Any | None = None,
+    browser_session: Any | None = None,
+    scheduler_manager: Any | None = None,
 ) -> ToolRegistry:
     """创建工具注册表，对文件操作工具添加撤销追踪与 Git 自动提交。"""
     registry = ToolRegistry.create_default_registry(
@@ -163,6 +165,9 @@ def create_tool_registry(
         require_approval_for=config.security.require_approval_for,
         audit_logger=audit_logger,
         question_handler=question_handler,
+        lsp_manager=lsp_manager,
+        browser_session=browser_session,
+        scheduler_manager=scheduler_manager,
     )
 
     workspace_root = config.security.workspace_root

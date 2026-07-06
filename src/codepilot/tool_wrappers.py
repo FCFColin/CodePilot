@@ -100,12 +100,11 @@ class TrackedToolWrapper(BaseTool):
                     return ToolResult.fail(f"path validation failed: {vr.reason}")
             # sandbox 校验通过后再解析绝对路径并记录原内容
             try:
-                if os.path.isabs(path):
-                    abs_path = os.path.realpath(path)
-                else:
-                    abs_path = os.path.realpath(
-                        os.path.join(self._workspace_root, path)
-                    )
+                abs_path = (
+                    os.path.realpath(path)
+                    if os.path.isabs(path)
+                    else os.path.realpath(os.path.join(self._workspace_root, path))
+                )
             except OSError:
                 abs_path = path
             # 记录原内容到撤销追踪器

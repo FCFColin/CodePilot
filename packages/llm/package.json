@@ -1,0 +1,17 @@
+{
+  "name": "@codepilot/llm",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsup src/index.ts --format esm",
+    "test": "bun test",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "effect": "^3.21.4",
+    "@effect/platform": "^0.96.2",
+    "@effect/schema": "^0.75.5"
+  }
+}

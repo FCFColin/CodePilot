@@ -23,6 +23,11 @@ from codepilot.config import (
 from codepilot.config._loader import _load_yaml_config, _substitute_env_vars
 from codepilot_foundation.exceptions import ConfigError
 
+_DEFAULT_MAX_TOKENS = 4096
+_LARGE_MAX_TOKENS = 8192
+_CONTEXT_MAX_TOKENS = 120000
+_YAML_CONTEXT_MAX_TOKENS = 60000
+
 # ============================================================================
 # 辅助函数
 # ============================================================================
@@ -101,7 +106,7 @@ class TestConfigModel:
         """上下文配置默认值正确。"""
         _clear_codepilot_env(monkeypatch)
         config = Config()
-        assert config.context.max_tokens == 120000
+        assert config.context.max_tokens == _CONTEXT_MAX_TOKENS
         assert config.context.compression_threshold == 0.70
         assert config.context.critical_threshold == 0.85
         assert config.context.preserve_recent_turns == 4
@@ -179,13 +184,13 @@ class TestYamlLoading:
             "providers:\n"
             "  deepseek:\n"
             "    model: custom-model\n"
-            "    max_tokens: 4096\n",
+            f"    max_tokens: {_DEFAULT_MAX_TOKENS}\n",
             encoding="utf-8",
         )
         data = _load_yaml_config(str(yaml_file))
         assert data["provider"] == "deepseek"
         assert data["providers"]["deepseek"]["model"] == "custom-model"
-        assert data["providers"]["deepseek"]["max_tokens"] == 4096
+        assert data["providers"]["deepseek"]["max_tokens"] == _DEFAULT_MAX_TOKENS
 
     def test_load_yaml_config_not_found(self) -> None:
         """文件不存在时返回空字典。"""
@@ -294,11 +299,11 @@ class TestPriority:
         monkeypatch.setenv("CODEPILOT_API_KEY", "sk-test")
         yaml_file = tmp_path / ".codepilot.yml"
         yaml_file.write_text(
-            "context:\n  max_tokens: 60000\n  preserve_recent_turns: 8\n",
+            f"context:\n  max_tokens: {_YAML_CONTEXT_MAX_TOKENS}\n  preserve_recent_turns: 8\n",
             encoding="utf-8",
         )
         config = load_config(config_path=str(yaml_file))
-        assert config.context.max_tokens == 60000
+        assert config.context.max_tokens == _YAML_CONTEXT_MAX_TOKENS
         assert config.context.preserve_recent_turns == 8
 
     def test_cli_no_approve_clears_approval_list(
@@ -407,7 +412,7 @@ class TestProviderConfig:
         assert config.type == "openai"
         assert config.base_url == ""
         assert config.model == ""
-        assert config.max_tokens == 8192
+        assert config.max_tokens == _LARGE_MAX_TOKENS
         assert config.temperature == 0.7
         assert config.top_p == 1.0
         assert config.stream is True

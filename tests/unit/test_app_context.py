@@ -16,7 +16,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from conftest import _make_config
+from conftest import _make_config, _MockTool
 
 from codepilot.app import (
     App,
@@ -30,7 +30,7 @@ from codepilot.tools.registry import BaseTool, ToolResult
 
 
 # ============================================================================
-# 辅助函数与 Mock 工具
+# 辅助函数
 # ============================================================================
 
 
@@ -40,39 +40,6 @@ def _autouse_clear_codepilot_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in list(os.environ.keys()):
         if key.startswith("CODEPILOT_"):
             monkeypatch.delenv(key, raising=False)
-
-
-class _MockTool(BaseTool):
-    """测试用 mock 工具，可配置返回结果。"""
-
-    name = "mock_tool"
-    description = "Mock tool for testing"
-
-    def __init__(self, result: ToolResult | None = None) -> None:
-        self.execute_called: bool = False
-        self.execute_args: dict[str, Any] | None = None
-        self._result: ToolResult = result or ToolResult.ok("mock result")
-
-    def get_parameters(self) -> dict[str, Any]:
-        return {"type": "object", "properties": {}}
-
-    async def _execute(
-        self,
-        arguments: dict[str, Any],
-        sandbox: Any = None,
-        approval: Any = None,
-    ) -> ToolResult:
-        self.execute_called = True
-        self.execute_args = arguments
-        return self._result
-
-    async def execute(
-        self,
-        arguments: dict[str, Any],
-        sandbox: Any = None,
-        approval: Any = None,
-    ) -> ToolResult:
-        return await self._execute(arguments, sandbox, approval)
 
 
 class _FailingTool(BaseTool):
@@ -463,8 +430,8 @@ class TestTrackedToolWrapper:
         tool = _MockTool()
         tracker = UndoTracker()
         wrapper = TrackedToolWrapper(tool, tracker, str(tmp_path))
-        assert wrapper.name == "mock_tool"
-        assert wrapper.description == "Mock tool for testing"
+        assert wrapper.name == "test_tool"
+        assert wrapper.description == "A mock tool"
 
     def test_wrapper_get_parameters(self, tmp_path: Path) -> None:
         """get_parameters 委托给原始工具。"""
@@ -517,7 +484,7 @@ class TestTrackedToolWrapper:
         wrapper = TrackedToolWrapper(tool, tracker, str(tmp_path))
         fmt = wrapper.to_openai_format()
         assert fmt["type"] == "function"
-        assert fmt["function"]["name"] == "mock_tool"
+        assert fmt["function"]["name"] == "test_tool"
 
     def test_wrapper_to_anthropic_format(self, tmp_path: Path) -> None:
         """to_anthropic_format 委托给原始工具。"""
@@ -525,7 +492,7 @@ class TestTrackedToolWrapper:
         tracker = UndoTracker()
         wrapper = TrackedToolWrapper(tool, tracker, str(tmp_path))
         fmt = wrapper.to_anthropic_format()
-        assert fmt["name"] == "mock_tool"
+        assert fmt["name"] == "test_tool"
 
     async def test_wrapper_execute_absolute_path(self, tmp_path: Path) -> None:
         """execute 处理绝对路径。"""

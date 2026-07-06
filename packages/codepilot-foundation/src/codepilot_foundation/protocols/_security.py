@@ -1,16 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Protocol, runtime_checkable
+from codepilot_foundation.protocols._tool import ApprovalProtocol as ApprovalInterface
+from codepilot_foundation.protocols._tool import SandboxProtocol as SandboxInterface
 
-
-@runtime_checkable
-class SandboxInterface(Protocol):
-    def validate_path(self, path: str, operation: str = "read") -> Any: ...
-    def validate_command(self, command: str) -> Any: ...
-
-
-@runtime_checkable
-class ApprovalInterface(Protocol):
-    async def request_approval(
-        self, operation: str, details: dict[str, Any]
-    ) -> bool: ...
+__all__ = ["ApprovalInterface", "SandboxInterface"]

@@ -118,17 +118,30 @@ class Sandbox:
     # validate_command
     # ------------------------------------------------------------------
 
-    def validate_command(self, command: str) -> ValidationResult:  # noqa: PLR0915
-        """校验 shell 命令是否允许执行。"""
+    def _log_blocked(self, command: str, reason: str) -> None:
+        if self._audit_logger:
+            self._audit_logger.log_command_blocked(
+                command=command, reason=reason
+            )
+
+    def validate_command(self, command: str) -> ValidationResult:
         if not command or not command.strip():
             return ValidationResult(False, "empty command")
 
-        logger.debug(
-            "命令校验开始",
-            command=_redact_command_for_log(command),
-        )
+        logger.debug("命令校验开始", command=_redact_command_for_log(command))
 
-        # 重定向到 workspace 外检测
+        result = self._check_redirects(command)
+        if result is not None:
+            return result
+
+        result = self._check_chain_segments(command)
+        if result is not None:
+            return result
+
+        logger.debug("命令校验通过", command=_redact_command_for_log(command))
+        return ValidationResult(True, "OK")
+
+    def _check_redirects(self, command: str) -> ValidationResult | None:
         for match in _REDIRECT_PATTERN.finditer(command):
             redirect_path = match.group(1)
             try:
@@ -144,20 +157,15 @@ class Sandbox:
                         f"redirect to path outside workspace "
                         f"not allowed: {redirect_path}"
                     )
-                    if self._audit_logger:
-                        self._audit_logger.log_command_blocked(
-                            command=command, reason=reason
-                        )
+                    self._log_blocked(command, reason)
                     return ValidationResult(False, reason)
             except SecurityError as e:
                 reason = f"redirect path resolution failed: {redirect_path}: {e}"
-                if self._audit_logger:
-                    self._audit_logger.log_command_blocked(
-                        command=command, reason=reason
-                    )
+                self._log_blocked(command, reason)
                 return ValidationResult(False, reason)
+        return None
 
-        # 拆解链式命令
+    def _check_chain_segments(self, command: str) -> ValidationResult | None:
         segments = _CHAIN_SPLIT_PATTERN.split(command)
         for seg in segments:
             seg = seg.strip()
@@ -172,17 +180,9 @@ class Sandbox:
                     reason=msg,
                 )
                 reason = f"chain segment '{seg}' rejected: {msg}"
-                if self._audit_logger:
-                    self._audit_logger.log_command_blocked(
-                        command=command, reason=reason
-                    )
+                self._log_blocked(command, reason)
                 return ValidationResult(False, reason)
-
-        logger.debug(
-            "命令校验通过",
-            command=_redact_command_for_log(command),
-        )
-        return ValidationResult(True, "OK")
+        return None
 
 
 __all__ = ["Sandbox", "ValidationResult"]

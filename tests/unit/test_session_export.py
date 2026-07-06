@@ -8,25 +8,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from conftest import _make_record
+
 from codepilot.session.export import SessionExporter
 from codepilot.session._record import SessionRecord
-
-
-def _make_record(**overrides: Any) -> SessionRecord:
-    """创建测试用 SessionRecord。"""
-    record: SessionRecord = {
-        "session_id": "test-session-001",
-        "start_time": "2024-01-01T10:00:00",
-        "end_time": "2024-01-01T10:05:00",
-        "provider": "deepseek",
-        "model": "deepseek-coder",
-        "workspace_root": "/home/user/project",
-        "token_usage": {"input_tokens": 100, "output_tokens": 50, "total": 150},
-        "messages": [],
-        "tool_calls": [],
-    }
-    record.update(overrides)
-    return record
 
 
 class TestToMarkdown:
@@ -35,7 +20,10 @@ class TestToMarkdown:
     def test_basic_export(self) -> None:
         """基本 Markdown 导出包含元数据表格。"""
         exporter = SessionExporter()
-        record = _make_record()
+        record = _make_record(
+            session_id="test-session-001",
+            model="deepseek-coder",
+        )
         md = exporter.to_markdown(record)
         assert "# CodePilot 会话记录 test-session-001" in md
         assert "| session_id | `test-session-001` |" in md
@@ -138,7 +126,7 @@ class TestToJson:
     def test_basic_export(self) -> None:
         """基本 JSON 导出。"""
         exporter = SessionExporter()
-        record = _make_record()
+        record = _make_record(session_id="test-session-001")
         json_str = exporter.to_json(record)
         data = json.loads(json_str)
         assert data["session_id"] == "test-session-001"

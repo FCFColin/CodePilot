@@ -67,62 +67,24 @@ class WriteFileTool(BaseTool):
             else list(DEFAULT_APPROVAL_OPS)
         )
 
-    async def _execute(  # noqa: PLR0915
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
     ) -> ToolResult:
-        """执行文件写入。
+        validated = self._validate_and_resolve_path(arguments, sandbox)
+        if isinstance(validated, ToolResult):
+            return validated
+        path, content, abs_path = validated
 
-        Args:
-            arguments: 工具参数，必须包含 path 和 content。
-            sandbox: 可选沙箱校验器。
-            approval: 可选审批器，file_write 在 require_approval_for 中时需审批。
+        old_content = await asyncio.to_thread(self._read_existing_content, abs_path)
 
-        Returns:
-            ToolResult，成功时 data 为写入信息；失败时 success 为 False。
-        """
-        path = arguments.get("path", "")
-        content = arguments.get("content", "")
-        if not path:
-            return ToolResult.fail("path parameter is required")
+        approved = await self._request_approval(approval, path, content, old_content)
+        if not approved:
+            logger.info("文件写入被拒绝", path=path)
+            return ToolResult.fail(f"file write to '{path}' was not approved")
 
-        # 路径长度限制
-        if len(path) > _MAX_PATH_LENGTH:
-            logger.warning("路径超长", path_length=len(path))
-            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
-
-        # sandbox 路径校验
-        if sandbox is not None:
-            result = sandbox.validate_path(path, "write")
-            if not result.is_safe:
-                logger.warning("路径校验失败", path=path, reason=result.reason)
-                return ToolResult.fail(f"path validation failed: {result.reason}")
-
-        # 解析绝对路径（H-02: 传入 allowed_dirs 与 sandbox 语义一致）
-        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
-        abs_path = str(
-            resolve_workspace_path(
-                path, self.workspace_root, allowed_dirs=_allowed_dirs
-            )
-        )
-
-        # 生成 diff 预览
-        old_content = await asyncio.to_thread(self._read_existing, abs_path)
-        diff_text = self._generate_diff(path, old_content, content)
-
-        # 审批检查
-        if approval is not None and "file_write" in self.require_approval_for:
-            approved = await approval.request_approval(
-                "file_write",
-                {"path": path, "content": content, "diff": diff_text},
-            )
-            if not approved:
-                logger.info("文件写入被拒绝", path=path)
-                return ToolResult.fail(f"file write to '{path}' was not approved")
-
-        # 执行写入
         try:
             await asyncio.to_thread(self._write_file, abs_path, content)
         except ToolError as e:
@@ -131,7 +93,6 @@ class WriteFileTool(BaseTool):
             logger.exception("写入文件 I/O 失败", path=path)
             return ToolResult.fail(f"writing file: {e}")
 
-        # 统计行数和字节数
         line_count = content.count("\n") + (1 if content else 0)
         byte_count = len(content.encode("utf-8"))
         logger.info("文件写入成功", path=path, lines=line_count, bytes=byte_count)
@@ -140,12 +101,7 @@ class WriteFileTool(BaseTool):
             path=path,
         )
 
-    def _read_existing(self, abs_path: str) -> str | None:
-        """读取已存在的文件内容，不存在返回 None。
-
-        Raises:
-            ToolError: 读取失败（非不存在）时抛出。
-        """
+    def _read_existing_content(self, abs_path: str) -> str | None:
         if not os.path.isfile(abs_path):
             return None
         try:
@@ -157,7 +113,6 @@ class WriteFileTool(BaseTool):
     def _generate_diff(
         self, rel_path: str, old_content: str | None, new_content: str
     ) -> str:
-        """生成简单 diff。新文件全部为新增行（+ 前缀）。"""
         old_lines = (old_content or "").splitlines(keepends=True)
         new_lines = new_content.splitlines(keepends=True)
         diff = difflib.unified_diff(
@@ -170,15 +125,52 @@ class WriteFileTool(BaseTool):
         return "".join(diff)
 
     def _write_file(self, abs_path: str, content: str) -> None:
-        """原子写入文件。
-
-        Raises:
-            ToolError: 写入失败时抛出。
-        """
         try:
             atomic_write(abs_path, content)
         except OSError as e:
             raise ToolError(f"写入文件失败: {e}") from e
+
+    def _validate_and_resolve_path(
+        self, arguments: dict[str, Any], sandbox: SandboxProtocol | None = None
+    ) -> tuple[str, str, str] | ToolResult:
+        path = arguments.get("path", "")
+        content = arguments.get("content", "")
+        if not path:
+            return ToolResult.fail("path parameter is required")
+
+        if len(path) > _MAX_PATH_LENGTH:
+            logger.warning("路径超长", path_length=len(path))
+            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
+
+        if sandbox is not None:
+            result = sandbox.validate_path(path, "write")
+            if not result.is_safe:
+                logger.warning("路径校验失败", path=path, reason=result.reason)
+                return ToolResult.fail(f"path validation failed: {result.reason}")
+
+        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
+        abs_path = str(
+            resolve_workspace_path(
+                path, self.workspace_root, allowed_dirs=_allowed_dirs
+            )
+        )
+        return (path, content, abs_path)
+
+    async def _request_approval(
+        self,
+        approval: ApprovalProtocol | None,
+        path: str,
+        content: str,
+        old_content: str | None,
+    ) -> bool:
+        if approval is None or "file_write" not in self.require_approval_for:
+            return True
+        diff_text = self._generate_diff(path, old_content, content)
+        approved = await approval.request_approval(
+            "file_write",
+            {"path": path, "content": content, "diff": diff_text},
+        )
+        return approved
 
 
 __all__ = ["WriteFileTool"]

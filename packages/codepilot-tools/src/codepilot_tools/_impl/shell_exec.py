@@ -128,6 +128,12 @@ class ShellExecTool(BaseTool):
             command, process, stdout_bytes, stderr_bytes, start_time,
         )
 
+    def _log_blocked(self, command: str, reason: str) -> None:
+        if self._audit_logger is not None:
+            self._audit_logger.log_command_blocked(
+                command=command, reason=reason,
+            )
+
     async def _validate_command(
         self, command: str,
         sandbox: SandboxProtocol | None,
@@ -144,11 +150,9 @@ class ShellExecTool(BaseTool):
             logger.warning(
                 "拒绝交互式命令", command=_redact_command_for_log(command),
             )
-            if self._audit_logger is not None:
-                self._audit_logger.log_command_blocked(
-                    command=command,
-                    reason=f"interactive command '{first_token}' is not allowed",
-                )
+            self._log_blocked(
+                command, f"interactive command '{first_token}' is not allowed",
+            )
             return ToolResult.fail(
                 f"interactive command '{first_token}' is not allowed",
             )
@@ -160,10 +164,7 @@ class ShellExecTool(BaseTool):
                     "命令校验失败", command=_redact_command_for_log(command),
                     reason=result.reason,
                 )
-                if self._audit_logger is not None:
-                    self._audit_logger.log_command_blocked(
-                        command=command, reason=result.reason,
-                    )
+                self._log_blocked(command, result.reason)
                 return ToolResult.fail(f"command validation failed: {result.reason}")
 
         if approval is not None and "shell_exec" in self.require_approval_for:

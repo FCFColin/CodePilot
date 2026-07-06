@@ -79,55 +79,16 @@ class SearchCodeTool(BaseTool):
             else list(DEFAULT_APPROVAL_OPS)
         )
 
-    async def _execute(  # noqa: PLR0915
+    async def _execute(
         self,
         arguments: dict[str, Any],
         sandbox: SandboxProtocol | None = None,
         approval: ApprovalProtocol | None = None,
     ) -> ToolResult:
-        """执行代码搜索。
-
-        Args:
-            arguments: 工具参数，必须包含 pattern，可选 path/include/max_results。
-            sandbox: 可选沙箱校验器。
-            approval: 可选审批器（搜索操作默认无需审批）。
-
-        Returns:
-            ToolResult，成功时 data 为匹配结果；失败时 success 为 False。
-        """
-        pattern = arguments.get("pattern", "")
-        path = arguments.get("path", ".")
-        include = arguments.get("include", _DEFAULT_INCLUDE)
-        max_results = arguments.get("max_results", 50)
-
-        # 路径长度限制
-        if len(path) > _MAX_PATH_LENGTH:
-            logger.warning("路径超长", path_length=len(path))
-            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
-
-        # sandbox 路径校验
-        if sandbox is not None:
-            result = sandbox.validate_path(path, "read")
-            if not result.is_safe:
-                logger.warning("路径校验失败", path=path, reason=result.reason)
-                return ToolResult.fail(f"path validation failed: {result.reason}")
-
-        # 解析绝对路径（H-02: 传入 allowed_dirs 与 sandbox 语义一致）
-        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
-        abs_path = str(
-            resolve_workspace_path(
-                path, self.workspace_root, allowed_dirs=_allowed_dirs
-            )
-        )
-
-        # 编译正则
-        try:
-            regex = re.compile(pattern)
-        except re.error as e:
-            return ToolResult.fail(f"invalid regex pattern: {e}")
-
-        # 解析 include 模式
-        include_patterns = [p.strip() for p in include.split(",") if p.strip()]
+        validated = self._validate_and_resolve(arguments, sandbox)
+        if isinstance(validated, ToolResult):
+            return validated
+        pattern, path, max_results, abs_path, regex, include_patterns = validated
 
         try:
             matches = await asyncio.to_thread(
@@ -143,7 +104,50 @@ class SearchCodeTool(BaseTool):
             return ToolResult.ok(f"Found 0 matches for '{pattern}' in {path}:")
 
         total = len(matches)
-        # 截断到 max_results
+        result_text = self._format_matches(matches, max_results)
+        logger.debug("搜索完成", pattern=pattern, path=path, total=total)
+        return ToolResult.ok(
+            f"Found {total} matches for '{pattern}' in {path}:\n{result_text}",
+            pattern=pattern,
+            path=path,
+        )
+
+    def _validate_and_resolve(
+        self, arguments: dict[str, Any], sandbox: SandboxProtocol | None = None
+    ) -> tuple[str, str, int, str, re.Pattern[str], list[str]] | ToolResult:
+        pattern = arguments.get("pattern", "")
+        path = arguments.get("path", ".")
+        include = arguments.get("include", _DEFAULT_INCLUDE)
+        max_results = arguments.get("max_results", 50)
+
+        if len(path) > _MAX_PATH_LENGTH:
+            logger.warning("路径超长", path_length=len(path))
+            return ToolResult.fail(f"path too long (max {_MAX_PATH_LENGTH} chars)")
+
+        if sandbox is not None:
+            result = sandbox.validate_path(path, "read")
+            if not result.is_safe:
+                logger.warning("路径校验失败", path=path, reason=result.reason)
+                return ToolResult.fail(f"path validation failed: {result.reason}")
+
+        _allowed_dirs = getattr(sandbox, "allowed_dirs", None) if sandbox else None
+        abs_path = str(
+            resolve_workspace_path(
+                path, self.workspace_root, allowed_dirs=_allowed_dirs
+            )
+        )
+
+        try:
+            regex = re.compile(pattern)
+        except re.error as e:
+            return ToolResult.fail(f"invalid regex pattern: {e}")
+
+        include_patterns = [p.strip() for p in include.split(",") if p.strip()]
+        return (pattern, path, max_results, abs_path, regex, include_patterns)
+
+    @staticmethod
+    def _format_matches(matches: list[str], max_results: int) -> str:
+        total = len(matches)
         if total > max_results:
             displayed = matches[:max_results]
             remaining = total - max_results
@@ -151,13 +155,7 @@ class SearchCodeTool(BaseTool):
             result_text += f"\n[... {remaining} more matches ...]"
         else:
             result_text = "\n".join(matches)
-
-        logger.debug("搜索完成", pattern=pattern, path=path, total=total)
-        return ToolResult.ok(
-            f"Found {total} matches for '{pattern}' in {path}:\n{result_text}",
-            pattern=pattern,
-            path=path,
-        )
+        return result_text
 
     def _search(
         self,

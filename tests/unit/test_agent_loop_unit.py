@@ -13,18 +13,15 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from typing import Any
 
 import pytest
 import structlog
-from aiolimiter import AsyncLimiter
+
+from conftest import _MockUI, _ScriptedProvider, _make_context_manager, _make_loop
 
 from codepilot.agent.loop import AgentLoop
-from codepilot.config import ContextConfig
-from codepilot.context.manager import ContextManager
-from codepilot.context.token_counter import TokenCounter
 from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers.base import (
     Done,
@@ -33,126 +30,6 @@ from codepilot.providers.base import (
     Usage,
 )
 from codepilot.tools.registry import ToolRegistry, ToolResult
-
-# ============================================================================
-# Mock 组件
-# ============================================================================
-
-
-class _MockUICallback:
-    """收集 UI 事件用于断言。"""
-
-    def __init__(self) -> None:
-        self.text_deltas: list[str] = []
-        self.thinking_deltas: list[str] = []
-        self.tool_calls: list[tuple[str, dict[str, Any]]] = []
-        self.tool_results: list[tuple[str, str, bool]] = []
-        self.errors: list[str] = []
-        self.usage_events: list[tuple[int, int]] = []
-        self.turn_ends: int = 0
-
-    async def on_text_delta(self, text: str) -> None:
-        self.text_deltas.append(text)
-
-    async def on_thinking_delta(self, text: str) -> None:
-        self.thinking_deltas.append(text)
-
-    async def on_tool_call(self, name: str, arguments: dict[str, Any]) -> None:
-        self.tool_calls.append((name, arguments))
-
-    async def on_tool_result(self, name: str, result: str, success: bool) -> None:
-        self.tool_results.append((name, result, success))
-
-    async def on_usage(self, input_tokens: int, output_tokens: int) -> None:
-        self.usage_events.append((input_tokens, output_tokens))
-
-    async def on_error(self, error: str) -> None:
-        self.errors.append(error)
-
-    async def on_turn_end(self) -> None:
-        self.turn_ends += 1
-
-
-class _ScriptedProvider:
-    """按预设序列返回 AgentEvent 的 mock provider。
-
-    每次 chat() 调用按顺序消费 sequences 中的一个序列。
-    可选在指定调用次数时抛出异常。
-    """
-
-    model = "test-model"
-
-    def __init__(
-        self,
-        sequences: list[list[Any]] | None = None,
-        raise_exc: Exception | None = None,
-        raise_on_call: int | None = None,
-    ) -> None:
-        self._sequences = sequences or []
-        self._raise_exc = raise_exc
-        self._raise_on_call = raise_on_call
-        self.call_count: int = 0
-        self.captured_system_prompts: list[str] = []
-
-    def native_tools(self, registry: Any) -> list[dict[str, Any]]:
-        """返回 OpenAI 风格工具定义（测试 double）。"""
-        return list(registry.to_openai_format())
-
-    @property
-    def tool_result_role(self) -> str:
-        """OpenAI 风格工具结果角色。"""
-        return "tool"
-
-    async def chat(
-        self,
-        messages: list[Any],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str = "",
-        stream: bool = True,
-    ) -> Any:
-        self.captured_system_prompts.append(system_prompt)
-        if self._raise_exc is not None and self.call_count == self._raise_on_call:
-            self.call_count += 1
-            raise self._raise_exc
-        idx = min(self.call_count, len(self._sequences) - 1) if self._sequences else 0
-        events = self._sequences[idx] if self._sequences else []
-        self.call_count += 1
-        for event in events:
-            yield event
-
-    def format_assistant_message(
-        self,
-        text: str,
-        tool_calls: list[ToolCall],
-    ) -> dict[str, Any]:
-        """返回 OpenAI 风格的 assistant 消息。"""
-        msg: dict[str, Any] = {"role": "assistant", "content": text}
-        if tool_calls:
-            msg["tool_calls"] = [
-                {
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {
-                        "name": tc.name,
-                        "arguments": json.dumps(tc.arguments),
-                    },
-                }
-                for tc in tool_calls
-            ]
-        return msg
-
-    def format_tool_result(
-        self,
-        role: str,
-        tool_call_id: str,
-        content: str,
-    ) -> dict[str, Any]:
-        """返回 OpenAI 风格的工具结果消息。"""
-        return {
-            "role": role,
-            "tool_call_id": tool_call_id,
-            "content": content,
-        }
 
 
 class _StubTool:
@@ -256,39 +133,6 @@ def clear_contextvars() -> Any:
     structlog.contextvars.clear_contextvars()
     yield
     structlog.contextvars.clear_contextvars()
-
-
-def _make_context_manager() -> ContextManager:
-    """创建测试用 ContextManager（默认配置，无压缩器）。"""
-    return ContextManager(
-        config=ContextConfig(),
-        token_counter=TokenCounter(),
-        compressor=None,
-        system_prompt="",
-    )
-
-
-def _make_loop(
-    provider: _ScriptedProvider | None = None,
-    context_manager: ContextManager | None = None,
-    tool_registry: ToolRegistry | None = None,
-    **kwargs: Any,
-) -> AgentLoop:
-    """创建测试用 AgentLoop。"""
-    if provider is None:
-        provider = _ScriptedProvider(
-            sequences=[[TextDelta(text="ok"), Done(stop_reason="end_turn")]]
-        )
-    # 注入高容量限流器，避免默认 10/min LLM 配额在多次调用测试中阻塞
-    kwargs.setdefault("llm_limiter", AsyncLimiter(100000, 1))
-    kwargs.setdefault("tool_limiter", AsyncLimiter(100000, 1))
-    return AgentLoop(
-        provider=provider,
-        context_manager=context_manager or _make_context_manager(),
-        tool_registry=tool_registry or ToolRegistry(),
-        system_prompt="test",
-        **kwargs,
-    )
 
 
 # ============================================================================
@@ -427,7 +271,7 @@ class TestExecuteToolsDispatch:
         registry.register(tool_a)
         registry.register(tool_b)
 
-        loop = _make_loop(tool_registry=registry, ui_callback=_MockUICallback())
+        loop = _make_loop(tool_registry=registry, ui_callback=_MockUI())
         tool_calls = [
             ToolCall(id="c1", name="read_file", arguments={"path": "a.py"}),
             ToolCall(
@@ -457,7 +301,7 @@ class TestExecuteToolsDispatch:
         registry.register(tool_a)
         registry.register(tool_b)
 
-        loop = _make_loop(tool_registry=registry, ui_callback=_MockUICallback())
+        loop = _make_loop(tool_registry=registry, ui_callback=_MockUI())
         tool_calls = [
             ToolCall(
                 id="c1",
@@ -491,7 +335,7 @@ class TestExecuteToolsDispatch:
 
     async def test_cancel_between_serial_tools(self) -> None:
         """串行执行中第一个工具触发取消，第二个工具被跳过。"""
-        loop = _make_loop(ui_callback=_MockUICallback())
+        loop = _make_loop(ui_callback=_MockUI())
 
         class _CancellingTool:
             name = "write_file"
@@ -548,7 +392,7 @@ class TestToolCallLimit:
         registry = ToolRegistry()
         registry.register(tool)
 
-        ui = _MockUICallback()
+        ui = _MockUI()
         loop = _make_loop(
             tool_registry=registry,
             ui_callback=ui,
@@ -580,7 +424,7 @@ class TestProviderErrorHandling:
             raise_exc=ProviderError("mock provider error"),
             raise_on_call=0,
         )
-        ui = _MockUICallback()
+        ui = _MockUI()
         loop = _make_loop(provider=provider, ui_callback=ui)
 
         result = await loop.run("trigger error")
@@ -598,7 +442,7 @@ class TestProviderErrorHandling:
             raise_exc=ValueError("unexpected error"),
             raise_on_call=0,
         )
-        ui = _MockUICallback()
+        ui = _MockUI()
         loop = _make_loop(provider=provider, ui_callback=ui)
 
         with pytest.raises(ValueError, match="unexpected error"):
@@ -630,7 +474,7 @@ class TestEmitCallbacks:
 
     async def test_emit_with_callback_dispatches(self) -> None:
         """ui_callback 设置时 _emit_* 方法调用对应回调。"""
-        ui = _MockUICallback()
+        ui = _MockUI()
         loop = _make_loop(ui_callback=ui)
 
         await loop._emit_text_delta("hello")
@@ -703,7 +547,7 @@ class TestMultiTurnContext:
         )
         cm = _make_context_manager()
         loop = _make_loop(
-            provider=provider, context_manager=cm, ui_callback=_MockUICallback()
+            provider=provider, context_manager=cm, ui_callback=_MockUI()
         )
 
         await loop.run("first input")
@@ -735,7 +579,7 @@ class TestCostMetric:
                 ],
             ]
         )
-        ui = _MockUICallback()
+        ui = _MockUI()
         loop = _make_loop(provider=provider, ui_callback=ui)
 
         await loop.run("test cost")
