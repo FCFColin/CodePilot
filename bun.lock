@@ -17,6 +17,11 @@
     },
     "packages/cli": {
       "name": "@codepilot/cli",
+      "dependencies": {
+        "@codepilot/core": "workspace:*",
+        "@codepilot/llm": "workspace:*",
+        "effect": "^3.21.4",
+      },
     },
     "packages/client": {
       "name": "@codepilot/client",

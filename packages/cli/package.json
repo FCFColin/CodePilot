@@ -9,5 +9,9 @@
     "test": "bun test",
     "lint": "tsc --noEmit"
   },
-  "dependencies": {}
+  "dependencies": {
+    "@codepilot/core": "workspace:*",
+    "@codepilot/llm": "workspace:*",
+    "effect": "^3.21.4"
+  }
 }
