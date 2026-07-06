@@ -170,21 +170,15 @@ class FindReferencesParams(BaseModel):
     column: int = Field(ge=0, description="列号（0-based）")
 
 
-class FindReferencesTool(BaseTool):
+class FindReferencesTool(LSPBaseTool):
     """查找符号的所有引用位置。"""
 
     name = "find_references"
     params_model = FindReferencesParams
-    readonly = True
-    idempotent = True
-    default_tool_policy = ToolPolicy.ALLOWED_WITHOUT_PERMISSION
     description = (
         "查找指定文件中某个符号在整个工作区的所有引用位置。"
         "需要提供文件路径、行号和列号（均为 0-based）。"
     )
-
-    def __init__(self, lsp_manager: LSPManagerProtocol | None = None) -> None:
-        self._lsp = lsp_manager
 
     async def _execute(
         self,
@@ -192,11 +186,9 @@ class FindReferencesTool(BaseTool):
         sandbox: Any | None = None,
         approval: Any | None = None,
     ) -> ToolResult:
-        if self._lsp is None or not self._lsp.available:
-            return ToolResult.fail(
-                "LSP 功能不可用（multilspy 未安装）。"
-                "请安装 multilspy: pip install multilspy"
-            )
+        lsp_err = self._check_lsp()
+        if lsp_err:
+            return lsp_err
 
         file_path = arguments["file_path"]
         line = arguments["line"]
