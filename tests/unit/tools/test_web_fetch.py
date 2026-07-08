@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
-from codepilot.tools.registry import ToolResult
 from codepilot.tools._impl.web_fetch import WebFetchTool
 
 

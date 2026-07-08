@@ -6,12 +6,10 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from conftest import _make_record
 
 from codepilot.session.export import SessionExporter
-from codepilot.session._record import SessionRecord
 
 
 class TestToMarkdown:

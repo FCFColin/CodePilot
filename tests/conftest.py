@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
 from pydantic import SecretStr
 
 # 确保 legacy/python 在 sys.path 中（提供 codepilot.security 等旧模块）
@@ -29,6 +28,25 @@ from codepilot.config import (
 from codepilot.providers.base import ToolCall
 from codepilot.session._record import SessionRecord
 from codepilot.tools.registry import ToolResult
+
+
+# ============================================================================
+# _FakeCompletedProcess — 模拟 subprocess.CompletedProcess
+# ============================================================================
+
+
+class _FakeCompletedProcess:
+    """模拟 subprocess.CompletedProcess[str]。"""
+
+    def __init__(
+        self,
+        returncode: int = 0,
+        stdout: str = "",
+        stderr: str = "",
+    ) -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
 
 
 # ============================================================================

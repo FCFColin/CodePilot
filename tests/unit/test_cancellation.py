@@ -1,6 +1,5 @@
 """Tests for CancelledError handling."""
 import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
 from codepilot.agent.loop import AgentLoop
 
 

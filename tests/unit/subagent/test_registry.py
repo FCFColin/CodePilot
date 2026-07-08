@@ -1,6 +1,6 @@
 import pytest
 
-from codepilot.subagent import Subagent, SubagentRegistry
+from codepilot.subagent import SubagentRegistry
 
 
 class FakeSubagent:

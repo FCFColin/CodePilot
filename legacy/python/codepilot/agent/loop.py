@@ -1,3 +1,13 @@
+"""
+[已废弃] 本模块已废弃,不再维护。
+
+废弃原因: TS 端已通过 Effect Stream 重新设计 Agent 循环（原 Task 6.2 内部拆分计划随之废弃）
+废弃时间: 2026-07-07
+替代实现: packages/core/src/agent/loop.ts
+关联文档: docs/migration/deferred-items-tracker.md
+关联 spec: .trae/specs/resolve-recorded-tech-debt (Phase 9: Python 端遗留技术债清理)
+"""
+
 """Agent 核心循环。
 
 实现 agentic tool-use 循环：用户输入 → LLM 流式响应 → 工具调用执行

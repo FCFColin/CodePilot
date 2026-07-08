@@ -1,5 +1,4 @@
 """Tests for model-aware token counter."""
-import pytest
 from codepilot.context.token_counter import TokenCounter, _MODEL_ENCODINGS
 
 _CL100K = "cl100k_base"

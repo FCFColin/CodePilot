@@ -6,10 +6,8 @@
 
 from __future__ import annotations
 
-import json
 
 from pydantic import SecretStr
-import pytest
 import respx
 
 from codepilot.config import ProviderConfig

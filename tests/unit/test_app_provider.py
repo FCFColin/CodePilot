@@ -9,14 +9,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from conftest import _make_config
 from pydantic import SecretStr
 
-from codepilot.app import App, create_app
+from codepilot.app import App
 from codepilot.app_factory import create_provider
 from codepilot.config import (
     Config,

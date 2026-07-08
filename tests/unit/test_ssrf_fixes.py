@@ -4,12 +4,11 @@ import os
 import pytest
 from codepilot_security.ssrf import (
     is_private_ip,
-    validate_url_against_ssrf,
     SSRFProtectionError,
     validate_redirect_url,
     validate_peer_ip,
 )
-from codepilot_security._path_validator import validate_path, ValidationResult
+from codepilot_security._path_validator import validate_path
 
 
 class TestIsPrivateIP:

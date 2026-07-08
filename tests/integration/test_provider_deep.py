@@ -21,8 +21,6 @@ from codepilot.providers.base import (
     Done,
     Message,
     TextDelta,
-    ThinkingDelta,
-    ToolCall,
     Usage,
 )
 from codepilot.providers._impl.openai_compat import OpenAICompatProvider

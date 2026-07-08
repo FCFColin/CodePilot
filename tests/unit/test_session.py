@@ -14,7 +14,6 @@ import os
 import stat
 import sys
 from pathlib import Path
-from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -30,7 +29,6 @@ from codepilot.session import (
     SessionError,
     SessionExporter,
     SessionManager,
-    SessionRecord,
     SessionStorage,
 )
 

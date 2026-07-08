@@ -8,7 +8,6 @@ _apply_codepilot_api_key、_apply_cli_args、load_config 完整流程。
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 
 import pytest
@@ -25,7 +24,7 @@ from codepilot.config._loader import (
     validate_config,
 )
 from codepilot.config._models import Config
-from codepilot_foundation.exceptions import ConfigError, ErrorCode
+from codepilot_foundation.exceptions import ConfigError
 
 
 class TestSubstituteEnvVars:

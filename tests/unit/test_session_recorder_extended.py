@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, Mock
 
-import pytest
 
 from codepilot.agent.session_recorder import SessionRecorderService
 

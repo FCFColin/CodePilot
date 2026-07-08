@@ -353,11 +353,8 @@ class TestLayeredCompression:
 
     async def test_layered_compression_with_compressor_provider(self) -> None:
         """分层压缩模式下从 compressor 获取 provider。"""
-        from collections.abc import AsyncIterator
-        from typing import Any
 
         from codepilot.providers.base import (
-            AgentEvent,
             BaseProvider,
             Done,
             TextDelta,

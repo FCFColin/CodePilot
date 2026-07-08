@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+
 from codepilot_foundation.utils import atomic_write, deprecated
 
 
@@ -27,14 +29,9 @@ class TestAtomicWrite:
         assert len(tmp_files) == 0
 
     def test_cleans_up_on_failure(self, tmp_path) -> None:
-        import os
-
         f = tmp_path / "nonexistent" / "test.txt"
-        with open(os.devnull, "w") as devnull:
-            try:
-                atomic_write(f, "data")
-            except (OSError, FileNotFoundError):
-                pass
+        with contextlib.suppress(OSError, FileNotFoundError):
+            atomic_write(f, "data")
         tmp_files = list(tmp_path.glob("**/*.tmp"))
         assert len(tmp_files) == 0
 

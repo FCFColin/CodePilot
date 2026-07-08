@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from codepilot_foundation.exceptions import SecurityError
 from codepilot.tools._impl.diagnose import DiagnoseTool
-from codepilot.tools.registry import ToolResult
 
 from .conftest import _MockSandbox
 

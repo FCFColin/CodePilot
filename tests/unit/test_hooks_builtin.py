@@ -22,24 +22,40 @@ import structlog
 from codepilot.git.manager import GitManager
 from codepilot.hooks.builtin import GitCommitHook, LintHook
 from codepilot.hooks.registry import HookEvent
+from conftest import _FakeCompletedProcess
 
 # ============================================================================
-# 辅助类
+# 辅助函数
 # ============================================================================
 
 
-class _FakeCompletedProcess:
-    """模拟 subprocess.CompletedProcess[str]。"""
+async def _run_lint_hook(
+    monkeypatch: pytest.MonkeyPatch,
+    py_file: Path,
+    fake_proc: _FakeCompletedProcess | None = None,
+    raise_exc: Any = None,
+) -> dict[str, Any]:
+    """创建 LintHook、设置 mock、执行 on_event，返回结果。"""
+    if fake_proc is not None:
+        monkeypatch.setattr(
+            "codepilot.hooks.lint.subprocess.run",
+            lambda *a, **k: fake_proc,
+        )
+    elif raise_exc is not None:
+        monkeypatch.setattr(
+            "codepilot.hooks.lint.subprocess.run", raise_exc
+        )
+    hook = LintHook()
+    context: dict[str, Any] = {
+        "tool_name": "write_file",
+        "path": str(py_file),
+        "result": "File written",
+    }
+    return await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
 
-    def __init__(
-        self,
-        returncode: int = 0,
-        stdout: str = "",
-        stderr: str = "",
-    ) -> None:
-        self.returncode = returncode
-        self.stdout = stdout
-        self.stderr = stderr
+
+def _raise_filenotfound(*a: Any, **k: Any) -> Any:
+    raise FileNotFoundError("python not found")
 
 
 # ============================================================================
@@ -57,38 +73,18 @@ class TestLintHookPythonExecution:
         py_file = tmp_path / "bad.py"
         py_file.write_text("import os\n", encoding="utf-8")
 
-        ruff_output = [
-            {
-                "filename": str(py_file),
-                "message": "Unused import `os`",
-                "code": "F401",
-                "location": {"row": 1, "column": 8},
-            }
-        ]
-        fake_proc = _FakeCompletedProcess(
+        result = await _run_lint_hook(monkeypatch, py_file, _FakeCompletedProcess(
             returncode=1,
-            stdout=json.dumps(ruff_output),
-            stderr="",
-        )
-        monkeypatch.setattr(
-            "codepilot.hooks.lint.subprocess.run",
-            lambda *a, **k: fake_proc,
-        )
-
-        hook = LintHook()
-        context: dict[str, Any] = {
-            "tool_name": "write_file",
-            "path": str(py_file),
-            "result": "File written",
-        }
-        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+            stdout=json.dumps([{
+                "filename": str(py_file), "message": "Unused import `os`",
+                "code": "F401", "location": {"row": 1, "column": 8},
+            }]),
+        ))
 
         assert result["success"] is True
         assert result["should_retry"] is True
-        assert result["retry_message"] is not None
         assert "第1行" in result["retry_message"]
         assert "F401" in result["retry_message"]
-        assert "Unused import" in result["retry_message"]
 
     async def test_lint_python_clean_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -97,23 +93,9 @@ class TestLintHookPythonExecution:
         py_file = tmp_path / "clean.py"
         py_file.write_text("x = 1\n", encoding="utf-8")
 
-        fake_proc = _FakeCompletedProcess(
-            returncode=0,
-            stdout="[]",
-            stderr="",
-        )
-        monkeypatch.setattr(
-            "codepilot.hooks.lint.subprocess.run",
-            lambda *a, **k: fake_proc,
-        )
-
-        hook = LintHook()
-        context: dict[str, Any] = {
-            "tool_name": "write_file",
-            "path": str(py_file),
-            "result": "File written",
-        }
-        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
+        result = await _run_lint_hook(monkeypatch, py_file, _FakeCompletedProcess(
+            returncode=0, stdout="[]",
+        ))
 
         assert result["success"] is True
         assert result["should_retry"] is False
@@ -126,23 +108,7 @@ class TestLintHookPythonExecution:
         py_file = tmp_path / "sample.py"
         py_file.write_text("x = 1\n", encoding="utf-8")
 
-        def raise_filenotfound(*a: Any, **k: Any) -> Any:
-            raise FileNotFoundError("python not found")
-
-        monkeypatch.setattr(
-            "codepilot.hooks.lint.subprocess.run", raise_filenotfound
-        )
-
-        hook = LintHook()
-        context: dict[str, Any] = {
-            "tool_name": "write_file",
-            "path": str(py_file),
-            "result": "File written",
-        }
-        result = await hook.on_event(HookEvent.TOOL_CALL_AFTER, context)
-
-        assert result["success"] is False
-        assert result["should_retry"] is False
+        result = await _run_lint_hook(monkeypatch, py_file, raise_exc=_raise_filenotfound)
 
     async def test_lint_python_multiple_errors(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

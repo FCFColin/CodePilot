@@ -8,7 +8,6 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 
 from codepilot.hooks.lint import LintHook
 from codepilot.hooks.registry import HookEvent

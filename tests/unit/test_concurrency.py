@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import threading
 from pathlib import Path
-from typing import Any
 
 import pytest
 from aiolimiter import AsyncLimiter
@@ -17,7 +16,6 @@ from aiolimiter import AsyncLimiter
 from conftest import _make_record
 
 from codepilot.memory.manager import MemoryManager
-from codepilot.session._record import SessionRecord
 from codepilot.session.storage import SessionStorage
 
 

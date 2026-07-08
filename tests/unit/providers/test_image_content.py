@@ -1,4 +1,3 @@
-import pytest
 
 from codepilot.providers._impl._request_builder import (
     _convert_content_block,

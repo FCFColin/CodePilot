@@ -12,7 +12,6 @@ import pytest
 
 from codepilot.commands.basic import BasicCommands
 from codepilot.commands.plan import PlanCommands
-from codepilot.commands.provider import ProviderCommands
 from codepilot.commands.security import SecurityCommands
 from codepilot.commands.session import SessionCommands
 

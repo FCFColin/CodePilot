@@ -117,13 +117,12 @@ class TestCreateToolRegistry:
         with patch(
             "codepilot.app_factory.ToolRegistry.create_default_registry",
             return_value=mock_registry,
-        ) as mock_create:
-            with patch("codepilot.app_factory.TrackedToolWrapper") as mock_wrapper:
-                result = create_tool_registry(
-                    config, context_manager, undo_tracker, git_manager, audit_logger
-                )
-                mock_create.assert_called_once()
-                assert mock_wrapper.call_count == 2
+        ) as mock_create, patch("codepilot.app_factory.TrackedToolWrapper") as mock_wrapper:
+            result = create_tool_registry(
+                config, context_manager, undo_tracker, git_manager, audit_logger
+            )
+            mock_create.assert_called_once()
+            assert mock_wrapper.call_count == 2
 
 
 class TestCreateHookRegistry:
@@ -138,12 +137,10 @@ class TestCreateHookRegistry:
         config.git.auto_commit = True
         git_manager = Mock()
 
-        with patch("codepilot.app_factory.HookRegistry") as mock_registry_cls:
-            with patch("codepilot.app_factory.LintHook") as mock_lint:
-                with patch("codepilot.app_factory.GitCommitHook") as mock_git:
-                    mock_registry = mock_registry_cls.return_value
-                    result = create_hook_registry(config, git_manager)
-                    assert mock_registry.register.call_count == 2
+        with patch("codepilot.app_factory.HookRegistry") as mock_registry_cls, patch("codepilot.app_factory.LintHook") as mock_lint, patch("codepilot.app_factory.GitCommitHook") as mock_git:
+            mock_registry = mock_registry_cls.return_value
+            result = create_hook_registry(config, git_manager)
+            assert mock_registry.register.call_count == 2
 
     def test_no_hooks(self) -> None:
         from codepilot.app_factory import create_hook_registry

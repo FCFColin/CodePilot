@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from codepilot.hooks.commit import GitCommitHook
-from codepilot.hooks.registry import HookEvent, HookResult
+from codepilot.hooks.registry import HookEvent
 
 
 @pytest.fixture

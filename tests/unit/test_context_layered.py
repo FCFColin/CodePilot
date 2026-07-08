@@ -9,12 +9,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from typing import Any
 
 from codepilot.context.layered_compressor import LayeredCompressor
 from codepilot.context.token_counter import TokenCounter
-from codepilot.providers.base import AgentEvent, TextDelta
 
 _token_counter = TokenCounter()
 

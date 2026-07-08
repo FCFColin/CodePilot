@@ -9,7 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 
 from codepilot.tools._impl.list_files import ListFilesTool
 from codepilot.tools.registry import ToolResult

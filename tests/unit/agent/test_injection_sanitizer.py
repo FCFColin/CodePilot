@@ -1,4 +1,3 @@
-import pytest
 from codepilot.agent.loop import AgentLoop
 from codepilot.agent.pipeline import UserInputSanitizer
 

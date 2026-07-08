@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 import structlog
 
-from conftest import _MockUI, _ScriptedProvider, _make_context_manager
+from conftest import _FakeCompletedProcess, _MockUI, _ScriptedProvider, _make_context_manager
 
 from codepilot.agent.loop import AgentLoop
 from codepilot.hooks import (
@@ -452,14 +452,8 @@ class TestLintHookEdgeCases:
         py_file = tmp_path / "parse_fail.py"
         py_file.write_text("x = 1\n", encoding="utf-8")
 
-        class _FakeCompletedProcess:
-            def __init__(self) -> None:
-                self.returncode = 1
-                self.stdout = "not valid json {{{"
-                self.stderr = ""
-
         def _fake_run(*args: Any, **kwargs: Any) -> Any:
-            return _FakeCompletedProcess()
+            return _FakeCompletedProcess(returncode=1, stdout="not valid json {{{")
 
         monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", _fake_run)
 
@@ -482,14 +476,8 @@ class TestLintHookEdgeCases:
         py_file = tmp_path / "no_ruff.py"
         py_file.write_text("x = 1\n", encoding="utf-8")
 
-        class _FakeCompletedProcess:
-            def __init__(self) -> None:
-                self.returncode = 1
-                self.stdout = ""
-                self.stderr = "No module named ruff"
-
         def _fake_run(*args: Any, **kwargs: Any) -> Any:
-            return _FakeCompletedProcess()
+            return _FakeCompletedProcess(returncode=1, stderr="No module named ruff")
 
         monkeypatch.setattr("codepilot.hooks.lint.subprocess.run", _fake_run)
 

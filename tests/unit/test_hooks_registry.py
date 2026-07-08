@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock
 
-import pytest
 
 from codepilot.hooks.registry import BaseHook, HookEvent, HookRegistry, HookResult
 

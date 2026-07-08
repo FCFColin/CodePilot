@@ -4,9 +4,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 from aiolimiter import AsyncLimiter
 
-from conftest import _MockUI, _ScriptedProvider, _make_context_manager, _make_loop
+from conftest import _MockUI, _ScriptedProvider, _make_loop
 
-from codepilot.agent.loop import AgentLoop
 from codepilot_foundation.exceptions import ProviderError
 from codepilot.providers.base import Done, TextDelta, ThinkingDelta, ToolCall
 from codepilot.tools.registry import ToolRegistry, ToolResult
