@@ -3,47 +3,21 @@
 import { Context, Effect, Layer, Data } from "effect"
 import {
   REDACTED_PLACEHOLDER,
-  SENSITIVE_KEY_PATTERNS,
   MAX_TOOL_RESULT_LENGTH,
 } from "./types"
+import { redactSensitiveValues, redactEnvVars } from "./redact"
+
+// Re-export for backward compatibility (tests import from filter.ts)
+export { redactSensitiveValues, redactEnvVars } from "./redact"
 
 // ---------------------------------------------------------------------------
-// 脱敏正则 (迁移自 _redactor.py)
+// 脱敏工具
 // ---------------------------------------------------------------------------
-
-const VALUE_REDACT_PATTERNS: RegExp[] = Array.from(SENSITIVE_KEY_PATTERNS).map(
-  (kw) => new RegExp(`(${kw})['"\\s]*[:=]\\s*\\S+`, "gi"),
-)
-
-const ENV_VAR_PATTERN =
-  /\b([A-Z][A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|KEY|CREDENTIAL)[A-Z0-9_]*)=\S+/gi
-
-const ENV_NAME_PATTERN = /\b([A-Z][A-Z0-9_]{2,})=\S+/g
 
 const PATH_PATTERNS: RegExp[] = [
   /[A-Za-z]:[/\\][^\s'"]+/gi,
   /\/(?:home|usr|var|etc|opt|tmp|root|app|src|build)\/[^\s'"]+/g,
 ]
-
-// ---------------------------------------------------------------------------
-// 脱敏函数
-// ---------------------------------------------------------------------------
-
-/** 脱敏敏感值 (api_key=xxx, password=yyy 等) */
-export function redactSensitiveValues(text: string): string {
-  let result = text
-  for (const pattern of VALUE_REDACT_PATTERNS) {
-    result = result.replace(pattern, (_m, p1) => `${p1}=${REDACTED_PLACEHOLDER}`)
-  }
-  return result
-}
-
-/** 脱敏环境变量 (FOO_BAR=baz123) */
-export function redactEnvVars(text: string): string {
-  let result = text.replace(ENV_VAR_PATTERN, (_m, p1) => `${p1}=${REDACTED_PLACEHOLDER}`)
-  result = result.replace(ENV_NAME_PATTERN, (_m, p1) => `${p1}=${REDACTED_PLACEHOLDER}`)
-  return result
-}
 
 /** 脱敏文件路径 */
 export function redactPaths(text: string): string {

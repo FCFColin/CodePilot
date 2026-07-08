@@ -376,19 +376,25 @@ describe("ContextService.compress", () => {
       msgs.push({ role: "user", content: bigContent })
       msgs.push({ role: "assistant", content: bigContent })
     }
-    const stats = await runWith(
+    // T1.D.6 修复：使用 compress() 直接压缩（避免 build() 自动压缩后 forceCompress 无消息可压）
+    const ctx = await runWith(
       Effect.gen(function* () {
         const svc = yield* ContextService
-        yield* svc.build(msgs)
-        return yield* svc.forceCompress()
+        return yield* svc.compress({
+          systemPrompt: "",
+          messages: msgs,
+          compressedSummary: "",
+          totalTokens: 0,
+          maxTokens: 10000,
+          compressionCount: 0,
+        })
       }),
       { config: { compressionStrategy: "layered", maxTokens: 10000 } },
     )
-    expect(stats).not.toBeNull()
-    if (stats) {
-      expect(stats.strategy.startsWith("layered")).toBe(true)
-      expect(stats.before_tokens).toBeGreaterThan(0)
-    }
+    // layered 压缩应触发，compressionCount 增加
+    expect(ctx.compressionCount).toBeGreaterThanOrEqual(1)
+    // 摘要非空（layered 压缩生成了摘要）
+    expect(ctx.compressedSummary.length).toBeGreaterThan(0)
   })
 })
 

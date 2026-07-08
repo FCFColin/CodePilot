@@ -1,7 +1,7 @@
 // ContextService Effect Service
 // 对应 Python: codepilot/context/manager.py(ContextManager) + _protocols.py(ContextManagerProtocol)
 // 全盘 Effect-TS（ADR-024）：Context.Tag Service，方法返回 Effect
-import { Context, Effect, Data } from "effect"
+import { Context, Effect, Schema } from "effect"
 import type {
   BuildContext,
   CompressionStats,
@@ -98,7 +98,7 @@ export class ContextService extends Context.Tag("ContextService")<
 /**
  * Context 模块装配错误（Layer 构建失败时使用）。
  */
-export class ContextLayerError extends Data.TaggedError("ContextLayerError")<{
-  readonly message: string
-  readonly cause?: unknown
-}> {}
+export class ContextLayerError extends Schema.TaggedError<ContextLayerError>()("ContextLayerError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}

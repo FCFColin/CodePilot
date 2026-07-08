@@ -1,17 +1,24 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test"
-import { Effect, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
+import * as nodeUtil from "node:util"
 import {
   Config,
   ProviderConfig,
   SecurityConfig,
+  SafeSecret,
+  SecretBranded,
   makeSecretStr,
+  makeSecretBranded,
   getSecretValue,
   DEFAULT_PROVIDERS,
 } from "../schema"
 import { ConfigManager, ConfigValidationError } from "../service"
-import { ConfigManagerLive } from "../layer"
+import { ConfigManagerLive, ConfigOverrideStoreLive } from "../layer"
 import * as nodePath from "node:path"
 import type { CliArgs } from "../types"
+
+// T1.D.9: ConfigManagerLive 依赖 ConfigOverrideStore，需通过 Layer.provide 注入
+const ConfigManagerFullLive = Layer.provide(ConfigManagerLive, ConfigOverrideStoreLive)
 
 // ============================================================================
 // 环境变量保存/恢复
@@ -40,7 +47,7 @@ const runLoad = (opts?: {
     Effect.gen(function* () {
       const m = yield* ConfigManager
       return yield* m.load(opts)
-    }).pipe(Effect.provide(ConfigManagerLive)),
+    }).pipe(Effect.provide(ConfigManagerFullLive)),
   )
 
 // ============================================================================
@@ -49,7 +56,7 @@ const runLoad = (opts?: {
 
 describe("config schema", () => {
   it("默认 Config 包含所有内置 providers", () => {
-    const c = new Config({})
+    const c = new Config({} as any)
     expect(c.provider).toBe("sensenova")
     expect("sensenova" in c.providers).toBe(true)
     expect("xunfei" in c.providers).toBe(true)
@@ -57,7 +64,7 @@ describe("config schema", () => {
   })
 
   it("默认值正确（对应 Python 各 Field default）", () => {
-    const c = new Config({})
+    const c = new Config({} as any)
     expect(c.security.workspace_root).toBe(".")
     expect(c.security.command_whitelist_mode).toBe(true)
     expect(c.security.auto_approve_read).toBe(true)
@@ -73,7 +80,7 @@ describe("config schema", () => {
   })
 
   it("SecurityConfig 默认黑白名单非空", () => {
-    const s = new SecurityConfig({})
+    const s = new SecurityConfig({} as any)
     expect(s.blocked_paths.length).toBeGreaterThan(0)
     expect(s.command_blacklist.length).toBeGreaterThan(0)
     expect(s.command_whitelist.length).toBeGreaterThan(0)
@@ -114,7 +121,7 @@ describe("SecretStr", () => {
   })
 
   it("ProviderConfig api_key 可为 undefined", () => {
-    const p = new ProviderConfig({ base_url: "http://x", model: "m" })
+    const p = new ProviderConfig({ base_url: "http://x", model: "m" } as any)
     expect(p.api_key).toBeUndefined()
     expect(getSecretValue(p.api_key)).toBe("")
   })
@@ -128,6 +135,148 @@ describe("SecretStr", () => {
     for (const name of Object.keys(DEFAULT_PROVIDERS)) {
       expect(getSecretValue(DEFAULT_PROVIDERS[name].api_key)).toBe("")
     }
+  })
+
+  // ==========================================================================
+  // T2.3 (#18 / C1 — P1 严重安全) SecretStr 运行时保护测试
+  // 防止日志/错误信息中泄露明文 API Key
+  // ==========================================================================
+
+  it("Schema 解码后 api_key 为 SafeSecret 实例（非裸字符串）", () => {
+    const p = Schema.decodeUnknownSync(ProviderConfig)({ api_key: "sk-secret", base_url: "http://x", model: "m" })
+    expect(p.api_key).toBeInstanceOf(SafeSecret)
+    expect(typeof p.api_key).toBe("object")
+  })
+
+  it("getSecret() 方法可合法访问明文", () => {
+    const s = makeSecretStr("sk-test-12345")
+    expect(s.getSecret()).toBe("sk-test-12345")
+  })
+
+  it("toString() 返回 [REDACTED]（防止字符串拼接泄露）", () => {
+    const s = makeSecretStr("sk-test-12345")
+    expect(s.toString()).toBe("[REDACTED]")
+    // 字符串拼接触发 toString()
+    expect("key=" + s).toBe("key=[REDACTED]")
+    // 模板字符串触发 toString()
+    expect(`key=${s}`).toBe("key=[REDACTED]")
+    // String() 强制转换触发 toString()
+    expect(String(s)).toBe("[REDACTED]")
+  })
+
+  it("toJSON() 返回 [REDACTED]（防止 JSON.stringify 泄露）", () => {
+    const s = makeSecretStr("sk-test-12345")
+    expect(s.toJSON()).toBe("[REDACTED]")
+    // JSON.stringify 调用 toJSON()
+    expect(JSON.stringify(s)).toBe('"[REDACTED]"')
+  })
+
+  it("util.inspect 返回 [REDACTED]（防止 console.log 泄露）", () => {
+    const s = makeSecretStr("sk-test-12345")
+    // 触发 Symbol.for('nodejs.util.inspect.custom')
+    expect(nodeUtil.inspect(s)).toBe("[REDACTED]")
+  })
+
+  it("JSON.stringify(ProviderConfig) 不泄露 api_key 明文", () => {
+    const p = Schema.decodeUnknownSync(ProviderConfig)({ api_key: "sk-secret-XYZ", base_url: "http://x", model: "m" })
+    const json = JSON.stringify(p)
+    expect(json).toContain("[REDACTED]")
+    expect(json).not.toContain("sk-secret-XYZ")
+  })
+
+  it("SafeSecret 实例的字符串属性不可访问明文", () => {
+    const s = makeSecretStr("sk-test-12345")
+    // Object.keys / Object.entries 不返回 Symbol 属性
+    expect(Object.keys(s)).toEqual([])
+    expect(Object.entries(s)).toEqual([])
+    // JSON.stringify 不泄露
+    expect(JSON.stringify(s)).not.toContain("sk-test-12345")
+    // 直接访问 SECRET_SYMBOL 也无法获取（private 语法只在编译时保护，运行时仍可读，
+    // 但需要拿到 Symbol 引用；外部代码无法 import SECRET_SYMBOL）
+  })
+
+  it("错误信息中拼接 api_key 不泄露明文", () => {
+    const p = Schema.decodeUnknownSync(ProviderConfig)({ api_key: "sk-secret-XYZ", base_url: "http://x", model: "m" })
+    // 模拟错误抛出场景
+    const err = new Error(`Provider config invalid: ${p.api_key}`)
+    expect(err.message).toContain("[REDACTED]")
+    expect(err.message).not.toContain("sk-secret-XYZ")
+  })
+
+  it("多层嵌套对象的 JSON.stringify 不泄露 api_key 明文", () => {
+    const c = Schema.decodeUnknownSync(Config)({
+      provider: "deepseek",
+      providers: { deepseek: { api_key: "sk-nested-secret" } },
+    })
+    const json = JSON.stringify(c)
+    expect(json).toContain("[REDACTED]")
+    expect(json).not.toContain("sk-nested-secret")
+  })
+})
+
+// ==========================================================================
+// T2.5 (#66 — P2) SecretBranded: SecretStr + Schema.brand("Secret")
+// 在 T2.3 SafeSecret 运行时保护基础上，附加编译期类型标记
+// ==========================================================================
+
+describe("SecretBranded (T2.5 #66)", () => {
+  it("makeSecretBranded 构造的值仍为 SafeSecret 实例（运行时保护不丢失）", () => {
+    const s = makeSecretBranded("sk-branded-12345")
+    expect(s).toBeInstanceOf(SafeSecret)
+    expect(s.getSecret()).toBe("sk-branded-12345")
+  })
+
+  it("makeSecretBranded 与 makeSecretStr 运行时行为一致", () => {
+    const a = makeSecretBranded("sk-x")
+    const b = makeSecretStr("sk-x")
+    // 两者均为 SafeSecret 实例，明文一致
+    expect(a.getSecret()).toBe(b.getSecret())
+    expect(a.toString()).toBe("[REDACTED]")
+    expect(b.toString()).toBe("[REDACTED]")
+  })
+
+  it("SecretBranded 解码后仍为 SafeSecret 实例（brand 不破坏运行时保护）", () => {
+    const p = Schema.decodeUnknownSync(ProviderConfig)({ api_key: "sk-branded-test", base_url: "http://x", model: "m" })
+    expect(p.api_key).toBeInstanceOf(SafeSecret)
+    expect(getSecretValue(p.api_key)).toBe("sk-branded-test")
+  })
+
+  it("SecretBranded 的 toString/toJSON/inspect 均返回 [REDACTED]（T2.3 保护延续）", () => {
+    const s = makeSecretBranded("sk-redacted-test")
+    expect(s.toString()).toBe("[REDACTED]")
+    expect(s.toJSON()).toBe("[REDACTED]")
+    expect(nodeUtil.inspect(s)).toBe("[REDACTED]")
+    expect(JSON.stringify(s)).toBe('"[REDACTED]"')
+  })
+
+  it("ProviderConfig.api_key 解码后携带 Secret brand（Schema.brand 落地验证）", () => {
+    // Schema.brand 在类型层面附加 Brand<"Secret">，运行时值仍为 SafeSecret 实例
+    // 此测试验证 Schema 解码路径正常工作（brand 不阻塞解码）
+    const p = Schema.decodeUnknownSync(ProviderConfig)({ api_key: "sk-brand-verify", base_url: "http://x", model: "m" })
+    // 解码成功 + 明文可访问 + 运行时保护生效
+    expect(getSecretValue(p.api_key)).toBe("sk-brand-verify")
+    expect(JSON.stringify(p)).not.toContain("sk-brand-verify")
+  })
+
+  it("SecretBranded 编码（encode）往返一致：decode → encode 还原明文", () => {
+    const p = Schema.decodeUnknownSync(ProviderConfig)({ api_key: "sk-roundtrip", base_url: "http://x", model: "m" })
+    // encode SecretBranded 应返回原始 string
+    const encoded = Schema.encodeSync(ProviderConfig)(p)
+    expect(encoded.api_key).toBe("sk-roundtrip")
+  })
+
+  it("getSecretValue 接受 SecretBranded 类型（兼容性验证）", () => {
+    const s: SecretBranded = makeSecretBranded("sk-compat")
+    // SecretBranded 应可传给接受 SecretStr 的函数（brand 是子类型）
+    expect(getSecretValue(s)).toBe("sk-compat")
+    expect(getSecretValue(undefined)).toBe("")
+  })
+
+  it("JSON.stringify(ProviderConfig) 不泄露 api_key 明文（brand 不破坏 T2.3 保护）", () => {
+    const p = Schema.decodeUnknownSync(ProviderConfig)({ api_key: "sk-no-leak-brand", base_url: "http://x", model: "m" })
+    const json = JSON.stringify(p)
+    expect(json).toContain("[REDACTED]")
+    expect(json).not.toContain("sk-no-leak-brand")
   })
 })
 
@@ -211,10 +360,10 @@ describe("ConfigManager.validate", () => {
   })
 
   it("validate 方法可直接校验已有 Config", async () => {
-    const c = new Config({})
+    const c = new Config({} as any)
     const result = await Effect.runPromise(
       Effect.either(
-        Effect.gen(function* () { const m = yield* ConfigManager; return yield* m.validate(c) }).pipe(Effect.provide(ConfigManagerLive)),
+        Effect.gen(function* () { const m = yield* ConfigManager; return yield* m.validate(c) }).pipe(Effect.provide(ConfigManagerFullLive)),
       ),
     )
     expect(result._tag).toBe("Left")
@@ -227,7 +376,7 @@ describe("ConfigManager.getCurrent", () => {
     // 由于模块状态是单例，先验证 validate 失败路径不会设置 currentConfig
     const result = await Effect.runPromise(
       Effect.either(
-        Effect.gen(function* () { const m = yield* ConfigManager; return yield* m.validate(new Config({})) }).pipe(Effect.provide(ConfigManagerLive)),
+        Effect.gen(function* () { const m = yield* ConfigManager; return yield* m.validate(new Config({} as any)) }).pipe(Effect.provide(ConfigManagerFullLive)),
       ),
     )
     expect(result._tag).toBe("Left")

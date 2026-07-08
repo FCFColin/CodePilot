@@ -77,7 +77,9 @@ let cachedTiktokenModule: TiktokenModule | null | undefined
 async function loadTiktoken(): Promise<TiktokenModule | null> {
   if (cachedTiktokenModule !== undefined) return cachedTiktokenModule
   try {
-    const mod = (await import("js-tiktoken")) as unknown as TiktokenModule
+    // 动态 import (T2.J.1): js-tiktoken 为可选依赖, 失败回退到字符估算, 避免顶层强依赖
+    const promise = Function('return import("js-tiktoken")')() as Promise<TiktokenModule>
+    const mod = await promise.catch(() => null)
     cachedTiktokenModule = mod
     return mod
   } catch {

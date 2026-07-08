@@ -1,7 +1,7 @@
 // context 模块类型定义
 // 对应 Python: codepilot/context/types.py + _protocols.py + providers/base.py + manager.py(ContextStats)
 // 全盘 Effect-TS（ADR-024）：Schema.Class 用于需持久化的数据，interface 用于运行时契约
-import { Schema, Data, Effect } from "effect"
+import { Schema, Effect } from "effect"
 
 // ============================================================================
 // 消息与内容块（对应 Python providers.base.Message + Anthropic content blocks）
@@ -88,15 +88,15 @@ export interface BuildContext {
 // 错误类型（对应 codepilot_foundation.exceptions）
 // ============================================================================
 
-export class ContextError extends Data.TaggedError("ContextError")<{
-  readonly message: string
-  readonly cause?: unknown
-}> {}
+export class ContextError extends Schema.TaggedError<ContextError>()("ContextError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
-export class TokenizerError extends Data.TaggedError("TokenizerError")<{
-  readonly message: string
-  readonly cause?: unknown
-}> {}
+export class TokenizerError extends Schema.TaggedError<TokenizerError>()("TokenizerError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 // ============================================================================
 // SystemContext 提供者接口（对应 Python providers.base.ContextProvider Protocol）
@@ -164,4 +164,53 @@ export const LAYERED_PARAMS = {
   CACHE_MAX_SIZE: 1000,
   /** 单条工具结果截断阈值（字符数）。 */
   MAX_SINGLE_RESULT_TOKENS: 2000,
+} as const
+
+// ============================================================================
+// 消息重要性评估（用于 hybrid/L2 策略判定保留 vs 摘要 vs 截断）
+// ============================================================================
+
+/**
+ * 重要消息判定关键词（迁移自 Python _strategy_hybrid.py）。
+ * 含 tool_call / 错误 / 用户提问等标志，匹配则保留原文。
+ */
+export const IMPORTANCE_INDICATORS = {
+  /** 角色权重（决定保留优先级） */
+  ROLE_WEIGHTS: {
+    user: 3,
+    assistant: 2,
+    tool: 1,
+    system: 4,
+    ipython: 1,
+  } as Record<string, number>,
+  /** 错误消息关键词（命中则视为重要） */
+  ERROR_KEYWORDS: [
+    "error",
+    "failed",
+    "exception",
+    "traceback",
+    "fatal",
+    "错误",
+    "失败",
+    "异常",
+  ],
+  /** 关键决策关键词（命中则视为重要） */
+  DECISION_KEYWORDS: [
+    "decided",
+    "decided to",
+    "conclusion",
+    "next step",
+    "action plan",
+    "决定",
+    "结论",
+    "下一步",
+  ],
+  /** L2 分层默认保留消息数（最近 N 条原文） */
+  L2_RECENT_RAW_COUNT: 6,
+  /** L2 分层默认中间摘要批次大小（每 M 条合并为一个摘要） */
+  L2_MIDDLE_BATCH_SIZE: 5,
+  /** L2 分层默认最旧消息保留关键词数 */
+  L2_OLDEST_KEYWORDS_PER_MSG: 3,
+  /** hybrid 策略保留的重要消息上限 */
+  HYBRID_PRESERVE_IMPORTANT_MAX: 8,
 } as const

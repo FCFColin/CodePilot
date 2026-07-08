@@ -15,9 +15,8 @@ import {
   COMMAND_EXECUTOR_PREFIXES,
   UNCONDITIONAL_EXECUTOR_PREFIXES,
   DANGEROUS_RM_TARGETS,
-  REDACTED_PLACEHOLDER,
-  SENSITIVE_KEY_PATTERNS,
 } from "./types"
+import { redactSensitiveValues, redactEnvVars } from "./redact"
 
 // ---------------------------------------------------------------------------
 // 配置
@@ -64,21 +63,6 @@ function expandUser(p: string): string {
 // 内部工具: 命令脱敏 (用于日志)
 // ---------------------------------------------------------------------------
 
-const SENSITIVE_VALUE_RE = new RegExp(
-  "(" + Array.from(SENSITIVE_KEY_PATTERNS).join("|") + `)['"\\s]*[:=]\\s*\\S+`,
-  "gi",
-)
-const ENV_VAR_RE = /\b([A-Z][A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|KEY|CREDENTIAL)[A-Z0-9_]*)=\S+/gi
-const ENV_NAME_RE = /\b([A-Z][A-Z0-9_]{2,})=\S+/g
-
-function redactSensitiveValues(text: string): string {
-  return text.replace(SENSITIVE_VALUE_RE, (m, p1) => p1 + "=" + REDACTED_PLACEHOLDER)
-}
-function redactEnvVars(text: string): string {
-  let r = text.replace(ENV_VAR_RE, (m, p1) => p1 + "=" + REDACTED_PLACEHOLDER)
-  r = r.replace(ENV_NAME_RE, (m, p1) => p1 + "=" + REDACTED_PLACEHOLDER)
-  return r
-}
 function redactCommandForLog(command: string): string {
   if (!command) return command
   let r = redactSensitiveValues(command)
@@ -152,6 +136,21 @@ function findExecutorToken(command: string): string | null {
   return null
 }
 
+/** 检查路径是否为危险 rm 目标（支持路径变体归一化） */
+function isDangerousRmTarget(tok: string): boolean {
+  if (DANGEROUS_RM_TARGETS.has(tok)) return true
+  // 用 path.resolve 归一化路径变体：/./ → /, ///// → /, /../../ → /
+  try {
+    const normalized = path.resolve(tok)
+    if (DANGEROUS_RM_TARGETS.has(normalized)) return true
+    // Windows: path.resolve("/") → "C:\", 额外检查 root
+    if (normalized === path.parse(normalized).root) return true
+  } catch {
+    // 忽略解析失败
+  }
+  return false
+}
+
 /** 检测破坏性 rm 命令 (递归标志 + 危险目标) */
 function isDestructiveRm(command: string): boolean {
   const tokens = shlexSplit(command)
@@ -163,7 +162,7 @@ function isDestructiveRm(command: string): boolean {
   let optionsEnded = false
   for (const tok of tokens.slice(1)) {
     if (optionsEnded) {
-      if (DANGEROUS_RM_TARGETS.has(tok)) hasDangerousTarget = true
+      if (isDangerousRmTarget(tok)) hasDangerousTarget = true
       continue
     }
     if (tok === "--") {
@@ -176,7 +175,7 @@ function isDestructiveRm(command: string): boolean {
       const stripped = tok.slice(1)
       if (stripped.includes("r") || stripped.includes("R")) hasRecursive = true
     } else {
-      if (DANGEROUS_RM_TARGETS.has(tok)) hasDangerousTarget = true
+      if (isDangerousRmTarget(tok)) hasDangerousTarget = true
     }
   }
   return hasRecursive && hasDangerousTarget
@@ -244,7 +243,7 @@ class CommandFilter {
       return `command executor not allowed: ${first}`
     }
     const executorTok = findExecutorToken(command)
-    if (executorTok !== null && /-[ce]\b/.test(command)) {
+    if (executorTok !== null && (/-(?:c|e|eval|execute|print)\b/.test(command) || command.includes(` --eval `) || command.includes(` --print `) || command.includes(` --execute `))) {
       return `command executor with code execution not allowed: ${executorTok} -c/-e`
     }
     if (this.isInteractive(command)) {
@@ -360,7 +359,7 @@ function validatePathImpl(p: string, operation: string, ctx: PathValidationConte
   if (decoded.includes("\x00")) return { isSafe: false, reason: "null byte in path" }
   const target = decoded !== p ? decoded : p
 
-  // 解析为绝对路径
+  // 解析为绝对路径（多重安全解析）
   let resolved: string
   try {
     const abs = path.isAbsolute(target) ? target : path.join(ctx.workspaceRoot, target)
@@ -369,6 +368,21 @@ function validatePathImpl(p: string, operation: string, ctx: PathValidationConte
     try {
       const abs = path.isAbsolute(target) ? target : path.join(ctx.workspaceRoot, target)
       resolved = path.resolve(abs)
+      // 二次验证：realpath 失败时的路径可能包含符号链接，再用 stat 检查
+      try {
+        const statResolved = fs.realpathSync(resolved)
+        // 如果 realpathSync 能解析，说明 resolved 有效
+        if (statResolved !== resolved) {
+          // 路径包含符号链接但 realpath 可用，检查目标是否在允许范围内
+          const parentOk = isSubpath(statResolved, ctx.workspaceRoot) ||
+            ctx.allowedDirs.some((d) => isSubpath(statResolved, d))
+          if (!parentOk) {
+            return { isSafe: false, reason: `symlink target escapes workspace: ${statResolved}` }
+          }
+        }
+      } catch {
+        // stat 也失败，路径不可访问视为安全
+      }
     } catch {
       return { isSafe: false, reason: `path resolution failed: ${target}` }
     }
@@ -413,10 +427,10 @@ export class SandboxService extends Context.Tag("SandboxService")<
   }
 >() {}
 
-/** 链式命令分隔符正则 (换行/||/&&/|/;) */
-const CHAIN_SPLIT_RE = /\n|\r|\|\||&&|\||;/
+/** 链式命令分隔符正则 (换行/||/&&/|/;/&) */
+const CHAIN_SPLIT_RE = /\n|\r|\|\||&&|\||;|(?<![<>])&(?![\d>])/
 /** 重定向正则 */
-const REDIRECT_RE = /(?:\d*&?>|&)>?\s*(\S+)/g
+const REDIRECT_RE = /(?:\d*&?>|&)>\|?\s*(\S+)/g
 
 /** 创建 SandboxLive (factory: 接受 SandboxConfig) */
 export const SandboxLive = (config: SandboxConfig): Layer.Layer<SandboxService> =>

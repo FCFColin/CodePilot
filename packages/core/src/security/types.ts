@@ -1,30 +1,33 @@
 // Security 模块类型定义 (DP-08: 全盘自研三层安全)
 // 来源: packages/codepilot-security/src/codepilot_security/* 迁移
 // 三层架构: Sandbox(Layer1) + ApprovalManager(Layer2) + OutputFilter(Layer3) + SSRF
-import { Data } from "effect"
+import { Schema } from "effect"
 
 // ---------------------------------------------------------------------------
 // 错误类型
 // ---------------------------------------------------------------------------
 
-export class SandboxError extends Data.Error<"SandboxError"> {
-  readonly _tag = "SandboxError"
-  constructor(readonly message: string) {
-    super()
+export class SandboxError extends Schema.TaggedError<SandboxError>()("SandboxError", {
+  message: Schema.String,
+}) {
+  constructor(message: string) {
+    super({ message })
   }
 }
 
-export class ApprovalError extends Data.Error<"ApprovalError"> {
-  readonly _tag = "ApprovalError"
-  constructor(readonly message: string) {
-    super()
+export class ApprovalError extends Schema.TaggedError<ApprovalError>()("ApprovalError", {
+  message: Schema.String,
+}) {
+  constructor(message: string) {
+    super({ message })
   }
 }
 
-export class SsrfError extends Data.Error<"SsrfError"> {
-  readonly _tag = "SsrfError"
-  constructor(readonly message: string) {
-    super()
+export class SsrfError extends Schema.TaggedError<SsrfError>()("SsrfError", {
+  message: Schema.String,
+}) {
+  constructor(message: string) {
+    super({ message })
   }
 }
 
@@ -68,6 +71,7 @@ export interface OperationDetails {
   readonly command?: string
   readonly toolName?: string
   readonly arguments?: Record<string, unknown>
+  readonly sessionID?: string
 }
 
 // ---------------------------------------------------------------------------

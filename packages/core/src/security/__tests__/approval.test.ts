@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test"
 import { Effect } from "effect"
 import { ApprovalService, ApprovalLive, queuePrompt } from "../approval"
+import { ApprovalError } from "../types"
 import { YOLO_CONFIRMATION_TEXT } from "../types"
 
 const REQUIRES = ["file_write", "shell_exec"]
@@ -8,7 +9,7 @@ const REQUIRES = ["file_write", "shell_exec"]
 const runWithService = async <A>(
   answers: string[],
   requireApprovalFor: string[] = REQUIRES,
-  fn: (a: typeof ApprovalService.Service) => Effect.Effect<A>,
+  fn: (a: typeof ApprovalService.Service) => Effect.Effect<A, ApprovalError>,
 ) => {
   const q = queuePrompt(answers)
   const layer = ApprovalLive({ requireApprovalFor, prompt: q.prompt })
@@ -19,7 +20,7 @@ const runWithService = async <A>(
         return yield* fn(a)
       }),
       layer,
-    ),
+    ) as Effect.Effect<A>,
   )
 }
 

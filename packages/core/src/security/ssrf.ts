@@ -10,6 +10,28 @@ import { SsrfError } from "./types"
 // 私有 IP 检测 (迁移自 is_private_ip)
 // ---------------------------------------------------------------------------
 
+/**
+ * isPrivateHost — 判断 hostname 是否解析到私有/保留地址（纯函数，不含缓存/钉扎）。
+ * 与 PinnedDnsService.resolveAndPin 的区别：resolveAndPin 含 DNS 钉扎缓存（防 DNS rebinding），
+ * isPrivateHost 每次调用都解析 DNS，适用于一次性的轻量校验场景。
+ */
+export function isPrivateHost(hostname: string): Promise<boolean> {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "")
+  if (h === "localhost" || h.endsWith(".localhost") || h === "0.0.0.0" || h === "::" || h === "::1") {
+    return Promise.resolve(true)
+  }
+  return new Promise((resolve) => {
+    dns.lookup(h, { all: true }, (err, addresses) => {
+      if (err) {
+        resolve(true)
+        return
+      }
+      const ips = addresses.map((a: dns.LookupAddress) => a.address)
+      resolve(ips.some((ip) => isPrivateIp(ip)))
+    })
+  })
+}
+
 /** 判断 IP 是否为私有/保留/环回/链路本地/多播地址 */
 export function isPrivateIp(ipStr: string): boolean {
   // IPv4
@@ -141,36 +163,35 @@ export const PinnedDnsLive = Layer.effect(
       }
     }
 
+    // 提取 resolveAndPin 逻辑为可复用的内部函数
+    const doResolveAndPin = (hostname: string) =>
+      Effect.gen(function* () {
+        const now = Date.now()
+        const cached = yield* Ref.get(cache)
+        const entry = cached.get(hostname)
+        if (entry && now - entry.resolvedAt < PIN_TTL_MS) {
+          return [...entry.ips]
+        }
+        const ips = yield* resolveHost(hostname)
+        for (const ip of ips) {
+          if (isPrivateIp(ip)) {
+            return yield* Effect.fail(
+              new SsrfError(
+                `hostname ${hostname} 解析到私有/保留地址 ${ip}，已拦截（SSRF 防护）`,
+              ),
+            )
+          }
+        }
+        yield* Ref.update(cache, (m) => {
+          const nm = new Map(m)
+          nm.set(hostname, { ips, resolvedAt: now })
+          return nm
+        })
+        return [...ips]
+      })
+
     return {
-      resolveAndPin: (hostname: string) =>
-        Effect.gen(function* () {
-          const now = Date.now()
-          const cached = yield* Ref.get(cache)
-          const entry = cached.get(hostname)
-          // 缓存命中且未过期
-          if (entry && now - entry.resolvedAt < PIN_TTL_MS) {
-            return [...entry.ips]
-          }
-          // 重新解析
-          const ips = yield* resolveHost(hostname)
-          // 校验所有 IP 不为私有
-          for (const ip of ips) {
-            if (isPrivateIp(ip)) {
-              return yield* Effect.fail(
-                new SsrfError(
-                  `hostname ${hostname} 解析到私有/保留地址 ${ip}，已拦截（SSRF 防护）`,
-                ),
-              )
-            }
-          }
-          // 钉扎缓存
-          yield* Ref.update(cache, (m) => {
-            const nm = new Map(m)
-            nm.set(hostname, { ips, resolvedAt: now })
-            return nm
-          })
-          return [...ips]
-        }),
+      resolveAndPin: (hostname: string) => doResolveAndPin(hostname),
 
       validateUrlAgainstSsrf: (url: string, allowedPorts?: ReadonlySet<number>) =>
         Effect.gen(function* () {
@@ -191,26 +212,8 @@ export const PinnedDnsLive = Layer.effect(
               new SsrfError(`端口 ${finalPort} 不在允许列表 ${JSON.stringify([...ports])}`),
             )
           }
-          // 解析并钉扎 (同时校验私有 IP)
-          yield* Effect.gen(function* () {
-            const ips = yield* resolveHost(hostname)
-            for (const ip of ips) {
-              if (isPrivateIp(ip)) {
-                return yield* Effect.fail(
-                  new SsrfError(
-                    `hostname ${hostname} 解析到私有/保留地址 ${ip}，已拦截（SSRF 防护）`,
-                  ),
-                )
-              }
-            }
-            // 钉扎缓存
-            const now = Date.now()
-            yield* Ref.update(cache, (m) => {
-              const nm = new Map(m)
-              nm.set(hostname, { ips, resolvedAt: now })
-              return nm
-            })
-          })
+          // 使用 doResolveAndPin 确保 DNS 钉扎（防止 DNS rebinding）
+          yield* doResolveAndPin(hostname)
         }),
 
       validateRedirectUrl: (url: string) =>
@@ -224,16 +227,8 @@ export const PinnedDnsLive = Layer.effect(
           if (!hostname) {
             return yield* Effect.fail(new SsrfError("重定向 URL 缺少 hostname"))
           }
-          const ips = yield* resolveHost(hostname)
-          for (const ip of ips) {
-            if (isPrivateIp(ip)) {
-              return yield* Effect.fail(
-                new SsrfError(
-                  `重定向目标 ${url} 解析到私有/保留地址 ${ip}，已拦截（SSRF 防护）`,
-                ),
-              )
-            }
-          }
+          // 使用 doResolveAndPin 确保 DNS 钉扎
+          yield* doResolveAndPin(hostname)
           return true
         }),
 
@@ -249,7 +244,7 @@ export const PinnedDnsLive = Layer.effect(
 
       isPrivateIp: (ip: string) => isPrivateIp(ip),
 
-      clearCache: () => Effect.sync(() => {}),
+      clearCache: () => Ref.set(cache, new Map()),
     }
   }),
 )
@@ -292,5 +287,5 @@ export const PinnedDnsNoResolveLive = Layer.succeed(PinnedDnsService, {
       return true
     }),
   isPrivateIp: (ip: string) => isPrivateIp(ip),
-  clearCache: () => Effect.sync(() => {}),
+  clearCache: () => Effect.void,
 })

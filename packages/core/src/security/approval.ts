@@ -1,5 +1,6 @@
 // ApprovalService (Layer 2) - 用户审批管理器 Y/N/A/! 四态 + YOLO
 // 迁移自 codepilot_security/approval.py
+import { createInterface } from "node:readline"
 import { Context, Effect, Layer } from "effect"
 import {
   ApprovalError,
@@ -84,20 +85,17 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
       return true
     }
 
+    const truncate = (s: string, max = 2000) =>
+      s.length > max ? s.slice(0, max) + "...[truncated]" : s
+
     const renderPrompt = (operation: string, details: OperationDetails | undefined): string => {
       const label = OPERATION_LABELS[operation] ?? operation
       const lines: string[] = [`操作: ${label} (${operation})`]
       if (details?.path) lines.push(`路径: ${details.path}`)
       if (details?.command) lines.push(`命令: ${details.command}`)
       if (details?.toolName) lines.push(`MCP 工具: ${details.toolName}`)
-      if (details?.content) {
-        const c = details.content.length > 2000 ? details.content.slice(0, 2000) + "...[truncated]" : details.content
-        lines.push(`内容: ${c}`)
-      }
-      if (details?.diff) {
-        const d = details.diff.length > 2000 ? details.diff.slice(0, 2000) + "...[truncated]" : details.diff
-        lines.push(`Diff: ${d}`)
-      }
+      if (details?.content) lines.push(`内容: ${truncate(details.content)}`)
+      if (details?.diff) lines.push(`Diff: ${truncate(details.diff)}`)
       return lines.join("\n") + "\n批准? [Y]es / [N]o / [A]lways / [!]YOLO > "
     }
 
@@ -203,15 +201,16 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
 
 export const consolePrompt: PromptFn = (message: string) =>
   Effect.async<string, ApprovalError>((resume) => {
-    import("node:readline").then(({ createInterface }) => {
+    // readline 是 node: 内置模块, 开销极小, 使用静态 import (T2.J.1 清理过度防御)
+    try {
       const rl = createInterface({ input: process.stdin, output: process.stdout })
       rl.question(message, (answer) => {
         rl.close()
         resume(Effect.succeed(answer))
       })
-    }).catch((e) => {
+    } catch (e) {
       resume(Effect.fail(new ApprovalError(`console prompt failed: ${String(e)}`)))
-    })
+    }
   })
 
 // ---------------------------------------------------------------------------
