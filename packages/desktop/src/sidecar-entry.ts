@@ -385,67 +385,54 @@ export function createSidecarHandlers(layer: AnyLayer): Record<string, RpcHandle
 async function main(): Promise<void> {
   const port = getParentPort()
   if (!port) {
-    // 非 utilityProcess 环境 (如直接 node sidecar-entry.js 调试), 退出
     console.error("[sidecar-entry] not running in utilityProcess (process.parentPort undefined)")
-    process.exit(1)
+    return
   }
 
-  // T4.3: 构建 sidecar Layer (接入 @codepilot/core 真实服务) + memoize + 加载配置
-  const memoizedLayer = memoizeSidecarLayer(buildSidecarLayer())
-  await loadSidecarConfig(memoizedLayer)
-  const handlers = createSidecarHandlers(memoizedLayer)
-
-  // 发送 ready 事件, 通知主进程 sidecar 已就绪
+  // 先发 ready 信号，不阻塞 UI 初始化
   const readyEvent: SidecarEvent = { event: "ready", payload: { pid: process.pid, time: Date.now() } }
   port.postMessage(readyEvent)
 
-  // 监听 RPC 请求
+  // 默认 ping handler 始终可用
+  let handlers: Record<string, RpcHandler> = { ping: async () => ({ pong: true }) }
+
+  // 后台异步初始化：Layer 装配 + 配置加载（失败不影响 IPC）
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const memoizedLayer = yield* Effect.promise(() => Promise.resolve().then(() => {
+        return memoizeSidecarLayer(buildSidecarLayer())
+      }))
+      yield* Effect.promise(() => loadSidecarConfig(memoizedLayer))
+      handlers = createSidecarHandlers(memoizedLayer)
+    }),
+  ).catch((err) => {
+    try { port.postMessage({ event: "error", payload: { message: `sidecar init error: ${err instanceof Error ? err.message : String(err)}` } }) } catch {}
+  })
+
+  // RPC 消息路由
   port.on("message", async (event: { data: unknown }) => {
     const request = event.data as SidecarRequest | undefined
-    if (!request || typeof request.id !== "string" || typeof request.method !== "string") {
-      // 忽略非 RPC 消息 (如 utilityProcess 内部消息)
-      return
-    }
-
+    if (!request || typeof request.id !== "string" || typeof request.method !== "string") return
     const handler = handlers[request.method]
     let response: SidecarResponse
     if (!handler) {
-      response = {
-        id: request.id,
-        ok: false,
-        error: `unknown method: ${request.method}`,
-      }
+      response = { id: request.id, ok: false, error: `unknown method: ${request.method}` }
     } else {
       try {
         const result = await handler(request.params)
         response = { id: request.id, ok: true, result }
       } catch (err) {
-        response = {
-          id: request.id,
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        }
+        response = { id: request.id, ok: false, error: err instanceof Error ? err.message : String(err) }
       }
     }
     port.postMessage(response)
   })
 
-  // 监听进程退出信号, 清理资源
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => {
-      process.exit(0)
-    })
+    process.on(signal, () => process.exit(0))
   }
-
-  // 捕获未处理异常, 上报到主进程后退出
   process.on("uncaughtException", (err) => {
-    const errorEvent: SidecarEvent = {
-      event: "error",
-      payload: { message: err.message, stack: err.stack },
-    }
-    try {
-      port.postMessage(errorEvent)
-    } catch {}
+    try { port.postMessage({ event: "error", payload: { message: err.message, stack: err.stack } }) } catch {}
     process.exit(1)
   })
 }

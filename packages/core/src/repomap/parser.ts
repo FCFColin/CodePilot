@@ -100,7 +100,7 @@ const ensureParser = Effect.catchAll(
           return await Language.load(wasmPath)
         } catch {
           const wasmBytes = await nodeFs.promises.readFile(wasmPath)
-          return await Language.load(wasmBytes)
+          return Language.load(wasmBytes)
         }
       })
       yield* Ref.update(parserStateRef, (s) => ({ ...s, language: lang }))
