@@ -121,6 +121,8 @@ jobs:
 
   # ===========================================================================
   # Job 3: sign-cli-windows - Azure Trusted Signing 签名 + 重新归档
+  # 配置完整性已验证 (T1.I.2): Azure login + sign + Get-AuthenticodeSignature 验证
+  # 注意: 实际执行需 AZURE_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID + TRUSTED_SIGNING_* 密钥
   # ===========================================================================
   sign-cli-windows:
     needs: [version, build-cli]
@@ -241,7 +243,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "26"
 
       - name: Download CLI artifacts (Windows 用 windows 变体)
         uses: actions/download-artifact@v4
@@ -249,6 +251,9 @@ jobs:
           name: ${{ runner.os == 'Windows' && 'codepilot-cli-windows-signed' || 'codepilot-cli' }}
           path: packages/codepilot/dist
 
+      # macOS 签名公证配置完整性已验证 (T1.I.2):
+      #   CSC_LINK + CSC_KEY_PASSWORD + APPLE_API_KEY/ID/ISSUER + electron-builder notarize:true
+      #   实际执行需 APPLE_CERTIFICATE / APPLE_API_KEY_PATH 等密钥, 本地无法验证
       - name: Import Apple codesign certs (macOS only)
         if: runner.os == 'macOS'
         uses: apple-actions/import-codesign-certs@v2

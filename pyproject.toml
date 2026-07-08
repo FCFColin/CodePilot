@@ -13,9 +13,7 @@ version = "0.2.0"
 description = "终端 AI 编码智能体 CLI"
 requires-python = ">=3.11,<3.14"
 dependencies = [
-    "codepilot-foundation>=0.1.0,<0.2.0",
-    "codepilot-security>=0.2.0,<0.3.0",
-    "codepilot-tools>=0.2.0,<0.3.0",
+    # T2.B.1: codepilot-foundation/security/tools 已删除（T1.D 完成迁移至 TS packages/core）
     "openai>=1.40.0,<2.0",
     "anthropic>=0.40.0,<1.0",
     "rich>=13.7.0,<14.0",
@@ -109,21 +107,16 @@ codepilot = "codepilot.cli:main"
 # mcp = "codepilot_mcp:register"
 # telemetry = "codepilot_telemetry:register"
 
+# T2.B.1: Python 包已删除（codepilot-foundation/security/tools 迁移至 TS packages/core）
+# src/codepilot 也在 T0.5 中删除。hatch build targets 暂无 Python 包可构建。
 [tool.hatch.build.targets.wheel]
-packages = [
-    "src/codepilot",
-    "packages/codepilot-foundation/src/codepilot_foundation",
-    "packages/codepilot-security/src/codepilot_security",
-    "packages/codepilot-tools/src/codepilot_tools",
-]
+packages = []
 
 [tool.uv.workspace]
-members = ["packages/*"]
+members = []
 
+# T2.B.1: workspace sources 已清空（Python 包删除）
 [tool.uv.sources]
-codepilot-foundation = { workspace = true }
-codepilot-security = { workspace = true }
-codepilot-tools = { workspace = true }
 
 [tool.mypy]
 strict = true

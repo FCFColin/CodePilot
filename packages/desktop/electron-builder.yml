@@ -129,6 +129,14 @@ linux:
         - x64
         - arm64
 
+# ─── Auto Update (T3.8: electron-updater publish 配置) ────────────────
+# 仅 prod 通道启用自动更新; dev/beta 通道通过 TS 配置覆盖
+# 实际 URL 由 CI 环境变量 CODEPILOT_RELEASES_URL 注入
+publish:
+  - provider: generic
+    url: ${env.CODEPILOT_RELEASES_URL}
+    channel: latest
+
 # ─── 6 矩阵打包目标汇总 (T2.6 §1.5 + T2.12 §六.3 build-electron job) ────
 # 1. macOS x64    → dmg + zip (darwin-x64)
 # 2. macOS arm64  → dmg + zip (darwin-arm64)
