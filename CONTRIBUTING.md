@@ -7,8 +7,10 @@
 ### 前置要求
 
 - [Bun](https://bun.sh/) >= 1.2.0
-- [Node.js](https://nodejs.org/) >= 22（Electron 构建/FFI sidecar 需要）
+- [Node.js](https://nodejs.org/) >= 26（TUI FFI 渲染 / Electron sidecar 需要，ADR-022/023）
 - Git
+
+> **注意**: Node < 26 时 TUI 将降级为 fallback ANSI 渲染器（功能受限，ADR-023 三态降级策略）。CI 会在 Node < 26 时发出 engine 警告。
 
 ### 步骤
 
