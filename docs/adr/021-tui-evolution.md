@@ -2,9 +2,11 @@
 
 ## 状态
 
-Pending（草案，待 [99-synthesis-report](file:///d:/Project/编码智能体CLI/docs/research/tui-clis/99-synthesis-report.md) 评审后确认）
+Superseded by ADR-023
 
-> ⚠️ **与 ADR-008 的关系备注：** 本 ADR 不取代 ADR-008，而是其补充。ADR-008 的决策（Rich + prompt_toolkit，不引入 textual）维持不变；本 ADR 在其基础上明确"渐进增强式 TUI"方向，并记录 ADR-008 前提 A 被推翻、前提 B 仍成立。
+> **被取代说明（2026-07-08，Task 3.2.3）**：本 ADR 推荐的"Rich + prompt_toolkit 渐进增强（落地 9 条 A 档改进）"路线已被 ADR-023 取代。项目完成 Python → TypeScript 全栈迁移后，TUI 层改用 OpenTUI（`@opentui/core` + `@opentui/solid`）+ SolidJS 组件树实现原生渲染（60fps / 原生 Renderable / 原生音频 / MacOSScrollAccel），不再依赖 Rich + prompt_toolkit。ADR-023 的"三态降级"策略（ffi / bun-native / fallback）取代了本 ADR 的 9 条渐进增强 spec。本 ADR 的调研结论（前提 A 被推翻、4 个同类项目"对话式交互 + 完整 TUI"组合）仍为 ADR-023 提供上下文，但具体演进路线以 ADR-023 为准。ADR-008（Rich + prompt_toolkit）作为 Python 时代历史决策保留，TS 迁移后实际 UI 载体见 ADR-023。
+
+> ⚠️ **与 ADR-008 的关系备注（历史）：** 本 ADR 不取代 ADR-008，而是其补充。ADR-008 的决策（Rich + prompt_toolkit，不引入 textual）维持不变；本 ADR 在其基础上明确"渐进增强式 TUI"方向，并记录 ADR-008 前提 A 被推翻、前提 B 仍成立。**注：此备注为本 ADR 被 ADR-023 取代前的历史关系描述，TS 迁移后 ADR-008/021 均不再描述当前实际 UI 载体。**
 
 ## 上下文
 

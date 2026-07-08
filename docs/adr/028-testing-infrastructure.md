@@ -6,7 +6,7 @@
 
 ## Context
 
-本 ADR 处理 CodePilot 从 Python 测试栈(pytest + VCR + pytest-cov)迁移至 OpenCode 风格 TS 测试栈(bun:test + @opencode-ai/http-recorder)过程中的测试基础设施选型决策。本 ADR 是 T7.7 任务(测试基础设施迁移)的研究型 spec,Decision 留空,仅列出候选方案与优劣势供用户决策。
+本 ADR 处理 CodePilot 从 Python 测试栈(pytest + VCR + pytest-cov)迁移至 OpenCode 风格 TS 测试栈(bun:test + @opencode-ai/http-recorder)过程中的测试基础设施选型决策。本 ADR 是 T7.7 任务(测试基础设施迁移)的研究型 spec,Options 与 Consequences 章节列出候选方案与优劣势,Decision 见下文。
 
 ### 1. CodePilot 现状(依据 T1.6)
 
@@ -44,7 +44,7 @@ uv run pytest tests/unit/ -v --cov=src/codepilot --cov-report=term-missing --cov
 uv run pytest tests/integration/ -v --no-cov
 ```
 
-**VCR 设施**:`src/codepilot/testing/vcr.py`(VCR 工厂) + `tests/unit/testing/test_vcr.py`(19 用例) + vcrpy YAML cassette(具体路径 T1.6 未列出,各 provider 测试中含录制 cassette,总数未统计)。
+**VCR 设施**:`src/codepilot/testing/vcr.py`(VCR 工厂) + `tests/unit/testing/test_vcr.py`(19 个测试方法，非 cassette 文件；Python 端实际 cassette 数为 0) + vcrpy YAML cassette(具体路径 T1.6 未列出,各 provider 测试中含录制 cassette,总数未统计)。
 
 **共享测试设施**:`tests/conftest.py`(`_make_config()` / `_make_context_config()` 工厂,清除 `CODEPILOT_` env,构造 4 个 provider 桩) + `tests/unit/conftest.py`(`pytest_collection_modifyitems` hook,Windows 跳过 `symlink_escape` 测试) + `tests/unit/tools/conftest.py` + `tests/unit/providers/_helpers.py`。
 
@@ -105,7 +105,7 @@ uv run pytest tests/integration/ -v --no-cov
 
 ### 4. 决策约束
 
-本 spec 为纯分析文档,不给出建议。Decision 留空,由用户决策。Options 与 Consequences 章节均衡列出各方案优劣势,不夹带倾向性表述。
+本 spec 的 Options 与 Consequences 章节均衡列出各方案优劣势,不夹带倾向性表述,最终决策见 Decision 章节。
 
 ## Options
 
@@ -122,7 +122,7 @@ uv run pytest tests/integration/ -v --no-cov
 
 **劣势**:
 - 覆盖率工具缺失:`bunfig.toml` 无 `[coverage]` 段,`fail_under=80` 门禁失效(详见本 ADR "覆盖率门禁策略"小节)。CodePilot 现有 22.11% 覆盖率基线与 80% 门禁的张力在 OpenCode 无对应配置入口。
-- VCR 需重写:vcrpy YAML cassette → `@opencode-ai/http-recorder` JSON cassette,19 个 VCR 用例 + 各 provider 录制 cassette 需逐个迁移或重新录制(详见本 ADR "VCR 迁移专项分析"小节)。
+- VCR 需重写:vcrpy YAML cassette → `@opencode-ai/http-recorder` JSON cassette,19 个 VCR 测试方法（`tests/unit/testing/test_vcr.py`，非 cassette 文件）+ 各 provider 录制 cassette 需逐个迁移或重新录制(详见本 ADR "VCR 迁移专项分析"小节)。
 - 1749 用例需逐个迁移:`@pytest.fixture` → closure + `beforeEach`、`@pytest.mark.parametrize` → `test.each()`、`unittest.mock` → `mock.module`、`respx` → `createFetch`/Effect Layer、`freezegun` → `setSystemTime`/`TestClock`、`pytest_collection_modifyitems`(Windows skip)→ `test.skipIf`,工作量与 T5.3 R4 风险描述一致。
 - Effect 测试学习曲线:`testEffect` 工厂封装 `TestClock.layer` + `TestConsole.layer`,需理解 Effect `Layer` / `Context.Service` / `Stream` 等概念(与 ADR-024 T2 风险同源)。
 - `testRender` 来自 `@opentui/solid` 而非 bun:test 原生,需 OpenTUI 原生 dylib 才能运行(T5.1 T7 风险),CI 需安装 OpenTUI 预编译包。
@@ -181,7 +181,7 @@ Python 部分测试保留 pytest 运行,TS 新代码用 bun:test,通过子进程
 
 ### 短期(0-3 个月)
 
-- **Option 1**:立即可启动测试迁移,复用 OpenCode `testEffect`/`TestLLMServer`/`createFetch` 等设施;但需投入 Effect 测试模式学习(TestClock/TestConsole/Layer),1749 用例逐个迁移工作量与 T5.3 R4 描述一致(高概率 + 中严重度);VCR cassette 需重写(YAML→JSON),19 个 VCR 用例 + 各 provider cassette 需逐个处理;`fail_under=80` 门禁失效,迁移期间无覆盖率门禁。
+- **Option 1**:立即可启动测试迁移,复用 OpenCode `testEffect`/`TestLLMServer`/`createFetch` 等设施;但需投入 Effect 测试模式学习(TestClock/TestConsole/Layer),1749 用例逐个迁移工作量与 T5.3 R4 描述一致(高概率 + 中严重度);VCR cassette 需重写(YAML→JSON),19 个 VCR 测试方法（`tests/unit/testing/test_vcr.py`，非 cassette 文件）+ 各 provider cassette 需逐个处理;`fail_under=80` 门禁失效,迁移期间无覆盖率门禁。
 - **Option 2**:无需立即迁移全部测试,Python 测试可继续运行;但需同时配置 pytest 与 bun:test 两套 CI,矩阵任务数上涨;跨语言 cassette 无法共享,HTTP 交互需双重录制;迁移期间覆盖率统计分裂(pytest 栈有门禁、bun:test 栈无门禁)。
 - **Option 3**:核心算法等价性测试需先设计输入/输出对照表,前置投入大;UI/集成测试可立即用 bun:test;双栈 CI 矩阵同 Option 2;等价性测试为一次性投入,迁移完成后需废弃 Python 部分。
 - **Option 4**:需评估 vitest/jest 与 OpenTUI `testRender` 的兼容性(`@opentui/solid/preload` 绑定 bun:test);需自建 `testEffect` 等价 helper;覆盖率工具链可立即恢复(vitest coverage + thresholds),但测试 helper 需从零搭建;与 OpenCode 测试设施完全分叉。
@@ -211,7 +211,7 @@ Python 部分测试保留 pytest 运行,TS 新代码用 bun:test,通过子进程
 | 回放匹配规则 | `match_on`(默认 `['method', 'scheme', 'host', 'port', 'path', 'query', 'body']`,可配置) | `match` 选项(`recorderOptions?.match`,T2.11 未详述语义) |
 | 敏感信息脱敏 | `filter_post_data_parameters` / `filter_headers`(写入时替换) | `HttpRecorderInternal.Redactor.make(recorderOptions?.redact)` |
 | SSE 支持 | vcrpy 对 SSE 支持有限 | 原生支持(`recorded-websocket.ts`) |
-| 文件分布 | 19 用例(`tests/unit/testing/test_vcr.py`) + 各 provider cassette(总数未统计) | 8 子目录 39 cassette(已集中管理) |
+| 文件分布 | 19 个测试方法（`tests/unit/testing/test_vcr.py`，非 cassette 文件；Python 端实际 cassette 数为 0）+ 各 provider cassette(总数未统计) | 8 子目录 39 cassette(已集中管理) |
 
 ### 2. 现有 cassette 的转换路径(选项,非建议)
 
@@ -219,7 +219,7 @@ Python 部分测试保留 pytest 运行,TS 新代码用 bun:test,通过子进程
 
 逐个 YAML cassette 人工改写为 JSON 格式。适用于 cassette 数量较少且交互结构简单的场景。
 
-- 工作量:与 cassette 数量成正比。CodePilot 现有 19 个 VCR 用例 + 各 provider 录制 cassette(总数 T1.6 未给出,需先统计)。
+- 工作量:与 cassette 数量成正比。CodePilot 现有 19 个 VCR 测试方法（`tests/unit/testing/test_vcr.py`，非 cassette 文件；Python 端实际 cassette 数为 0）+ 各 provider 录制 cassette(总数 T1.6 未给出,需先统计)。
 - 风险:body 字符串 → JSON 对象的解析需保证语义一致(如嵌套 JSON 字符串需 `JSON.parse` 还原);headers 列表 → 单值对象可能丢失多值 header;`record_mode` 的 4 种模式映射到 `mode` 二元切换存在信息损失(`new_episodes` 与 `all` 的差异无法直接表达)。
 - 适用条件:cassette 数量 < 50、交互结构简单、无 SSE/WebSocket 场景。
 

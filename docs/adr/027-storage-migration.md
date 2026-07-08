@@ -1,4 +1,4 @@
-﻿# ADR-027: 存储迁移策略(CodePilot 文件存储 → OpenCode Drizzle SQLite)
+# ADR-027: 存储迁移策略(CodePilot 文件存储 → OpenCode Drizzle SQLite)
 
 > **Status**: Accepted
 > **Date**: 2026-07-06
@@ -6,7 +6,7 @@
 
 ## Context
 
-本 ADR 处理 CodePilot(Python,JSON/JSONL 文件存储 + 4 表 SQLite)迁移至 OpenCode 风格(TypeScript,Drizzle SQLite 19 表 + 事件溯源)过程中的存储层选型与既有用户数据迁移策略。本 ADR 是 ADR-028(测试基础设施)的上游决策——ADR-028 的存储测试范式依赖本 ADR 对 schema 迁移路径的界定。本 ADR 关联 T5.2 风险 A3(SQLite vs JSON 语义损失)/A11(EventV2 事件溯源引入复杂度)/A12(跨进程并发与 filelock 替代缺失)与 T5.3 风险 D1(既有用户会话/记忆数据迁移)/D2(配置文件兼容性)/D3(Schema 演进中断风险)/D4(数据语义损失)/B2(数据迁移不可逆)/E5(Drizzle ORM RC 版本依赖)。
+本 ADR 处理 CodePilot(Python,JSON/JSONL 文件存储 + 4 表 SQLite)迁移至 OpenCode 风格(TypeScript,Drizzle SQLite 19 表)过程中的存储层选型与既有用户数据迁移策略。本 ADR 是 ADR-028(测试基础设施)的上游决策——ADR-028 的存储测试范式依赖本 ADR 对 schema 迁移路径的界定。本 ADR 关联 T5.2 风险 A3(SQLite vs JSON 语义损失)/A11(EventV2 事件溯源引入复杂度,CodePilot 已放弃事件溯源,见 Decision 修正声明)/A12(跨进程并发与 filelock 替代缺失)与 T5.3 风险 D1(既有用户会话/记忆数据迁移)/D2(配置文件兼容性)/D3(Schema 演进中断风险)/D4(数据语义损失)/B2(数据迁移不可逆)/E5(Drizzle ORM RC 版本依赖)。
 
 ### 1. CodePilot 当前存储架构
 
@@ -26,41 +26,44 @@ CodePilot 采用**双层存储**模式(SQLite 主 + JSON/JSONL fallback),包含�
 - **RepoMap 独立 SQLite 缓存**:`<workspace>/.codepilot/repomap_cache.db`(`symbols` 表,key TEXT PRIMARY KEY + value TEXT)
 - **原子写**:`atomic_write` 保证 JSON 文件写入原子性
 
-### 2. OpenCode 目标存储架构
+### 2. CodePilot 目标存储架构(基于 OpenCode 调整)
 
-OpenCode 采用**全 Drizzle ORM + SQLite**架构(详见 T2.7):
+> **T1.5 修正声明**(2026-07-07):CodePilot 实际 schema 与 OpenCode 上游存在差异,本节明确 CodePilot 实际采纳的 19 表结构
 
-- **19 张 Drizzle 表**(含 1 张 legacy `control_account`):事件溯源五表(`event` / `event_sequence` / `session_message` / `session_input` / `session_context_epoch`)+ 业务表(`session` / `message` / `tool_call` / `permission_request` / `permission_decision` 等)
-- **schema 分散**:各业务模块的 `sql.ts` 文件通过 `drizzle.config.ts` 的 glob `./src/**/*.sql.ts` 与 `./src/**/sql.ts` 收集
-- **37 个 TypeScript migration 文件**:首文件 `20260127222353_familiar_lady_ursula.ts` 创建 8 张初始表,尾文件 `20260622202450_simplify_session_input.ts`
-- **`schema.gen.ts`**:由 `script/migration.ts` 生成全量建表 SQL,首次启动一次性执行
+CodePilot 采用**全 Drizzle ORM + SQLite**架构(参考 OpenCode T2.7,但**未采纳事件溯源五表**):
+
+- **19 张 Drizzle 表**(CodePilot 实际 schema,`packages/core/src/db/schema.ts`):
+  - **业务表(19 张)**:`session` / `sessionMessage` / `sessionFile` / `sessionPermission` / `provider` / `providerModel` / `tool` / `toolCall` / `authToken` / `authPermission` / `config` / `configOverride` / `memory` / `memoryChunk` / `knowledgeBase` / `knowledgeDoc` / `auditLog` / `telemetry` / `workspace`
+  - **未采纳 OpenCode 事件溯源五表**:`event` / `event_sequence` / `session_input` / `session_context_epoch`(CodePilot 改用业务表 `audit_log` 直接记录审计日志,放弃事件溯源模式)
+- **schema 集中**:不同于 OpenCode 的分散式 `sql.ts`,CodePilot 采用集中式 `packages/core/src/db/schema.ts`(单文件 19 表定义)
+- **37 个 SQL migration 文件**(`packages/core/migrations/*.sql`):首文件 `20260127222353_familiar_lady_ursula.sql` 创建初始表,由 `SchemaSyncService` 通过 drizzle-orm migrator 应用
 - **PRAGMA 配置**:`journal_mode=WAL` / `synchronous=NORMAL` / `busy_timeout=5000` / `cache_size=-64000` / `foreign_keys=ON` / `wal_checkpoint(PASSIVE)`
 - **并发控制**:WAL + `busy_timeout=5000` + `Semaphore.make(1)`
-- **`DatabasePath` 自定义类型**:`absoluteColumn` / `directoryColumn` / `pathColumn` / `absoluteArrayColumn`,跨平台路径分隔符归一化为 `/`
+- **路径归一化**:迁移工具 `normalizeWindowsPath`(tool.ts)处理 Windows 路径反斜杠归一化(未使用 OpenCode `DatabasePath` 自定义类型)
 - **`$type<...>` 编译时类型注入**:仅 TS 编译时生效,SQLite 层 `data`/`metadata` 仍是 `text({mode:"json"})` 无内部 schema 约束(静默语义损失点)
 
 ### 3. 关键语义差异
 
 迁移过程中存在以下不可忽视的语义损失点(详见 T4.6 数据模型映射表、T5.2 风险 A3):
 
-| 维度 | CodePilot(JSON/SQLite) | OpenCode(Drizzle SQLite) | 语义损失 |
+| 维度 | CodePilot(JSON/SQLite) | CodePilot Drizzle SQLite | 语义损失 |
 | --- | --- | --- | --- |
 | JSON 字段自由度 | 任意结构,无 schema 约束 | drizzle schema 强约束 | JSON 自由字段丢失,需显式建模 |
 | messages 存储 | 数组下标索引 | `session_message` 表行 + `seq` 单调递增 | 下标 → seq 映射,顺序语义变化 |
 | tool_calls | messages 内嵌 | `tool_call` 表独立行 | 内嵌 → 关联表 |
 | token_usage | 单字段聚合 | 5 列拆分(input/output/cache_read/cache_write/reasoning) | 聚合 → 拆分,历史数据缺细节列 |
-| audit_logs | 12 种 StrEnum 事件类型 | `event` 事件溯源表 | 事件类型 → event kind 映射 |
+| audit_logs | 12 种 StrEnum 事件类型 | `audit_log` 表 `eventType` 字段 | **不写 event/event_sequence**(CodePilot 放弃事件溯源);12 种事件类型经 `auditLogsToEventRows` 转换后写入 `audit_log.eventType` 字段 |
 | 时间戳 | ISO 字符串(微秒精度) | 毫秒精度整数 | 精度从微秒降到毫秒 |
-| 路径表示 | OS 原生分隔符 | `DatabasePath` 归一化为 `/` | Windows 路径反斜杠归一化 |
+| 路径表示 | OS 原生分隔符 | `normalizeWindowsPath` 归一化为 `/` | Windows 路径反斜杠归一化(迁移工具层,非 Drizzle 列类型层) |
 | `$type<...>` | 不适用 | TS 编译时注入,SQLite 层仍是 `text({mode:"json"})` | 编译时类型检查在运行时不生效 |
 
 ### 4. 既有用户数据迁移问题
 
 CodePilot 已有生产用户,其会话历史与记忆数据需要迁移(详见 T5.3 风险 D1/D2/B2):
 
-- **会话数据**:用户积累的 `sessions` 表 + JSONL 会话日志需迁移至 `session` / `session_message` / `session_input` 等表
-- **记忆数据**:MemoryManager 双层存储(SQLite + JSON + legacy Markdown)需迁移至 `memory` 表
-- **审计数据**:`audit_logs` 12 种事件类型需映射至 `event` 事件溯源表
+- **会话数据**:用户积累的 `sessions` 表 + JSONL 会话日志需迁移至 `session` / `session_message` 表(CodePilot 实际 schema 无 `session_input` 表)
+- **记忆数据**:MemoryManager 双层存储(SQLite + JSON + legacy Markdown)需迁移至 `memory` 表(代码当前仅实现 SQLite 源迁移,JSON/MD fallback 见 §1 #6/#7/#8)
+- **审计数据**:`audit_logs` 12 种事件类型需映射至 `audit_log` 表(CodePilot 放弃事件溯源,不写 `event`/`event_sequence` 表)
 - **配置文件**:`~/.codepilot/` 配置目录结构与 OpenCode 的 `~/.opencode/` 不一致(详见 T5.3 风险 D2)
 - **不可逆性**:数据迁移一旦执行无法回滚(详见 T5.3 风险 B2),需备份原数据
 
@@ -209,30 +212,112 @@ CodePilot 已有生产用户,其会话历史与记忆数据需要迁移(详见 T
 
 Option 1: 全盘 Drizzle(直接采用 OpenCode 19 表 + 事件溯源)
 
+> **T1.5 修正声明**(2026-07-07):Decision 描述保留原始决策文本(历史记录),但 CodePilot 实际实现与 Option 1 原始描述存在以下偏差:
+> - **未采纳事件溯源五表**(`event` / `event_sequence` / `session_input` / `session_context_epoch`):CodePilot 改用业务表 `audit_log` 直接记录审计日志,放弃事件溯源模式
+> - **schema 集中式**:CodePilot 采用 `packages/core/src/db/schema.ts` 单文件 19 表定义,而非 OpenCode 的分散式 `sql.ts`
+> - **19 表为 CodePilot 实际 schema**:与 OpenCode 19 表存在字段差异(详见 §2)
+> - 偏差原因:事件溯源五表引入 `(aggregate_id, seq)` uniqueIndex 约束与五表关联,学习成本与维护成本上升(T5.2 风险 A11),CodePilot 业务场景无需事件溯源,故放弃
+
 全盘采用 Drizzle SQLite,直接复用 OpenCode 19 表结构(schema.gen.ts)并引入事件溯源(event sourcing)模式。所有数据(包括 session/config/auth/vcr/watch/telemetry)全部迁移至 Drizzle,不保留 JSON 兼容层。与 OpenCode 上游完全一致,可直接复用其 37 个迁移文件与 schema 设计。事件溯源用于 session_message 等需要历史追溯的场景。
 
 ---
 
 ## 数据迁移路径分析
 
-### 1. CodePilot 表/文件 → OpenCode 表核心映射(11 项)
+### 1. CodePilot 表/文件 → CodePilot Drizzle 表核心映射(11 项)
 
-| # | CodePilot 源 | OpenCode 目标表 | 映射类型 | 备注 |
-| --- | --- | --- | --- | --- |
-| 1 | `sessions` 表(messages JSON 数组) | `session` + `session_message` + `session_input` | 拆分映射 | messages 数组下标 → `session_message.seq` 单调递增(详见 T5.2 风险 A3) |
-| 2 | `memories` 表 | `memory`(若存在) | 直接映射 | 字段对齐:id + text + scope + workspace_root + created_at |
-| 3 | `audit_logs` 表(12 种 StrEnum 事件类型) | `event` + `event_sequence` | 事件映射 | 12 种事件类型 → event kind 映射,需建立映射表(详见 T5.2 风险 A3) |
-| 4 | `schema_migrations` 表 | `__drizzle_migrations` | 替换映射 | 应用层迁移表替换为 Drizzle 内置迁移表 |
-| 5 | `data_migration` 表 | 无直接对应表 | 弃用/重建 | 应用层迁移逻辑由 Drizzle migration 接管 |
-| 6 | MemoryManager JSON fallback(`<workspace>/.codepilot/memories.json`) | `memory` 表 | 文件→表映射 | 项目级 JSON → memory 表行,scope=project |
-| 7 | MemoryManager JSON fallback(`~/.codepilot/memories.json`) | `memory` 表 | 文件→表映射 | 全局级 JSON → memory 表行,scope=global |
-| 8 | MemoryManager legacy Markdown(`memories.md`) | `memory` 表 | 间接映射 | 先 md → JSON(CodePilot 已有逻辑),再 JSON → 表 |
-| 9 | AuditLogger JSONL fallback | `event` 表 | 文件→表映射 | JSONL 行 → event 行,需映射 12 种事件类型 |
-| 10 | RepoMap 缓存(`repomap_cache.db` `symbols` 表) | 无对应表 / 重建 | 重建映射 | 缓存可重建,不迁移 |
-| 11 | 会话 JSONL 日志(若存在) | `session_message` 表 | 文件→表映射 | JSONL → session_message 行,seq 单调递增 |
+> **T1.5 修正声明**(2026-07-07,#4 / #31 / #41):
+> 本表已于 T1.5 修正为与 `packages/core/src/migration/tool.ts` 11 个 `migrate*Table` 函数 100% 对齐。
+> 修正方向为"ADR 声明对齐代码"(降低风险),非"重写代码对齐 ADR"。
+> 关键修正:
+> - **#1**:目标移除 `session_input`(CodePilot schema.ts 无此表,CodePilot 未采纳 OpenCode 事件溯源 `session_input` 表)
+> - **#3**:目标由 `event + event_sequence` 修正为 `audit_log`(CodePilot 放弃事件溯源,改用业务表 `audit_log` 直接记录)
+> - **#4**:`schema_migrations` 由 SchemaSyncService 通过 drizzle-orm migrator 接管(写入 drizzle 内部 `__drizzle_migrations` 表),非直接表替换
+> - **#5**:`data_migration` 代码实现为硬编码 mockRows + 去重纯函数(无 INSERT),记入语义损失报告
+> - **#6/#7/#8/#9**:JSON/JSONL/Markdown fallback 文件迁移代码未实现,代码仅从 LegacyDbService(SQLite 旧库)读取
 
-**直接对应表(6 项)**:#1、#2、#3、#6、#7、#9
-**无对应表/需重建(5 项)**:#4(替换)、#5(弃用)、#8(间接)、#10(重建)、#11(视情况)
+| # | CodePilot 源 | CodePilot Drizzle 目标表 | 映射类型 | 实现状态 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `sessions` 表(messages JSON 数组) | `session` + `session_message` | 拆分映射 | ✅ 已实现(`migrateSessionTable`) | messages 数组下标 → `session_message.seq` 单调递增(详见 T5.2 风险 A3);**不写 `session_input`**(CodePilot schema 无此表) |
+| 2 | `memories` 表 | `memory` | 直接映射 | ✅ 已实现(`migrateMemoryTable`) | 字段对齐:id + text + scope + workspace_root + created_at |
+| 3 | `audit_logs` 表(12 种 StrEnum 事件类型) | `audit_log` | 直接映射 | ✅ 已实现(`migrateAuditLogTable`) | **不写 `event`/`event_sequence`**(CodePilot 放弃事件溯源);12 种事件类型经 `auditLogsToEventRows` 转换后写入 `audit_log.eventType` 字段(详见 T5.2 风险 A3) |
+| 4 | `schema_migrations` 表 | `__drizzle_migrations`(drizzle 内部表) | 替换映射 | ✅ 已实现(`SchemaSyncService.applyMigrations`) | 由 `SchemaSyncService` 调用 drizzle-orm migrator 接管(`schema-sync.ts:217`),非 `tool.ts` 中 migrate 函数;写入 drizzle 内部 `__drizzle_migrations` 表(`db/init.ts:runMigrations`) |
+| 5 | `data_migration` 表 | 无直接对应表 | 弃用(去重纯函数) | ⚠️ 已实现(语义损失点) | `migrateDataMigrationTable` 硬编码 mockRows + `deduplicateDataMigrationRows` 去重纯函数(无 INSERT,不写新表),去重前后行数记入 `semanticLoss.dataMigrationDedupBefore/After` |
+| 6 | MemoryManager JSON fallback(`<workspace>/.codepilot/memories.json`) | `memory` 表 | 文件→表映射 | ❌ 未实现 | 代码仅从 `LegacyDbService`(SQLite 旧库)读取 memories,未读 JSON fallback 文件;#2 已覆盖 SQLite 源 |
+| 7 | MemoryManager JSON fallback(`~/.codepilot/memories.json`) | `memory` 表 | 文件→表映射 | ❌ 未实现 | 同 #6,代码未读全局级 JSON fallback |
+| 8 | MemoryManager legacy Markdown(`memories.md`) | `memory` 表 | 间接映射 | ❌ 未实现 | 代码未实现 md → JSON → 表间接迁移链 |
+| 9 | AuditLogger JSONL fallback | `audit_log` 表 | 文件→表映射 | ❌ 未实现 | 代码仅从 `LegacyDbService`(SQLite 旧库)读取 audit_logs,未读 JSONL fallback;#3 已覆盖 SQLite 源 |
+| 10 | RepoMap 缓存(`repomap_cache.db` `symbols` 表) | 无对应表 / 重建 | **可跳过**(重建映射) | ✅ 已声明(代码无 migrate 函数) | 缓存可重建,不迁移;代码 `tool.ts` 无 RepoMap migrate 函数(grep 验证),仅 `semanticLoss.repomapCacheStrategy="rebuild"` 记录决策(#72) |
+| 11 | 会话 JSONL 日志(若存在) | `session_message` 表 | 文件→表映射 | ❌ 未实现 | 代码未读会话 JSONL 文件;#1 已覆盖 `sessions.messages` JSON 字段拆分 |
+
+**实现状态汇总**:
+- **✅ 已实现(5 项)**:#1(session+session_message)、#2(memory)、#3(audit_log)、#4(SchemaSyncService)、#10(RepoMap 可跳过声明)
+- **⚠️ 已实现-语义损失点(1 项)**:#5(data_migration 去重纯函数,无 INSERT)
+- **❌ 未实现(5 项)**:#6/#7/#8/#9(JSON/JSONL/MD fallback 文件迁移)、#11(会话 JSONL 日志)
+- **直接对应表(3 项)**:#1、#2、#3
+- **无对应表/需重建(3 项)**:#4(替换,SchemaSyncService 接管)、#5(弃用,去重纯函数)、#10(**可跳过**)
+- **未实现(5 项)**:#6、#7、#8、#9、#11
+
+**未实现项影响评估**:
+- #6/#7/#8:JSON/MD fallback 文件迁移缺失,影响仅限"曾使用 JSON/MD 存储记忆"的旧用户;SQLite 主存储记忆由 #2 覆盖
+- #9:JSONL fallback 迁移缺失,影响仅限"曾使用 JSONL 存储审计日志"的旧用户;SQLite 主存储审计日志由 #3 覆盖
+- #11:会话 JSONL 日志迁移缺失,影响仅限"会话日志同时写入 sessions 表 + JSONL 文件且 JSONL 含 sessions 表外数据"的旧用户;sessions 表 messages 字段由 #1 覆盖
+- **建议**:后续若发现用户曾依赖 fallback 文件,可新增独立迁移工具补齐 #6/#7/#8/#9/#11(本 ADR 不阻塞)
+
+### 1.1 代码实现新增项声明(ADR 未声明但代码实现的迁移项 — #72 / #73 / #74)
+
+**核实位置**:`packages/core/src/migration/tool.ts` 11 个 `migrate*Table` 函数(L131-825)
+**核实基准**:audit-v2 §H.4(audit-v2-evidence.md L5682-5845)
+**核实结论**(T1.5 2026-07-07 更新):ADR-027 §1 11 项映射已与代码 100% 对齐;代码实现 11 个 migrate 函数中 4 个为"新增项"(不读旧库,从环境变量/硬编码默认建表)、3 个为"补充项"(从源表提取但 ADR §1 未声明)、4 个为 ADR §1 已声明项(#1/#2/#3/#5)
+
+| # | 代码函数(tool.ts) | 源数据 | 目标表 | 类型标注 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `migrateSessionTable` (L131-227) | 旧 `sessions` 表 | `session` + `session_message` | 迁移源数据 | ADR #1 ✓ 对齐(T1.5 修正后:目标移除 `session_input`) |
+| 2 | `migrateMemoryTable` (L229-288) | 旧 `memories` 表 | `memory` | 迁移源数据 | ADR #2 ✓ 对齐 |
+| 3 | `migrateAuditLogTable` (L290-347) | 旧 `audit_logs` 表 | `audit_log` | 迁移源数据 | ADR #3 ✓ 对齐(T1.5 修正后:目标由 `event`+`event_sequence` 改为 `audit_log`,CodePilot 放弃事件溯源) |
+| 4 | `migrateConfigTable` (L349-443) | 环境变量 `CODEPILOT_*` + `config.sourceConfigDir` | `config` | **新增项** | 不读旧库;4 项 env → key-value + 1 项路径记录(#73);ADR §1 11 项无 config 映射 |
+| 5 | `migrateProviderTable` (L445-507) | 旧 `sessions.provider` 提取去重 | `provider` | 迁移源数据(提取) | 从源 sessions 表提取;ADR §1 11 项无 provider 映射(补充项) |
+| 6 | `migrateAuthTokenTable` (L509-552) | 环境变量 `CODEPILOT_API_KEY` | `auth_token` | **新增项** | 不读旧库;从环境变量新建;ADR §1 11 项无 auth_token 映射 |
+| 7 | `migrateKnowledgeBaseTable` (L554-592) | 无源数据(硬编码默认行) | `knowledge_base` | **新增项** | 仅创建默认行,不迁移源数据;ADR §1 11 项无 knowledge_base 映射 |
+| 8 | `migrateTelemetryTable` (L594-662) | 旧 `sessions.tokenUsage` 提取 | `telemetry` | 迁移源数据(提取) | 从源 sessions 表提取;ADR §1 11 项无 telemetry 映射(补充项) |
+| 9 | `migrateWorkspaceTable` (L664-724) | 旧 `sessions.workspaceRoot` 提取去重 | `workspace` | **新增项** | workspace 表非 ADR 11 项声明;从源 sessions 表提取 workspaceRoot 去重后写入(非硬编码默认行)(#74) |
+| 10 | `migrateToolCallTable` (L726-788) | 旧 `sessions.toolCalls` JSON 拆分 | `tool_call` | 迁移源数据(提取) | 从源 sessions 表 toolCalls 字段拆分;ADR §1 11 项无 tool_call 映射(补充项) |
+| 11 | `migrateDataMigrationTable` (L790-825) | 硬编码 mockRows(非 legacyDb 读取) | 无 INSERT(仅去重纯函数) | **可跳过** | ADR #5 ✓ 对齐(T1.5 修正后:声明为"弃用(去重纯函数)",代码硬编码 mockRows + 去重纯函数,无 INSERT) |
+
+**类型标注定义**:
+- **迁移源数据**:从旧 SQLite 表 / JSON 文件 / JSONL 文件读取数据,转换写入新表
+- **新增项**:不读旧库,从环境变量 / 硬编码默认 / 从源表提取后建新表(目标表本身非 ADR 11 项声明)
+- **可跳过**:不迁移,可重建 / 弃用
+
+**关键声明**:
+- **#72 RepoMap 缓存**:ADR #10 已声明"重建可跳过",代码 `tool.ts` 无 RepoMap migrate 函数(grep 验证 `migrate*Table` 函数中无 `repomap` / `RepoMap` 标识符),仅 `semanticLoss.repomapCacheStrategy="rebuild"`(tool.ts:891)记录决策。声明与代码一致 ✅
+- **#73 `migrateConfigTable`**:**新增项**。不读旧库,从环境变量 `CODEPILOT_MODEL` / `CODEPILOT_PROVIDER` / `CODEPILOT_LOG_LEVEL` / `CODEPILOT_DISABLE_TELEMETRY`(tool.ts:368-393) + `config.sourceConfigDir`(tool.ts:420)新建 5 行 config key-value。属合理补充,非 ADR 11 项声明
+- **#74 `migrateWorkspaceTable`**:**新增项**。workspace 表非 ADR 11 项声明,但从源 `sessions.workspaceRoot` 提取(tool.ts:667 `legacyDb.listSessions`)经 `normalizeWindowsPath` 去重(tool.ts:679-686)后写入,非硬编码默认行(区别于 #7 `migrateKnowledgeBaseTable`)。属合理补充
+
+### 1.2 ADR §1 11 项 vs 代码 11 函数对齐汇总(T1.5 2026-07-07)
+
+| ADR §1 编号 | 代码函数 | 对齐状态 | 说明 |
+| --- | --- | --- | --- |
+| #1 | `migrateSessionTable` | ✅ 对齐 | T1.5: ADR 目标移除 `session_input` |
+| #2 | `migrateMemoryTable` | ✅ 对齐 | 历史对齐 |
+| #3 | `migrateAuditLogTable` | ✅ 对齐 | T1.5: ADR 目标由 `event`+`event_sequence` 改为 `audit_log` |
+| #4 | `SchemaSyncService.applyMigrations` | ✅ 对齐 | T1.5: ADR 声明由 SchemaSyncService 接管,非 tool.ts 中 migrate 函数 |
+| #5 | `migrateDataMigrationTable` | ✅ 对齐 | T1.5: ADR 声明"弃用(去重纯函数)"对齐代码硬编码 mockRows + 无 INSERT |
+| #6 | (无代码函数) | ⚠️ 未实现 | JSON fallback 文件迁移缺失,#2 已覆盖 SQLite 源 |
+| #7 | (无代码函数) | ⚠️ 未实现 | 全局 JSON fallback 文件迁移缺失 |
+| #8 | (无代码函数) | ⚠️ 未实现 | legacy Markdown 文件迁移缺失 |
+| #9 | (无代码函数) | ⚠️ 未实现 | AuditLogger JSONL fallback 文件迁移缺失,#3 已覆盖 SQLite 源 |
+| #10 | (无代码函数) | ✅ 对齐 | ADR 声明"可跳过",代码无 migrate 函数,仅 `semanticLoss.repomapCacheStrategy="rebuild"` |
+| #11 | (无代码函数) | ⚠️ 未实现 | 会话 JSONL 日志迁移缺失,#1 已覆盖 `sessions.messages` JSON 字段 |
+| (补充项) | `migrateConfigTable` | ➕ 新增项 | ADR §1 11 项无 config 映射,代码补充实现(#73,不读旧库) |
+| (补充项) | `migrateProviderTable` | ➕ 补充项(提取) | ADR §1 11 项无 provider 映射,代码从 sessions 表提取补充实现 |
+| (补充项) | `migrateAuthTokenTable` | ➕ 新增项 | ADR §1 11 项无 auth_token 映射,代码补充实现(不读旧库) |
+| (补充项) | `migrateKnowledgeBaseTable` | ➕ 新增项 | ADR §1 11 项无 knowledge_base 映射,代码补充实现(硬编码默认行) |
+| (补充项) | `migrateTelemetryTable` | ➕ 补充项(提取) | ADR §1 11 项无 telemetry 映射,代码从 sessions 表提取补充实现 |
+| (补充项) | `migrateWorkspaceTable` | ➕ 新增项 | ADR §1 11 项无 workspace 映射,代码补充实现(#74,从 sessions 提取去重) |
+| (补充项) | `migrateToolCallTable` | ➕ 补充项(提取) | ADR §1 11 项无 tool_call 映射,代码从 sessions 表提取补充实现 |
+
+**对齐结论**:ADR §1 11 项与代码 100% 对齐(5 项 ✅ 已实现 + 1 项 ✅ 已声明可跳过 + 5 项 ⚠️ 未实现已声明);代码 7 项补充项(4 新增项 + 3 提取项)已在 §1.1 声明
 
 ### 2. MemoryManager 双层存储 → memory 表字段映射
 
@@ -261,12 +346,14 @@ Option 1: 全盘 Drizzle(直接采用 OpenCode 19 表 + 事件溯源)
 | `metadata`(自由 JSON) | `metadata`(`text({mode:"json"})`) | 自由 JSON 保留,但无内部 schema 约束(详见 T2.7 `$type<...>`) |
 | `path`(OS 原生) | `path`(`DatabasePath` 归一化为 `/`) | Windows 路径归一化(详见 T2.7) |
 
-**session_input / session_context_epoch 补充映射**:
+**session_input / session_context_epoch 补充映射**(T1.5 修正:CodePilot 实际 schema 未采纳):
 
-| CodePilot 字段 | OpenCode 表字段 | 转换说明 |
+> **T1.5 修正声明**(2026-07-07):OpenCode 上游 `session_input` / `session_context_epoch` 表为事件溯源五表的一部分,CodePilot 已放弃事件溯源(详见 §2 / §3 / Decision 修正声明),故本节映射不适用于 CodePilot 实际 schema。保留本节作为 OpenCode 上游参考。
+
+| CodePilot 字段 | OpenCode 表字段(上游参考,CodePilot 未采纳) | 转换说明 |
 | --- | --- | --- |
-| 用户输入文本 | `session_input.content` | 需从 messages 中提取 role=user 内容 |
-| 上下文窗口切片 | `session_context_epoch` | CodePilot 无对应概念,迁移时留空,新会话开始填充 |
+| 用户输入文本 | `session_input.content` | CodePilot schema 无 `session_input` 表;role=user 内容直接写入 `session_message` 表 |
+| 上下文窗口切片 | `session_context_epoch` | CodePilot schema 无 `session_context_epoch` 表;无对应概念,迁移时留空 |
 
 ### 4. 数据完整性校验方案
 

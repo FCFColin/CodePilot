@@ -2,7 +2,9 @@
 
 ## 状态
 
-已废弃（Superseded by ADR-014）
+Superseded
+
+**Superseded-by**: ADR-014（strip-enterprise-infra）
 
 > 本决策针对"企业级可观测性"场景。随着项目重新定位为**精简本地 CLI**（单用户、单进程），
 > 分布式追踪不再适用。`telemetry.py` 及所有 OTel 调用点已移除，日志关联保留 `request_id` 即可。

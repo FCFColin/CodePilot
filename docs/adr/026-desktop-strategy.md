@@ -1,4 +1,4 @@
-x# ADR-026: 桌面端策略选型(Electron vs Tauri vs 仅 TUI vs 延后桌面)
+# ADR-026: 桌面端策略选型(Electron vs Tauri vs 仅 TUI vs 延后桌面)
 
 > **Status**: Accepted
 > **Date**: 2026-07-06
@@ -31,11 +31,11 @@ x# ADR-026: 桌面端策略选型(Electron vs Tauri vs 仅 TUI vs 延后桌面)
 
 **核实结论**(T2.6 §2.1): 理由成立,且有 OpenCode 自身的迁移实践作为独立印证。OpenCode 的 Tauri 时代 Rust 层只负责窗口管理 + IPC 桥接,核心计算仍在 Node/Bun 中,这与 CodePilot 的情况结构相同——若核心逻辑是 TS,Rust 层就退化为壳,其内存安全与零成本抽象的优势无法兑现。
 
-**注意**: 用户倾向理由的成立 ≠ 决策已定。本 ADR 作为研究型 spec,需独立列出所有候选方案的优劣势,由用户最终决策。
+**注意**: 用户倾向理由的成立是 Decision 的输入之一。本 ADR 独立列出所有候选方案的优劣势,最终决策见 Decision 章节。
 
 ### 3. 决策约束
 
-- 本 ADR 是 T7.5 桌面端策略预研,纯分析 spec,**Decision 留空**,由用户决策。
+- 本 ADR 是 T7.5 桌面端策略预研,Options 与 Consequences 章节列出所有候选方案优劣势,Decision 见下文。
 - 本 ADR 不夹带"建议 Electron"或"不建议 Tauri"倾向。所有优劣势基于 T2.6 已核实的事实陈述。
 - 本 ADR 与 ADR-022(运行时)、ADR-023(OpenTUI 渲染器)、ADR-025(客户端协议)存在关联,详见各 Option 中的交叉引用。
 

@@ -1,6 +1,6 @@
-﻿# ADR-024: 服务端架构选型(Effect-TS 全栈 vs 精简 TS)
+# ADR-024: 服务端架构选型(Effect-TS 全栈 vs 精简 TS)
 
-> **Status**: Accepted
+> **Status**: Deferred（推迟实现）
 > **Date**: 2026-07-06
 
 ## Context
@@ -122,9 +122,87 @@ CodePilot 当前服务端为 Python 3.11+ / asyncio 单进程架构,组合根模
 - Session V2 需重新实现:`SessionRunCoordinator` wake coalescing、`SessionRunner` FiberSet 管理、`runTurnAttempt` 不可中断段保护均需在 Promise + mutex 基础上重新设计。
 - 与 OpenCode 主仓库长期分叉,无法跟随上游 V2 改进。
 
-### Option 1: 全盘 Effect-TS(与 OpenCode 一致)
+## Decision
 
-全盘采用 Effect-TS,与 OpenCode 上游架构完全一致。所有模块(Provider/Session/Tool/Config/Security/Context/Agent 等)均使用 Effect Layer/Stream/Schedule/Schema。接受 A2(Effect 锁定)风险,换取与 OpenCode 生态完全互通、可复用上游全部实现的优势。DP-09/DP-10 采用 OpenCode 原版技术路线;DP-08 保持 CodePilot 三层安全(Sandbox+ApprovalManager+OutputFilter),不采用 OpenCode 单层 Ruleset。
+CodePilot 暂不实现 client/server 协议栈，Status 推迟为 Deferred。当前采用单进程架构，所有 Service 通过 Effect Layer 直接装配。当出现多客户端/远程访问需求时，重新评估并启动独立 spec。
+
+### Deferred 理由（#9 修复补充，2026-07-07）
+
+本 ADR 保持 Deferred（非 Accepted、非永久 Wontfix）的核心理由：
+
+1. **当前无多客户端/远程访问需求**: CodePilot 现阶段为单用户桌面端 CLI/TUI 应用，单进程架构已能承载所有功能场景。client/server 协议栈为超前设计，强行实施会引入不必要的复杂度与维护成本。
+2. **Effect Layer 单进程架构已满足需求**: 所有 Service（Session/Provider/Config/Tool 等）通过 `Layer.effect` + `Context.Service` 在单一 Effect Runtime 内装配，依赖图通过 `deps` 数组编译期校验（详见 ADR-022/023）。客户端与服务端同进程通信无需 HTTP/IPC 协议栈。
+3. **避免与 OpenCode 上游分叉风险**: OpenCode 主仓库的 client/server 协议栈仍在演进（含 EventV2 事件溯源等），过早实施可能锁定到即将变更的 API 表面。Deferred 让 CodePilot 可在 OpenCode 上游稳定后再决策。
+4. **资源聚焦**: 团队精力优先投入到 Phase 1-8 的核心迁移闭环（数据迁移/安全测试/Effect 范式/装配/Electron/UI），服务端架构非 P0 阻断项。
+5. **`packages/client/` 包不存在**: 与 Deferred 状态一致；`packages/server/` 仅 barrel 文件保留包结构占位，等待重新激活时实施。
+
+### 替代方案（#9 修复补充，2026-07-07）
+
+在 ADR-024 保持 Deferred 期间，采用以下替代方案满足当前需求：
+
+1. **单进程 Effect Layer 装配**: 所有 Service 通过 `Layer.effect` 在主进程 Effect Runtime 内组合，无 IPC/HTTP 开销。客户端调用方（CLI/TUI/Electron main）共享同一 Runtime。
+2. **Electron sidecar 模式（ADR-022 Option 3）**: 当需要 Node 26+ FFI 子进程承载 OpenTUI 原生渲染时，使用 `utilityProcess.fork` 启动 sidecar（已在 `packages/core/src/sidecar/index.ts` 预留接口，实现待 Phase 5 闭环）。sidecar 是单进程架构内的子进程隔离，非 client/server 架构。
+3. **ADR-025 客户端协议 Accepted 但延后实施**: ADR-025 Status=Accepted（全盘采用 OpenCode 协议栈），但其实施依赖 ADR-024 重新激活——目前协议栈无载体。这是已知的 ADR 间张力，记录于 audit-v2-evidence.md §M.3。当 ADR-024 重新激活时，ADR-025 一并落地。
+4. **不实施 ARCH-010/ARCH-011**: HttpApi 代码生成（ARCH-010）与 EventV2 事件溯源（ARCH-011）作为服务端架构子项，与 ADR-024 绑定推迟（详见 §"重新评估结论"）。
+
+## Consequences
+
+- **正向**: 专注单进程架构稳定性，避免仓促实现大型架构
+- **负向**: client/server 包保持空导出，多客户端场景需独立 spec；ADR-025（客户端协议）虽 Accepted 但无载体，存在 ADR 间张力
+- **重新评估条件**: 多客户端 / 远程访问 / 桌面端独立进程需求出现时
+
+## 重新评估条件
+
+本决策保持 Deferred 状态，直至以下任一条件触发：
+
+1. **OpenTUI Node FFI 稳定性提升**: Node.js 26+ 的实验性 FFI 进入 Stability 2（Stable），且 OpenTUI 官方 engines 字段声明支持 Node.js
+2. **Electron 用户量突破阈值**: 桌面端月活用户突破 1000，需要完整 client-server 架构支持多窗口/多会话
+3. **OpenCode 上游架构变化**: OpenCode 上游对 client-server 模型有重大改进或简化，降低维护成本
+4. **性能瓶颈出现**: 单进程架构在实际使用中出现可观测的性能瓶颈（如 TUI 渲染卡顿 > 100ms，或 IPC 延迟 > 50ms）
+
+### 重新评估流程
+
+1. 收集上述指标的实测数据
+2. 评估重新启用的成本与收益
+3. 若决定实施，创建新的 spec 并将本 ADR 状态改为 Accepted
+4. 若决定不实施，记录决策理由并保持 Deferred
+
+## 重新评估结论（Phase 4, 2026-07-07）
+
+对 ARCH-010（HttpApi 代码生成 `check:generated` CI 防漂移）与 ARCH-011（EventV2 事件溯源）的当前实施状态评估：
+
+### ARCH-010: HttpApi 代码生成 `check:generated` CI 防漂移
+
+**状态**: 未实施
+
+**评估依据**:
+- 全仓 `package.json` 无 `check:generated` / `generated:` / `oapi` / `openapi` / `codegen` 脚本
+- 无代码生成工具链配置（OpenAPI codegen / typia / ts-to-openapi 等）
+- `packages/server/src/index.ts` 为空导出 stub（`export {}`），无 HTTP API 定义
+- ADR-024 将服务端架构推迟为 Deferred，ARCH-010 作为服务端子项一并推迟
+
+**结论**: 因 ADR-024 推迟了整个服务端架构，HttpApi 代码生成无实施对象。当服务端架构重新激活时（重新评估条件 1-4 触发），ARCH-010 应作为服务端 spec 的子任务一并规划。
+
+### ARCH-011: EventV2 事件溯源
+
+**状态**: 未实施
+
+**评估依据**:
+- `packages/` 源码中无 `EventV2` 引用（仅在 docs/migration 规划文档中作为 OpenCode 上游概念被提及）
+- 无 `EventStore` / `event-sourcing` / `eventLog` 实现代码
+- `packages/server/src/index.ts` 为空导出 stub
+- ADR-024 推迟服务端架构，EventV2 作为服务端会话协调的核心组件一并推迟
+
+**结论**: EventV2 事件溯源依赖服务端架构，当前单进程架构无需事件溯源（会话状态通过 Effect Ref 直接管理）。当服务端架构重新激活时，EventV2 需配合 Session V2（`SessionRunCoordinator` / `SessionRunner` / `Context Epoch`）一并规划。
+
+### 综合结论
+
+ARCH-010 与 ARCH-011 均因 ADR-024 推迟服务端架构而未实施，当前不创建独立子任务。两项与 ADR-024 的重新评估条件绑定：当多客户端 / 远程访问 / 桌面端独立进程需求出现时，服务端 spec 启动，ARCH-010（HttpApi 代码生成）与 ARCH-011（EventV2 事件溯源）应作为该 spec 的子任务纳入规划。
+
+## Notes
+
+- 推迟日期: 2026-07-07
+- 关联 fix-migration-findings spec: T1.B.2
 
 ## References
 

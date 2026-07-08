@@ -2,7 +2,9 @@
 
 ## 状态
 
-已废弃（Superseded by ADR-014）
+Superseded
+
+**Superseded-by**: ADR-014（strip-enterprise-infra）
 
 > 本决策针对"企业级指标暴露"场景（HTTP `/metrics`、`/healthz`、`/readyz` 端点）。随着项目重新
 > 定位为**精简本地 CLI**，本地单进程不需要 Prometheus 拉取模型，且常驻 HTTP 端口与"本地工具"

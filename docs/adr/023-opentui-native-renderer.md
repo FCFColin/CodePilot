@@ -1,4 +1,4 @@
-﻿# ADR-023: OpenTUI 原生渲染器依赖策略
+# ADR-023: OpenTUI 原生渲染器依赖策略
 
 > **Status**: Accepted
 > **Date**: 2026-07-06
@@ -105,9 +105,74 @@ OpenTUI v0.4.3(2026-07-04)通过 `platform/ffi.ts` 抽象层同时支持两种 F
 - 6 项 FFI 限制可能不修复(2 项标注 "yet" 暗示未来可能修复,但无承诺)
 - OpenTUI 是否会持续维护 Node FFI backend 仍是未知数——若官方回归 Bun-only,Option 2/4 路径可能被切断
 
-### Option 1: FFI+Zig 全量(Bun 路径,完整 OpenTUI 功能)
+## Decision
 
-采用 FFI+Zig 全量路径实现完整 OpenTUI 功能。与 ADR-022 Bun+Node 双栈配合,Bun 主进程通过 Node 26+ 子进程承载 node:ffi 调用 Zig 原生渲染器。不降级、不混合,确保 OpenTUI 全部特性可用。接受 T1(FFI/Zig 双高)风险,换取最佳渲染性能与完整功能。
+选择 OpenTUI 作为 TUI 渲染器(不切换到 Ink/React),采用 Bun+Node 双栈方案(ADR-022 Option 3)。Bun 主进程通过 Node 26+ 子进程承载 `node:ffi` 调用 Zig 原生渲染器,确保 OpenTUI 全部特性可用(60fps 渲染、原生 Renderable、原生音频、MacOSScrollAccel)。接受 T1(FFI/Zig 双高)风险,换取最佳渲染性能与完整功能。
+
+**理由**:
+
+- 与 OpenCode 主仓库一致,可直接复用 `@opencode-ai/tui` 现有 80+ 个 .tsx 组件,避免重写(详见 T2.5 §四.2)
+- `bun:ffi` 为 GA(无 Stability: 1 实验性风险),完整 OpenTUI 功能无 Node FFI 6 项限制(T2.5 §五.2)
+- Zig 仅构建期依赖,运行时通过 npm `optionalDependencies` 拉取 8 平台预编译 dylib,最终用户与 CI 不需要 Zig(T2.5 §三.4)
+- 配合三态降级策略(见下方 `## 降级策略 (T0.6)`),TUI 在 Node < 26 或 Bun 不可用环境以 fallback 模式启动(功能受限但可用),消除 P0-09 阻断问题
+
+**不采用其他 Option 的原因**:
+
+- **Option 2(Node 26+ + node:ffi 实验性)**: `node:ffi` Stability: 1 实验性,且 Node FFI 后端有 6 项功能限制(T2.5 §五.2),OpenTUI engines 字段未声明 Node 为官方支持路径
+- **Option 3(切换到 Ink/React)**: 需重写 80+ 个 .tsx 组件,迁移规模与"重写 TUI 层"等同,失去 OpenTUI 原生渲染特性,且与 OpenCode 主仓库长期分叉
+- **Option 4(等待 OpenTUI 官方声明 Node 支持 + Node 26 LTS)**: 阻塞 TUI 迁移,且无 OpenTUI 路线图承诺移除 FFI 依赖(T2.5 §四.3)
+
+## 降级策略 (T0.6)
+
+> **背景**: P0-09 阻断问题——Node v24.16.0 < 26,renderer-detector 返回 `unsupported`,TUI 完全无法启动。由于 agent 无法实际升级用户环境的 Node 版本,T0.6 引入三态降级策略,保证 TUI 在任意环境可启动(功能受限但可用)。
+
+### 三态渲染模式
+
+`packages/tui/src/renderer-detector.ts` 的 `RendererMode` 由原 `"ffi" | "unsupported"` 改为三态:
+
+| 模式 | 触发条件 | 渲染路径 | 功能范围 |
+|-----|---------|---------|---------|
+| `ffi` | Node ≥ 26 + `node:ffi` 可用(需 `--experimental-ffi`) | OpenTUI `@opentui/core` 原生 | 完整(60fps / 原生 Renderable / 音频 / MacOSScrollAccel) |
+| `bun-native` | Bun 运行时 + `bun:ffi` 可用(GA,无 flag) | OpenTUI `@opentui/core` 原生 | 完整(无 Node FFI 6 项限制) |
+| `fallback` | Node < 26 或 `node:ffi`/`bun:ffi` 不可用 | `FallbackRenderer` 基础 ANSI(`packages/tui/src/renderers/fallback.ts`) | 受限(文本/光标/清屏/16 色_ANSI,无 SolidJS 树渲染) |
+
+### 探测顺序
+
+1. **Bun 优先**: `process.versions.bun` 存在 → 尝试 `import("bun:ffi")` → `bun-native`;失败 → `fallback`
+2. **Node ≥ 26**: 尝试 `import("node:ffi")` → `ffi`;失败 → `fallback`
+3. **Node < 26**(非 Bun): → `fallback`(不再返回 `unsupported`)
+
+### 关键变更
+
+- `detectRenderer()` **永不返回 `unsupported`**:fallback 模式始终可用(`available: true`),TUI 可启动。
+- `createTuiRenderer()` 三态自适应:`fallback` 模式实例化 `FallbackRenderer`;`ffi`/`bun-native` 模式创建 OpenTUI `CliRenderer`。
+- `renderRoot()` 在 `fallback` 模式跳过 `@opentui/solid`(依赖 native renderer),改为写入降级提示横幅。
+- `requireFfiRenderer()` 保留严格语义:仅 `ffi`/`bun-native` 通过,`fallback` 返回 `FfiRendererUnavailable`(供必须 native 路径的场景使用)。
+
+### fallback 渲染器能力边界
+
+`FallbackRenderer`(`packages/tui/src/renderers/fallback.ts`)提供:
+
+- 基础文本输出(`write`/`writeLine`,via `process.stdout`)
+- 光标控制(隐藏/显示/移动/保存/恢复)
+- 清屏(全屏/当前行)
+- 16 色 ANSI 前景色 + 样式(bold/dim/italic/underline/reverse)
+- 终端标题设置
+- `destroy` 事件通知(与 OpenTUI `renderer.once('destroy', ...)` 鸭子类型对齐)
+
+**不支持**(与 FFI 全量路径的差异):60fps 原生渲染、原生 Renderable、原生音频、MacOSScrollAccel、Kitty Keyboard 协议、鼠标捕获、SolidJS 组件树渲染。
+
+### 升级路径
+
+- **Node 24 → Node 26+**: 用户升级 Node 后,`detectRenderer()` 自动切换到 `ffi` 模式,获得完整 OpenTUI 功能。
+- **Node → Bun**: 用户改用 Bun 运行时,自动切换到 `bun-native` 模式(ADR-022 Option 3 首选路径,无 Node FFI 6 项限制)。
+- **Bun+Node 双栈 sidecar**: T0.6.4 预留 sidecar 接口(`packages/core/src/sidecar/`),后续实现 Node 26+ 子进程承载 FFI(ADR-022 Option 3 完整方案)。
+
+### 关联
+
+- 实现: T0.6.1(renderer-detector 三态) / T0.6.2(fallback 渲染器) / T0.6.3(本章节)
+- 关联问题: P0-09 / P1-C03 / P1-F01 / P1-J01
+- 上游决策: ADR-022 Option 3(Bun+Node 双栈)
 
 ## References
 

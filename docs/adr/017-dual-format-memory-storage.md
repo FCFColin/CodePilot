@@ -2,7 +2,7 @@
 
 ## 状态
 
-草案 — 2026-06-26
+Accepted — 2026-06-26
 
 > ⚠️ **审计建议：值得重新评估。** 本 ADR 记录的决策在当前看来存在改进空间，建议在后续迭代中考虑统一为 JSON 格式（参见 NEW-AUDIT-TASKS.md TASK-007）。
 
@@ -64,3 +64,7 @@ CodePilot CLI 需要跨会话持久化记忆，分为两个层级：
 2. 提供 `MemoryManager.render_markdown()` 方法，将 JSON 记忆渲染为人类可读的 Markdown
 3. `/memory list` 命令调用 `render_markdown()` 显示
 4. 编写迁移函数自动转换现有 `memories.md` 为 JSON 格式
+
+---
+
+> 关联 spec: .trae/specs/resolve-recorded-tech-debt (Phase 8: memory 系统改进)
