@@ -77,7 +77,7 @@ const runWith = <A, E>(
       Effect.provide(
         Layer.merge(CheckpointLive, GitLive({ workspaceRoot: repoPath })),
       ),
-    ),
+    ) as Effect.Effect<A, E, never>,
   )
 
 /** 在指定目录初始化临时 git 仓库 (用于隔离测试)。 */
@@ -142,6 +142,79 @@ describe("CheckpointService Live", () => {
       expect(cp.ref).not.toBe("HEAD")
       expect(cp.ref.length).toBeGreaterThan(0)
       expect(cp.message).toBe("with tracked modification")
+    } finally {
+      await nodeFs.rm(isolatedRepo, { recursive: true, force: true }).catch(() => undefined)
+    }
+  })
+
+  // --------------------------------------------------------------------------
+  // 2b. create() 仅 untracked 文件时触发 COMMIT fallback (stash create 返回空)
+  // --------------------------------------------------------------------------
+  it("create 仅 untracked 文件时触发 COMMIT fallback", async () => {
+    const isolatedRepo = await nodeFs.mkdtemp(nodePath.join(nodeOs.tmpdir(), "cp-commit-"))
+    try {
+      await initTempRepo(isolatedRepo)
+      // 仅添加 untracked 文件 (无 tracked 修改)
+      // git stash create 默认不含 untracked → 返回空字符串 → 触发 COMMIT fallback
+      await nodeFs.writeFile(nodePath.join(isolatedRepo, "new-untracked.txt"), "untracked content\n")
+
+      const cp = await runWith(
+        Effect.gen(function* () {
+          const svc = yield* CheckpointService
+          return yield* svc.create("commit fallback")
+        }),
+        isolatedRepo,
+      )
+      // 期望 COMMIT 类型, ref 为 HEAD commit hash (非字符串 "HEAD")
+      expect(cp.kind).toBe("COMMIT")
+      expect(cp.ref).not.toBe("HEAD")
+      expect(cp.ref.length).toBe(40) // git commit hash 长度
+      expect(cp.message).toBe("commit fallback")
+    } finally {
+      await nodeFs.rm(isolatedRepo, { recursive: true, force: true }).catch(() => undefined)
+    }
+  })
+
+  // --------------------------------------------------------------------------
+  // 2c. restore() COMMIT 检查点恢复 tracked 文件到 HEAD 状态
+  // --------------------------------------------------------------------------
+  it("restore COMMIT 检查点恢复 tracked 文件到 HEAD", async () => {
+    const isolatedRepo = await nodeFs.mkdtemp(nodePath.join(nodeOs.tmpdir(), "cp-restore-commit-"))
+    try {
+      await initTempRepo(isolatedRepo)
+      await runWith(
+        Effect.gen(function* () {
+          const svc = yield* CheckpointService
+
+          // 仅 untracked 文件 → COMMIT 检查点
+          yield* Effect.tryPromise({
+            try: async () => {
+              await nodeFs.writeFile(nodePath.join(isolatedRepo, "untracked.txt"), "v1\n")
+            },
+            catch: () => null as unknown as null,
+          }).pipe(Effect.catchAll(() => Effect.succeed(undefined)))
+
+          const cp = yield* svc.create("commit cp")
+          expect(cp.kind).toBe("COMMIT")
+
+          // 修改 tracked 文件 (README.md)
+          yield* Effect.tryPromise({
+            try: async () => {
+              await nodeFs.writeFile(nodePath.join(isolatedRepo, "README.md"), "# modified\n")
+            },
+            catch: () => null as unknown as null,
+          }).pipe(Effect.catchAll(() => Effect.succeed(undefined)))
+
+          // restore COMMIT (git checkout <ref> -- .)
+          yield* svc.restore(cp.id)
+        }),
+        isolatedRepo,
+      )
+
+      // restore 后 README.md 应恢复到 HEAD 状态 (# init)
+      // 注意: Windows 上 git checkout 可能引入 CRLF, normalize 后比较
+      const content = await nodeFs.readFile(nodePath.join(isolatedRepo, "README.md"), "utf-8")
+      expect(content.replace(/\r\n/g, "\n")).toBe("# init\n")
     } finally {
       await nodeFs.rm(isolatedRepo, { recursive: true, force: true }).catch(() => undefined)
     }
@@ -394,8 +467,8 @@ describe("CheckpointService Live", () => {
 // ============================================================================
 
 describe("InMemoryCheckpointLive", () => {
-  const runInMemory = <A, E>(effect: Effect.Effect<A, E, CheckpointService>) =>
-    Effect.runPromise(effect.pipe(Effect.provide(InMemoryCheckpointLive)))
+  const runInMemory = <A, E>(effect: Effect.Effect<A, E, any>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(InMemoryCheckpointLive)) as unknown as Effect.Effect<A, E, never>)
 
   it("create 创建 INITIAL 检查点 (内存实现)", async () => {
     const cp = await runInMemory(
@@ -667,7 +740,7 @@ describe("SessionExportService", () => {
     const result = redactMessageContent(content) as Array<Record<string, unknown>>
     expect(result[0].text).toContain("[REDACTED]")
     expect(result[1].content).toContain("[REDACTED]")
-    expect(result[2]).toContain("[REDACTED]")
+    expect((result[2] as unknown as string)).toContain("[REDACTED]")
   })
 
   it("redactMessageContent 对非字符串非数组原样返回", () => {

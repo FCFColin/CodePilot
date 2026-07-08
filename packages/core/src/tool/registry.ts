@@ -60,6 +60,11 @@ export const ToolRegistryLive = Layer.effect(
           return Array.from(map.keys())
         }),
 
+      /**
+       * @deprecated Use ToolExecutorService instead. ToolRegistryService.execute
+       * bypasses SecurityService — external consumers should always go through
+       * ToolExecutorService which applies permission checks.
+       */
       execute: (name: string, input: unknown, ctx: ToolContext) =>
         Effect.gen(function* () {
           const map = yield* Ref.get(toolsRef)
@@ -68,9 +73,16 @@ export const ToolRegistryLive = Layer.effect(
             return yield* Effect.fail(ToolError.notFound(name))
           }
           return yield* tool.execute(input, ctx).pipe(
-            Effect.catchAll((err: ToolError) =>
-              Effect.fail(ToolError.execution(name, err.message, err)),
-            ),
+            Effect.catchAll((e: ToolError) => {
+              if (
+                e._tag === "ToolNotFoundError" ||
+                e._tag === "ToolValidationError" ||
+                e._tag === "ToolPermissionError"
+              ) {
+                return Effect.fail(e)
+              }
+              return Effect.fail(ToolError.execution(name, e.message, e.cause))
+            }),
           )
         }),
     })

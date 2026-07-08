@@ -1,8 +1,10 @@
 import { promises as fsPromises } from "node:fs"
 import path from "node:path"
 import { Effect, Schema } from "effect"
-import { GrepInput } from "../schema"
+import { GrepInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { isPathTraversal } from "../utils/path"
+import { SandboxService } from "../../security/sandbox"
 
 /**
  * Grep tool — search file contents by regular expression. Minimal
@@ -54,13 +56,18 @@ const readDirSafe = (dir: string): Effect.Effect<import("node:fs").Dirent[]> =>
     Effect.catchAll(() => Effect.succeed([] as import("node:fs").Dirent[])),
   )
 
+let searchFileFailures = 0
+
 const searchFile = (
   file: string,
   regex: RegExp,
 ): Effect.Effect<Match[]> =>
   Effect.gen(function* () {
     const content = yield* Effect.tryPromise(() => fsPromises.readFile(file, "utf8")).pipe(
-      Effect.catchAll(() => Effect.succeed("")),
+      Effect.catchAll(() => {
+        searchFileFailures++
+        return Effect.succeed("")
+      }),
     )
     if (!content || Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
       return []
@@ -115,6 +122,11 @@ export function execute(
 ): Effect.Effect<ToolResult, ToolError> {
   return Effect.gen(function* () {
     const input = yield* decodeInput(rawInput)
+    if (input.path && isPathTraversal(input.path, ctx.workdir)) {
+      return yield* Effect.fail(
+        ToolError.permission(name, `Path traversal denied: ${input.path}`),
+      )
+    }
     const base = input.path ?? ctx.workdir ?? process.cwd()
     const root = path.isAbsolute(base) ? base : path.resolve(base)
     const limit = input.limit ?? DEFAULT_LIMIT
@@ -128,10 +140,34 @@ export function execute(
     }
     const includeRegex = input.include ? globToRegex(input.include) : null
 
+    // Task 3.1.4 (S7): SandboxService 集中路径校验（二次防御层）。
+    // 未装配时跳过、降级为原有 isPathTraversal 内联检查。
+    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
+    if (sandboxOpt._tag === "Some") {
+      const pathCheck = yield* sandboxOpt.value
+        .validatePath(root, "read")
+        .pipe(
+          Effect.catchAll((e) =>
+            Effect.succeed({ isSafe: false, reason: e.message }),
+          ),
+        )
+      if (!pathCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(
+            name,
+            `Path rejected by sandbox: ${pathCheck.reason}`,
+          ),
+        )
+      }
+    }
+
+    searchFileFailures = 0
     const matches = yield* searchDir(root, regex, includeRegex, limit)
+    const failureNote =
+      searchFileFailures > 0 ? `\n[warning: ${searchFileFailures} files could not be read]` : ""
 
     if (matches.length === 0) {
-      return textResult("No matches found", {
+      return textResult(`No matches found${failureNote}`, {
         metadata: { root, pattern: input.pattern, count: 0 },
       })
     }
@@ -148,10 +184,10 @@ export function execute(
       const truncated = match.text.length > 200 ? match.text.slice(0, 200) + "..." : match.text
       lines.push(`  Line ${match.line}: ${truncated}`)
     }
-    return textResult(lines.join("\n"), {
+    return textResult(`${lines.join("\n")}${failureNote}`, {
       metadata: { root, pattern: input.pattern, count: matches.length },
     })
   })
 }
 
-export const GrepTool: ToolDefinition = { name, description, execute }
+export const GrepTool: ToolDefinition = { name, description, inputSchema: toInputSchema(GrepInput), execute }

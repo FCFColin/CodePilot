@@ -11,8 +11,8 @@ import { Context, Effect, Layer } from "effect"
 import * as nodeFs from "node:fs/promises"
 import * as nodePath from "node:path"
 import * as nodeOs from "node:os"
-import { redactSensitiveValues } from "../security/filter"
-import { REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS } from "../security/types"
+import { SessionStore } from "../agent/session"
+import { redactSensitiveValues, REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS } from "../security"
 import {
   type ExportFormat,
   type MessageRecord,
@@ -344,13 +344,10 @@ export function v2ToV1Record(
 ): Effect.Effect<
   SessionRecord,
   SessionError,
-  import("../agent/session").SessionStore
+  SessionStore
 > {
   return Effect.gen(function* () {
-    // 动态 import 避免循环依赖 (agent 模块依赖 session 模块的导出类型)
-    const { SessionStore } = yield* Effect.promise(() =>
-      import("../agent/session").then((m) => ({ SessionStore: m.SessionStore })),
-    )
+    // 静态 import: agent/session.ts 不依赖 session/ 模块, 无循环依赖 (T2.J.1 清理过度防御)
     const store = yield* SessionStore
 
     const info = yield* store.get(sessionId as never)

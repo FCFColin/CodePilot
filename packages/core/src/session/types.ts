@@ -1,22 +1,22 @@
 // Session 子模块类型定义
 // 对应 Python: codepilot/session/_record.py + checkpoint.py 数据类 + export.py 类型
-// 全盘 Effect-TS (ADR-024): Data.TaggedError + readonly interface
+// 全盘 Effect-TS (ADR-024): Schema.TaggedErrorClass + readonly interface
 //
 // 设计说明:
 // - agent/session.ts 已实现 Session V2 (SessionStore, SessionId, SessionMessage 等)
 // - 本模块补充: Checkpoint 系统 + V1 SessionRecord 兼容格式 (用于 Markdown/JSON 导出)
 // - 不重复 agent/session.ts 的 V2 类型 (SessionId / SessionMessage / SessionInfo 等)
-import { Data } from "effect"
+import { Schema } from "effect"
 
 // ============================================================================
 // 错误类型 (对应 Python codepilot.session._record.SessionError)
 // ============================================================================
 
 /** Session 相关错误 (覆盖 checkpoint / export / 加载失败等场景)。 */
-export class SessionError extends Data.TaggedError("SessionError")<{
-  readonly message: string
-  readonly cause?: unknown
-}> {}
+export class SessionError extends Schema.TaggedError<SessionError>()("SessionError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 // ============================================================================
 // Checkpoint 类型 (对应 Python codepilot.session.checkpoint.CheckpointKind + CheckpointEntry)

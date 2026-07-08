@@ -1,7 +1,8 @@
 import { exec } from "node:child_process"
 import { Effect, Schema } from "effect"
-import { BashInput } from "../schema"
+import { BashInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { SandboxService } from "../../security/sandbox"
 
 /**
  * Bash tool — execute a single shell command string.
@@ -11,6 +12,10 @@ import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "
  * execute() without providing @effect/platform layers). A future refactor
  * will swap this for @effect/platform/Command when the AppProcess service
  * lands.
+ *
+ * Task 3.1.1 (S7 安全防护消费): 执行前通过 SandboxService.validateCommand
+ * 校验命令（黑名单/提权/命令替换/破坏性 rm 等）。SandboxService 未装配时
+ * 返回 None，降级为原有行为（graceful degradation）。
  */
 
 export const name = "bash"
@@ -35,6 +40,7 @@ const execEffect = (
   timeout: number,
 ): Effect.Effect<ExecResult, ToolError> =>
   Effect.async<ExecResult, ToolError>((resume) => {
+    let timedOut = false
     const child = exec(
       command,
       {
@@ -47,14 +53,15 @@ const execEffect = (
         const out = stdout ?? ""
         const errText = stderr ?? ""
         if (error) {
-          const ext = error as NodeJS.ErrnoException & {
+          // T9.1 #12: ExecException 与 ErrnoException 的 code 类型不兼容（number vs string），
+          // 用 `as unknown as` 两步断言绕过 TS2352（DTS build 启用 strict conversion 检查）
+          const ext = error as unknown as NodeJS.ErrnoException & {
             killed?: boolean
             signal?: string | null
             code?: number | string
           }
-          const timedOut = ext.killed === true && ext.signal === "SIGTERM"
-          const exit =
-            typeof ext.code === "number" ? ext.code : ext.code == null ? null : null
+          timedOut = ext.killed === true && (ext.signal === "SIGTERM" || timedOut)
+          const exit = typeof ext.code === "number" ? ext.code : null
           resume(
             Effect.succeed({
               stdout: out,
@@ -75,8 +82,13 @@ const execEffect = (
         )
       },
     )
+    const timeoutId = setTimeout(() => {
+      timedOut = true
+      child.kill("SIGTERM")
+    }, timeout)
     // Effect cancellation: kill the child to avoid orphaned processes.
     return Effect.sync(() => {
+      clearTimeout(timeoutId)
       try {
         child.kill("SIGTERM")
       } catch {
@@ -99,6 +111,26 @@ export function execute(
     const input = yield* decodeInput(rawInput)
     const timeout = input.timeout ?? DEFAULT_TIMEOUT_MS
     const cwd = input.workdir ?? ctx.workdir ?? process.cwd()
+
+    // Task 3.1.1 (S7): 命令过滤前置校验。SandboxService 未装配时跳过（降级）。
+    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
+    if (sandboxOpt._tag === "Some") {
+      const cmdCheck = yield* sandboxOpt.value
+        .validateCommand(input.command)
+        .pipe(
+          Effect.catchAll((e) =>
+            Effect.succeed({ isSafe: false, reason: e.message }),
+          ),
+        )
+      if (!cmdCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(
+            name,
+            `Command rejected by security filter: ${cmdCheck.reason}`,
+          ),
+        )
+      }
+    }
 
     const result = yield* execEffect(input.command, cwd, timeout)
 
@@ -131,4 +163,4 @@ export function execute(
   })
 }
 
-export const BashTool: ToolDefinition = { name, description, execute }
+export const BashTool: ToolDefinition = { name, description, inputSchema: toInputSchema(BashInput), execute }

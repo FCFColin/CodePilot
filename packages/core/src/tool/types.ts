@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 /**
  * Tool module type definitions.
@@ -69,42 +69,57 @@ export type ToolErrorTag =
   | "ToolRegistrationError"
 
 /**
- * Unified tool error. Uses a `_tag` discriminator (matches the project's
- * existing `DbError` / `ConfigError` convention) instead of @effect/schema's
- * TaggedErrorClass so the registry tests stay simple.
+ * Unified tool error variants. Each variant is a separate Schema.TaggedError
+ * class (ADR-024 全盘 Effect-TS), combined into the `ToolError` union type.
+ * The `ToolError` const provides backward-compatible factory methods.
  */
-export class ToolError {
-  readonly _tag: ToolErrorTag
-  readonly toolName?: string
-  readonly cause?: unknown
-  readonly message: string
 
-  constructor(
-    _tag: ToolErrorTag,
-    message: string,
-    opts?: { toolName?: string; cause?: unknown },
-  ) {
-    this._tag = _tag
-    this.message = message
-    this.toolName = opts?.toolName
-    this.cause = opts?.cause
-  }
+export class ToolNotFoundError extends Schema.TaggedError<ToolNotFoundError>()("ToolNotFoundError", {
+  toolName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
 
-  static notFound(name: string): ToolError {
-    return new ToolError("ToolNotFoundError", `Tool not found: ${name}`, { toolName: name })
-  }
-  static validation(name: string, message: string): ToolError {
-    return new ToolError("ToolValidationError", message, { toolName: name })
-  }
-  static execution(name: string, message: string, cause?: unknown): ToolError {
-    return new ToolError("ToolExecutionError", message, { toolName: name, cause })
-  }
-  static permission(name: string, message: string): ToolError {
-    return new ToolError("ToolPermissionError", message, { toolName: name })
-  }
-  static registration(name: string, message: string): ToolError {
-    return new ToolError("ToolRegistrationError", message, { toolName: name })
-  }
+export class ToolValidationError extends Schema.TaggedError<ToolValidationError>()("ToolValidationError", {
+  toolName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
+
+export class ToolExecutionError extends Schema.TaggedError<ToolExecutionError>()("ToolExecutionError", {
+  toolName: Schema.optional(Schema.String),
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
+
+export class ToolPermissionError extends Schema.TaggedError<ToolPermissionError>()("ToolPermissionError", {
+  toolName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
+
+export class ToolRegistrationError extends Schema.TaggedError<ToolRegistrationError>()("ToolRegistrationError", {
+  toolName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
+
+/** Union type of all tool error variants. */
+export type ToolError =
+  | ToolNotFoundError
+  | ToolValidationError
+  | ToolExecutionError
+  | ToolPermissionError
+  | ToolRegistrationError
+
+/** Backward-compatible factory methods - all existing call sites continue to work. */
+export const ToolError = {
+  notFound: (name: string): ToolNotFoundError =>
+    new ToolNotFoundError({ message: `Tool not found: ${name}`, toolName: name }),
+  validation: (name: string, message: string): ToolValidationError =>
+    new ToolValidationError({ message, toolName: name }),
+  execution: (name: string, message: string, cause?: unknown): ToolExecutionError =>
+    new ToolExecutionError({ message, toolName: name, cause }),
+  permission: (name: string, message: string): ToolPermissionError =>
+    new ToolPermissionError({ message, toolName: name }),
+  registration: (name: string, message: string): ToolRegistrationError =>
+    new ToolRegistrationError({ message, toolName: name }),
 }
 
 /** Convenience constructors for ToolResult. */
@@ -128,6 +143,8 @@ export const errorResult = (message: string, opts?: Partial<ToolResult>): ToolRe
 export interface ToolDefinition {
   readonly name: string
   readonly description: string
+  /** JSON Schema object describing expected input shape (for LLM tool discovery). */
+  readonly inputSchema?: Record<string, unknown>
   readonly execute: (input: unknown, ctx: ToolContext) => Effect.Effect<ToolResult, ToolError>
 }
 

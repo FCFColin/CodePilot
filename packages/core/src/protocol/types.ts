@@ -7,18 +7,15 @@
 // - 此处基于 legacy providers/_protocols.py 的 re-export 列表重建 TS 类型
 // - 使用 Effect Schema.Class 定义可解码的类型; 同时导出 readonly interface (Snapshot)
 // - 注意: 目录名为 protocol (单数), 避免与 provider 目录冲突
-import { Data, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 // ---------------------------------------------------------------------------
 // 错误类型
 // ---------------------------------------------------------------------------
 
-export class ProtocolError extends Data.Error<"ProtocolError"> {
-  readonly _tag = "ProtocolError"
-  constructor(readonly message: string) {
-    super()
-  }
-}
+export class ProtocolError extends Schema.TaggedError<ProtocolError>()("ProtocolError", {
+  message: Schema.String,
+}) {}
 
 // ---------------------------------------------------------------------------
 // 角色 (对应 OpenAI / Anthropic 的 message.role)

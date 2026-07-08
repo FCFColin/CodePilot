@@ -24,7 +24,7 @@ describe("MessageRole 字面量", () => {
   })
 
   it("拒绝未知角色", () => {
-    expect(() => Schema.decodeSync(MessageRole)("unknown")).toThrow()
+    expect(() => Schema.decodeSync(MessageRole)("unknown" as any)).toThrow()
   })
 })
 
@@ -171,8 +171,8 @@ describe("ProviderProtocol (类型契约)", () => {
   it("可构造符合协议的最小对象", () => {
     const provider: ProviderProtocol = {
       id: "test",
-      stream: () => Effect.fail(new ProtocolError("not impl")),
-      generate: () => Effect.fail(new ProtocolError("not impl")),
+      stream: () => Effect.fail(new ProtocolError({ message: "not impl" })),
+      generate: () => Effect.fail(new ProtocolError({ message: "not impl" })),
     }
     expect(provider.id).toBe("test")
     expect(typeof provider.stream).toBe("function")
@@ -180,7 +180,7 @@ describe("ProviderProtocol (类型契约)", () => {
   })
 
   it("StreamResult 类型可标注", () => {
-    const sample: StreamResult = Effect.fail(new ProtocolError("placeholder"))
+    const sample: StreamResult = Effect.fail(new ProtocolError({ message: "placeholder" }))
     expect(sample).toBeDefined()
   })
 })

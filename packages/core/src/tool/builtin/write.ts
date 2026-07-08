@@ -1,8 +1,10 @@
 import { promises as fsPromises } from "node:fs"
 import path from "node:path"
 import { Effect, Schema } from "effect"
-import { WriteInput } from "../schema"
+import { WriteInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { isPathTraversal } from "../utils/path"
+import { SandboxService } from "../../security/sandbox"
 
 /**
  * Write tool — write content to a file, creating parent directories if
@@ -54,6 +56,34 @@ export function execute(
   return Effect.gen(function* () {
     const input = yield* decodeInput(rawInput)
     const target = resolvePath(input, ctx)
+
+    if (isPathTraversal(input.path, ctx.workdir)) {
+      return yield* Effect.fail(
+        ToolError.permission(name, `Path traversal denied: ${input.path}`),
+      )
+    }
+
+    // Task 3.1.4 (S7): SandboxService 集中路径校验（二次防御层）。
+    // 未装配时跳过、降级为原有 isPathTraversal 内联检查。
+    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
+    if (sandboxOpt._tag === "Some") {
+      const pathCheck = yield* sandboxOpt.value
+        .validatePath(target, "write")
+        .pipe(
+          Effect.catchAll((e) =>
+            Effect.succeed({ isSafe: false, reason: e.message }),
+          ),
+        )
+      if (!pathCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(
+            name,
+            `Path rejected by sandbox: ${pathCheck.reason}`,
+          ),
+        )
+      }
+    }
+
     const existed = yield* fileExists(target)
     const createDirs = input.createDirs ?? true
 
@@ -77,4 +107,4 @@ export function execute(
   })
 }
 
-export const WriteTool: ToolDefinition = { name, description, execute }
+export const WriteTool: ToolDefinition = { name, description, inputSchema: toInputSchema(WriteInput), execute }

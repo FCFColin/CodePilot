@@ -1,8 +1,10 @@
 import { promises as fsPromises } from "node:fs"
 import path from "node:path"
 import { Effect, Schema } from "effect"
-import { GlobInput } from "../schema"
+import { GlobInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { isPathTraversal } from "../utils/path"
+import { SandboxService } from "../../security/sandbox"
 
 /**
  * Glob tool — find files by glob pattern. Minimal implementation using
@@ -109,10 +111,36 @@ export function execute(
 ): Effect.Effect<ToolResult, ToolError> {
   return Effect.gen(function* () {
     const input = yield* decodeInput(rawInput)
+    if (input.path && isPathTraversal(input.path, ctx.workdir)) {
+      return yield* Effect.fail(
+        ToolError.permission(name, `Path traversal denied: ${input.path}`),
+      )
+    }
     const base = input.path ?? ctx.workdir ?? process.cwd()
     const root = path.isAbsolute(base) ? base : path.resolve(base)
     const limit = input.limit ?? DEFAULT_LIMIT
     const regex = globToRegex(input.pattern)
+
+    // Task 3.1.4 (S7): SandboxService 集中路径校验（二次防御层）。
+    // 未装配时跳过、降级为原有 isPathTraversal 内联检查。
+    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
+    if (sandboxOpt._tag === "Some") {
+      const pathCheck = yield* sandboxOpt.value
+        .validatePath(root, "read")
+        .pipe(
+          Effect.catchAll((e) =>
+            Effect.succeed({ isSafe: false, reason: e.message }),
+          ),
+        )
+      if (!pathCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(
+            name,
+            `Path rejected by sandbox: ${pathCheck.reason}`,
+          ),
+        )
+      }
+    }
 
     const matches = yield* walk(root, regex, limit)
     const lines = matches.length === 0
@@ -124,4 +152,4 @@ export function execute(
   })
 }
 
-export const GlobTool: ToolDefinition = { name, description, execute }
+export const GlobTool: ToolDefinition = { name, description, inputSchema: toInputSchema(GlobInput), execute }

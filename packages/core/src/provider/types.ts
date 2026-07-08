@@ -1,9 +1,24 @@
 // @codepilot/core — provider 子模块类型定义
 // 对应 Python: providers._config.ProviderConfig + routing 的模型能力路由
 
+/** Provider 类型联合（12 个真实 Provider） */
+export type ProviderType =
+  | "openai"
+  | "anthropic"
+  | "google"
+  | "groq"
+  | "mistral"
+  | "azure"
+  | "openrouter"
+  | "together"
+  | "deepseek"
+  | "ollama"
+  | "lmstudio"
+  | "mock"
+
 /** Provider 配置（对应 Python ProviderConfig Pydantic 模型） */
 export interface ProviderConfig {
-  readonly type: "openai" | "anthropic"
+  readonly type: ProviderType
   readonly apiKey?: string
   readonly baseUrl: string
   readonly model: string
@@ -71,15 +86,19 @@ export function routeReasoningContent(
   if (!thinking?.enabled) return {}
   if (!isReasoningModel(model)) return {}
   const config: Record<string, unknown> = {}
-  if (provider.toLowerCase() === "anthropic" || model.startsWith("claude")) {
+  const lowerModel = model.toLowerCase()
+  if (provider.toLowerCase() === "anthropic" || lowerModel.startsWith("claude")) {
     config.thinking = {
       type: "enabled",
       budget_tokens: thinking.budgetTokens ?? 10000,
     }
-  } else if (model.startsWith("o1") || model.startsWith("o3") || model.startsWith("o4")) {
-    config.reasoning_effort = thinking.reasoningEffort
-  } else if (model.startsWith("deepseek-reasoner") || model.startsWith("deepseek-r1")) {
-    config.enable_reasoning = true
+  } else if (isReasoningModel(model)) {
+    if (lowerModel.startsWith("o1") || lowerModel.startsWith("o3") || lowerModel.startsWith("o4")) {
+      config.reasoning_effort = thinking.reasoningEffort
+    }
+    if (lowerModel.startsWith("deepseek")) {
+      config.enable_reasoning = true
+    }
   }
   return config
 }
@@ -117,7 +136,15 @@ export function applyPromptCache(
       for (let j = content.length - 1; j >= 0; j--) {
         const block = content[j] as Record<string, unknown>
         if (block && typeof block === "object" && block.type === "text") {
-          if (!("cache_control" in block)) block.cache_control = { type: "ephemeral" }
+          if (!("cache_control" in block)) {
+            // 深克隆 block 避免修改原始引用
+            routed[i] = {
+              ...msg,
+              content: (content as Record<string, unknown>[]).map((b, idx) =>
+                idx === j ? { ...b, cache_control: { type: "ephemeral" } } : { ...b },
+              ),
+            }
+          }
           break
         }
       }

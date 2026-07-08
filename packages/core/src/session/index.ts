@@ -13,8 +13,9 @@
  *
  * 不重复 agent/session.ts 的 V2 类型 (SessionId / SessionMessage / SessionInfo / SessionStore)
  *
- * 全盘 Effect-TS (ADR-024): Context.Tag + Layer.effect + Data.TaggedError
+ * 全盘 Effect-TS (ADR-024): Context.Tag + Layer.effect + Schema.TaggedErrorClass
  */
 export * from "./types"
 export * from "./checkpoint"
 export * from "./manager"
+export * from "./v2-runtime"

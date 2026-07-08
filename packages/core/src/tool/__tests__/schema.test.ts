@@ -10,10 +10,10 @@ import {
   WriteInput,
 } from "../schema"
 
-const decode = <A, I, R>(schema: Schema.Schema<A, I, R>, input: unknown): A =>
+const decode = <A, I>(schema: Schema.Schema<A, I, never>, input: unknown): A =>
   Schema.decodeUnknownSync(schema)(input)
 
-const expectFail = <A, I, R>(schema: Schema.Schema<A, I, R>, input: unknown): void => {
+const expectFail = <A, I>(schema: Schema.Schema<A, I, never>, input: unknown): void => {
   expect(() => Schema.decodeUnknownSync(schema)(input)).toThrow()
 }
 

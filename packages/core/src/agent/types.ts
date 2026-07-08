@@ -10,6 +10,8 @@
  * 注意：TS 中所有引用符号均显式 import，修复 Python 版 loop.py 的未导入符号问题。
  */
 
+import { Schema } from "effect"
+
 // ============================================================================
 // Agent 标识与角色
 // ============================================================================
@@ -163,7 +165,7 @@ export interface ModeConfig {
 export interface UICallback {
   onTextDelta(text: string): void
   onThinkingDelta(text: string): void
-  onToolCall(name: string, arguments: Readonly<Record<string, unknown>>): void
+  onToolCall(name: string, args: Readonly<Record<string, unknown>>): void
   onToolResult(name: string, result: string, success: boolean): void
   onUsage(inputTokens: number, outputTokens: number): void
   onError(error: string): void
@@ -175,13 +177,14 @@ export interface UICallback {
 // ============================================================================
 
 /** Agent 循环错误（用 Effect.fail 抛出，被 Stream 捕获并转为 error 事件）。 */
-export class AgentLoopError {
-  readonly _tag = "AgentLoopError"
-  constructor(readonly message: string, readonly cause?: unknown) {}
-}
+export class AgentLoopError extends Schema.TaggedError<AgentLoopError>()("AgentLoopError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 /** 工具执行错误。 */
-export class ToolExecutionError {
-  readonly _tag = "ToolExecutionError"
-  constructor(readonly toolName: string, readonly message: string, readonly cause?: unknown) {}
-}
+export class ToolExecutionError extends Schema.TaggedError<ToolExecutionError>()("ToolExecutionError", {
+  toolName: Schema.String,
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}

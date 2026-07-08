@@ -60,13 +60,10 @@ function runGit(
   args: ReadonlyArray<string>,
   cwd: string,
 ): Effect.Effect<string | null, never, never> {
-  return Effect.tryPromise({
-    try: async () => {
-      const git = simpleGit(cwd)
-      const out = await git.raw(Array.from(args) as string[])
-      return out.trim()
-    },
-    catch: () => null as unknown as string,
+  return Effect.tryPromise(async () => {
+    const git = simpleGit(cwd)
+    const out = await git.raw(Array.from(args) as string[])
+    return out.trim()
   }).pipe(
     Effect.catchAll(() => Effect.succeed<string | null>(null)),
   )
@@ -114,7 +111,7 @@ export const CheckpointLive = Layer.effect(
     const create = (label?: string): Effect.Effect<Checkpoint, SessionError, GitService> =>
       Effect.gen(function* () {
         const git = yield* GitService
-        const isRepo = yield* git.isGitRepo()
+        const isRepo = yield* git.isGitRepo().pipe(Effect.catchAll(() => Effect.succeed(false)))
         if (!isRepo) {
           return yield* Effect.fail(
             new SessionError({ message: "非 Git 仓库, 跳过检查点创建" }),
@@ -122,7 +119,7 @@ export const CheckpointLive = Layer.effect(
         }
 
         const workspaceRoot = git.currentWorkspaceRoot()
-        const dirtyFiles = yield* git.getDirtyFiles()
+        const dirtyFiles = yield* git.getDirtyFiles().pipe(Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<string>)))
 
         // 自增计数器与 runCount (对应 Python self._run_count += 1)
         const { idCounter, runCount } = yield* Ref.modify(
@@ -185,7 +182,7 @@ export const CheckpointLive = Layer.effect(
     const restore = (id: string): Effect.Effect<void, SessionError, GitService> =>
       Effect.gen(function* () {
         const git = yield* GitService
-        const isRepo = yield* git.isGitRepo()
+        const isRepo = yield* git.isGitRepo().pipe(Effect.catchAll(() => Effect.succeed(false)))
         if (!isRepo) {
           return yield* Effect.fail(
             new SessionError({ message: "非 Git 仓库, 无法恢复检查点" }),

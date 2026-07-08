@@ -1,18 +1,15 @@
 // Cost 模块类型定义
 // 对应 Python: codepilot/cost/tracker.py 中的 dataclass
-// 全盘 Effect-TS (ADR-024): 错误用 Data.Error, 数据用 readonly interface
-import { Data } from "effect"
+// 全盘 Effect-TS (ADR-024): 错误用 Schema.TaggedErrorClass, 数据用 readonly interface
+import { Schema } from "effect"
 
 // ---------------------------------------------------------------------------
 // 错误类型
 // ---------------------------------------------------------------------------
 
-export class CostError extends Data.Error<"CostError"> {
-  readonly _tag = "CostError"
-  constructor(readonly message: string) {
-    super()
-  }
-}
+export class CostError extends Schema.TaggedError<CostError>()("CostError", {
+  message: Schema.String,
+}) {}
 
 // ---------------------------------------------------------------------------
 // Token 用量与成本数据结构 (对应 Python UsageRecord + get_session_totals)

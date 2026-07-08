@@ -1,8 +1,10 @@
-import { promises as fsPromises } from "node:fs"
+import { promises as fsPromises, statSync } from "node:fs"
 import path from "node:path"
 import { Effect, Schema } from "effect"
-import { EditInput } from "../schema"
+import { EditInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { isPathTraversal } from "../utils/path"
+import { SandboxService } from "../../security/sandbox"
 
 /**
  * Edit tool — replace exact text in a file. Mirrors OpenCode's edit tool
@@ -57,8 +59,40 @@ export function execute(
 
     const target = resolvePath(input, ctx)
 
+    if (isPathTraversal(input.path, ctx.workdir)) {
+      return yield* Effect.fail(
+        ToolError.permission(name, `Path traversal denied: ${input.path}`),
+      )
+    }
+
+    // Task 3.1.4 (S7): SandboxService 集中路径校验（二次防御层）。
+    // 未装配时跳过、降级为原有 isPathTraversal 内联检查。
+    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
+    if (sandboxOpt._tag === "Some") {
+      const pathCheck = yield* sandboxOpt.value
+        .validatePath(target, "write")
+        .pipe(
+          Effect.catchAll((e) =>
+            Effect.succeed({ isSafe: false, reason: e.message }),
+          ),
+        )
+      if (!pathCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(
+            name,
+            `Path rejected by sandbox: ${pathCheck.reason}`,
+          ),
+        )
+      }
+    }
+
+    let originalMtime: number
     const source = yield* Effect.tryPromise({
-      try: () => fsPromises.readFile(target, "utf8"),
+      try: () => {
+        const stat = statSync(target)
+        originalMtime = stat.mtimeMs
+        return fsPromises.readFile(target, "utf8")
+      },
       catch: (err) => ToolError.execution(name, `Unable to read ${target}: ${String(err)}`, err),
     })
 
@@ -86,7 +120,12 @@ export function execute(
         : source.replace(input.oldString, input.newString)
 
     yield* Effect.tryPromise({
-      try: () => fsPromises.writeFile(target, updated, "utf8"),
+      try: () => {
+        if (statSync(target).mtimeMs !== originalMtime) {
+          throw new Error("File was modified externally, edit aborted")
+        }
+        return fsPromises.writeFile(target, updated, "utf8")
+      },
       catch: (err) => ToolError.execution(name, `Unable to write ${target}: ${String(err)}`, err),
     })
 
@@ -117,4 +156,4 @@ export function execute(
   })
 }
 
-export const EditTool: ToolDefinition = { name, description, execute }
+export const EditTool: ToolDefinition = { name, description, inputSchema: toInputSchema(EditInput), execute }

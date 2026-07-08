@@ -19,34 +19,27 @@
  * 关键不变量：
  * - 所有引用的符号都显式 import（修复 Python 版 loop.py 未导入符号问题）。
  * - 错误通过 Effect.either 捕获，转为 `error` 事件（不中断流）。
+ *
+ * 运行逻辑（loopIteration / executeToolCalls / handleContinuation）已拆分到 loop-runner.ts。
  */
-import { Context, Effect, Either, Layer, Ref, Stream } from "effect"
+import { Context, Effect, Layer, Option, Ref, Stream } from "effect"
 import {
   type AgentEvent,
   type AgentModeName,
   type AgentRequest,
-  type ModeConfig,
-  type ProviderResponse,
-  type ToolCall,
-  type ToolResult,
   type UICallback,
   AgentEvent as Ev,
-  AgentLoopError,
-  ToolExecutionError,
 } from "./types"
 import {
-  GOAL_ACHIEVED_MARKER,
-  LOOP_DETECTION_MSG,
-  MAX_ITERATIONS,
-  MAX_SESSION_TOKENS,
-  MAX_TOOL_CALLS_PER_TURN,
-  buildContinuationPrompt,
   buildGoalSystemPromptSuffix,
   getModeConfig,
   UserInputSanitizer,
   LoopDetector,
 } from "./pipeline"
-import { type SessionId, type SessionStoreInterface, SessionStore, makeSessionId } from "./session"
+import { SessionStore, makeSessionId } from "./session"
+import { AgentEventBus } from "./event-bus"
+import { setRequestId } from "../telemetry/trace-context"
+import { loopIteration } from "./loop-runner"
 
 // ============================================================================
 // 外部依赖接口（由 providers / tools 模块在后续阶段实现）
@@ -84,6 +77,8 @@ export interface ToolDefinition {
   readonly name: string
   readonly description: string
   readonly idempotent: boolean
+  /** JSON Schema object describing expected input shape (for LLM tool discovery). */
+  readonly inputSchema?: Record<string, unknown>
   readonly execute: (
     args: Readonly<Record<string, unknown>>,
   ) => Effect.Effect<ToolResult, ToolExecutionError>
@@ -105,169 +100,7 @@ export interface AgentLoopConfig {
   readonly systemPrompt?: string
 }
 
-// ============================================================================
-// 内部状态
-// ============================================================================
 
-interface LoopState {
-  readonly sessionId: SessionId
-  readonly mode: ModeConfig
-  readonly effectiveSystemPrompt: string
-  readonly iteration: number
-  readonly toolCallCount: number
-  readonly goalMode: boolean
-  readonly goal: string | undefined
-  readonly finalText: string
-}
-
-// ============================================================================
-// 内部辅助：工具执行和续行决策
-// ============================================================================
-
-interface ToolExecResult {
-  readonly toolEvents: AgentEvent[]
-  readonly toolCallCount: number
-  readonly loopDetected: boolean
-}
-
-function executeToolCalls(
-  toolCalls: ReadonlyArray<ToolCall>,
-  state: LoopState,
-  config: AgentLoopConfig,
-  loopDetector: LoopDetector,
-  store: SessionStoreInterface,
-): Effect.Effect<ToolExecResult, never, never> {
-  return Effect.gen(function* () {
-    const maxToolCalls = config.maxToolCallsPerTurn ?? MAX_TOOL_CALLS_PER_TURN
-    const toolEvents: AgentEvent[] = []
-    let toolCallCount = state.toolCallCount
-
-    for (const toolCall of toolCalls) {
-      toolCallCount++
-      if (toolCallCount > maxToolCalls) {
-        toolEvents.push(Ev.error("已达到单轮工具调用上限 (" + maxToolCalls + ")"))
-        break
-      }
-
-      const loopDetected = loopDetector.record(toolCall)
-      if (loopDetected) {
-        toolEvents.push(Ev.error(LOOP_DETECTION_MSG))
-        return { toolEvents, toolCallCount, loopDetected: true }
-      }
-
-      toolEvents.push(Ev.toolCall(toolCall.name, toolCall.arguments))
-
-      const tool = config.toolRegistry.get(toolCall.name)
-      const startTime = Date.now()
-
-      if (!tool) {
-        const failResult: ToolResult = {
-          toolCallId: toolCall.id,
-          name: toolCall.name,
-          content: "unknown tool '" + toolCall.name + "'",
-          success: false,
-          durationMs: 0,
-        }
-        toolEvents.push(Ev.toolResult(failResult.name, failResult.content, false))
-        yield* store
-          .append({
-            sessionId: state.sessionId,
-            role: "tool",
-            content: failResult.content,
-            toolResults: [failResult],
-          })
-          .pipe(Effect.catchAllCause(() => Effect.void))
-        continue
-      }
-
-      const execResult = yield* tool
-        .execute(toolCall.arguments)
-        .pipe(Effect.catchAllCause(() => Effect.succeed<ToolResult>({
-          toolCallId: toolCall.id,
-          name: toolCall.name,
-          content: "tool '" + toolCall.name + "' execution failed",
-          success: false,
-          durationMs: Date.now() - startTime,
-        })))
-
-      const result: ToolResult = execResult.durationMs === 0
-        ? { ...execResult, durationMs: Date.now() - startTime }
-        : execResult
-
-      toolEvents.push(Ev.toolResult(result.name, result.content, result.success))
-
-      yield* store
-        .append({
-          sessionId: state.sessionId,
-          role: "tool",
-          content: result.content,
-          toolResults: [result],
-        })
-        .pipe(Effect.catchAllCause(() => Effect.void))
-    }
-
-    return { toolEvents, toolCallCount, loopDetected: false }
-  })
-}
-
-function handleContinuation(
-  events: AgentEvent[],
-  providerResponse: ProviderResponse,
-  state: LoopState,
-  config: AgentLoopConfig,
-  store: SessionStoreInterface,
-  cancelledRef: Ref.Ref<boolean>,
-  loopDetector: LoopDetector,
-  toolExecResult?: ToolExecResult,
-): Effect.Effect<Stream.Stream<AgentEvent>, never> {
-  if (toolExecResult) {
-    if (toolExecResult.loopDetected) {
-      return Effect.succeed(
-        Stream.fromIterable([...events, ...toolExecResult.toolEvents, Ev.turnEnd()]),
-      )
-    }
-    const nextState: LoopState = {
-      ...state,
-      iteration: state.iteration + 1,
-      toolCallCount: toolExecResult.toolCallCount,
-      finalText: providerResponse.text || state.finalText,
-    }
-    return Effect.succeed(
-      Stream.fromIterable([...events, ...toolExecResult.toolEvents]).pipe(
-        Stream.concat(Stream.unwrap(loopIteration(nextState, config, cancelledRef, loopDetector))),
-      ),
-    )
-  }
-
-  if (state.goalMode && !providerResponse.text.includes(GOAL_ACHIEVED_MARKER)) {
-    return Effect.gen(function* () {
-      const contPrompt = buildContinuationPrompt()
-      yield* store
-        .append({
-          sessionId: state.sessionId,
-          role: "user",
-          content: contPrompt,
-        })
-        .pipe(Effect.catchAllCause(() => Effect.void))
-
-      const nextState: LoopState = {
-        ...state,
-        iteration: state.iteration + 1,
-        finalText: providerResponse.text,
-      }
-      return Stream.fromIterable(events).pipe(
-        Stream.concat(Stream.unwrap(loopIteration(nextState, config, cancelledRef, loopDetector))),
-      )
-    })
-  }
-
-  const finalEvents = [...events]
-  if (state.goalMode && providerResponse.text.includes(GOAL_ACHIEVED_MARKER)) {
-    finalEvents.push(Ev.goalAchieved(providerResponse.text))
-  }
-  finalEvents.push(Ev.turnEnd())
-  return Effect.succeed(Stream.fromIterable(finalEvents))
-}
 
 // ============================================================================
 // AgentLoopService（OpenCode V2 Context.Tag 模式）
@@ -279,8 +112,14 @@ export interface AgentLoopServiceInterface {
    * 执行一次 Agent 循环，返回 AgentEvent 流。
    *
    * 流以 `turn_end` 事件结束；若中途出错，会先 emit `error` 事件再结束。
+   *
+   * 事件总线（T3.3 修复 #16）：
+   * - 若环境含 `AgentEventBus`，run 会通过 `Stream.tap` 把每个 AgentEvent 发布到 bus
+   * - 若环境不含 `AgentEventBus`，跳过发布（向后兼容）
+   * - Session 消费者通过 `AgentEventBus.subscribe(sessionId, until)` 订阅事件流
+   * - publish 失败不阻断主流程（catchAllCause 静默降级）
    */
-  readonly run: (req: AgentRequest) => Effect.Effect<Stream.Stream<AgentEvent>, never, SessionStore>
+  readonly run: (req: AgentRequest) => Effect.Effect<Stream.Stream<AgentEvent>, never, SessionStore | AgentEventBus>
 }
 
 /**
@@ -298,109 +137,6 @@ export class AgentLoopService extends Context.Tag("AgentLoopService")<
 >() {}
 
 // ============================================================================
-// 内部辅助：递归构造迭代流
-// ============================================================================
-
-/** 单次迭代：调用 provider → emit text/usage → 执行工具 → 决定是否续行。 */
-function loopIteration(
-  state: LoopState,
-  config: AgentLoopConfig,
-  cancelledRef: Ref.Ref<boolean>,
-  loopDetector: LoopDetector,
-): Effect.Effect<Stream.Stream<AgentEvent>, never, SessionStore> {
-  return Effect.gen(function* () {
-    const store = yield* SessionStore
-
-    // 1. 取消检查
-    const cancelled = yield* Ref.get(cancelledRef)
-    if (cancelled) {
-      return Stream.make(Ev.error("[Agent 执行被取消]"), Ev.turnEnd())
-    }
-
-    // 2. 迭代上限检查（Goal Mode 下跳过）
-    const maxIter = config.maxIterations ?? MAX_ITERATIONS
-    if (!state.goalMode && state.iteration > maxIter) {
-      const msg = "已达到最大迭代次数上限 (" + maxIter + ")，停止执行"
-      return Stream.make(Ev.error(msg), Ev.turnEnd())
-    }
-
-    // 3. token 上限检查（Goal Mode 下跳过）
-    const maxTokens = config.maxSessionTokens ?? MAX_SESSION_TOKENS
-    if (!state.goalMode) {
-      const stats = yield* store.stats(state.sessionId)
-      if (stats.totalTokens > maxTokens) {
-        const msg = "已达到会话 token 上限 (" + maxTokens + ")，停止执行"
-        return Stream.make(Ev.error(msg), Ev.turnEnd())
-      }
-    }
-
-    // 4. 准备上下文（从 session history 构造）
-    const history = yield* store.context(state.sessionId)
-    const messages = history.map((m) => ({
-      role: (m.role === "tool" ? "assistant" : m.role) as "user" | "assistant" | "system",
-      content: m.content,
-    }))
-
-    // 5. 调用 provider（用 Effect.either 捕获错误）
-    const chatResult = yield* config.provider
-      .chat({
-        messages,
-        systemPrompt: state.effectiveSystemPrompt,
-        tools: config.toolRegistry.formatToolsForLLM(),
-      })
-      .pipe(Effect.either)
-
-    if (Either.isLeft(chatResult)) {
-      const errMsg = chatResult.left.message
-      return Stream.make(Ev.error("[LLM 调用失败: " + errMsg + "]"), Ev.turnEnd())
-    }
-    const providerResponse: ProviderResponse = chatResult.right
-
-    // 6. 追加 assistant 消息到 session（忽略失败）
-    const assistantMsg = config.provider.formatAssistantMessage(
-      providerResponse.text,
-      providerResponse.toolCalls,
-    )
-    yield* store
-      .append({
-        sessionId: state.sessionId,
-        role: "assistant",
-        content: assistantMsg,
-        thinking: providerResponse.thinking || undefined,
-        toolCalls: providerResponse.toolCalls,
-      })
-      .pipe(Effect.catchAllCause(() => Effect.void))
-
-    // 7. 构造本次迭代的事件
-    const events: AgentEvent[] = []
-    if (providerResponse.text) {
-      events.push(Ev.textDelta(providerResponse.text))
-    }
-    if (providerResponse.thinking) {
-      events.push(Ev.thinkingDelta(providerResponse.thinking))
-    }
-    events.push(Ev.usage(providerResponse.usage.inputTokens, providerResponse.usage.outputTokens))
-
-    // 8. 工具调用处理
-    if (providerResponse.toolCalls.length === 0) {
-      return yield* handleContinuation(events, providerResponse, state, config, store, cancelledRef, loopDetector)
-    }
-
-    // 9. 执行工具
-    const toolExecResult = yield* executeToolCalls(
-      providerResponse.toolCalls,
-      state,
-      config,
-      loopDetector,
-      store,
-    )
-
-    // 10. 处理续行
-    return yield* handleContinuation(events, providerResponse, state, config, store, cancelledRef, loopDetector, toolExecResult)
-  })
-}
-
-// ============================================================================
 // AgentLoop Live Layer 构造器
 // ============================================================================
 
@@ -409,8 +145,14 @@ export function makeAgentLoopLive(config: AgentLoopConfig): Layer.Layer<AgentLoo
   return Layer.succeed(
     AgentLoopService,
     AgentLoopService.of({
-      run: (req: AgentRequest): Effect.Effect<Stream.Stream<AgentEvent>, never, SessionStore> =>
+      run: (req: AgentRequest): Effect.Effect<Stream.Stream<AgentEvent>, never, SessionStore | AgentEventBus> =>
+        // Task 1.3.6: 整轮迭代设置 requestId, 所有 LLM/工具调用共享同一 requestId
+        // (通过 FiberRef 传播, 对应 OpenTelemetry context propagation)
+        // 使用 setRequestId (FiberRef.set) 而非 withRequestId (Effect.locally):
+        // run 返回 Stream, Stream 消费发生在 Effect.locally 作用域之外,
+        // FiberRef.set 持久设置, 跨 Stream 消费传播。
         Effect.gen(function* () {
+          yield* setRequestId()
           // 1. 消毒输入
           const safeInput = UserInputSanitizer.sanitize(req.userInput)
           if (safeInput === null) {
@@ -447,12 +189,18 @@ export function makeAgentLoopLive(config: AgentLoopConfig): Layer.Layer<AgentLoo
               role: "user",
               content: safeInput,
             })
-            .pipe(Effect.catchAllCause(() => Effect.void))
+            .pipe(
+              Effect.catchAllCause((cause) =>
+                Effect.logError(
+                  `[AgentLoop] sessionStore.append 失败 (用户输入落库, sessionId=${sessionId})`,
+                  cause,
+                ),
+              ),
+            )
 
           // 7. 构造初始状态
-          const initialState: LoopState = {
+          const initialState = {
             sessionId,
-            mode: modeConfig,
             effectiveSystemPrompt: effectivePrompt,
             iteration: 1,
             toolCallCount: 0,
@@ -463,27 +211,70 @@ export function makeAgentLoopLive(config: AgentLoopConfig): Layer.Layer<AgentLoo
 
           // 8. 启动循环流
           const stream = Stream.unwrap(
-            loopIteration(initialState, config, cancelledRef, loopDetector),
+            loopIteration(initialState, config, cancelledRef, loopDetector, store),
           )
 
-          // 9. 包装：将 ui callback 透传到每个事件
+          // 9. 事件总线发布（T3.3 修复 #16）：
+          //    若环境含 AgentEventBus，把每个 AgentEvent 发布到 bus，解耦 AgentLoop 与 Session。
+          //    若环境不含 AgentEventBus，跳过发布（向后兼容旧测试与无 bus 场景）。
+          //    publish 失败不阻断主流程（catchAllCause 降级为 logError 记录）。
+          const ctx = yield* Effect.context<AgentEventBus>()
+          const busOption = Context.getOption(ctx, AgentEventBus)
+          const eventStream = Option.match(busOption, {
+            onNone: () => stream,
+            onSome: (bus) =>
+              stream.pipe(
+                Stream.tap((event) =>
+                  bus.publish(sessionId, event).pipe(
+                    Effect.catchAllCause((cause) =>
+                      Effect.logError(
+                        `[AgentLoop] AgentEventBus.publish 失败 (sessionId=${sessionId}, eventType=${event.type})`,
+                        cause,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          })
+
+          // 10. 包装：将 ui callback 透传到每个事件
           if (config.uiCallback) {
             const cb = config.uiCallback
-            const UI_DISPATCHERS: Record<string, (event: any, cb: any) => void> = {
-              text_delta: (ev, cb) => cb.onTextDelta(ev.text),
-              thinking_delta: (ev, cb) => cb.onThinkingDelta(ev.text),
-              tool_call: (ev, cb) => cb.onToolCall(ev.name, ev.arguments),
-              tool_result: (ev, cb) => cb.onToolResult(ev.name, ev.result, ev.success),
-              usage: (ev, cb) => cb.onUsage(ev.inputTokens, ev.outputTokens),
-              error: (ev, cb) => cb.onError(ev.error),
-              turn_end: (ev, cb) => cb.onTurnEnd(),
-              goal_achieved: () => {},
+            // 用 switch(ev.type) 替代 dispatch Record，让 TS 基于 discriminated union 自动 narrow，
+            // 消除 (ev as any).text/name/... 类型擦除（Task 2.2.3 S2 类型安全修复）。
+            const dispatch = (event: AgentEvent, cb: UICallback): void => {
+              switch (event.type) {
+                case "text_delta":
+                  cb.onTextDelta(event.text)
+                  break
+                case "thinking_delta":
+                  cb.onThinkingDelta(event.text)
+                  break
+                case "tool_call":
+                  cb.onToolCall(event.name, event.arguments)
+                  break
+                case "tool_result":
+                  cb.onToolResult(event.name, event.result, event.success)
+                  break
+                case "usage":
+                  cb.onUsage(event.inputTokens, event.outputTokens)
+                  break
+                case "error":
+                  cb.onError(event.error)
+                  break
+                case "turn_end":
+                  cb.onTurnEnd()
+                  break
+                case "goal_achieved":
+                  // goal_achieved 无 UI 回调（与原 dispatch 中 () => {} 一致）
+                  break
+              }
             }
-            return stream.pipe(
+            return eventStream.pipe(
               Stream.tap((event) =>
                 Effect.sync(() => {
                   try {
-                    UI_DISPATCHERS[event.type]?.(event, cb)
+                    dispatch(event, cb)
                   } catch {
                     // UI 回调静默失败
                   }
@@ -492,7 +283,7 @@ export function makeAgentLoopLive(config: AgentLoopConfig): Layer.Layer<AgentLoo
             )
           }
 
-          return stream
+          return eventStream
         }),
     }),
   )
