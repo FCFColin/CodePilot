@@ -7,8 +7,10 @@
 // - 监听 RPC 请求, 路由到对应方法, 回送响应
 //
 // T4.3 (P1-D5.3.1) 修复: 12 个 placeholder RPC handler 接入 @codepilot/core 真实服务。
-// - 5 个核心 RPC 接入: session:create / config:get / config:set / provider:list / tool:list
-// - 7 个暂不可接入 RPC 标注 TODO + tracker (不再 throw Not implemented)
+// - 8 个核心 RPC 接入: session:create / session:list / session:delete / session:update /
+//   config:get / config:set / provider:list / tool:list
+//   (P1-3.1: session:list/delete/update 直接查询 DrizzleDbService.db)
+// - 4 个暂不可接入 RPC 标注 TODO + tracker (不再 throw Not implemented)
 // - ping 健康检查保留
 //
 // 替代方案 (未采纳): HTTP server + Basic Auth
@@ -25,7 +27,8 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { mkdirSync } from "node:fs"
 
-import { Effect, Layer, Scope } from "effect"
+import { Effect, Layer, Scope, Stream } from "effect"
+import { desc, eq } from "drizzle-orm"
 import {
   agent,
   provider,
@@ -36,9 +39,12 @@ import {
   ConfigManagerLive,
   ConfigOverrideStoreLive,
   makeDrizzleDbLive,
+  DrizzleDbService,
+  schema,
 } from "@codepilot/core"
 
 import type { SidecarRequest, SidecarResponse, SidecarEvent } from "./sidecar-client"
+import { makeChatAdapter } from "./llm-adapter"
 
 // ---------------------------------------------------------------------------
 // parentPort 类型 (Electron utilityProcess 子进程侧 API)
@@ -61,8 +67,8 @@ function getParentPort(): ParentPort | null {
 // T4.3: 12 个 placeholder RPC 接入 @codepilot/core。
 // Layer 装配: SessionStoreLive (file-backed SQLite) + ToolRegistryLive +
 //   BuiltinToolsLayer (7 内置工具) + ConfigManagerLive + LLMProviderRegistryFallbackLive
-// 不可接入的 RPC (session:list/delete/update, config:reset, provider:test/set-default,
-//   llm:complete) 标注 TODO + tracker, 不再 throw Not implemented。
+// P1-3.1: session:list/delete/update 直接查询 DrizzleDbService.db (SessionStore 接口无此三方法)。
+// 不可接入的 RPC (config:reset, provider:test/set-default, llm:complete) 标注 TODO + tracker。
 
 /** 获取 sidecar SQLite 数据库路径 (CODEPILOT_HOME 优先, 默认 ~/.codepilot/sidecar.db)。 */
 function getDefaultDbPath(): string {
@@ -77,6 +83,34 @@ function getDefaultDbPath(): string {
   return join(dir, "sidecar.db")
 }
 
+// ---------------------------------------------------------------------------
+// AgentLoop 装配 (P1-2.1: agent:run RPC handler 依赖)
+// ---------------------------------------------------------------------------
+// 适配层负责桥接 LLMProviderService (Effect-based) 与 agent.Provider (同步接口)。
+// - LLMProvider → agent.Provider: 通过 llm-adapter.ts 的 makeChatAdapter() 实现,
+//   在每次 chat() 调用时从 Effect 上下文解析 LLMProviderRegistry.getActive()。
+// - ToolRegistry → agent.ToolRegistry: ToolRegistryService 为 Effect-based 接口,
+//   agent.ToolRegistry 为同步接口, 暂保留空实现 (工具调用在 sidecar agent:run 中
+//   尚不活跃, 待后续接口对齐后接入)。
+
+/** 构造 ToolRegistry 适配器 (Effect → 同步, 占位)。 */
+function makeDelegatingToolRegistry(): agent.ToolRegistry {
+  return {
+    get: () => undefined,
+    list: () => [],
+    filterByPolicy: () => [],
+    formatToolsForLLM: () => [],
+  }
+}
+
+/** 构造 AgentLoopService Live Layer (真实 provider 适配器 + 空 toolRegistry)。 */
+function makeSidecarAgentLoopLayer() {
+  return agent.makeAgentLoopLive({
+    provider: makeChatAdapter(),
+    toolRegistry: makeDelegatingToolRegistry(),
+  })
+}
+
 /**
  * 构建生产 sidecar Layer (file-backed SQLite + 真实服务)。
  *
@@ -85,22 +119,27 @@ function getDefaultDbPath(): string {
  * - ToolRegistryLive + BuiltinToolsLayer (7 内置工具: bash/edit/fetch/glob/grep/read/write)
  * - ConfigManagerLive + ConfigOverrideStoreLive (配置管理 + 运行时覆盖)
  * - LLMProviderRegistryFallbackLive (LLM Provider 注册表, 初始化为空 map)
+ * - AgentLoopService (真实 provider 适配器: 通过 LLMProviderRegistry 解析激活的 provider)
  *
  * @param options.dbPath SQLite 文件路径 (默认 ~/.codepilot/sidecar.db)
  */
 export function buildSidecarLayer(options?: { readonly dbPath?: string }) {
   const dbPath = options?.dbPath ?? getDefaultDbPath()
   const dbLayer = makeDrizzleDbLive({ url: `file:${dbPath}`, skipMigrations: true })
-  const sessionLayer = Layer.provide(agent.SessionStoreLive, dbLayer)
+  // provideMerge (非 provide): 暴露 DrizzleDbService 到合并层, 供 session:list/delete/update
+  // RPC handler 直接查询 sessions 表 (SessionStore 接口无 list/delete/update 方法)
+  const sessionLayer = Layer.provideMerge(agent.SessionStoreLive, dbLayer)
   const toolsLayer = Layer.provideMerge(BuiltinToolsLayer, ToolRegistryLive)
   // ConfigManagerLive 依赖 ConfigOverrideStore, 需通过 Layer.provide 注入 (非 mergeAll 并行)
   const configLayer = Layer.provide(ConfigManagerLive, ConfigOverrideStoreLive)
+  const agentLoopLayer = makeSidecarAgentLoopLayer()
 
   return Layer.mergeAll(
     sessionLayer,
     toolsLayer,
     configLayer,
     provider.LLMProviderRegistryFallbackLive,
+    agentLoopLayer,
   )
 }
 
@@ -108,18 +147,21 @@ export function buildSidecarLayer(options?: { readonly dbPath?: string }) {
  * 构建测试 sidecar Layer (in-memory, 无 SQLite 文件依赖)。
  *
  * 与 buildSidecarLayer 的区别: SessionStoreTestLive 替代 SessionStoreLive,
- * 用于集成测试与开发调试。
+ * 用于集成测试与开发调试。provider 适配器使用 LLMProviderRegistryFallbackLive,
+ * 无激活 provider 时返回友好降级消息。
  */
 export function buildTestSidecarLayer() {
   const toolsLayer = Layer.provideMerge(BuiltinToolsLayer, ToolRegistryLive)
   // ConfigManagerLive 依赖 ConfigOverrideStore, 需通过 Layer.provide 注入 (非 mergeAll 并行)
   const configLayer = Layer.provide(ConfigManagerLive, ConfigOverrideStoreLive)
+  const agentLoopLayer = makeSidecarAgentLoopLayer()
 
   return Layer.mergeAll(
     agent.SessionStoreTestLive,
     toolsLayer,
     configLayer,
     provider.LLMProviderRegistryFallbackLive,
+    agentLoopLayer,
   )
 }
 
@@ -180,15 +222,16 @@ function todoResponse(method: string, reason: string): TodoResponse {
 /**
  * 创建 sidecar RPC handler 集合。
  *
- * 接入的 RPC (5 个核心):
+ * 接入的 RPC (8 个):
  * - session:create → agent.SessionStore.create()
+ * - session:list / session:delete / session:update → DrizzleDbService.db 直接查询 session 表
+ *   (P1-3.1: SessionStore 接口无 list/delete/update, 不改 packages/core)
  * - config:get → ConfigManager.getCurrent() (支持 key 点路径提取)
  * - config:set → ConfigManager.set(key, value) (运行时覆盖)
  * - provider:list → provider.LLMProviderRegistry.list()
  * - tool:list → ToolRegistryService.list()
  *
- * 标注 TODO + tracker 的 RPC (7 个):
- * - session:list / session:delete / session:update (SessionStore 无 list/delete/update 方法)
+ * 标注 TODO + tracker 的 RPC (4 个):
  * - config:reset (ConfigManager 无 reset 方法)
  * - provider:test / provider:set-default (LLMProviderRegistry 无 test/setDefault 方法)
  * - llm:complete (需 ProviderService + 已注册 LLM provider, 暂不接入)
@@ -202,8 +245,10 @@ export function createSidecarHandlers(layer: AnyLayer): Record<string, RpcHandle
     },
 
     // ─── session:* ───────────────────────────────────────────────────────
-    // SessionStore 接口: create / get / append / context / stats / save / archive
-    // (无 list / delete / update 方法, 对应 RPC 标注 TODO + tracker)
+    // session:create → SessionStore.create()
+    // session:list / session:delete / session:update → 直接查询 DrizzleDbService.db
+    //   (SessionStore 接口仅有 create/get/append/context/stats/save/archive, 无 list/delete/update;
+    //    不改 packages/core, 复用 sidecar Layer 已装配的 DrizzleDbService)
 
     async "session:create"(_params: unknown): Promise<unknown> {
       // 接入: agent.SessionStore.create() — 返回 SessionId
@@ -218,29 +263,85 @@ export function createSidecarHandlers(layer: AnyLayer): Record<string, RpcHandle
     },
 
     async "session:list"(): Promise<unknown> {
-      // TODO(P1-D5.3.1): SessionStore 接口无 list 方法 (仅有 create/get/append/context/stats/save/archive)
-      // tracker: docs/migration/deferred-items-tracker.md
-      return todoResponse(
-        "session:list",
-        "SessionStore has no list method (interface: create/get/append/context/stats/save/archive)",
+      // P1-3.1: 直接查询 session 表 (SessionStore 接口无 list 方法)
+      // 返回 { id, title, updatedAt } 按 updatedAt DESC 排序
+      return Effect.runPromise(
+        Effect.gen(function* () {
+          const dbService = yield* DrizzleDbService
+          const db = dbService.db
+          return yield* Effect.tryPromise({
+            try: () =>
+              db
+                .select({
+                  id: schema.session.id,
+                  title: schema.session.title,
+                  updatedAt: schema.session.updatedAt,
+                })
+                .from(schema.session)
+                .orderBy(desc(schema.session.updatedAt))
+                .all(),
+            catch: (e) =>
+              new Error(`session:list failed: ${e instanceof Error ? e.message : String(e)}`),
+          })
+        }).pipe(Effect.provide(layer)),
       )
     },
 
-    async "session:delete"(_params: unknown): Promise<unknown> {
-      // TODO(P1-D5.3.1): SessionStore 接口无 delete 方法 (archive 为软归档, 语义不等价于 delete)
-      // tracker: docs/migration/deferred-items-tracker.md
-      return todoResponse(
-        "session:delete",
-        "SessionStore has no delete method (archive is soft-archive, not semantically equivalent to delete)",
+    async "session:delete"(params: unknown): Promise<unknown> {
+      // P1-3.1: 直接 DELETE session 表 (SessionStore 接口无 delete 方法)
+      // SQLite 运行时未启用 PRAGMA foreign_keys, schema 的 ON DELETE CASCADE 不生效,
+      // 需手动删除 4 张关联表 (session_message / session_file / session_permission / tool_call),
+      // 在同一事务中执行保证原子性。
+      const p = params as { id?: string } | undefined
+      if (!p || typeof p.id !== "string") {
+        return { ok: false, error: "session:delete requires { id: string }" }
+      }
+      const id: string = p.id
+      return Effect.runPromise(
+        Effect.gen(function* () {
+          const dbService = yield* DrizzleDbService
+          const db = dbService.db
+          yield* Effect.tryPromise({
+            try: () =>
+              db.transaction(async (tx) => {
+                await tx.delete(schema.sessionMessage).where(eq(schema.sessionMessage.sessionId, id)).run()
+                await tx.delete(schema.sessionFile).where(eq(schema.sessionFile.sessionId, id)).run()
+                await tx.delete(schema.sessionPermission).where(eq(schema.sessionPermission.sessionId, id)).run()
+                await tx.delete(schema.toolCall).where(eq(schema.toolCall.sessionId, id)).run()
+                await tx.delete(schema.session).where(eq(schema.session.id, id)).run()
+              }),
+            catch: (e) =>
+              new Error(`session:delete failed: ${e instanceof Error ? e.message : String(e)}`),
+          })
+          return { ok: true }
+        }).pipe(Effect.provide(layer)),
       )
     },
 
-    async "session:update"(_params: unknown): Promise<unknown> {
-      // TODO(P1-D5.3.1): SessionStore 接口无 update 方法
-      // tracker: docs/migration/deferred-items-tracker.md
-      return todoResponse(
-        "session:update",
-        "SessionStore has no update method",
+    async "session:update"(params: unknown): Promise<unknown> {
+      // P1-3.1: 直接 UPDATE session.title (SessionStore 接口无 update 方法)
+      const p = params as { id?: string; title?: string } | undefined
+      if (!p || typeof p.id !== "string" || typeof p.title !== "string") {
+        return { ok: false, error: "session:update requires { id: string, title: string }" }
+      }
+      const id: string = p.id
+      const title: string = p.title
+      return Effect.runPromise(
+        Effect.gen(function* () {
+          const dbService = yield* DrizzleDbService
+          const db = dbService.db
+          yield* Effect.tryPromise({
+            try: () =>
+              db
+                .update(schema.session)
+                .set({ title })
+                .where(eq(schema.session.id, id))
+                .run(),
+            catch: (e) =>
+              new Error(`session:update failed: ${e instanceof Error ? e.message : String(e)}`),
+          })
+          return { ok: true }
+        }).pipe(Effect.provide(layer)),
       )
     },
 
@@ -374,6 +475,76 @@ export function createSidecarHandlers(layer: AnyLayer): Record<string, RpcHandle
         "llm:complete",
         "requires ProviderService + registered LLM provider (sidecar uses FallbackLive with empty map)",
       )
+    },
+
+    // ─── agent:* ─────────────────────────────────────────────────────────
+    // P1-2.1: 流式 AI 回复 — 消费 AgentLoopService.run() 返回的 Stream<AgentEvent>,
+    // 逐事件通过 parentPort.postMessage({ event: 'agent:delta', payload }) 推送。
+    // handler 立即返回 { ok: true, streamStarted: true }, Stream 在后台异步消费。
+    // provider 适配器 (llm-adapter.ts makeChatAdapter) 从 LLMProviderRegistry
+    // 解析激活的 provider, 无激活 provider 时返回降级消息 (不抛错)。
+
+    async "agent:run"(params: unknown): Promise<unknown> {
+      // 参数校验: { prompt: string, sessionId: string, goalMode?: boolean, goal?: string }
+      const p = params as {
+        prompt?: string
+        sessionId?: string
+        goalMode?: boolean
+        goal?: string
+      } | undefined
+      if (!p || typeof p.prompt !== "string" || typeof p.sessionId !== "string") {
+        return {
+          ok: false,
+          error: "agent:run requires { prompt: string, sessionId: string, goalMode?: boolean, goal?: string }",
+        }
+      }
+      const { prompt, sessionId, goalMode, goal } = p
+
+      const port = getParentPort()
+
+      // 后台异步消费 Stream (fire-and-forget), 不阻塞 RPC 响应。
+      // Stream 消费期间逐事件推送 agent:delta; 结束推送 agent:end; 错误推送 agent:error。
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const svc = yield* agent.AgentLoopService
+          const stream = yield* svc.run({ userInput: prompt, sessionId, goalMode, goal })
+          yield* stream.pipe(
+            Stream.runForEach((ev) =>
+              Effect.sync(() => {
+                if (port) {
+                  try {
+                    port.postMessage({ event: "agent:delta", payload: ev } satisfies SidecarEvent)
+                  } catch {
+                    // postMessage 失败静默降级 (主进程可能已退出)
+                  }
+                }
+              }),
+            ),
+          )
+        }).pipe(Effect.provide(layer)),
+      )
+        .then(() => {
+          if (port) {
+            try {
+              port.postMessage({ event: "agent:end" } satisfies SidecarEvent)
+            } catch {
+              // 主进程已退出, 忽略
+            }
+          }
+        })
+        .catch((err) => {
+          if (port) {
+            const message = err instanceof Error ? err.message : String(err)
+            try {
+              port.postMessage({ event: "agent:error", payload: { message } } satisfies SidecarEvent)
+            } catch {
+              // 主进程已退出, 忽略
+            }
+          }
+        })
+
+      // 立即返回确认 (Stream 在后台继续消费, 事件通过 parentPort 推送)
+      return { ok: true, streamStarted: true }
     },
   }
 }
