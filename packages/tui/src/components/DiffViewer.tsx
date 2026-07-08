@@ -1,20 +1,20 @@
 // components/DiffViewer.tsx - Diff 展示组件
 // 对应 OpenCode packages/tui/src/component/diff-viewer.tsx
 // 设计:
-// - 集成 legacy-ui/diff-view.ts 的纯函数 (generateUnifiedDiff + colorizeDiffLine)
+// - 集成 ui-data/diff-view.ts 的纯函数 (generateUnifiedDiff + colorizeDiffLine)
 // - SolidJS <text> 渲染着色 diff (绿增 / 红删 / 青 hunk / 黄文件头)
 // - 折叠/展开 (默认展开, maxLines 截断)
-// - 复用 legacy-ui 的着色规则, 保证与 Python rich 一致
+// - 复用 ui-data 的着色规则, 保证与 Python rich 一致
 
 import { createSignal, For, Show, createMemo, type Accessor } from "solid-js"
 import {
   generateUnifiedDiff,
   DEFAULT_DIFF_MAX_LINES,
-} from "../legacy-ui/diff-view"
-import { detectDiffLineType } from "../legacy-ui/types"
+} from "../ui-data/diff-view"
+import { detectDiffLineType } from "../ui-data/types"
 
 // ---------------------------------------------------------------------------
-// 常量 (与 legacy-ui/types.ts DIFF_LINE_STYLE_MAP 对齐)
+// 常量 (与 ui-data/types.ts DIFF_LINE_STYLE_MAP 对齐)
 // ---------------------------------------------------------------------------
 
 export const DIFF_MAX_LINES = DEFAULT_DIFF_MAX_LINES

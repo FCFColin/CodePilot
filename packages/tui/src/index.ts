@@ -4,7 +4,7 @@
 // Phase 4: TUI 组件层 (SolidJS + OpenTUI Renderable)
 export * from "./renderer-detector"
 export * from "./test-renderable"
-export * from "./legacy-ui"
+export * from "./ui-data"
 
 // T0.6.2: Fallback ANSI 渲染器 (Node < 26 降级路径)
 export * from "./renderers/fallback"

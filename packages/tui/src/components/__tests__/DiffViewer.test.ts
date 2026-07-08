@@ -1,5 +1,5 @@
 // DiffViewer.test.ts - Phase 6 T6.7 DiffView 测试补齐
-// 对应 packages/tui/src/components/DiffViewer.tsx + legacy-ui/diff-view.ts
+// 对应 packages/tui/src/components/DiffViewer.tsx + ui-data/diff-view.ts
 // 任务: T6.7.1 新增 / 修改 / 删除 / 空 diff 四场景
 //
 // 实现说明:
@@ -18,8 +18,8 @@ import {
   renderNewFile,
   buildDiffText,
   DEFAULT_DIFF_MAX_LINES,
-} from "../../legacy-ui/diff-view"
-import { detectDiffLineType } from "../../legacy-ui/types"
+} from "../../ui-data/diff-view"
+import { detectDiffLineType } from "../../ui-data/types"
 
 // ---------------------------------------------------------------------------
 // 等价 controller: 复刻 DiffViewer.tsx 的 createDiffViewerController 行为

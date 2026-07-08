@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-001: 使用 Pydantic v2 替代 dataclasses
 
 ## 状态
@@ -47,3 +49,4 @@ CodePilot 需要一个配置系统来管理多级覆盖（CLI 参数 > 环境变
 - Pydantic v1 → v2 迁移成本（项目从 v2 起步，无此问题）
 - `SecretStr.get_secret_value()` 需显式调用，增加少量代码冗余
 - `BaseSettings` 的环境变量加载顺序与 YAML 合并逻辑需仔细处理（已通过 `_merge_yaml_dict` 跳过环境变量已覆盖的字段解决）
+

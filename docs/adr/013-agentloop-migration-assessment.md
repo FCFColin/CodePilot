@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-013: AgentLoop 迁移到成熟框架的可行性评估
 
 ## 状态
@@ -55,3 +57,4 @@ ADR-012 将 Agent tool-use 循环列为"自研保留（持续评估）"。本 AD
 
 - 优先做 `loop.py` 的**内部拆分**（工具执行 / 循环编排 / 结果记录分离），见 Task 6.2
 - 借鉴 Aider/OpenHands 的循环与 repo-map 经验做局部改进，而非整体替换
+

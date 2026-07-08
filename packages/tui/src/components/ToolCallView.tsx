@@ -96,7 +96,7 @@ export function ToolCallView(props: ToolCallViewProps = {}) {
   )
 }
 
-/** 格式化工具参数 (与 legacy-ui panels.ts formatArguments 对齐) */
+/** 格式化工具参数 */
 export function formatArgs(args: Record<string, unknown>): string {
   if (!args || Object.keys(args).length === 0) return ""
   const parts: string[] = []

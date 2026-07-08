@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-008: 使用 Rich + Prompt Toolkit 构建 CLI 界面
 
 ## 状态
@@ -52,3 +54,4 @@ CodePilot 是一个交互式 CLI 工具，需要提供高质量的用户界面�
 - 两个库的组合需要自行处理输出/输入的协调（如流式输出时禁用输入）
 - prompt_toolkit 的异步集成需注意事件循环冲突
 - 不支持复杂布局（分屏、侧边栏），但 CodePilot 不需要
+

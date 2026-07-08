@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-012: Agent 核心自研 vs 复用成熟开源框架
 
 ## 状态
@@ -67,3 +69,4 @@ MCP 客户端适配（`mcp/client.py`）等。
 
 - "可替换候选"仍需后续投入实际迁移，本 ADR 只定策略不含实施
 - 自研核心循环需持续跟进 provider API 变化
+

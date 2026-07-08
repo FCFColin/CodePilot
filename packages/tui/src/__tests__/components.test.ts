@@ -717,7 +717,7 @@ describe("components/Spinner.tsx - 加载指示器", () => {
 // ---------------------------------------------------------------------------
 
 describe("components/DiffViewer.tsx - Diff 展示", () => {
-  it("DIFF_MAX_LINES = 50 (与 legacy-ui 一致)", () => {
+  it("DIFF_MAX_LINES = 50 (与 ui-data 一致)", () => {
     expect(DIFF_MAX_LINES).toBe(50)
   })
 

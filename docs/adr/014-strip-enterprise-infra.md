@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-014: 精简为本地 CLI——移除企业级设施并以成熟库替换自研弹性组件
 
 ## 状态
@@ -78,3 +80,4 @@ breaker.call_async(...)` 原生协程友好，并支持 async listener。
 - `rg "prometheus|opentelemetry|circuit_breaker_registry|llm_rate_limiter|isinstance.*AnthropicProvider"`
   在 `src/` 下零命中。
 - `make lint && make typecheck && make test` 全绿，覆盖率 ≥ 80%。
+

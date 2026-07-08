@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-009: 使用 Tree-sitter 进行代码解析
 
 ## 状态
@@ -48,3 +50,4 @@ CodePilot 的代码搜索和诊断工具需要理解代码结构（函数/类定
 - 不提供语义分析（类型推断、引用解析），仅语法层面
 - 语法定义需随语言版本更新，新语法特性可能有延迟
 - 查询语法（S-expression）学习曲线较陡
+

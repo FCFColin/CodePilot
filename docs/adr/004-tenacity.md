@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-004: 使用 tenacity 做异步重试
 
 ## 状态
@@ -48,3 +50,4 @@ CodePilot 通过 HTTP 调用 LLM Provider API（OpenAI 兼容 / Anthropic），�
 - 装饰器堆叠可能影响调试（异常栈中多出 tenacity 帧）
 - `reraise=True` 配置下，最终异常是原始异常而非重试耗尽异常，可能混淆
 - 全局重试策略不够灵活（当前 `retry_with_backoff` 为工厂函数，每次调用可自定义参数，已缓解）
+

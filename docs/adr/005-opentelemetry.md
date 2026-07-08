@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-005: 使用 OpenTelemetry 做可观测性
 
 ## 状态
@@ -61,3 +63,4 @@ Superseded
 - no-op 实现需覆盖完整 API（`start_as_current_span`、`set_attribute`、`record_exception` 等），维护成本
 - 当前仅在 `AgentLoop` 中埋点，工具内部（如 `shell_exec`、`web_fetch`）尚未覆盖
 - BatchSpanProcessor 在进程崩溃时可能丢失缓冲的 span（通过 `shutdown_telemetry` 缓解）
+

@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-011: 使用 prometheus_client 进行指标采集
 
 ## 状态
@@ -62,3 +64,4 @@ CodePilot 需要采集运行时指标（工具调用次数/延迟、LLM API 请�
 - 与 Prometheus 绑定，若未来迁移到其他监控系统需适配
 - Histogram 默认桶边界针对 HTTP 延迟设计，LLM API 延迟需自定义桶边界
 - 多进程模式需使用 `multiprocess` 模式，增加部署复杂度
+

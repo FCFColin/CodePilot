@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-010: 使用 JSONL 格式存储审计日志
 
 ## 状态
@@ -56,3 +58,4 @@ CodePilot 需要记录所有工具调用的审计日志（谁在什么时候执�
 - 无索引，全量扫描查询效率低于 SQLite（可通过 `grep` + `jq` 管道弥补）
 - 单条记录跨行（pretty-print JSON）会破坏格式，需确保每条记录单行写入
 - 无 schema 强制，字段名拼写错误需运行时检测
+

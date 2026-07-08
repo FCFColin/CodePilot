@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-006: 使用 httpx 作为 HTTP 客户端
 
 ## 状态
@@ -45,3 +47,4 @@ CodePilot 需要一个 HTTP 客户端库来与 LLM Provider API（OpenAI、Anthr
 - 比 requests 略重（约 500KB），但对 CLI 工具可接受
 - HTTP/2 需要额外安装 `h2` 依赖，默认不启用
 - 社区规模小于 requests，但增长迅速且被 FastAPI 官方推荐
+

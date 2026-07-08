@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-003: 使用 Protocol 替代 ABC 做依赖注入
 
 ## 状态
@@ -46,3 +48,4 @@ CodePilot 的 AgentLoop 需要与多个组件交互：Sandbox（路径/命令校
 - Protocol 不强制实现方显式声明（"隐式接口"），可能导致方法签名不匹配时才发现错误
 - `@runtime_checkable` 仅检查方法是否存在，不检查签名（mypy 静态检查弥补此缺陷）
 - 团队需理解结构子类型 vs 名义子类型的区别
+

@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-007: 使用 tiktoken 进行 Token 计数
 
 ## 状态
@@ -43,3 +45,4 @@ CodePilot 需要精确计算对话上下文的 token 数量，以实现上下文
 - 对 Anthropic/Claude 模型的计数存在约 5% 偏差，需在文档中注明
 - 新模型发布时需等待 tiktoken 更新编码映射（通常 1-2 周）
 - 不支持中文分词可视化等高级功能（项目不需要）
+

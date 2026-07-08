@@ -1,3 +1,5 @@
+> **Python-era record** — intent preserved, TypeScript equivalents adopted.
+> 
 # ADR-002: 使用 structlog 替代 stdlib logging
 
 ## 状态
@@ -48,3 +50,4 @@ CodePilot 需要日志系统来记录运行时事件（LLM 调用、工具执行
 - 团队需学习 structlog 的处理器链概念
 - JSON 日志在终端可读性差（需 `verbose=True` 或 `jq` 辅助）
 - contextvars 在子线程中需手动传播（`asyncio.to_thread` 已自动处理）
+
