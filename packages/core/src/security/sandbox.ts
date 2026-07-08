@@ -146,7 +146,7 @@ function isDangerousRmTarget(tok: string): boolean {
     // Windows: path.resolve("/") → "C:\", 额外检查 root
     if (normalized === path.parse(normalized).root) return true
   } catch {
-    // 忽略解析失败
+    // realpath 解析失败，路径不可访问视为安全降级
   }
   return false
 }
@@ -365,15 +365,14 @@ function validatePathImpl(p: string, operation: string, ctx: PathValidationConte
     const abs = path.isAbsolute(target) ? target : path.join(ctx.workspaceRoot, target)
     resolved = fs.realpathSync(abs)
   } catch {
+    // realpath 失败时（如路径不存在或符号链接目标不可达），回退到 path.resolve
     try {
       const abs = path.isAbsolute(target) ? target : path.join(ctx.workspaceRoot, target)
       resolved = path.resolve(abs)
-      // 二次验证：realpath 失败时的路径可能包含符号链接，再用 stat 检查
+      // 二次验证：对 path.resolve 结果尝试 realpath，检测符号链接逃逸
       try {
         const statResolved = fs.realpathSync(resolved)
-        // 如果 realpathSync 能解析，说明 resolved 有效
         if (statResolved !== resolved) {
-          // 路径包含符号链接但 realpath 可用，检查目标是否在允许范围内
           const parentOk = isSubpath(statResolved, ctx.workspaceRoot) ||
             ctx.allowedDirs.some((d) => isSubpath(statResolved, d))
           if (!parentOk) {
@@ -381,7 +380,7 @@ function validatePathImpl(p: string, operation: string, ctx: PathValidationConte
           }
         }
       } catch {
-        // stat 也失败，路径不可访问视为安全
+        // statResolved 也失败（如路径不存在），以 path.resolve 结果为准继续校验
       }
     } catch {
       return { isSafe: false, reason: `path resolution failed: ${target}` }

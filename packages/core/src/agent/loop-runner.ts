@@ -58,38 +58,36 @@ interface ToolExecResult {
 // Telemetry 可选消费辅助
 // ============================================================================
 
-/** 记录 LLM 调用 metric (可选, Telemetry 未装配时 no-op)。 */
-function recordLlmCallTelemetry(
-  input: { readonly inputTokens?: number; readonly outputTokens?: number; readonly latencyMs?: number },
+/** 记录 telemetry metric (可选, Telemetry 未装配时 no-op) */
+function recordTelemetry<T>(
+  action: (telemetry: TelemetryService) => Effect.Effect<void, never, never>,
 ): Effect.Effect<void, never, never> {
   return Effect.gen(function* () {
     const opt = yield* Effect.serviceOption(TelemetryService)
     if (opt._tag === "Some") {
-      yield* opt.value.recordLlmCall(input).pipe(
+      yield* action(opt.value).pipe(
         Effect.catchAllCause((cause) =>
-          Effect.logWarning("[AgentLoop] telemetry.recordLlmCall 失败", cause),
+          Effect.logWarning("[AgentLoop] telemetry 记录失败", cause),
         ),
       )
     }
   })
 }
 
-/** 记录工具调用 metric (可选, Telemetry 未装配时 no-op)。 */
+/** 记录 LLM 调用 metric */
+function recordLlmCallTelemetry(
+  input: { readonly inputTokens?: number; readonly outputTokens?: number; readonly latencyMs?: number },
+): Effect.Effect<void, never, never> {
+  return recordTelemetry((telemetry) => telemetry.recordLlmCall(input))
+}
+
+/** 记录工具调用 metric */
 function recordToolCallTelemetry(
   name: string,
   durationMs: number,
   error: boolean,
 ): Effect.Effect<void, never, never> {
-  return Effect.gen(function* () {
-    const opt = yield* Effect.serviceOption(TelemetryService)
-    if (opt._tag === "Some") {
-      yield* opt.value.recordToolCall({ name, durationMs, error }).pipe(
-        Effect.catchAllCause((cause) =>
-          Effect.logWarning("[AgentLoop] telemetry.recordToolCall 失败", cause),
-        ),
-      )
-    }
-  })
+  return recordTelemetry((telemetry) => telemetry.recordToolCall({ name, durationMs, error }))
 }
 
 // ============================================================================
@@ -135,24 +133,24 @@ function executeToolCalls(
           durationMs: 0,
         }
         toolEvents.push(Ev.toolResult(failResult.name, failResult.content, false))
-      // Task 1.3.6: 未知工具调用记为 tool error (Telemetry 未装配时 no-op)
-      yield* recordToolCallTelemetry(toolCall.name, 0, true)
-      yield* store
-        .append({
-          sessionId: state.sessionId,
-          role: "tool",
-          content: failResult.content,
-          toolResults: [failResult],
-        })
-        .pipe(
-          Effect.catchAllCause((cause) =>
-            Effect.logError(
-              `[AgentLoop] sessionStore.append 失败 (unknown tool 结果落库, sessionId=${state.sessionId}, tool=${toolCall.name})`,
-              cause,
+        // Task 1.3.6: 未知工具调用记为 tool error (Telemetry 未装配时 no-op)
+        yield* recordToolCallTelemetry(toolCall.name, 0, true)
+        yield* store
+          .append({
+            sessionId: state.sessionId,
+            role: "tool",
+            content: failResult.content,
+            toolResults: [failResult],
+          })
+          .pipe(
+            Effect.catchAllCause((cause) =>
+              Effect.logError(
+                `[AgentLoop] sessionStore.append 失败 (unknown tool 结果落库, sessionId=${state.sessionId}, tool=${toolCall.name})`,
+                cause,
+              ),
             ),
-          ),
-        )
-      continue
+          )
+        continue
       }
 
       const execResult = yield* tool
@@ -310,8 +308,8 @@ export function loopIteration(
     }
 
     const history = yield* store.context(state.sessionId)
-    const messages = history.map((m) => ({
-      role: (m.role === "tool" ? "assistant" : m.role) as "user" | "assistant" | "system",
+    const messages = history.map((m): { role: "user" | "assistant" | "system"; content: string } => ({
+      role: m.role === "tool" ? "assistant" : m.role === "user" ? "user" : "system",
       content: m.content,
     }))
 

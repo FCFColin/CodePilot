@@ -18,7 +18,7 @@ export {
   OutputFilterLive,
   PinnedDnsService,
   PinnedDnsLive,
-  PinnedDnsNoResolveLive,
+  PinnedDnsNoResolveLive, // 测试专用: 禁止在生产环境使用，会绕过 DNS 解析
   RulesetService,
   RulesetLive,
   type PermissionRule,

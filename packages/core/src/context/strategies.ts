@@ -450,11 +450,12 @@ function forceTruncate(
     if (msg._compressed) compressedMsgs.push(msg)
     else truncatable.push(msg)
   }
-  while (truncatable.length > 0 && total > targetTokens) {
-    const removed = truncatable.shift()!
-    total -= tokenizer.countMessage(removed)
+  let removeCount = 0
+  while (removeCount < truncatable.length && total > targetTokens) {
+    total -= tokenizer.countMessage(truncatable[removeCount])
+    removeCount++
   }
-  return [...compressedMsgs, ...truncatable, ...recentMsgs]
+  return [...compressedMsgs, ...truncatable.slice(removeCount), ...recentMsgs]
 }
 
 export {

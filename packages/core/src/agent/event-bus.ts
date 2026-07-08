@@ -25,7 +25,6 @@
  */
 import { Context, Effect, Layer, Queue, Ref, Stream } from "effect"
 import type { AgentEvent } from "./types"
-import type { SessionId } from "./session"
 
 // ============================================================================
 // 事件总线配置
@@ -215,7 +214,9 @@ function makeAgentEventBus(registerFinalizer: boolean) {
         }
 
         yield* Queue.offer(entry.queue, envelope).pipe(
-          Effect.catchAllCause(() => Effect.void),
+          Effect.catchAllCause((cause) =>
+            Effect.logWarning("[EventBus] publish offer failed", { cause }),
+          ),
         )
       },
     )

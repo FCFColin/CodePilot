@@ -16,8 +16,8 @@ import {
   type ModelInfoSnapshot,
   type ModelPricingSnapshot,
 } from "./types"
-import { CostError } from "../cost/types"
-import { PricingProvider } from "../cost/service"
+import { CostError } from "../telemetry/cost-types"
+import { PricingProvider } from "../telemetry/cost-service"
 
 const m = (input: number, output: number, cache_read = 0, cache_write = 0) =>
   new ModelPricing({ input, output, cache_read, cache_write })

@@ -4,8 +4,8 @@ import { Context, Effect, Layer, Data } from "effect"
 import {
   REDACTED_PLACEHOLDER,
   MAX_TOOL_RESULT_LENGTH,
+  SENSITIVE_KEY_PATTERNS,
 } from "./types"
-import { REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS } from "./types"
 
 const VALUE_REDACT_RE = new RegExp(
   "(" + Array.from(SENSITIVE_KEY_PATTERNS).join("|") + `)['"\\s]*[:=]\\s*\\S+`,

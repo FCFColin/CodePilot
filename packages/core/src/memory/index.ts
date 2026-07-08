@@ -11,5 +11,4 @@
 // - T8.5: schema 一致性验证
 export * from "./types"
 export * from "./service"
-export * from "./layer"
 export * from "./migrate"

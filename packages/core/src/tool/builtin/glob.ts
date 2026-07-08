@@ -1,10 +1,9 @@
 import { promises as fsPromises } from "node:fs"
 import path from "node:path"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { GlobInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
-import { isPathTraversal } from "../utils"
-import { SandboxService } from "../../security/sandbox"
+import { decodeInput as makeDecoder, guardPathWithSandbox } from "../utils"
 
 /**
  * Glob tool — find files by glob pattern. Minimal implementation using
@@ -15,15 +14,9 @@ import { SandboxService } from "../../security/sandbox"
 export const name = "glob"
 const DEFAULT_LIMIT = 1000
 
-type GlobInputType = typeof GlobInput.Type
-
 export const description = `Find files by glob pattern. Supports *, ** (recursive), and {a,b} alternation. Returns concise relative file paths. Use a relative path to narrow the search root.`
 
-const decodeInput = (raw: unknown): Effect.Effect<GlobInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(GlobInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid glob input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, GlobInput)
 
 /**
  * Convert a glob pattern to a RegExp. Supports:
@@ -111,36 +104,10 @@ export function execute(
 ): Effect.Effect<ToolResult, ToolError> {
   return Effect.gen(function* () {
     const input = yield* decodeInput(rawInput)
-    if (input.path && isPathTraversal(input.path, ctx.workdir)) {
-      return yield* Effect.fail(
-        ToolError.permission(name, `Path traversal denied: ${input.path}`),
-      )
-    }
-    const base = input.path ?? ctx.workdir ?? process.cwd()
-    const root = path.isAbsolute(base) ? base : path.resolve(base)
+    const rawPath = input.path ?? ctx.workdir ?? process.cwd()
+    const root = yield* guardPathWithSandbox(rawPath, ctx, "read", name)
     const limit = input.limit ?? DEFAULT_LIMIT
     const regex = globToRegex(input.pattern)
-
-    // Task 3.1.4 (S7): SandboxService 集中路径校验（二次防御层）。
-    // 未装配时跳过、降级为原有 isPathTraversal 内联检查。
-    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
-    if (sandboxOpt._tag === "Some") {
-      const pathCheck = yield* sandboxOpt.value
-        .validatePath(root, "read")
-        .pipe(
-          Effect.catchAll((e) =>
-            Effect.succeed({ isSafe: false, reason: e.message }),
-          ),
-        )
-      if (!pathCheck.isSafe) {
-        return yield* Effect.fail(
-          ToolError.permission(
-            name,
-            `Path rejected by sandbox: ${pathCheck.reason}`,
-          ),
-        )
-      }
-    }
 
     const matches = yield* walk(root, regex, limit)
     const lines = matches.length === 0

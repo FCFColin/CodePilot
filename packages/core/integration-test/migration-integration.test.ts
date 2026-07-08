@@ -33,7 +33,7 @@ import {
   type LegacySessionRow,
   type LegacyMemoryRow,
   type LegacyAuditLogRow,
-} from "../src/legacy-db/compat"
+} from "../src/migration/legacy-compat"
 import {
   createEmptyTargetDbState,
   makeInMemoryTargetDbLive,

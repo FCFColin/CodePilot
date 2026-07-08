@@ -71,8 +71,9 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
     // 可变状态
     let yoloMode = false
     let yoloEnabledAt: number | null = null
-    const autoApproved = new Set<string>()
-    const autoRejected = new Set<string>()
+    const MAX_AUTO_DECISIONS = 100
+    const autoApproved = new Map<string, number>()
+    const autoRejected = new Map<string, number>()
 
     const checkYoloTimeout = (): boolean => {
       if (!yoloMode) return false
@@ -80,8 +81,29 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
         yoloMode = false
         yoloEnabledAt = null
         autoApproved.clear()
+        autoRejected.clear()
         return false
       }
+      return true
+    }
+
+    const addAutoDecision = (map: Map<string, number>, operation: string): void => {
+      if (map.size >= MAX_AUTO_DECISIONS) {
+        const oldest = [...map.entries()].sort(([, a], [, b]) => a - b)[0]
+        if (oldest) map.delete(oldest[0])
+      }
+      map.set(operation, Date.now())
+    }
+
+    const isAutoApproved = (operation: string): boolean => {
+      const ts = autoApproved.get(operation)
+      if (ts === undefined) return false
+      return true
+    }
+
+    const isAutoRejected = (operation: string): boolean => {
+      const ts = autoRejected.get(operation)
+      if (ts === undefined) return false
       return true
     }
 
@@ -96,7 +118,7 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
       if (details?.toolName) lines.push(`MCP 工具: ${details.toolName}`)
       if (details?.content) lines.push(`内容: ${truncate(details.content)}`)
       if (details?.diff) lines.push(`Diff: ${truncate(details.diff)}`)
-      return lines.join("\n") + "\n批准? [Y]es / [N]o / [A]lways / [!]YOLO > "
+      return lines.join("\n") + "\n批准? [Y]es / [N]o / [A]lways / [N]ever / [!]YOLO > "
     }
 
     const parseChoice = (raw: string): ApprovalChoice | null => {
@@ -120,11 +142,11 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
           return true
         }
         // 3. 本会话已自动批准: 放行
-        if (autoApproved.has(operation)) {
+        if (isAutoApproved(operation)) {
           return true
         }
         // 4. 本会话已自动拒绝: 拒绝
-        if (autoRejected.has(operation)) {
+        if (isAutoRejected(operation)) {
           return false
         }
         // 5. 读操作自动批准
@@ -133,11 +155,13 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
         }
         // 6. 提示用户
         const message = renderPrompt(operation, details)
-        while (true) {
+        const MAX_PROMPT_RETRIES = 10
+        let promptAttempts = 0
+        while (promptAttempts < MAX_PROMPT_RETRIES) {
+          promptAttempts++
           const raw = yield* prompt(message)
           const choice = parseChoice(raw)
           if (choice === null) {
-            // 无效选择: 重新显示主提示 (不消耗额外答案)
             continue
           }
           switch (choice) {
@@ -146,13 +170,12 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
             case "no":
               return false
             case "always":
-              autoApproved.add(operation)
+              addAutoDecision(autoApproved, operation)
               return true
             case "never":
-              autoRejected.add(operation)
+              addAutoDecision(autoRejected, operation)
               return false
             case "yolo": {
-              // 需要二次确认
               const confirmRaw = yield* prompt(
                 "请输入 'I UNDERSTAND THE RISKS' 以确认开启 YOLO 模式:\n> ",
               )
@@ -161,11 +184,11 @@ export const ApprovalLive = (config: ApprovalConfig): Layer.Layer<ApprovalServic
                 yoloEnabledAt = Date.now()
                 return true
               }
-              // 确认失败: 重新显示主提示 (不消耗额外答案)
               continue
             }
           }
         }
+        return false
       })
 
     return {
@@ -224,7 +247,7 @@ export const queuePrompt = (answers: ReadonlyArray<string>): { prompt: PromptFn;
     prompt: (_msg: string) =>
       Effect.sync(() => {
         if (queue.length === 0) {
-          throw new Error("queuePrompt: no more answers")
+          return "" // 空队列时返回空字符串，由调用方 parseChoice 处理
         }
         return queue.shift()!
       }),

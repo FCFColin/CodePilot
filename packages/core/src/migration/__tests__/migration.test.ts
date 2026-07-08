@@ -3,12 +3,12 @@ import { Effect } from "effect"
 import {
   createEmptyInMemoryState,
   type InMemoryLegacyDbState,
-} from "../../legacy-db/compat"
+} from "../legacy-compat"
 import type {
   LegacyAuditLogRow,
   LegacyMemoryRow,
   LegacySessionRow,
-} from "../../legacy-db/types"
+} from "../legacy-types"
 import {
   AUDIT_EVENT_TYPE_MAP,
   CODEPILOT_AUDIT_EVENT_TYPES,

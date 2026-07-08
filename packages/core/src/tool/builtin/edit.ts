@@ -1,10 +1,9 @@
 import { promises as fsPromises, statSync } from "node:fs"
 import path from "node:path"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { EditInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
-import { isPathTraversal } from "../utils"
-import { SandboxService } from "../../security/sandbox"
+import { decodeInput as makeDecoder, guardPathWithSandbox } from "../utils"
 
 /**
  * Edit tool — replace exact text in a file. Mirrors OpenCode's edit tool
@@ -14,20 +13,10 @@ import { SandboxService } from "../../security/sandbox"
  */
 
 export const name = "edit"
-type EditInputType = typeof EditInput.Type
 
 export const description = `Replace exact text in one file. oldString must match exactly (including whitespace and indentation). If multiple matches are found, set replaceAll=true or provide more surrounding context. Relative paths resolve from ctx.workdir or process.cwd().`
 
-const resolvePath = (input: EditInputType, ctx: ToolContext): string => {
-  const base = ctx.workdir ?? process.cwd()
-  return path.isAbsolute(input.path) ? input.path : path.resolve(base, input.path)
-}
-
-const decodeInput = (raw: unknown): Effect.Effect<EditInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(EditInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid edit input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, EditInput)
 
 const countOccurrences = (content: string, search: string): number => {
   if (search === "") return 0
@@ -57,34 +46,7 @@ export function execute(
       )
     }
 
-    const target = resolvePath(input, ctx)
-
-    if (isPathTraversal(input.path, ctx.workdir)) {
-      return yield* Effect.fail(
-        ToolError.permission(name, `Path traversal denied: ${input.path}`),
-      )
-    }
-
-    // Task 3.1.4 (S7): SandboxService 集中路径校验（二次防御层）。
-    // 未装配时跳过、降级为原有 isPathTraversal 内联检查。
-    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
-    if (sandboxOpt._tag === "Some") {
-      const pathCheck = yield* sandboxOpt.value
-        .validatePath(target, "write")
-        .pipe(
-          Effect.catchAll((e) =>
-            Effect.succeed({ isSafe: false, reason: e.message }),
-          ),
-        )
-      if (!pathCheck.isSafe) {
-        return yield* Effect.fail(
-          ToolError.permission(
-            name,
-            `Path rejected by sandbox: ${pathCheck.reason}`,
-          ),
-        )
-      }
-    }
+    const target = yield* guardPathWithSandbox(input.path, ctx, "write", name)
 
     let originalMtime: number
     const source = yield* Effect.tryPromise({

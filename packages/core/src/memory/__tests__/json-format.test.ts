@@ -9,7 +9,7 @@
 import { describe, it, expect } from "bun:test"
 import { Effect, Schema } from "effect"
 import { MemoryService } from "../service"
-import { MemoryTestLive } from "../layer"
+import { MemoryTestLive } from "../service"
 import { MemoryJsonEntry, MemoryJsonFile } from "../../schema/memory"
 import type { MemoryJsonEntry as MemoryJsonEntryType } from "../types"
 

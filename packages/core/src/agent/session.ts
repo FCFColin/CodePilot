@@ -85,7 +85,7 @@ export interface SessionStoreInterface {
   readonly get: (sessionId: SessionId) => Effect.Effect<SessionInfo | undefined>
   /** 追加一条消息。 */
   readonly append: (msg: Omit<SessionMessage, "id" | "seq" | "createdAt">) => Effect.Effect<SessionMessage>
-  /** 获取 session 的全部消息（按 seq 升序）。 */
+  /** 获取 session 的全部消息（按 seq 升序，用于构建 LLM 上下文）。 */
   readonly context: (sessionId: SessionId) => Effect.Effect<ReadonlyArray<SessionMessage>>
   /** 获取 session 累积 token 统计。 */
   readonly stats: (sessionId: SessionId) => Effect.Effect<{ readonly totalTokens: number; readonly messageCount: number }>
@@ -194,8 +194,7 @@ export const SessionStoreLive = Layer.effect(
       tokenCache: new Map(),
     })
 
-    const db = <A>(effect: Effect.Effect<A, DrizzleDbError>): Effect.Effect<A, never> =>
-      Effect.orDie(effect)
+    const db = <A>(effect: Effect.Effect<A, DrizzleDbError>): Effect.Effect<A, DrizzleDbError> => effect
 
     const zeroTokens = () => ({ input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
 

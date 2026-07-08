@@ -167,8 +167,10 @@ export const ToolExecutorServiceLive = Layer.effect(
           }
 
           // 2. 执行工具 (Task 1.3.6: 记录 tool metric, 成功/失败均记录, Telemetry 未装配时 no-op)
+          // 直接调用 tool.execute，绕过已废弃的 registry.execute
+          const tool = yield* registry.get(name)
           const toolStart = Date.now()
-          const result = yield* registry.execute(name, input, ctx).pipe(
+          const result = yield* tool.execute(input, ctx).pipe(
             Effect.matchEffect({
               onFailure: (err: ToolError) =>
                 Effect.gen(function* () {

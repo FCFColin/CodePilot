@@ -19,3 +19,6 @@ export * from "./types"
 export * from "./service"
 // Task 1.3.4: requestId/traceId FiberRef 传播 (S3 可观测性修复)
 export * from "./trace-context"
+// Merged from cost/ module (2026-07-09 codebase simplification)
+export * from "./cost-types"
+export * from "./cost-service"

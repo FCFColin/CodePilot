@@ -1,7 +1,8 @@
 import { exec } from "node:child_process"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { BashInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 import { SandboxService } from "../../security/sandbox"
 
 /**
@@ -97,11 +98,7 @@ const execEffect = (
     })
   })
 
-const decodeInput = (raw: unknown): Effect.Effect<BashInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(BashInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid bash input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, BashInput)
 
 export function execute(
   rawInput: unknown,

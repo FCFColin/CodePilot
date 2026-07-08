@@ -46,25 +46,28 @@ export class ProviderUnavailableError extends Schema.TaggedError<ProviderUnavail
 }) {}
 
 /**
- * LLMProviderRegistryFallbackLive — map-based 简单实现（测试与兜底用）。
- *
- * T1.D.1 已完成 12 Provider 真实逻辑实现；此 Fallback 仅维护空 map，
- * 不自动从 Config 装配，依赖外部 register()。供单元测试和兜底场景使用。
- * 生产装配请使用 LLMProviderRegistryLive（从 Config 自动装配 12 Provider）。
+ * Factory: 创建基于 Map 的 LLMProviderRegistry，
+ * 消除 LLMProviderRegistryFallbackLive 与 LLMProviderRegistryLive 之间的重复。
+ * 返回 registry 实例以及内部的 ref / activeRef，供 Live 实现在初始化时填充注册表。
  */
-export const LLMProviderRegistryFallbackLive = Layer.effect(
-  LLMProviderRegistry,
-  Effect.gen(function* () {
+function makeMapBasedProviderRegistry(
+  errorLabel: string,
+): Effect.Effect<{
+  readonly registry: LLMProviderRegistry["Type"]
+  readonly ref: Ref.Ref<Map<string, LLMProviderService>>
+  readonly activeRef: Ref.Ref<string>
+}, never> {
+  return Effect.gen(function* () {
     const ref = yield* Ref.make<Map<string, LLMProviderService>>(new Map())
-    let activeProvider = ""
-    return LLMProviderRegistry.of({
+    const activeRef = yield* Ref.make<string>("")
+    const registry = LLMProviderRegistry.of({
       get: (providerName) =>
         Effect.gen(function* () {
           const map = yield* Ref.get(ref)
           const svc = map.get(providerName)
           if (!svc) {
             return yield* Effect.fail<ProviderUnavailableError>(
-              new ProviderUnavailableError({ providerName, reason: `Provider '${providerName}' 未注册（FallbackLive，未自动装配）` }),
+              new ProviderUnavailableError({ providerName, reason: `Provider '${providerName}' 未注册（${errorLabel}）` }),
             )
           }
           return svc
@@ -73,32 +76,52 @@ export const LLMProviderRegistryFallbackLive = Layer.effect(
         Ref.update(ref, (map) => {
           const next = new Map(map)
           next.set(providerName, service)
-          if (!activeProvider) activeProvider = providerName
           return next
-        }),
+        }).pipe(
+          Effect.zipRight(
+            Ref.update(activeRef, (current) => current || providerName),
+          ),
+        ),
       list: () =>
         Ref.get(ref).pipe(Effect.map((map) => Array.from(map.keys()))),
       getActive: () =>
         Effect.gen(function* () {
           const map = yield* Ref.get(ref)
-          if (!activeProvider && map.size > 0) {
-            activeProvider = Array.from(map.keys())[0]!
+          let active = yield* Ref.get(activeRef)
+          if (!active && map.size > 0) {
+            active = Array.from(map.keys())[0]!
+            yield* Ref.set(activeRef, active)
           }
-          if (!activeProvider) {
+          if (!active) {
             return yield* Effect.fail<ProviderUnavailableError>(
-              new ProviderUnavailableError({ providerName: "", reason: "无激活 provider（FallbackLive，需先 register）" }),
+              new ProviderUnavailableError({ providerName: "", reason: `无激活 provider（${errorLabel}）` }),
             )
           }
-          const svc = map.get(activeProvider)
+          const svc = map.get(active)
           if (!svc) {
             return yield* Effect.fail<ProviderUnavailableError>(
-              new ProviderUnavailableError({ providerName: activeProvider, reason: `激活 provider '${activeProvider}' 未注册（FallbackLive）` }),
+              new ProviderUnavailableError({ providerName: active, reason: `激活 provider '${active}' 未注册（${errorLabel}）` }),
             )
           }
           return svc
         }),
     })
-  }),
+    return { registry, ref, activeRef }
+  })
+}
+
+/**
+ * LLMProviderRegistryFallbackLive — map-based 简单实现（测试与兜底用）。
+ *
+ * T1.D.1 已完成 12 Provider 真实逻辑实现；此 Fallback 仅维护空 map，
+ * 不自动从 Config 装配，依赖外部 register()。供单元测试和兜底场景使用。
+ * 生产装配请使用 LLMProviderRegistryLive（从 Config 自动装配 12 Provider）。
+ */
+export const LLMProviderRegistryFallbackLive = Layer.effect(
+  LLMProviderRegistry,
+  makeMapBasedProviderRegistry("FallbackLive").pipe(
+    Effect.map(({ registry }) => registry),
+  ),
 )
 
 // ============================================================================
@@ -126,8 +149,7 @@ export const LLMProviderRegistryLive = Layer.effect(
   LLMProviderRegistry,
   Effect.gen(function* () {
     const config = yield* ConfigManager
-    const ref = yield* Ref.make<Map<string, LLMProviderService>>(new Map())
-    let activeProvider = ""
+    const { registry, ref, activeRef } = yield* makeMapBasedProviderRegistry("LLMProviderRegistryLive")
 
     // 初始化：尝试从 Config 加载并注册所有 provider（T1.D.1 已完成）
     const cfgResult = yield* config.getCurrent().pipe(Effect.either)
@@ -166,56 +188,20 @@ export const LLMProviderRegistryLive = Layer.effect(
         }
         const svcResult = yield* createProvider(providerConfig).pipe(Effect.either)
         if (Either.isRight(svcResult)) {
-          const map = yield* Ref.get(ref)
-          const next = new Map(map)
-          next.set(name, svcResult.right)
-          yield* Ref.set(ref, next)
+          yield* Ref.update(ref, (map) => {
+            const next = new Map(map)
+            next.set(name, svcResult.right)
+            return next
+          })
         }
       }
-      activeProvider = (cfg as { provider?: string }).provider ?? ""
+      const activeProvider = (cfg as { provider?: string }).provider ?? ""
+      if (activeProvider) {
+        yield* Ref.set(activeRef, activeProvider)
+      }
     }
 
-    return LLMProviderRegistry.of({
-      get: (providerName) =>
-        Effect.gen(function* () {
-          const map = yield* Ref.get(ref)
-          const svc = map.get(providerName)
-          if (!svc) {
-            return yield* Effect.fail<ProviderUnavailableError>(
-              new ProviderUnavailableError({ providerName, reason: `Provider '${providerName}' 未注册（LLMProviderRegistryLive）` }),
-            )
-          }
-          return svc
-        }),
-      register: (providerName, service) =>
-        Ref.update(ref, (map) => {
-          const next = new Map(map)
-          next.set(providerName, service)
-          if (!activeProvider) activeProvider = providerName
-          return next
-        }),
-      list: () =>
-        Ref.get(ref).pipe(Effect.map((map) => Array.from(map.keys()))),
-      getActive: () =>
-        Effect.gen(function* () {
-          const map = yield* Ref.get(ref)
-          if (!activeProvider && map.size > 0) {
-            activeProvider = Array.from(map.keys())[0]!
-          }
-          if (!activeProvider) {
-            return yield* Effect.fail<ProviderUnavailableError>(
-              new ProviderUnavailableError({ providerName: "", reason: "无激活 provider（LLMProviderRegistryLive，Config 未加载或无 provider）" }),
-            )
-          }
-          const svc = map.get(activeProvider)
-          if (!svc) {
-            return yield* Effect.fail<ProviderUnavailableError>(
-              new ProviderUnavailableError({ providerName: activeProvider, reason: `激活 provider '${activeProvider}' 未注册（LLMProviderRegistryLive）` }),
-            )
-          }
-          return svc
-        }),
-    })
+    return registry
   }),
 )
 

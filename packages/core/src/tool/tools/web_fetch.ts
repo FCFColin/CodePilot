@@ -1,6 +1,7 @@
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { WebFetchInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 import { PinnedDnsService } from "../../security"
 
 /**
@@ -31,11 +32,7 @@ type WebFetchInputType = typeof WebFetchInput.Type
 
 export const description = `Fetch content from a URL and return as text. HTTP/HTTPS only, ports 80/443 only. Private/internal IPs are blocked (SSRF protection). HTML is stripped to plain text. Response capped at ${DEFAULT_MAX_BYTES} bytes by default (max 1MB).`
 
-const decodeInput = (raw: unknown): Effect.Effect<WebFetchInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(WebFetchInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid web_fetch input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, WebFetchInput)
 
 function validateUrl(url: string): Effect.Effect<URL, ToolError> {
   return Effect.gen(function* () {

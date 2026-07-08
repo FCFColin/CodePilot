@@ -15,7 +15,7 @@
 import { describe, it, expect } from "bun:test"
 import { Effect, Schema } from "effect"
 import { MemoryService } from "../service"
-import { MemoryTestLive } from "../layer"
+import { MemoryTestLive } from "../service"
 import { MemoryEntry as MemoryEntrySchema, MemoryJsonEntry } from "../../schema/memory"
 import { MEMORY_SCHEMA_VERSION, type MemoryEntry } from "../types"
 

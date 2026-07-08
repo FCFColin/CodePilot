@@ -1,10 +1,9 @@
 import { promises as fsPromises } from "node:fs"
 import path from "node:path"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { ReadInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
-import { isPathTraversal } from "../utils"
-import { SandboxService } from "../../security/sandbox"
+import { decodeInput as makeDecoder, guardPathWithSandbox } from "../utils"
 
 /**
  * Read tool — read a text file with optional offset/limit, or list a
@@ -16,20 +15,9 @@ export const name = "read"
 const DEFAULT_LIMIT = 2000
 const MAX_LINE_LENGTH = 2000
 
-type ReadInputType = typeof ReadInput.Type
-
 export const description = `Read a text file by absolute or relative path. Returns up to ${DEFAULT_LIMIT} lines starting from the given offset (1-based). If the path is a directory, lists its entries. Relative paths resolve from ctx.workdir or process.cwd().`
 
-const resolvePath = (input: ReadInputType, ctx: ToolContext): string => {
-  const base = ctx.workdir ?? process.cwd()
-  return path.isAbsolute(input.path) ? input.path : path.resolve(base, input.path)
-}
-
-const decodeInput = (raw: unknown): Effect.Effect<ReadInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(ReadInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid read input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, ReadInput)
 
 const stat = (target: string): Effect.Effect<"file" | "directory" | "other", NodeJS.ErrnoException> =>
   Effect.gen(function* () {
@@ -85,34 +73,7 @@ export function execute(
 ): Effect.Effect<ToolResult, ToolError> {
   return Effect.gen(function* () {
     const input = yield* decodeInput(rawInput)
-    const target = resolvePath(input, ctx)
-
-    if (isPathTraversal(input.path, ctx.workdir)) {
-      return yield* Effect.fail(
-        ToolError.permission(name, `Path traversal denied: ${input.path}`),
-      )
-    }
-
-    // Task 3.1.4 (S7): SandboxService 集中路径校验（二次防御层）。
-    // 未装配时跳过、降级为原有 isPathTraversal 内联检查。
-    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
-    if (sandboxOpt._tag === "Some") {
-      const pathCheck = yield* sandboxOpt.value
-        .validatePath(target, "read")
-        .pipe(
-          Effect.catchAll((e) =>
-            Effect.succeed({ isSafe: false, reason: e.message }),
-          ),
-        )
-      if (!pathCheck.isSafe) {
-        return yield* Effect.fail(
-          ToolError.permission(
-            name,
-            `Path rejected by sandbox: ${pathCheck.reason}`,
-          ),
-        )
-      }
-    }
+    const target = yield* guardPathWithSandbox(input.path, ctx, "read", name)
 
     const type = yield* stat(target).pipe(
       Effect.mapError((err) =>

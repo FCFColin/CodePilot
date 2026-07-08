@@ -32,7 +32,7 @@ import {
   type InMemoryLegacyDbState,
   createEmptyInMemoryState,
   makeInMemoryLegacyDbLive,
-} from "../legacy-db/compat"
+} from "./legacy-compat"
 import {
   ConfigMigratorService,
   ConfigMigratorTestLive,

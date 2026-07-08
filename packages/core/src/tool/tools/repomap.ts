@@ -1,7 +1,8 @@
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { RepoMapService } from "../../repomap/service"
 import { RepoMapInput } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 
 /**
  * repomap tool — 生成代码库结构地图（迁移自 Python repomap/mapper.py）。
@@ -28,11 +29,7 @@ type RepoMapInputType = typeof RepoMapInput.Type
 
 export const description = `Generate a repository structure map for the given workspace root. Lists files ranked by importance (PageRank over symbol graph). Optionally pass a query to rank files by relevance. Useful for understanding codebase layout, finding key files, or providing context to subagents. Tree-sitter parsing may fail silently for unsupported languages.`
 
-const decodeInput = (raw: unknown): Effect.Effect<RepoMapInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(RepoMapInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid repomap input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, RepoMapInput)
 
 export interface RepoMapToolDeps {
   readonly repomap: typeof RepoMapService.Service

@@ -9,8 +9,8 @@ import {
   listBuiltinModelSnapshots,
 } from "../registry"
 import { ModelInfo, ModelPricing, ModelCapabilities } from "../schema"
-import { PricingProvider } from "../../cost/service"
-import { CostService, CostLive } from "../../cost/service"
+import { PricingProvider } from "../../telemetry/cost-service"
+import { CostService, CostLive } from "../../telemetry/cost-service"
 
 const runWithRegistry = <A, E>(
   eff: Effect.Effect<A, E, ModelRegistryService>,

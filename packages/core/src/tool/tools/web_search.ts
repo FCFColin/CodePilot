@@ -1,6 +1,7 @@
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { WebSearchInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 import { PinnedDnsService } from "../../security"
 
 /**
@@ -26,11 +27,7 @@ type WebSearchInputType = typeof WebSearchInput.Type
 
 export const description = `Search the web using DuckDuckGo (no API key required). Returns up to ${DEFAULT_MAX_RESULTS} results by default (max 20). Each result includes title, URL, and snippet. Useful for finding documentation, recent information, or answers beyond training cutoff.`
 
-const decodeInput = (raw: unknown): Effect.Effect<WebSearchInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(WebSearchInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid web_search input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, WebSearchInput)
 
 interface SearchResult {
   readonly title: string

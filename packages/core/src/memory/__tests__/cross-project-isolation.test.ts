@@ -13,7 +13,7 @@
 import { describe, it, expect } from "bun:test"
 import { Effect } from "effect"
 import { MemoryService } from "../service"
-import { MemoryTestLive } from "../layer"
+import { MemoryTestLive } from "../service"
 
 // ============================================================================
 // 辅助: 每次运行都新建独立内存库, 避免测试间状态泄漏

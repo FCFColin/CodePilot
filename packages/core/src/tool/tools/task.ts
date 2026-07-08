@@ -1,7 +1,8 @@
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { SchedulerService } from "../../scheduler/service"
 import { TaskInput } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 
 /**
  * task tool — 定时任务管理（迁移自 Python scheduler.py + ScheduleCronTool）。
@@ -30,11 +31,7 @@ type TaskInputType = typeof TaskInput.Type
 
 export const description = `Manage scheduled (cron) tasks. Actions: create (name+cronExpr+taskPrompt), list (all tasks), get (by id), cancel (delete by id), enable, disable. Tasks fire on a cron schedule and send the taskPrompt to the agent. Persistence via SQLite means tasks survive restarts. Note: tasks only fire while the scheduler is running (start it via SchedulerService.start()).`
 
-const decodeInput = (raw: unknown): Effect.Effect<TaskInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(TaskInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid task input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, TaskInput)
 
 export interface TaskToolDeps {
   readonly scheduler: typeof SchedulerService.Service

@@ -16,8 +16,7 @@ import { Effect } from "effect"
 import * as nodeFs from "node:fs/promises"
 import * as nodePath from "node:path"
 import * as nodeOs from "node:os"
-import { RepoMapService } from "../service"
-import { RepoMapTestLive } from "../layer"
+import { RepoMapService, RepoMapTestLive } from "../service"
 
 // ============================================================================
 // 测试夹具: 临时工作区

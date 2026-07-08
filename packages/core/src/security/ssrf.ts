@@ -99,9 +99,16 @@ function isPrivateIpv6(ip: string): boolean {
 
 /** 解析 hostname 返回 IP 列表 */
 export function resolveHost(hostname: string): Effect.Effect<string[], SsrfError> {
+  const DNS_TIMEOUT_MS = 10_000
   return Effect.tryPromise({
     try: async () => {
-      const records = await dns.promises.lookup(hostname, { all: true })
+      const result = await Promise.race([
+        dns.promises.lookup(hostname, { all: true }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`DNS 解析超时 (${DNS_TIMEOUT_MS}ms): ${hostname}`)), DNS_TIMEOUT_MS),
+        ),
+      ])
+      const records = result as dns.LookupAddress[]
       const ips = records.map((r) => r.address).filter((addr) => net.isIP(addr) > 0)
       if (ips.length === 0) {
         throw new SsrfError(`DNS 解析无有效结果: ${hostname}`)

@@ -17,8 +17,8 @@ import { Schema } from "effect"
 // ============================================================================
 
 /** Agent 标识符（branded string，运行时为普通 string）。 */
-declare const __AgentIdBrand: unique symbol
-export type AgentId = string & { readonly [__AgentIdBrand]: true }
+declare const AgentIdBrand: unique symbol
+export type AgentId = string & { readonly [AgentIdBrand]: true }
 
 /** AgentId 构造器：将普通 string 标记为 AgentId（无运行时开销）。 */
 export function makeAgentId(s: string): AgentId {
@@ -69,11 +69,10 @@ export interface ProviderResponse {
 }
 
 /** Provider 调用结果（含可能的错误）。 */
-export interface ProviderCallResult {
-  readonly response: ProviderResponse | null
-  readonly errorMsg: string | null
-  readonly loopDetected: boolean
-}
+export type ProviderCallResult =
+  | { readonly _tag: "success"; readonly response: ProviderResponse }
+  | { readonly _tag: "error"; readonly errorMsg: string }
+  | { readonly _tag: "loop_detected" }
 
 // ============================================================================
 // AgentRequest / AgentEvent: AgentLoopService 的输入输出

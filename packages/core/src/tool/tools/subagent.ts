@@ -1,8 +1,9 @@
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer } from "effect"
 import { ActiveTrackerService, SubAgentService } from "../../subagent/service"
 import { DEFAULT_MAX_TOOL_CALLS, DEFAULT_SUBAGENT_SYSTEM_PROMPT } from "../../subagent/types"
 import { SubagentInput } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 
 /**
  * subagent tool — 派发子代理执行任务（迁移自 Python spawn_subagent.py）。
@@ -30,11 +31,7 @@ type SubagentInputType = typeof SubagentInput.Type
 
 export const description = `Dispatch a subagent to execute an independent task. Subagents have their own context window and restricted tool pool. Supports parallel execution via parallelTasks. Useful for splitting complex tasks or delegating read-only research. Each subagent has limited tool calls (default ${DEFAULT_MAX_TOOL_CALLS}).`
 
-const decodeInput = (raw: unknown): Effect.Effect<SubagentInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(SubagentInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid subagent input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, SubagentInput)
 
 export interface SubagentToolDeps {
   readonly subagent: typeof SubAgentService.Service

@@ -1,6 +1,7 @@
-import { Effect, Ref, Schema } from "effect"
+import { Effect, Ref } from "effect"
 import { TodoInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 
 /**
  * todo tool — 内存 Todo 列表管理（对应 Python plan_tool.py 语义）。
@@ -34,12 +35,10 @@ interface TodoItem {
   readonly updatedAt: number
 }
 
-let todosRefInitialized = false
-let todosRef: Ref.Ref<Map<string, TodoItem>>
+let todosRef: Ref.Ref<Map<string, TodoItem>> | undefined
 const getTodosRef = (): Ref.Ref<Map<string, TodoItem>> => {
-  if (!todosRefInitialized) {
+  if (!todosRef) {
     todosRef = Effect.runSync(Ref.make(new Map<string, TodoItem>()))
-    todosRefInitialized = true
   }
   return todosRef
 }
@@ -50,11 +49,7 @@ const nextId = (): string => {
   return `todo-${Date.now().toString(36)}-${idCounterRef}`
 }
 
-const decodeInput = (raw: unknown): Effect.Effect<TodoInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(TodoInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid todo input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, TodoInput)
 
 const STATUS_ICONS: Record<TodoItem["status"], string> = {
   pending: "[ ]",

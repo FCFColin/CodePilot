@@ -1,7 +1,7 @@
 import { describe, it, expect } from "bun:test"
 import { Effect } from "effect"
 import { MemoryService } from "../service"
-import { MemoryLive, MemoryTestLive } from "../layer"
+import { MemoryLive, MemoryTestLive } from "../service"
 import {
   DEFAULT_MEMORY_SCOPE,
   MEMORY_SCHEMA_VERSION,

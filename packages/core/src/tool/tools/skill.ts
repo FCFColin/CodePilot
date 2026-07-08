@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Schema } from "effect"
 import { SkillService, SkillError as CanonicalSkillError, type SkillInfo as CanonicalSkillInfo } from "../../skill/service"
 import { SkillInput } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 
 /**
  * skill tool — 激活技能并加载领域知识（迁移自 Python use_skill.py）。
@@ -97,11 +98,7 @@ export interface SkillToolDeps {
   readonly skill: typeof SkillToolService.Service
 }
 
-const decodeInput = (raw: unknown): Effect.Effect<SkillInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(SkillInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid skill input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, SkillInput)
 
 /**
  * 创建 skill 工具实例。

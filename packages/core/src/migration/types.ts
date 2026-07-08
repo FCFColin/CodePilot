@@ -11,7 +11,7 @@ import type {
   LegacyAuditLogRow,
   LegacyMemoryRow,
   LegacySessionRow,
-} from "../legacy-db/types"
+} from "./legacy-types"
 
 // ---------------------------------------------------------------------------
 // 错误类型

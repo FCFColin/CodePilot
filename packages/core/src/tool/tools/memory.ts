@@ -1,7 +1,8 @@
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { MemoryService } from "../../memory/service"
 import { MemoryInput } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
+import { decodeInput as makeDecoder } from "../utils"
 
 /**
  * memory tool — 跨会话持久记忆操作（迁移自 Python memory/manager.py）。
@@ -32,11 +33,7 @@ type MemoryInputType = typeof MemoryInput.Type
 
 export const description = `Persist and query cross-session memory. Actions: add (key+content, optional scope/tags), get (by key), list (optional scope filter), delete (by key), clear (all or by scope), render (all memory as text). Scopes: project (workspace-scoped, default) or general (global). Memory survives process restarts.`
 
-const decodeInput = (raw: unknown): Effect.Effect<MemoryInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(MemoryInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid memory input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, MemoryInput)
 
 export interface MemoryToolDeps {
   readonly memory: typeof MemoryService.Service

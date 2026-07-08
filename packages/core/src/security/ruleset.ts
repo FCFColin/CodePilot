@@ -255,7 +255,7 @@ export class RulesetService extends Context.Tag("RulesetService")<
 
 /**
  * 创建 RulesetLive (factory: 接受 baseRules)。
- * baseRules 优先级低于 sessionRules，高于 builtin deny (实际等于: builtin < base < session)。
+ * 优先级: builtin deny > session > base (last-match-wins 确保 builtin deny 不可覆盖)。
  */
 export const RulesetLive = (
   baseRules: PermissionRuleset = [],

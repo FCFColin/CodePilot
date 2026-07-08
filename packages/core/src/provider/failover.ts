@@ -27,9 +27,8 @@ import {
   type RetryOptions,
 } from "@codepilot/llm"
 import {
-  ANTHROPIC_TOOL_RESULT_ROLE,
-  type LLMProviderService,
   OPENAI_TOOL_RESULT_ROLE,
+  type LLMProviderService,
 } from "@codepilot/llm"
 
 // ============================================================================
@@ -421,5 +420,4 @@ function tryGenerateInOrder(
   )
 }
 
-export { ANTHROPIC_TOOL_RESULT_ROLE, OPENAI_TOOL_RESULT_ROLE }
 export type { ToolCall } from "@codepilot/llm"

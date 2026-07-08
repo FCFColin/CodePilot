@@ -8,7 +8,7 @@
 import { describe, it, expect } from "bun:test"
 import { Effect } from "effect"
 import { MemoryService } from "../service"
-import { MemoryTestLive } from "../layer"
+import { MemoryTestLive } from "../service"
 
 const runWith = <A, E>(
   effect: Effect.Effect<A, E, MemoryService>,

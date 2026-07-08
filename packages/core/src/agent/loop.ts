@@ -266,7 +266,6 @@ export function makeAgentLoopLive(config: AgentLoopConfig): Layer.Layer<AgentLoo
                   cb.onTurnEnd()
                   break
                 case "goal_achieved":
-                  // goal_achieved 无 UI 回调（与原 dispatch 中 () => {} 一致）
                   break
               }
             }
@@ -275,8 +274,8 @@ export function makeAgentLoopLive(config: AgentLoopConfig): Layer.Layer<AgentLoo
                 Effect.sync(() => {
                   try {
                     dispatch(event, cb)
-                  } catch {
-                    // UI 回调静默失败
+                  } catch (e) {
+                    console.error(`[AgentLoop] UI callback 执行失败 (eventType=${event.type})`, e)
                   }
                 }),
               ),

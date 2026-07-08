@@ -1,10 +1,9 @@
 import { promises as fsPromises } from "node:fs"
 import path from "node:path"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { WriteInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
-import { isPathTraversal } from "../utils"
-import { SandboxService } from "../../security/sandbox"
+import { decodeInput as makeDecoder, guardPathWithSandbox } from "../utils"
 
 /**
  * Write tool — write content to a file, creating parent directories if
@@ -12,20 +11,10 @@ import { SandboxService } from "../../security/sandbox"
  */
 
 export const name = "write"
-type WriteInputType = typeof WriteInput.Type
 
 export const description = `Write content to a file. Relative paths resolve from ctx.workdir or process.cwd(). Parent directories are created by default. Overwrites existing files.`
 
-const resolvePath = (input: WriteInputType, ctx: ToolContext): string => {
-  const base = ctx.workdir ?? process.cwd()
-  return path.isAbsolute(input.path) ? input.path : path.resolve(base, input.path)
-}
-
-const decodeInput = (raw: unknown): Effect.Effect<WriteInputType, ToolError> =>
-  Effect.try({
-    try: () => Schema.decodeUnknownSync(WriteInput)(raw),
-    catch: (err) => ToolError.validation(name, `Invalid write input: ${String(err)}`),
-  })
+const decodeInput = makeDecoder(name, WriteInput)
 
 const fileExists = (target: string): Effect.Effect<boolean> =>
   Effect.gen(function* () {
@@ -55,34 +44,7 @@ export function execute(
 ): Effect.Effect<ToolResult, ToolError> {
   return Effect.gen(function* () {
     const input = yield* decodeInput(rawInput)
-    const target = resolvePath(input, ctx)
-
-    if (isPathTraversal(input.path, ctx.workdir)) {
-      return yield* Effect.fail(
-        ToolError.permission(name, `Path traversal denied: ${input.path}`),
-      )
-    }
-
-    // Task 3.1.4 (S7): SandboxService 集中路径校验（二次防御层）。
-    // 未装配时跳过、降级为原有 isPathTraversal 内联检查。
-    const sandboxOpt = yield* Effect.serviceOption(SandboxService)
-    if (sandboxOpt._tag === "Some") {
-      const pathCheck = yield* sandboxOpt.value
-        .validatePath(target, "write")
-        .pipe(
-          Effect.catchAll((e) =>
-            Effect.succeed({ isSafe: false, reason: e.message }),
-          ),
-        )
-      if (!pathCheck.isSafe) {
-        return yield* Effect.fail(
-          ToolError.permission(
-            name,
-            `Path rejected by sandbox: ${pathCheck.reason}`,
-          ),
-        )
-      }
-    }
+    const target = yield* guardPathWithSandbox(input.path, ctx, "write", name)
 
     const existed = yield* fileExists(target)
     const createDirs = input.createDirs ?? true
