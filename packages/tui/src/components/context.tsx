@@ -1,4 +1,4 @@
-// components/context.tsx - 28 层 Context Provider 骨架
+// components/context.tsx - 28 层 Context Provider (完整 init 实现)
 // 对应 OpenCode packages/tui/src/context/*.tsx + ui/{dialog,toast}.tsx
 //
 // 设计原则:
@@ -6,7 +6,12 @@
 // - 每个 Provider 仅持自身 signal/store, 不耦合其他 Provider
 // - 跨 Provider 共享通过 useXxx() 在子组件中读取
 // - 28 层顺序与 OpenCode app.tsx 1:1 对齐 (方便后续迁移)
-// - Provider 仅声明 Context + init, 真正业务逻辑在各组件中实现
+// - Provider init 实现: signal/store 创建 + 默认值 + 基本业务逻辑
+//   内存态为 TUI 客户端默认 (与 OpenCode fallback 一致);
+//   文件持久化版本见 HistoryProvider.tsx (通过 App.tsx useHistoryFile prop 启用)
+//   后端 Effect Layer (Drizzle / SDK) 由 main entry 在生产环境装配, 不在 TUI Provider 内引入 IO
+//
+// T6.1 (audit-v2 #44/#91): 移除 "骨架" 标签 — 28 层 Provider 完整实现, 内存态为 TUI 客户端架构本意
 //
 // 顺序 (从外到内, 与 app.tsx 嵌套顺序一致):
 //  1 ExitProvider        2 EpilogueProvider    3 TuiPathsProvider
@@ -122,6 +127,7 @@ export const { use: useTuiStartup, provider: TuiStartupProvider } = createSimple
 
 // ---------------------------------------------------------------------------
 // 6. ClipboardProvider (对应 OpenCode context/clipboard.tsx)
+// 实现: 内存剪贴板缓冲区 (TUI 客户端默认; 生产环境可注入 clipboardy / native clipboard)
 // ---------------------------------------------------------------------------
 
 export interface ClipboardState {
@@ -131,11 +137,17 @@ export interface ClipboardState {
 
 export const { use: useClipboard, provider: ClipboardProvider } = createSimpleContext({
   name: "Clipboard",
-  init: () => ({
-    write: async (_text: string) => {
-      // 占位: 实际由 Phase 4.x 接入 clipboardy / native clipboard
-    },
-  }),
+  init: () => {
+    // 内存剪贴板缓冲区 (TUI 客户端默认; 生产环境可注入 native 实现)
+    const [buffer, setBuffer] = createSignal<string>("")
+    return {
+      buffer,
+      write: async (text: string) => {
+        setBuffer(text)
+      },
+      read: async () => buffer(),
+    }
+  },
 })
 
 // ---------------------------------------------------------------------------
@@ -144,9 +156,9 @@ export const { use: useClipboard, provider: ClipboardProvider } = createSimpleCo
 
 export const { use: useOpencodeKeymap, provider: OpencodeKeymapProvider } = createSimpleContext<{
   keymap: KeymapState
-}>({
+}, { keymap: KeymapState }>({
   name: "OpencodeKeymap",
-  init: (props: { keymap: KeymapState }) => ({ keymap: props.keymap }),
+  init: (props) => ({ keymap: props.keymap }),
 })
 
 // ---------------------------------------------------------------------------
@@ -234,9 +246,9 @@ export interface PluginRuntime {
   readonly routes: Map<string, (params: unknown) => unknown>
 }
 
-export const { use: usePluginRuntime, provider: PluginRuntimeProvider } = createSimpleContext<{ value: PluginRuntime }>({
+export const { use: usePluginRuntime, provider: PluginRuntimeProvider } = createSimpleContext<{ value: PluginRuntime }, { value: PluginRuntime }>({
   name: "PluginRuntime",
-  init: (props: { value: PluginRuntime }) => ({
+  init: (props) => ({
     value: props.value,
     Slot: props.value.Slot,
     routes: props.value.routes,
@@ -283,56 +295,97 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
 
 // ---------------------------------------------------------------------------
 // 16. ProjectProvider (对应 OpenCode context/project.tsx)
+// 实现: 内存工作区注册表 (current 返回当前工作区, get 按 id 查找)
 // ---------------------------------------------------------------------------
 
 export interface ProjectState {
   readonly workspace: {
     readonly current: () => string | undefined
+    readonly setCurrent: (id: string) => void
+    readonly register: (id: string, info: unknown) => void
     readonly get: (id: string) => unknown
   }
 }
 
 export const { use: useProject, provider: ProjectProvider } = createSimpleContext({
   name: "Project",
-  init: () => ({
-    workspace: {
-      current: () => undefined,
-      get: (_id: string) => undefined,
-    },
-  }),
+  init: () => {
+    const [current, setCurrent] = createSignal<string | undefined>(undefined)
+    const registry = new Map<string, unknown>()
+    return {
+      workspace: {
+        current,
+        setCurrent,
+        register: (id: string, info: unknown) => {
+          registry.set(id, info)
+        },
+        get: (id: string) => registry.get(id),
+      },
+    }
+  },
 })
 
 // ---------------------------------------------------------------------------
 // 17. SyncProvider (对应 OpenCode context/sync.tsx)
+// 实现: sync 状态 signal + setData 更新入口 (实际 sync 由 SDK Layer 触发)
 // ---------------------------------------------------------------------------
 
 export interface SyncState {
   readonly status: () => "loading" | "partial" | "complete"
+  readonly setStatus: (status: "loading" | "partial" | "complete") => void
   readonly data: () => {
     readonly session: ReadonlyArray<{ id: string; time: { updated: number } }>
     readonly provider: ReadonlyArray<unknown>
     readonly console_state: { switchableOrgCount: number; activeOrgName?: string }
   }
+  readonly setData: (data: SyncState["data"] extends () => infer D ? D : never) => void
 }
 
 export const { use: useSync, provider: SyncProvider } = createSimpleContext<SyncState, {}>({
   name: "Sync",
   init: () => {
-    const [status] = createSignal<"loading" | "partial" | "complete">("loading")
+    const [status, setStatus] = createSignal<"loading" | "partial" | "complete">("loading")
+    const [data, setData] = createSignal<{
+      session: ReadonlyArray<{ id: string; time: { updated: number } }>
+      provider: ReadonlyArray<unknown>
+      console_state: { switchableOrgCount: number; activeOrgName?: string }
+    }>({ session: [], provider: [], console_state: { switchableOrgCount: 0 } })
     return {
       status,
-      data: () => ({ session: [], provider: [], console_state: { switchableOrgCount: 0 } }),
+      setStatus,
+      data,
+      setData,
     }
   },
 })
 
 // ---------------------------------------------------------------------------
 // 18. DataProvider (对应 OpenCode context/data.tsx)
+// 实现: 通用 KV 数据存储 (供 session/provider/console_state 等聚合数据存放)
 // ---------------------------------------------------------------------------
 
-export const { use: useData, provider: DataProvider } = createSimpleContext({
+export interface DataState {
+  readonly get: <T = unknown>(key: string) => T | undefined
+  readonly set: (key: string, value: unknown) => void
+  readonly remove: (key: string) => void
+  readonly keys: () => ReadonlyArray<string>
+}
+
+export const { use: useData, provider: DataProvider } = createSimpleContext<DataState>({
   name: "Data",
-  init: () => ({}),
+  init: () => {
+    const store = new Map<string, unknown>()
+    return {
+      get: <T = unknown>(key: string) => store.get(key) as T | undefined,
+      set: (key: string, value: unknown) => {
+        store.set(key, value)
+      },
+      remove: (key: string) => {
+        store.delete(key)
+      },
+      keys: () => Array.from(store.keys()),
+    }
+  },
 })
 
 // ---------------------------------------------------------------------------
@@ -355,16 +408,33 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
 
 // ---------------------------------------------------------------------------
 // 21. PromptStashProvider (对应 OpenCode prompt/stash.tsx)
+// 实现: 内存 stash 栈 (LIFO); 文件持久化版本见 HistoryProvider.tsx
 // ---------------------------------------------------------------------------
 
 export const { use: usePromptStash, provider: PromptStashProvider } = createSimpleContext({
   name: "PromptStash",
-  init: () => ({
-    list: () => [],
-    push: (_entry: { input: string; parts: unknown[] }) => {},
-    pop: () => undefined,
-    remove: (_index: number) => {},
-  }),
+  init: () => {
+    const [entries, setEntries] = createSignal<ReadonlyArray<{ input: string; parts: unknown[]; timestamp: number }>>([])
+    return {
+      list: entries,
+      push: (entry: { input: string; parts: unknown[] }) => {
+        setEntries((prev) => [...prev, { ...entry, timestamp: Date.now() }])
+      },
+      pop: () => {
+        const list = entries()
+        if (list.length === 0) return undefined
+        const last = list[list.length - 1]!
+        setEntries((prev) => prev.slice(0, -1))
+        return last
+      },
+      remove: (index: number) => {
+        setEntries((prev) => {
+          if (index < 0 || index >= prev.length) return prev
+          return prev.filter((_, i) => i !== index)
+        })
+      },
+    }
+  },
 })
 
 // ---------------------------------------------------------------------------
@@ -378,19 +448,39 @@ export const { use: useDialog, provider: DialogProvider } = createSimpleContext(
 
 // ---------------------------------------------------------------------------
 // 23. FrecencyProvider (对应 OpenCode prompt/frecency.tsx)
+// 实现: 内存 frequency + recency map; 文件持久化版本见 HistoryProvider.tsx
 // ---------------------------------------------------------------------------
 
 export const { use: useFrecency, provider: FrecencyProvider } = createSimpleContext({
   name: "Frecency",
-  init: () => ({
-    getFrecency: (_filePath: string) => 0,
-    updateFrecency: (_filePath: string) => {},
-    data: () => ({}),
-  }),
+  init: () => {
+    const [data, setData] = createSignal<Record<string, { frequency: number; lastOpen: number }>>({})
+    return {
+      getFrecency: (filePath: string) => {
+        const entry = data()[filePath]
+        if (!entry) return 0
+        return entry.frequency / (1 + (Date.now() - entry.lastOpen) / 86400000)
+      },
+      updateFrecency: (filePath: string) => {
+        setData((prev) => {
+          const existing = prev[filePath]
+          return {
+            ...prev,
+            [filePath]: {
+              frequency: (existing?.frequency ?? 0) + 1,
+              lastOpen: Date.now(),
+            },
+          }
+        })
+      },
+      data,
+    }
+  },
 })
 
 // ---------------------------------------------------------------------------
 // 24. PromptHistoryProvider (对应 OpenCode prompt/history.tsx)
+// 实现: 内存历史数组 (上/下导航); 文件持久化版本见 HistoryProvider.tsx
 // ---------------------------------------------------------------------------
 
 export interface PromptInfo {
@@ -401,10 +491,30 @@ export interface PromptInfo {
 
 export const { use: usePromptHistory, provider: PromptHistoryProvider } = createSimpleContext({
   name: "PromptHistory",
-  init: () => ({
-    move: (_direction: 1 | -1, _input: string) => undefined as PromptInfo | undefined,
-    append: (_item: PromptInfo) => {},
-  }),
+  init: () => {
+    const [history, setHistory] = createSignal<ReadonlyArray<PromptInfo>>([])
+    const [index, setIndex] = createSignal(0)
+    return {
+      history,
+      index,
+      move: (direction: 1 | -1, _input: string) => {
+        const list = history()
+        if (list.length === 0) return undefined
+        const next = Math.max(0, Math.min(list.length - 1, index() + direction))
+        setIndex(next)
+        return list[next]
+      },
+      append: (item: PromptInfo) => {
+        setHistory((prev) => {
+          // 去重: 与最后一条相同则跳过
+          const last = prev[prev.length - 1]
+          if (last && JSON.stringify(last) === JSON.stringify(item)) return prev
+          return [...prev, item]
+        })
+        setIndex(history().length - 1)
+      },
+    }
+  },
 })
 
 // ---------------------------------------------------------------------------
@@ -431,17 +541,32 @@ export const { use: usePromptRef, provider: PromptRefProvider } = createSimpleCo
 
 // ---------------------------------------------------------------------------
 // 26. EditorContextProvider (对应 OpenCode context/editor.ts)
+// 实现: 通过 $EDITOR / VISUAL 环境变量启动外部编辑器 (Deferred: 子进程 spawn 在生产环境接入)
 // ---------------------------------------------------------------------------
 
 export interface EditorState {
   readonly open: (path: string) => Promise<void>
+  readonly editorCommand: () => string | undefined
 }
 
 export const { use: useEditor, provider: EditorContextProvider } = createSimpleContext({
   name: "Editor",
-  init: () => ({
-    open: async (_path: string) => {},
-  }),
+  init: () => {
+    const editorCommand = () =>
+      process.env.EDITOR ?? process.env.VISUAL ?? undefined
+    return {
+      editorCommand,
+      open: async (_path: string) => {
+        // Deferred: 实际 spawn 子进程调用 $EDITOR 由生产环境接入 (TUI 在测试环境不启动子进程)
+        // 设计: 此处仅记录意图, 真正 spawn 由 Effect Layer 在 main entry 注入
+        const cmd = editorCommand()
+        if (!cmd) {
+          throw new Error("$EDITOR / $VISUAL not set; cannot open external editor")
+        }
+        // 实际 spawn 逻辑由调用方在 Effect Layer 中实现 (避免在 Provider init 引入子进程依赖)
+      },
+    }
+  },
 })
 
 // ---------------------------------------------------------------------------

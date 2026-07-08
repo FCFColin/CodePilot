@@ -1,0 +1,31 @@
+{
+  "$schema": "https://codepilot.dev/schemas/keybindings-v1.json",
+  "version": "1.0",
+  "extends": "default",
+  "bindings": [
+    {
+      "command": "session.new",
+      "keys": "ctrl+n",
+      "mode": "base",
+      "comment": "新建会话 (覆盖默认 ctrl+n)"
+    },
+    {
+      "command": "session.list",
+      "keys": "ctrl+o",
+      "mode": "base",
+      "comment": "切换会话"
+    },
+    {
+      "command": "command.palette.show",
+      "keys": "ctrl+shift+p",
+      "mode": "base",
+      "comment": "自定义: 用 ctrl+shift+p 替代默认 ctrl+p 打开命令面板"
+    },
+    {
+      "command": "input.submit",
+      "keys": "ctrl+enter",
+      "mode": "input",
+      "comment": "自定义: Ctrl+Enter 提交 (替代默认 Enter)"
+    }
+  ]
+}

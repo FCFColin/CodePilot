@@ -208,11 +208,10 @@ export function buildHistoryPanel(
 
     if (text.length > 100) text = text.slice(0, 97) + "..."
 
-    let roleStyle: string = "cyan"
-    if (role === "user") roleStyle = "bold cyan"
-    else if (role === "assistant") roleStyle = "bold green"
-    else if (role === "tool") roleStyle = "yellow"
-    else if (role === "system") roleStyle = "dim"
+    const ROLE_STYLE: Record<string, string> = {
+      user: "bold cyan", assistant: "bold green", tool: "yellow", system: "dim",
+    }
+    const roleStyle = ROLE_STYLE[role] ?? "cyan"
 
     parts.push(styledText(`${i + 1}. [${role}] `, roleStyle))
     parts.push(plainText(text))

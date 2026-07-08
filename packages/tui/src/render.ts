@@ -1,15 +1,17 @@
-// render.ts - OpenTUI Renderable 配置 (ADR-023 FFI+Zig 全量路径)
+// render.ts - OpenTUI Renderable 配置 (ADR-023 FFI+Zig 全量路径 + T0.6 降级策略)
 // 对应 OpenCode packages/tui/src/app.tsx 中 createCliRenderer + render 部分
 // 设计原则:
-// - ADR-023: FFI+Zig 全量路径, 不降级 (无 ink/无 fallback)
-// - 通过 renderer-detector 检测, 仅 mode === "ffi" 时启动
+// - ADR-023: FFI+Zig 全量路径为首选 (mode === "ffi" | "bun-native")
+// - T0.6 降级策略: mode === "fallback" 时使用基础 ANSI 渲染器 (功能受限但可启动)
+// - 通过 renderer-detector 检测, 三态均不抛 FfiRendererUnavailable (除显式 requireFfiRenderer)
 // - 配置项与 OpenCode 对齐 (targetFps=60, useKittyKeyboard, autoFocus=false 等)
 // - render() 由 @opentui/solid 提供, 接收 SolidJS 树 + renderer
 // - dispose 后清理 (Effect.acquireRelease 模式)
 
 import type { CliRenderer } from "@opentui/core"
 import { render as renderSolid } from "@opentui/solid"
-import { Effect, Deferred } from "effect"
+import { Effect, Deferred, Schema } from "effect"
+import { Scope } from "effect"
 import { detectRenderer, getRenderer, type RendererInfo } from "./renderer-detector"
 
 // renderSolid(tree, renderer) 返回 Promise<void> (不返回 unmount)
@@ -35,7 +37,7 @@ export interface TuiRenderConfig {
   /** 错误时是否打开 console (默认 false) */
   readonly openConsoleOnError?: boolean
   /** 外部输出模式 (默认 "passthrough", 与 OpenCode 一致) */
-  readonly externalOutputMode?: "passthrough" | "buffer"
+  readonly externalOutputMode?: "passthrough" | "capture-stdout"
 }
 
 export const DEFAULT_RENDER_CONFIG: Required<TuiRenderConfig> = {
@@ -50,15 +52,16 @@ export const DEFAULT_RENDER_CONFIG: Required<TuiRenderConfig> = {
 }
 
 // ---------------------------------------------------------------------------
-// FFI 路径校验 (ADR-023: 不降级, mode 必须为 "ffi")
+// 渲染器模式校验 (ADR-023 + T0.6 降级策略)
 // ---------------------------------------------------------------------------
 
 /**
- * 检测渲染器并要求 FFI 模式。
- * - mode === "ffi": 返回 RendererInfo
- * - mode === "unsupported": 返回 Failure (LegacyUiError 等价)
+ * 检测渲染器并要求 FFI 或 Bun-native 模式（OpenTUI 全量路径）。
+ * - mode === "ffi" | "bun-native": 返回 RendererInfo
+ * - mode === "fallback": 返回 Failure (调用方需降级为 fallback 渲染器)
  *
- * ADR-023 关键: 此处不降级到 ink/console.log 等替代渲染器。
+ * 注意: T0.6 后 detectRenderer 不再返回 "unsupported"。
+ * 此函数仅用于"必须 OpenTUI 全量路径"的场景；一般场景请用 createTuiRenderer（支持三态）。
  */
 export function requireFfiRenderer(): Effect.Effect<RendererInfo, FfiRendererUnavailable> {
   return Effect.gen(function* () {
@@ -69,12 +72,12 @@ export function requireFfiRenderer(): Effect.Effect<RendererInfo, FfiRendererUna
           reason: `Renderer detection failed: ${error instanceof Error ? error.message : String(error)}`,
         }),
     })
-    if (info.mode !== "ffi" || !info.available) {
+    if ((info.mode !== "ffi" && info.mode !== "bun-native") || !info.available) {
       return yield* Effect.fail(
         new FfiRendererUnavailable({
           reason:
             info.reason ??
-            `Renderer mode '${info.mode}' is not FFI. ADR-023 requires FFI+Zig full path, no fallback.`,
+            `Renderer mode '${info.mode}' is not FFI/bun-native. ADR-023 requires FFI+Zig full path for native rendering; fallback mode available via createTuiRenderer.`,
         }),
       )
     }
@@ -82,11 +85,11 @@ export function requireFfiRenderer(): Effect.Effect<RendererInfo, FfiRendererUna
   })
 }
 
-export class FfiRendererUnavailable extends Error {
-  readonly _tag = "FfiRendererUnavailable"
-  constructor(readonly details: { reason: string }) {
-    super(details.reason)
-    this.name = "FfiRendererUnavailable"
+export class FfiRendererUnavailable extends Schema.TaggedError<FfiRendererUnavailable>()("FfiRendererUnavailable", {
+  reason: Schema.String,
+}) {
+  get message(): string {
+    return this.reason
   }
 }
 
@@ -95,20 +98,32 @@ export class FfiRendererUnavailable extends Error {
 // ---------------------------------------------------------------------------
 
 /**
- * 创建 OpenTUI CliRenderer (FFI 路径)。
+ * 创建 TUI 渲染器（三态自适应，T0.6 降级策略）。
  *
- * 注意: 实际 createCliRenderer 需在 Node/Bun 环境下调用 native addon。
- * 在测试环境 (无 TTY) 下会抛错, 测试请用 makeMemoryRenderer 替代。
+ * - mode === "ffi" | "bun-native": 创建 OpenTUI CliRenderer（native addon 路径）
+ * - mode === "fallback": 创建 FallbackRenderer（基础 ANSI，无 FFI 依赖）
+ *
+ * 注意: native 路径的 createCliRenderer 需在 Node 26+/Bun 环境下调用。
+ * 在测试环境 (无 TTY) 下 fallback 模式可正常工作。
  */
 export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<CliRenderer> {
   const merged = { ...DEFAULT_RENDER_CONFIG, ...config }
   const info = await getRenderer()
-  if (info.mode !== "ffi" || !info.available) {
+
+  // T0.6.2: fallback 模式使用基础 ANSI 渲染器（不依赖 FFI/Zig）
+  if (info.mode === "fallback") {
+    const { FallbackRenderer } = await import("./renderers/fallback")
+    const fallback = new FallbackRenderer({ targetFps: merged.targetFps })
+    return fallback as unknown as CliRenderer
+  }
+
+  if (info.mode !== "ffi" && info.mode !== "bun-native") {
     throw new FfiRendererUnavailable({
-      reason: info.reason ?? "FFI renderer unavailable",
+      reason: info.reason ?? `Unexpected renderer mode: ${info.mode}`,
     })
   }
 
+  // FFI / Bun-native 路径: 创建 OpenTUI 原生渲染器
   const opentuiCore = await import("@opentui/core")
   const createCliRenderer = opentuiCore.createCliRenderer as typeof import("@opentui/core").createCliRenderer
 
@@ -132,8 +147,25 @@ export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<C
  * 渲染 SolidJS 树到 OpenTUI renderer。
  * 返回 Promise<void> (挂载完成后 resolve)。
  * 卸载通过 renderer.destroy() 完成 (会触发 'destroy' 事件)。
+ *
+ * T0.6: 若 renderer 为 fallback 模式（无 native addon），跳过 SolidJS 渲染，
+ * 改为写入降级提示横幅（fallback 渲染器不支持 SolidJS 树）。
  */
 export async function renderRoot(tree: () => unknown, renderer: CliRenderer): Promise<void> {
+  // T0.6: fallback 模式跳过 @opentui/solid（依赖 native renderer）
+  const maybeMode = (renderer as unknown as { mode?: string }).mode
+  if (maybeMode === "fallback") {
+    const fallback = renderer as unknown as {
+      writeLine?: (text: string) => void
+      clearScreen?: () => void
+    }
+    fallback.clearScreen?.()
+    fallback.writeLine?.("CodePilot TUI (fallback mode — limited rendering)")
+    fallback.writeLine?.("Renderer: fallback ANSI (Node < 26, no FFI). See ADR-023 降级策略.")
+    fallback.writeLine?.("Upgrade to Node 26+ or run under Bun for full OpenTUI rendering.")
+    fallback.writeLine?.("")
+    return
+  }
   // @opentui/solid 的 render 返回 Promise<void>
   // 注意: 类型 unknown 因 SolidJS 树类型难以静态推导
   await (renderSolid as (node: () => unknown, renderer: CliRenderer) => Promise<void>)(
@@ -155,7 +187,7 @@ export interface TuiRuntime {
  * 启动 TUI: 创建 renderer + 渲染 SolidJS 树。
  * 返回 TuiRuntime (调用方持有, dispose 时清理)。
  *
- * ADR-023: 仅 FFI 路径, 失败立即抛错 (无降级)。
+ * T0.6: 支持三态（ffi / bun-native / fallback）。fallback 模式下渲染降级横幅。
  */
 export function startTui(
   treeFactory: () => unknown,
@@ -176,14 +208,14 @@ export function startTui(
       try: () => renderRoot(treeFactory, renderer),
       catch: (error) =>
         new FfiRendererUnavailable({
-          reason: `SolidJS render failed: ${error instanceof Error ? error.message : String(error)}`,
+          reason: `Render failed: ${error instanceof Error ? error.message : String(error)}`,
         }),
     })
 
     return {
       renderer,
       dispose: () => {
-        // 销毁 native renderer (会触发 'destroy' 事件, 同时卸载 SolidJS 树)
+        // 销毁 renderer (native 触发 'destroy' 事件; fallback 恢复终端状态)
         const r = renderer as unknown as { destroy?: () => void }
         r.destroy?.()
       },
@@ -198,7 +230,7 @@ export function startTui(
 export function runTui(
   treeFactory: () => unknown,
   config: TuiRenderConfig = {},
-): Effect.Effect<{ reason: unknown }, FfiRendererUnavailable> {
+): Effect.Effect<{ reason: unknown }, FfiRendererUnavailable, Scope.Scope> {
   return Effect.gen(function* () {
     const runtime = yield* startTui(treeFactory, config)
     const shutdown = yield* Deferred.make<unknown>()

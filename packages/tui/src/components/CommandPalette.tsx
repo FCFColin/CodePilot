@@ -32,35 +32,30 @@ export interface CommandPaletteProps {
 // 模糊搜索 (简化版, 不依赖 fuzzysort)
 // ---------------------------------------------------------------------------
 
+function isSubsequence(query: string, target: string): boolean {
+  let qi = 0
+  for (let ti = 0; ti < target.length && qi < query.length; ti++) {
+    if (target[ti] === query[qi]) qi++
+  }
+  return qi === query.length
+}
+
 export function fuzzyMatch(query: string, target: string): boolean {
   if (!query) return true
   const q = query.toLowerCase()
   const t = target.toLowerCase()
   if (t.includes(q)) return true
-  // 简单的字符顺序匹配 (subsequence)
-  let qi = 0
-  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-    if (t[ti] === q[qi]) qi++
-  }
-  return qi === q.length
+  return isSubsequence(q, t)
 }
 
 export function fuzzyScore(query: string, target: string): number {
   if (!query) return 0
   const q = query.toLowerCase()
   const t = target.toLowerCase()
-  // 完全匹配: 100
   if (t === q) return 100
-  // 开头匹配: 50
   if (t.startsWith(q)) return 50
-  // 包含: 25
   if (t.includes(q)) return 25
-  // subsequence: 10
-  let qi = 0
-  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-    if (t[ti] === q[qi]) qi++
-  }
-  return qi === q.length ? 10 : -1
+  return isSubsequence(q, t) ? 10 : -1
 }
 
 // ---------------------------------------------------------------------------
@@ -151,13 +146,13 @@ export function CommandPalette(props: CommandPaletteProps = {}) {
         backgroundColor="black"
         flexDirection="column"
       >
-        <box border="single" borderColor="cyan" paddingX={1}>
-          <text color="cyan">❯ </text>
+        <box borderStyle="single" borderColor="cyan" paddingX={1}>
+          <text fg="cyan">❯ </text>
           <text>{query()}</text>
-          <text backgroundColor="white"> </text>
+          <text bg="white"> </text>
         </box>
         <Show when={filteredCommands().length === 0}>
-          <text color="dim" paddingX={1}>
+          <text paddingX={1}>
             No matching commands
           </text>
         </Show>
@@ -166,20 +161,19 @@ export function CommandPalette(props: CommandPaletteProps = {}) {
             {(cmd, idx) => (
               <box
                 backgroundColor={idx() === selectedIdx() ? "blue" : "black"}
-                color={idx() === selectedIdx() ? "white" : "default"}
                 paddingX={1}
                 flexDirection="row"
               >
                 <text>{cmd.title}</text>
                 <Show when={cmd.slashName}>
-                  <text color="dim"> ({cmd.slashName})</text>
+                  <text> ({cmd.slashName})</text>
                 </Show>
-                <text color="dim"> [{cmd.category}]</text>
+                <text> [{cmd.category}]</text>
               </box>
             )}
           </For>
         </box>
-        <text color="dim" paddingX={1}>
+        <text paddingX={1}>
           ↑↓ Navigate · Enter Select · Esc Close
         </text>
       </box>

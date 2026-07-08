@@ -89,15 +89,15 @@ export function createRouteState(initial?: Route): RouteState {
 export type KvValue = string | number | boolean | null
 
 export interface KvState {
-  readonly get: <T extends KvValue>(key: string, defaultValue: T) => T
-  readonly set: <T extends KvValue>(key: string, value: T) => void
+  readonly get: (key: string, defaultValue: KvValue) => KvValue
+  readonly set: (key: string, value: KvValue) => void
 }
 
 export function createKvState(initial: Record<string, KvValue> = {}): KvState {
   const [store, setStore] = createStore<Record<string, KvValue>>({ ...initial })
   return {
-    get: (key, defaultValue) => (store[key] ?? defaultValue) as never,
-    set: (key, value) => setStore(key, value as never),
+    get: (key, defaultValue) => (store[key] ?? defaultValue) as KvValue,
+    set: (key, value) => { (setStore as (k: string, v: KvValue) => void)(key, value) },
   }
 }
 

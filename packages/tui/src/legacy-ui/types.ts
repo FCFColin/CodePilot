@@ -1,6 +1,6 @@
 // Legacy UI 模块类型定义
 // 对应 Python: codepilot/ui/ 全部 7 个 .py 文件的类型定义部分
-// 全盘 Effect-TS (ADR-024): 错误用 Data.Error, 数据用 readonly interface
+// 全盘 Effect-TS (ADR-024): 错误用 Schema.TaggedErrorClass, 数据用 readonly interface
 // 用途: Python Rich/prompt_toolkit 实现的 TS 等价类型骨架 (实际组件迁移归 Phase 4)
 //
 // 设计原则:
@@ -10,18 +10,19 @@
 //   - Panel: 边框 + 标题 + 内容 + padding
 //   - Text: 富文本片段 (可拼装 + 风格)
 //   - Live: 实时刷新句柄
-// - 错误类型用 Data.Error (ADR-024 全盘 Effect-TS)
+// - 错误类型用 Schema.TaggedErrorClass (ADR-024 全盘 Effect-TS)
 
-import { Data, Effect } from "effect"
+import { Schema, Effect } from "effect"
 
 // ---------------------------------------------------------------------------
 // 错误类型
 // ---------------------------------------------------------------------------
 
-export class LegacyUiError extends Data.Error<"LegacyUiError"> {
-  readonly _tag = "LegacyUiError"
-  constructor(readonly message: string) {
-    super()
+export class LegacyUiError extends Schema.TaggedError<LegacyUiError>()("LegacyUiError", {
+  message: Schema.String,
+}) {
+  constructor(message: string) {
+    super({ message })
   }
 }
 

@@ -24,6 +24,17 @@ export function ToolCallView(props: ToolCallViewProps = {}) {
 
   const toolCalls = createMemo(() => props.toolCalls ?? internalCalls())
 
+  const STATUS_COLOR: Record<string, string> = {
+    completed: "green",
+    failed: "red",
+    running: "yellow",
+  }
+  const STATUS_ICON: Record<string, string> = {
+    running: "⏳",
+    completed: "✓",
+    failed: "✗",
+  }
+
   const toggleExpand = (id: string) => {
     setExpanded((prev) => {
       const next = new Set(prev)
@@ -57,30 +68,22 @@ export function ToolCallView(props: ToolCallViewProps = {}) {
 
   return (
     <Show when={toolCalls().length > 0}>
-      <box flexDirection="column" border="single" borderColor="yellow" paddingX={1}>
+      <box flexDirection="column" borderStyle="single" borderColor="yellow" paddingX={1}>
         <For each={toolCalls()}>
           {(call) => (
             <box flexDirection="column">
               <box flexDirection="row">
                 <text
-                  color={
-                    call.status === "completed"
-                      ? "green"
-                      : call.status === "failed"
-                        ? "red"
-                        : call.status === "running"
-                          ? "yellow"
-                          : "dim"
-                  }
-                  onClick={() => toggleExpand(call.id)}
+                  fg={STATUS_COLOR[call.status] ?? "white"}
+                  onMouseDown={() => toggleExpand(call.id)}
                 >
-                  {call.status === "running" ? "⏳" : call.status === "completed" ? "✓" : call.status === "failed" ? "✗" : "…"}{" "}
+                  {STATUS_ICON[call.status] ?? "…"}{" "}
                   {call.name}({formatArgs(call.args)})
                 </text>
               </box>
               <Show when={expanded().has(call.id) && call.result}>
                 <box flexDirection="column" paddingLeft={2}>
-                  <text color={call.success ? "green" : "red"} backgroundColor="black">
+                  <text fg={call.success ? "green" : "red"} bg="black">
                     {call.result}
                   </text>
                 </box>

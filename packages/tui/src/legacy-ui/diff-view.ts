@@ -55,22 +55,8 @@ export function buildDiffText(
     parts.push(plainText("\n"))
   })
 
-  // 移除最后一个换行 (与 Python 逻辑一致: i < len(visible_lines) - 1 才加 \n)
-  // 上面循环中每个 visible line 后都加了 \n, 这里去掉最后一个
-  if (parts.length > 0) {
-    const last = parts[parts.length - 1]
-    if (last.parts.length === 1 && last.parts[0].text === "\n") {
-      parts.pop()
-    }
-  }
-
-  if (truncated) {
-    const omitted = diffLines.length - maxLines
-    parts.push(plainText("\n"))
-    parts.push(
-      styledText(`... [${omitted} more lines omitted]`, "dim italic"),
-    )
-  }
+  removeTrailingNewline(parts)
+  if (truncated) appendTruncationNotice(parts, diffLines.length - maxLines)
 
   return assembleText(...parts)
 }
@@ -131,21 +117,8 @@ export function renderNewFile(
     parts.push(plainText("\n"))
   })
 
-  // 移除最后一个 \n
-  if (parts.length > 0) {
-    const last = parts[parts.length - 1]
-    if (last.parts.length === 1 && last.parts[0].text === "\n") {
-      parts.pop()
-    }
-  }
-
-  if (truncated) {
-    const omitted = lines.length - maxLines
-    parts.push(plainText("\n"))
-    parts.push(
-      styledText(`... [${omitted} more lines omitted]`, "dim italic"),
-    )
-  }
+  removeTrailingNewline(parts)
+  if (truncated) appendTruncationNotice(parts, lines.length - maxLines)
 
   return makePanel(assembleText(...parts), {
     title: "New File",
@@ -192,6 +165,24 @@ export function generateUnifiedDiff(
   for (const line of newLines) result.push(`+${line}`)
 
   return result
+}
+
+// ---------------------------------------------------------------------------
+// 共享辅助函数
+// ---------------------------------------------------------------------------
+
+function removeTrailingNewline(parts: RichText[]): void {
+  if (parts.length > 0) {
+    const last = parts[parts.length - 1]
+    if (last.parts.length === 1 && last.parts[0].text === "\n") {
+      parts.pop()
+    }
+  }
+}
+
+function appendTruncationNotice(parts: RichText[], omitted: number): void {
+  parts.push(plainText("\n"))
+  parts.push(styledText(`... [${omitted} more lines omitted]`, "dim italic"))
 }
 
 // ---------------------------------------------------------------------------

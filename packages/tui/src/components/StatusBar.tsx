@@ -28,15 +28,12 @@ export function StatusBar() {
   const commandCount = createMemo(() => keymap.keymap.commands().length)
 
   return (
-    <box flexShrink={0} flexDirection="row" backgroundColor="blue" color="white">
+    <box flexShrink={0} flexDirection="row" backgroundColor="blue">
       <text padding={1}> {local.agent()} </text>
       <text padding={1}> | {modelLabel()} </text>
       <text padding={1}> | {routeLabel()} </text>
-      <Show when={theme.locked()}>
+      <Show when={theme.locked()} fallback={<text padding={1}> | {theme.mode()} </text>}>
         <text padding={1}> | 🔒 {theme.mode()} </text>
-      </Show>
-      <Show when={!theme.locked()}>
-        <text padding={1}> | {theme.mode()} </text>
       </Show>
       <text padding={1}> | cmds: {commandCount()} </text>
     </box>

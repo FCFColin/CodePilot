@@ -175,9 +175,8 @@ export const AssistantLivePanelLive = Layer.effect(
         Effect.gen(function* () {
           yield* Ref.update(stateRef, (s) => ({
             ...s,
-            // 若 thinking 累积未结束, 标记为已结束 (Python update_text 行为)
             thinkingFinalized:
-              s.thinkingFinalized || (s.currentThinking !== "" ? true : false),
+              s.thinkingFinalized || s.currentThinking !== "",
             currentText: s.currentText + text,
           }))
         }),

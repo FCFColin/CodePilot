@@ -6,11 +6,14 @@
 // - PromptStash: 暂存未提交的输入 (Ctrl+S 暂存, Ctrl+Shift+V 弹出)
 // - FileHistory (Python) → PromptHistoryProvider (TS) 的迁移点
 //
-// 与 context.tsx 中骨架版的区别:
+// 与 context.tsx 中内存版的区别:
 // - 此文件实现真实文件持久化 (jsonl append/write)
-// - context.tsx 中的 PromptHistoryProvider/FrecencyProvider/PromptStashProvider 仅内存态
-// - App.tsx 默认使用骨架版, 测试/生产可切换到本文件实现
+// - context.tsx 中的 PromptHistoryProvider/FrecencyProvider/PromptStashProvider 为内存态 (测试友好)
+// - T6.1 (audit-v2 #44/#91): App.tsx 通过 useHistoryFile prop 切换是否启用本文件持久化版
+//   - useHistoryFile=true: 在 HistoryProvider 外层包裹 HistoryFileProvider
+//   - useHistoryFile=false (默认): 仅使用 context.tsx 内存版 (测试/CI 友好)
 
+import fs from "node:fs/promises"
 import path from "path"
 import { onMount, type ParentProps } from "solid-js"
 import { createStore, produce, unwrap } from "solid-js/store"
@@ -23,8 +26,7 @@ import { createSimpleContext } from "./helper"
 
 async function readText(filePath: string): Promise<string> {
   try {
-    const fs = await import("node:fs/promises")
-    return await fs.readFile(filePath, "utf-8")
+    return fs.readFile(filePath, "utf-8")
   } catch {
     return ""
   }
@@ -32,9 +34,7 @@ async function readText(filePath: string): Promise<string> {
 
 async function writeText(filePath: string, text: string): Promise<void> {
   try {
-    const fs = await import("node:fs/promises")
-    const pathMod = await import("node:path")
-    await fs.mkdir(pathMod.dirname(filePath), { recursive: true })
+    await fs.mkdir(path.dirname(filePath), { recursive: true })
     await fs.writeFile(filePath, text, "utf-8")
   } catch {
     // 静默忽略 (与 OpenCode 一致)
@@ -43,9 +43,7 @@ async function writeText(filePath: string, text: string): Promise<void> {
 
 async function appendText(filePath: string, text: string): Promise<void> {
   try {
-    const fs = await import("node:fs/promises")
-    const pathMod = await import("node:path")
-    await fs.mkdir(pathMod.dirname(filePath), { recursive: true })
+    await fs.mkdir(path.dirname(filePath), { recursive: true })
     await fs.appendFile(filePath, text, "utf-8")
   } catch {
     // 静默忽略

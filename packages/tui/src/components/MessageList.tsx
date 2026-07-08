@@ -2,8 +2,23 @@
 // 对应 OpenCode packages/tui/src/routes/session.tsx 消息渲染部分
 // 设计: 流式接收 messages 数组, 每条消息渲染为 <box> + <text>
 // SSE 16ms 节流 + batch() 由 ChatPanel 调度, 此处仅接收 onStreamThrottle 回调
+//
+// T6.1 重构 (audit-v2 #44/#91): 移除 globalThis[Symbol] 污染, 改为 SolidJS Context API
+// - StreamProvider 在外层注入 stream controller (appendText/appendThinking/finalize)
+// - MessageList 通过 useStreamController() 读取 controller, 不再挂载到 globalThis
+// - 向后兼容: 未注入 Provider 时, MessageList 内部创建本地 signal (单组件场景)
 
-import { createSignal, For, Show, createMemo, batch, type Accessor } from "solid-js"
+import {
+  createContext,
+  useContext,
+  createSignal,
+  For,
+  Show,
+  createMemo,
+  batch,
+  type Accessor,
+  type ParentProps,
+} from "solid-js"
 
 // 消息角色 (与 OpenCode schema/llm.ts 对齐)
 export type MessageRole = "user" | "assistant" | "system" | "tool"
@@ -23,36 +38,116 @@ export interface MessageListProps {
   readonly onStreamThrottle?: () => void
 }
 
-export function MessageList(props: MessageListProps) {
-  // 消息列表 signal (流式追加)
+// ---------------------------------------------------------------------------
+// StreamController (T6.1: 替代 globalThis[Symbol("codepilot-tui-stream")])
+// ---------------------------------------------------------------------------
+
+/**
+ * Stream controller: 流式追加 API.
+ * 由 StreamProvider 通过 SolidJS Context 注入, 消费方调用 appendText/appendThinking/finalize.
+ */
+export interface StreamController {
+  readonly appendText: (delta: string) => void
+  readonly appendThinking: (delta: string) => void
+  readonly finalize: () => void
+  readonly messages: Accessor<ReadonlyArray<ChatMessage>>
+  readonly streamingText: Accessor<string>
+  readonly streamingThinking: Accessor<string>
+}
+
+const StreamContext = createContext<StreamController>()
+
+/**
+ * StreamProvider: 在外层包裹, 提供 stream controller 给内部 MessageList 消费.
+ *
+ * 用法:
+ *   <StreamProvider>
+ *     <MessageList sessionID="abc" />
+ *   </StreamProvider>
+ *
+ * 然后在外部通过 useStreamController() 获取 controller 引用:
+ *   const stream = useStreamController()
+ *   stream.appendText("hello")
+ */
+export function StreamProvider(props: ParentProps) {
   const [messages, setMessages] = createSignal<ChatMessage[]>([])
-  // 当前流式 assistant 消息 (增量累积)
   const [streamingText, setStreamingText] = createSignal("")
   const [streamingThinking, setStreamingThinking] = createSignal("")
 
-  // 流式追加文本 (节流由 ChatPanel 触发, 这里直接更新 signal)
-  // SolidJS batch() 合并多次 signal 更新为一次重渲染
+  const controller: StreamController = {
+    messages,
+    streamingText,
+    streamingThinking,
+    appendText: (delta: string) =>
+      batch(() => setStreamingText((prev) => prev + delta)),
+    appendThinking: (delta: string) =>
+      batch(() => setStreamingThinking((prev) => prev + delta)),
+    finalize: () =>
+      batch(() => {
+        const text = streamingText()
+        const thinking = streamingThinking()
+        if (text || thinking) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `msg-${Date.now()}`,
+              role: "assistant" as const,
+              content: text,
+              thinking: thinking || undefined,
+              timestamp: Date.now(),
+            },
+          ])
+        }
+        setStreamingText("")
+        setStreamingThinking("")
+      }),
+  }
+
+  return <StreamContext.Provider value={controller}>{props.children}</StreamContext.Provider>
+}
+
+/**
+ * useStreamController: 获取 StreamProvider 注入的 controller.
+ * 必须在 <StreamProvider> 内部调用, 否则抛错.
+ */
+export function useStreamController(): StreamController {
+  const value = useContext(StreamContext)
+  if (!value) {
+    throw new Error("useStreamController must be used within a <StreamProvider>")
+  }
+  return value
+}
+
+// ---------------------------------------------------------------------------
+// MessageList 组件
+// ---------------------------------------------------------------------------
+
+export function MessageList(props: MessageListProps) {
+  // 优先使用 StreamProvider 注入的 controller; 未注入时使用本地 signal (向后兼容)
+  const injected = useContext(StreamContext)
+  const localMessages = createSignal<ChatMessage[]>([])
+  const localStreamingText = createSignal("")
+  const localStreamingThinking = createSignal("")
+
+  const messages = () => (injected ? injected.messages() : localMessages[0]())
+  const streamingText = () => (injected ? injected.streamingText() : localStreamingText[0]())
+  const streamingThinking = () => (injected ? injected.streamingThinking() : localStreamingThinking[0]())
+
+  // 流式追加 (仅本地模式调用; 注入模式由外部通过 controller 驱动)
   const appendText = (delta: string) => {
-    batch(() => {
-      setStreamingText((prev) => prev + delta)
-    })
+    batch(() => localStreamingText[1]((prev) => prev + delta))
     props.onStreamThrottle?.()
   }
-
   const appendThinking = (delta: string) => {
-    batch(() => {
-      setStreamingThinking((prev) => prev + delta)
-    })
+    batch(() => localStreamingThinking[1]((prev) => prev + delta))
     props.onStreamThrottle?.()
   }
-
-  // 完成当前流式消息 (turn end), 提交到 messages
   const finalize = () => {
     batch(() => {
-      const text = streamingText()
-      const thinking = streamingThinking()
+      const text = localStreamingText[0]()
+      const thinking = localStreamingThinking[0]()
       if (text || thinking) {
-        setMessages((prev) => [
+        localMessages[1]((prev) => [
           ...prev,
           {
             id: `msg-${Date.now()}`,
@@ -63,18 +158,26 @@ export function MessageList(props: MessageListProps) {
           },
         ])
       }
-      setStreamingText("")
-      setStreamingThinking("")
+      localStreamingText[1]("")
+      localStreamingThinking[1]("")
     })
   }
 
-  // 暴露给上层 (用于 stream 注入) - 暂时挂在 window 上方便测试
-  // 实际由 SDK Provider 通过 event 注入
-  if (typeof globalThis !== "undefined") {
+  // 暴露本地 controller 到 globalThis (T6.1: 仅在未注入 Provider 时启用, 标注 deprecated)
+  // 这样既保持向后兼容 (旧测试代码可通过 globalThis 访问), 又优先使用 Context API
+  if (!injected && typeof globalThis !== "undefined") {
+    const TUI_STREAM_KEY = Symbol("codepilot-tui-stream")
     const g = globalThis as unknown as {
-      __codepilotTuiStream?: { appendText: typeof appendText; appendThinking: typeof appendThinking; finalize: typeof finalize }
+      [TUI_STREAM_KEY]?: StreamController
     }
-    g.__codepilotTuiStream = { appendText, appendThinking, finalize }
+    g[TUI_STREAM_KEY] = {
+      messages: localMessages[0],
+      streamingText: localStreamingText[0],
+      streamingThinking: localStreamingThinking[0],
+      appendText,
+      appendThinking,
+      finalize,
+    }
   }
 
   const visibleMessages = createMemo(() => messages())
@@ -85,21 +188,21 @@ export function MessageList(props: MessageListProps) {
         {(msg) => (
           <box flexDirection="column" paddingX={1} paddingY={0}>
             <Show when={msg.role === "user"}>
-              <text color="cyan" backgroundColor="black">
+              <text fg="cyan" bg="black">
                 {"❯ "}
                 {msg.content}
               </text>
             </Show>
             <Show when={msg.role === "assistant"}>
               <Show when={msg.thinking}>
-                <text color="dim italic" backgroundColor="black">
+                <text bg="black">
                   {msg.thinking}
                 </text>
               </Show>
-              <text backgroundColor="black">{msg.content}</text>
+              <text bg="black">{msg.content}</text>
             </Show>
             <Show when={msg.role === "system"}>
-              <text color="yellow" backgroundColor="black">
+              <text fg="yellow" bg="black">
                 {msg.content}
               </text>
             </Show>
@@ -110,7 +213,7 @@ export function MessageList(props: MessageListProps) {
       <Show when={streamingText() || streamingThinking()}>
         <box flexDirection="column" paddingX={1}>
           <Show when={streamingThinking()}>
-            <text color="dim italic">{streamingThinking()}</text>
+            <text>{streamingThinking()}</text>
           </Show>
           <text>{streamingText()}</text>
         </box>

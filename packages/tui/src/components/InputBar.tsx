@@ -102,7 +102,7 @@ export function InputBar(props: InputBarProps = {}) {
     <box flexShrink={0} flexDirection="column" backgroundColor="black">
       {/* Slash 命令自动完成菜单 */}
       <Show when={showSlashMenu() && filteredSlashCommands().length > 0}>
-        <box flexDirection="column" border="single" borderColor="cyan">
+        <box flexDirection="column" borderStyle="single" borderColor="cyan">
           <For each={filteredSlashCommands().slice(0, 5)}>
             {(cmd) => (
               <text>
@@ -115,14 +115,14 @@ export function InputBar(props: InputBarProps = {}) {
       </Show>
       {/* 输入框 */}
       <box flexDirection="row" paddingX={1}>
-        <text color="cyan">{"❯ "}</text>
+        <text fg="cyan">{"❯ "}</text>
         <box flexGrow={1}>
           <text>{input()}</text>
-          <text backgroundColor="white">{" "}</text>
+          <text bg="white">{" "}</text>
         </box>
       </box>
       <Show when={input().startsWith("/")}>
-        <text color="dim">Tab 自动完成 / Enter 提交 / Esc 取消</text>
+        <text>Tab 自动完成 / Enter 提交 / Esc 取消</text>
       </Show>
     </box>
   )

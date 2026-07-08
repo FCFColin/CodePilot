@@ -77,6 +77,27 @@ export type ElectronAPI = {
   setBackgroundColor: (color: string) => Promise<void>
   exportDebugLogs: () => Promise<string>
   recordFatalRendererError: (error: FatalRendererError) => Promise<void>
+
+  // ─── CodePilot 业务 API (与 sidecar 通信, T1.K.1 后完整实现) ──────────
+  listSessions: () => Promise<Array<{ id: string; title?: string; updatedAt?: string }>>
+  createSession: (title?: string) => Promise<{ id: string }>
+  deleteSession: (id: string) => Promise<void>
+  updateSession: (id: string, updates: { title?: string }) => Promise<void>
+  getConfig: (key?: string) => Promise<unknown>
+  setConfig: (key: string, value: unknown) => Promise<void>
+  resetConfig: () => Promise<void>
+  listProviders: () => Promise<Array<{ id: string; name: string; enabled: boolean }>>
+  testProvider: (id: string) => Promise<{ ok: boolean; error?: string }>
+  setDefaultProvider: (id: string) => Promise<void>
+  listTools: () => Promise<Array<{ name: string; description: string }>>
+  llmComplete: (prompt: string, opts?: { model?: string; provider?: string }) => Promise<string>
+
+  // ─── Auto Updater (T3.8) ────────────────────────────────────────────
+  updaterCheck: () => Promise<unknown>
+  updaterDownload: () => Promise<unknown>
+  updaterInstall: () => Promise<void>
+  updaterGetStatus: () => Promise<unknown>
+  onUpdaterStatus: (cb: (status: unknown) => void) => () => void
 }
 
 // ─── API 实现 (精简版, 来自 OpenCode preload/index.ts) ──────────────────────
@@ -152,6 +173,32 @@ const api: ElectronAPI = {
   setBackgroundColor: (color) => ipcRenderer.invoke("set-background-color", color),
   exportDebugLogs: () => ipcRenderer.invoke("export-debug-logs"),
   recordFatalRendererError: (error) => ipcRenderer.invoke("record-fatal-renderer-error", error),
+
+  // ─── CodePilot 业务 API (与 sidecar 通信, T1.K.1 后完整实现) ──────────
+  listSessions: () => ipcRenderer.invoke("session:list"),
+  createSession: (title) => ipcRenderer.invoke("session:create", title),
+  deleteSession: (id) => ipcRenderer.invoke("session:delete", id),
+  updateSession: (id, updates) => ipcRenderer.invoke("session:update", id, updates),
+  getConfig: (key) => ipcRenderer.invoke("config:get", key),
+  setConfig: (key, value) => ipcRenderer.invoke("config:set", key, value),
+  resetConfig: () => ipcRenderer.invoke("config:reset"),
+  listProviders: () => ipcRenderer.invoke("provider:list"),
+  testProvider: (id) => ipcRenderer.invoke("provider:test", id),
+  setDefaultProvider: (id) => ipcRenderer.invoke("provider:set-default", id),
+  listTools: () => ipcRenderer.invoke("tool:list"),
+  llmComplete: (prompt, opts) => ipcRenderer.invoke("llm:complete", prompt, opts),
+
+  // ─── Auto Updater (T3.8) ────────────────────────────────────────────
+  updaterCheck: () => ipcRenderer.invoke("updater:check"),
+  updaterDownload: () => ipcRenderer.invoke("updater:download"),
+  updaterInstall: () => ipcRenderer.invoke("updater:install"),
+  updaterGetStatus: () => ipcRenderer.invoke("updater:get-status"),
+  onUpdaterStatus: (cb) => {
+    const handler = (_: unknown, status: unknown) => cb(status)
+    ipcRenderer.on("updater:status", handler)
+    void ipcRenderer.invoke("updater:subscribe")
+    return () => ipcRenderer.removeListener("updater:status", handler)
+  },
 }
 
 // ─── Context Bridge ───────────────────────────────────────────────────
