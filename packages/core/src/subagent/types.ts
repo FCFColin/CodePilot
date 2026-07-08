@@ -7,9 +7,9 @@
 //
 // 全盘 Effect-TS（ADR-024）：
 // - 所有数据类型为 readonly interface（对应 Python @dataclass）
-// - 错误用 Data.TaggedError（带 _tag 判别字段，支持 Effect.catchTag）
+// - 错误用 Schema.TaggedErrorClass（带 _tag 判别字段，支持 Effect.catchTag）
 // - SubAgentProtocol 替代 Python Protocol（structural typing）
-import { Data, type Effect } from "effect"
+import { Data, Schema, type Effect } from "effect"
 
 // ============================================================================
 // 限额常量（对应 Python SubAgentTask 的 Field 默认值）
@@ -147,7 +147,7 @@ export interface RunInfo {
  * 注意：spawn 内部会捕获 agent loop 的错误并转为 SubAgentResult(success=false)，
  * 此错误类型用于配置错误或服务装配失败等不可恢复场景。
  */
-export class SubAgentError extends Data.TaggedError("SubAgentError")<{
-  readonly message: string
-  readonly cause?: unknown
-}> {}
+export class SubAgentError extends Schema.TaggedError<SubAgentError>()("SubAgentError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}

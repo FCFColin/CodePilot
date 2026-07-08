@@ -9,7 +9,7 @@
 // - PluginRuntime 对接 OpenCode v2 { id, effect } 接口
 // - Skill 作为 Plugin 的 transform 域（见 skill 模块）
 
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 // ============================================================================
 // 错误类型
@@ -23,46 +23,64 @@ export type PluginErrorTag =
   | "PluginRegistrationError"
 
 /**
- * 统一插件错误。使用 `_tag` 判别（与 ToolError 一致）。
+ * 插件错误变体。每个变体是独立的 Schema.TaggedError 类，
+ * 通过 `PluginError` 联合类型组合。
+ * `PluginError` const 提供向后兼容的工厂方法。
  */
-export class PluginError {
-  readonly _tag: PluginErrorTag
-  readonly pluginName?: string
-  readonly hookName?: string
-  readonly cause?: unknown
-  readonly message: string
 
-  constructor(
-    _tag: PluginErrorTag,
-    message: string,
-    opts?: { pluginName?: string; hookName?: string; cause?: unknown },
-  ) {
-    this._tag = _tag
-    this.message = message
-    this.pluginName = opts?.pluginName
-    this.hookName = opts?.hookName
-    this.cause = opts?.cause
-  }
+export class PluginNotFoundError extends Schema.TaggedError<PluginNotFoundError>()("PluginNotFoundError", {
+  pluginName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
 
-  static notFound(name: string): PluginError {
-    return new PluginError("PluginNotFoundError", `Plugin not found: ${name}`, { pluginName: name })
-  }
-  static load(name: string, message: string, cause?: unknown): PluginError {
-    return new PluginError("PluginLoadError", message, { pluginName: name, cause })
-  }
-  static hook(name: string, hook: string, message: string, cause?: unknown): PluginError {
-    return new PluginError("PluginHookError", message, { pluginName: name, hookName: hook, cause })
-  }
-  static timeout(name: string, hook: string, timeoutMs: number): PluginError {
-    return new PluginError(
-      "PluginTimeoutError",
-      `Plugin hook timeout after ${timeoutMs}ms: ${name}.${hook}`,
-      { pluginName: name, hookName: hook },
-    )
-  }
-  static registration(name: string, message: string): PluginError {
-    return new PluginError("PluginRegistrationError", message, { pluginName: name })
-  }
+export class PluginLoadError extends Schema.TaggedError<PluginLoadError>()("PluginLoadError", {
+  pluginName: Schema.optional(Schema.String),
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
+
+export class PluginHookError extends Schema.TaggedError<PluginHookError>()("PluginHookError", {
+  pluginName: Schema.optional(Schema.String),
+  hookName: Schema.optional(Schema.String),
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
+
+export class PluginTimeoutError extends Schema.TaggedError<PluginTimeoutError>()("PluginTimeoutError", {
+  pluginName: Schema.optional(Schema.String),
+  hookName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
+
+export class PluginRegistrationError extends Schema.TaggedError<PluginRegistrationError>()("PluginRegistrationError", {
+  pluginName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
+
+/** 联合类型：所有插件错误变体。 */
+export type PluginError =
+  | PluginNotFoundError
+  | PluginLoadError
+  | PluginHookError
+  | PluginTimeoutError
+  | PluginRegistrationError
+
+/** 向后兼容的工厂方法——所有现有调用点继续工作。 */
+export const PluginError = {
+  notFound: (name: string): PluginNotFoundError =>
+    new PluginNotFoundError({ message: `Plugin not found: ${name}`, pluginName: name }),
+  load: (name: string, message: string, cause?: unknown): PluginLoadError =>
+    new PluginLoadError({ message, pluginName: name, cause }),
+  hook: (name: string, hook: string, message: string, cause?: unknown): PluginHookError =>
+    new PluginHookError({ message, pluginName: name, hookName: hook, cause }),
+  timeout: (name: string, hook: string, timeoutMs: number): PluginTimeoutError =>
+    new PluginTimeoutError({
+      message: `Plugin hook timeout after ${timeoutMs}ms: ${name}.${hook}`,
+      pluginName: name,
+      hookName: hook,
+    }),
+  registration: (name: string, message: string): PluginRegistrationError =>
+    new PluginRegistrationError({ message, pluginName: name }),
 }
 
 // ============================================================================

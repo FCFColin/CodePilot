@@ -16,7 +16,13 @@ import {
   type ModelInfoSnapshot,
   type ModelPricingSnapshot,
 } from "./types"
+import { CostError } from "../cost/types"
 import { PricingProvider } from "../cost/service"
+
+const m = (input: number, output: number, cache_read = 0, cache_write = 0) =>
+  new ModelPricing({ input, output, cache_read, cache_write })
+const c = (opts: { tool_call: boolean; vision?: boolean; reasoning?: boolean; streaming?: boolean; prompt_cache?: boolean }) =>
+  new ModelCapabilities({ tool_call: opts.tool_call, vision: opts.vision ?? false, reasoning: opts.reasoning ?? false, streaming: opts.streaming ?? true, prompt_cache: opts.prompt_cache ?? false })
 
 // ---------------------------------------------------------------------------
 // 内置模型目录 (对应 Python _BUILTIN_MODELS, 与源码完全一致)
@@ -31,8 +37,8 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "deepseek",
     context_window: 65536,
     max_output_tokens: 8192,
-    pricing: new ModelPricing({ input: 0.27, output: 1.1 }),
-    capabilities: new ModelCapabilities({ tool_call: true, reasoning: false }),
+    pricing: m(0.27, 1.1),
+    capabilities: c({ tool_call: true }),
     aliases: ["deepseek-v3"],
   },
   {
@@ -41,8 +47,8 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "deepseek",
     context_window: 65536,
     max_output_tokens: 8192,
-    pricing: new ModelPricing({ input: 0.55, output: 2.19 }),
-    capabilities: new ModelCapabilities({ tool_call: true, reasoning: true }),
+    pricing: m(0.55, 2.19),
+    capabilities: c({ tool_call: true, reasoning: true }),
     aliases: ["deepseek-r1"],
   },
   {
@@ -51,8 +57,9 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "xunfei",
     context_window: 128000,
     max_output_tokens: 8192,
-    pricing: new ModelPricing({ input: 0.5, output: 2.0 }),
-    capabilities: new ModelCapabilities({ tool_call: true, reasoning: false }),
+    pricing: m(0.5, 2.0),
+    capabilities: c({ tool_call: true }),
+    aliases: [],
   },
   {
     name: "sensenova-6.7-flash-lite",
@@ -60,8 +67,9 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "sensenova",
     context_window: 128000,
     max_output_tokens: 8192,
-    pricing: new ModelPricing({ input: 0.1, output: 0.4 }),
-    capabilities: new ModelCapabilities({ tool_call: true, reasoning: false }),
+    pricing: m(0.1, 0.4),
+    capabilities: c({ tool_call: true }),
+    aliases: [],
   },
   {
     name: "claude-sonnet-4-20250514",
@@ -69,13 +77,8 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "anthropic",
     context_window: 200000,
     max_output_tokens: 16384,
-    pricing: new ModelPricing({ input: 3.0, output: 15.0, cache_read: 0.3, cache_write: 3.75 }),
-    capabilities: new ModelCapabilities({
-      tool_call: true,
-      vision: true,
-      reasoning: true,
-      prompt_cache: true,
-    }),
+    pricing: m(3.0, 15.0, 0.3, 3.75),
+    capabilities: c({ tool_call: true, vision: true, reasoning: true, streaming: true, prompt_cache: true }),
     aliases: ["claude-sonnet-4", "sonnet-4"],
   },
   {
@@ -84,13 +87,8 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "anthropic",
     context_window: 200000,
     max_output_tokens: 16384,
-    pricing: new ModelPricing({ input: 15.0, output: 75.0, cache_read: 1.5, cache_write: 18.75 }),
-    capabilities: new ModelCapabilities({
-      tool_call: true,
-      vision: true,
-      reasoning: true,
-      prompt_cache: true,
-    }),
+    pricing: m(15.0, 75.0, 1.5, 18.75),
+    capabilities: c({ tool_call: true, vision: true, reasoning: true, streaming: true, prompt_cache: true }),
     aliases: ["claude-opus-4", "opus-4"],
   },
   {
@@ -99,13 +97,8 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "anthropic",
     context_window: 200000,
     max_output_tokens: 8192,
-    pricing: new ModelPricing({ input: 3.0, output: 15.0, cache_read: 0.3, cache_write: 3.75 }),
-    capabilities: new ModelCapabilities({
-      tool_call: true,
-      vision: true,
-      reasoning: false,
-      prompt_cache: true,
-    }),
+    pricing: m(3.0, 15.0, 0.3, 3.75),
+    capabilities: c({ tool_call: true, vision: true, prompt_cache: true }),
     aliases: ["claude-3-5-sonnet", "claude-3.5-sonnet"],
   },
   {
@@ -114,13 +107,9 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "openai",
     context_window: 128000,
     max_output_tokens: 16384,
-    pricing: new ModelPricing({ input: 2.5, output: 10.0, cache_read: 1.25 }),
-    capabilities: new ModelCapabilities({
-      tool_call: true,
-      vision: true,
-      reasoning: false,
-      prompt_cache: true,
-    }),
+    pricing: m(2.5, 10.0, 1.25),
+    capabilities: c({ tool_call: true, vision: true, prompt_cache: true }),
+    aliases: [],
   },
   {
     name: "gpt-4o-mini",
@@ -128,13 +117,9 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "openai",
     context_window: 128000,
     max_output_tokens: 16384,
-    pricing: new ModelPricing({ input: 0.15, output: 0.6, cache_read: 0.075 }),
-    capabilities: new ModelCapabilities({
-      tool_call: true,
-      vision: true,
-      reasoning: false,
-      prompt_cache: true,
-    }),
+    pricing: m(0.15, 0.6, 0.075),
+    capabilities: c({ tool_call: true, vision: true, prompt_cache: true }),
+    aliases: [],
   },
   {
     name: "gpt-4-turbo",
@@ -142,8 +127,9 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "openai",
     context_window: 128000,
     max_output_tokens: 4096,
-    pricing: new ModelPricing({ input: 10.0, output: 30.0 }),
-    capabilities: new ModelCapabilities({ tool_call: true, vision: true, reasoning: false }),
+    pricing: m(10.0, 30.0),
+    capabilities: c({ tool_call: true, vision: true, streaming: false }),
+    aliases: [],
   },
   {
     name: "o1",
@@ -151,8 +137,9 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "openai",
     context_window: 200000,
     max_output_tokens: 100000,
-    pricing: new ModelPricing({ input: 15.0, output: 60.0 }),
-    capabilities: new ModelCapabilities({ tool_call: true, vision: true, reasoning: true }),
+    pricing: m(15.0, 60.0),
+    capabilities: c({ tool_call: true, vision: true, reasoning: true }),
+    aliases: [],
   },
   {
     name: "o1-mini",
@@ -160,8 +147,9 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
     provider: "openai",
     context_window: 128000,
     max_output_tokens: 65536,
-    pricing: new ModelPricing({ input: 3.0, output: 12.0 }),
-    capabilities: new ModelCapabilities({ tool_call: true, reasoning: true }),
+    pricing: m(3.0, 12.0),
+    capabilities: c({ tool_call: true, reasoning: true }),
+    aliases: [],
   },
 ]
 
@@ -311,7 +299,9 @@ export const ModelRegistryPricingLive = Layer.effect(
     return PricingProvider.of({
       getPricing: (model) =>
         Effect.gen(function* () {
-          const p = yield* registry.getPricing(model)
+          const p = yield* registry.getPricing(model).pipe(
+            Effect.mapError(() => new CostError({ message: `pricing lookup failed for ${model}` })),
+          )
           return toPricingSnapshot(p)
         }),
     })

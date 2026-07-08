@@ -60,10 +60,10 @@ describe("hook/types", () => {
     })
 
     it("should preserve Python string values", () => {
-      expect(HookEvent.ToolCallBefore).toBe("tool_call_before")
-      expect(HookEvent.ToolCallAfter).toBe("tool_call_after")
-      expect(HookEvent.AgentAbort).toBe("agent_abort")
-      expect(HookEvent.UserPromptSubmit).toBe("user_prompt_submit")
+      expect(HookEvent.ToolCallBefore as string).toBe("tool_call_before")
+      expect(HookEvent.ToolCallAfter as string).toBe("tool_call_after")
+      expect(HookEvent.AgentAbort as string).toBe("agent_abort")
+      expect(HookEvent.UserPromptSubmit as string).toBe("user_prompt_submit")
     })
   })
 
@@ -601,7 +601,7 @@ describe("HookServiceLive — execute", () => {
           domain: "tool",
           timeoutMs: 50, // 50ms 超时
           execute: () =>
-            Effect.delay("ok", 500).pipe(
+            (Effect.delay(Effect.succeed("ok"), 500) as unknown as Effect.Effect<string, never, never>).pipe(
               Effect.map(() => ({
                 hookName: "slow",
                 event: HookEvent.ToolCallAfter,
@@ -651,7 +651,7 @@ describe("HookServiceLive — execute", () => {
       return capturedInput
     })
     const captured = await runWith(program)
-    expect(captured).toEqual({
+    expect(captured as any).toEqual({
       toolName: "write_file",
       path: "/tmp/x.py",
       result: "wrote",
@@ -774,10 +774,10 @@ describe("builtin/git-commit", () => {
   // 简易 mock GitService（仅实现 autoCommit，返回固定 hash）
   const makeMockGit = (
     autoCommitResult: string | null,
-  ): import("../../git/service").GitService => {
+  ): any => {
     return {
       autoCommit: () => Effect.succeed(autoCommitResult),
-    } as unknown as import("../../git/service").GitService
+    } as any
   }
 
   it("should produce a HookDef with name auto_git_commit", () => {
@@ -876,7 +876,7 @@ describe("builtin/git-commit", () => {
   it("should convert git failure to pass (no exception propagation)", async () => {
     const failingGit = {
       autoCommit: () => Effect.fail({ _tag: "GitError", message: "not a repo" }),
-    } as unknown as import("../../git/service").GitService
+    } as any
     const hook = gitCommitHook(failingGit)
     const input = {
       event: HookEvent.ToolCallAfter,

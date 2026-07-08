@@ -2,7 +2,7 @@
 // 对应 Python: codepilot/repomap/_cache.py(RepoCache SQLite)
 //          + codepilot/repomap/mapper.py(RepoMapper._get_symbols + _render)
 //          + codepilot/repomap/mapper.py(_compute_workspace_signature)
-// 全盘 Effect-TS (ADR-024): Layer.effect + 闭包状态
+// 全盘 Effect-TS (ADR-024): Layer.scoped + acquireRelease/serviceOption (共享/独占 libsql client) + 闭包状态
 // 全盘 Drizzle (ADR-027): repomap_cache 表持久化符号与 PageRank 分数
 //
 // 🔴 红色无等价物（自研）：
@@ -15,15 +15,15 @@
 // - 工作区级缓存：hash 为键（对应 Python _cached_signature/workspace_signature）
 // - 表结构：repomap_cache(path, hash, mtime, symbols JSON, pagerank_scores JSON)
 
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core"
-import { drizzle } from "drizzle-orm/libsql"
-import { createClient } from "@libsql/client"
+import { createClient, type Client } from "@libsql/client"
 import * as nodePath from "node:path"
 import * as nodeFs from "node:fs/promises"
 import type { Dirent } from "node:fs"
 import * as nodeCrypto from "node:crypto"
 import { RepoMapService } from "./service"
+import { DrizzleDbService } from "../db/drizzle-db-service"
 import {
   DEFAULT_REPOMAP_CONFIG,
   IGNORED_DIRS,
@@ -59,20 +59,6 @@ export const repomapCache = sqliteTable("repomap_cache", {
   symbols: text("symbols").notNull(),
   pagerank_scores: text("pagerank_scores"),
 })
-
-type RepoMapDb = ReturnType<
-  typeof drizzle<{ repomapCache: typeof repomapCache }>
->
-
-/**
- * 创建 repomap 模块专用 Drizzle 实例。
- *
- * 对应 Python RepoCache._init_db：CREATE TABLE IF NOT EXISTS。
- */
-function createRepoMapDb(url: string): RepoMapDb {
-  const client = createClient({ url })
-  return drizzle(client, { schema: { repomapCache } })
-}
 
 // ============================================================================
 // 内部辅助：token 估算（对应 Python _render 中 TokenCounter.count_text）
@@ -222,7 +208,7 @@ export interface RepoMapLiveOptions extends Partial<RepoMapServiceConfig> {}
  * - _cached_signature/_cached_file_symbols/_cached_scores → 闭包增量缓存
  */
 export const RepoMapLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoMapService, never> =>
-  Layer.effect(
+  Layer.scoped(
     RepoMapService,
     Effect.gen(function* () {
       const config: RepoMapServiceConfig = {
@@ -231,13 +217,33 @@ export const RepoMapLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoM
         dbUrl: options.dbUrl ?? DEFAULT_REPOMAP_CONFIG.dbUrl,
       }
 
-      // Drizzle 实例（闭包内单例）
-      const db = createRepoMapDb(config.dbUrl)
+      // 🔴 P0 修复 (Task 1.2.4): 优先共享 DrizzleDbService 的底层 libsql client,
+      // 避免 per-method createClient 导致连接泄漏 (100 文件 → 100 泄漏连接).
+      // serviceOption 不向 R 通道注入 DrizzleDbService (Layer 签名保持 never),
+      // 未提供时回退到自建独占 client (acquireRelease 关闭).
+      const drizzleOpt = yield* Effect.serviceOption(DrizzleDbService)
+      let client: Client
+      if (Option.isSome(drizzleOpt)) {
+        // 共享路径: 复用 DrizzleDbService 的底层 libsql client
+        // (db.session.client 模式, 与 layers/db-layer.ts:44-46 一致).
+        // RepoMapLive 不拥有此 client, 不负责关闭 (由 DrizzleDbLive finalizer 管理).
+        client = (
+          drizzleOpt.value.db as unknown as {
+            readonly session: { readonly client: Client }
+          }
+        ).session.client
+      } else {
+        // 独占路径: DrizzleDbService 未注入 (测试/独立使用场景),
+        // 自建 client 并由 acquireRelease 在 scope 关闭时释放.
+        client = yield* Effect.acquireRelease(
+          Effect.sync(() => createClient({ url: config.dbUrl })),
+          (c) => Effect.sync(() => c.close()),
+        )
+      }
 
-      // 初始化表（失败不阻塞 Layer 构建）
+      // 初始化表（失败不阻塞 Layer 构建）— 复用上方 client, 不再 per-call createClient
       yield* Effect.tryPromise({
         try: async () => {
-          const client = createClient({ url: config.dbUrl })
           await client.execute(
             `CREATE TABLE IF NOT EXISTS repomap_cache (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -272,7 +278,7 @@ export const RepoMapLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoM
       ): Effect.Effect<ReadonlyArray<Symbol> | null, RepoMapError> =>
         Effect.tryPromise({
           try: async () => {
-            const client = createClient({ url: config.dbUrl })
+            // 复用闭包内 client (共享或独占), 不再 per-call createClient
             const result = await client.execute({
               sql: `SELECT symbols FROM repomap_cache WHERE path = ? AND mtime = ? LIMIT 1`,
               args: [filePath, mtime],
@@ -307,7 +313,7 @@ export const RepoMapLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoM
       ): Effect.Effect<void, RepoMapError> =>
         Effect.tryPromise({
           try: async () => {
-            const client = createClient({ url: config.dbUrl })
+            // 复用闭包内 client (共享或独占), 不再 per-call createClient
             await client.execute({
               sql: `INSERT OR REPLACE INTO repomap_cache (path, mtime, hash, symbols, pagerank_scores)
                     VALUES (?, ?, ?, ?, NULL)`,

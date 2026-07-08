@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 /**
  * Commands 模块类型定义。
@@ -39,8 +39,11 @@ export interface CommandDef {
   /**
    * 命令处理器。接收原始 args 字符串（slash 后的全部参数），返回
    * Effect<CommandResult, CommandError>。所需依赖通过 Effect context 注入。
+   *
+   * 环境类型为 any，因不同命令依赖不同 Service（ProviderService / MemoryService 等），
+   * 由调用方在 Effect.provide 时提供所需 Layer。
    */
-  readonly handler: (args: string) => Effect.Effect<CommandResult, CommandError>
+  readonly handler: (args: string) => Effect.Effect<CommandResult, CommandError, any>
 }
 
 /** CommandError 子类型标识。 */
@@ -51,43 +54,49 @@ export type CommandErrorTag =
   | "CommandArgumentError"
 
 /**
- * 命令错误类。沿用项目惯例（ToolError/DbError）的 `_tag` discriminator，
- * 便于在 Effect.catchAll 中按 _tag 分支。
+ * 命令错误变体。每个变体是独立的 Schema.TaggedError 类，
+ * 通过 `CommandError` 联合类型组合。
+ * `CommandError` const 提供向后兼容的工厂方法。
  */
-export class CommandError {
-  readonly _tag: CommandErrorTag
-  readonly commandName?: string
-  readonly message: string
-  readonly cause?: unknown
 
-  constructor(
-    _tag: CommandErrorTag,
-    message: string,
-    opts?: { commandName?: string; cause?: unknown },
-  ) {
-    this._tag = _tag
-    this.message = message
-    this.commandName = opts?.commandName
-    this.cause = opts?.cause
-  }
+export class CommandNotFoundError extends Schema.TaggedError<CommandNotFoundError>()("CommandNotFoundError", {
+  commandName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
 
-  static notFound(name: string): CommandError {
-    return new CommandError("CommandNotFoundError", `Command not found: ${name}`, {
-      commandName: name,
-    })
-  }
-  static execution(name: string, message: string, cause?: unknown): CommandError {
-    return new CommandError("CommandExecutionError", message, {
-      commandName: name,
-      cause,
-    })
-  }
-  static registration(name: string, message: string): CommandError {
-    return new CommandError("CommandRegistrationError", message, { commandName: name })
-  }
-  static argument(name: string, message: string): CommandError {
-    return new CommandError("CommandArgumentError", message, { commandName: name })
-  }
+export class CommandExecutionError extends Schema.TaggedError<CommandExecutionError>()("CommandExecutionError", {
+  commandName: Schema.optional(Schema.String),
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
+
+export class CommandRegistrationError extends Schema.TaggedError<CommandRegistrationError>()("CommandRegistrationError", {
+  commandName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
+
+export class CommandArgumentError extends Schema.TaggedError<CommandArgumentError>()("CommandArgumentError", {
+  commandName: Schema.optional(Schema.String),
+  message: Schema.String,
+}) {}
+
+/** 联合类型：所有命令错误变体。 */
+export type CommandError =
+  | CommandNotFoundError
+  | CommandExecutionError
+  | CommandRegistrationError
+  | CommandArgumentError
+
+/** 向后兼容的工厂方法——所有现有调用点继续工作。 */
+export const CommandError = {
+  notFound: (name: string): CommandNotFoundError =>
+    new CommandNotFoundError({ message: `Command not found: ${name}`, commandName: name }),
+  execution: (name: string, message: string, cause?: unknown): CommandExecutionError =>
+    new CommandExecutionError({ message, commandName: name, cause }),
+  registration: (name: string, message: string): CommandRegistrationError =>
+    new CommandRegistrationError({ message, commandName: name }),
+  argument: (name: string, message: string): CommandArgumentError =>
+    new CommandArgumentError({ message, commandName: name }),
 }
 
 /** 便利构造器：退出 REPL。 */

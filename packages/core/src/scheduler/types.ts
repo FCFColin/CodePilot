@@ -1,6 +1,6 @@
 // scheduler 模块类型定义
 // 对应 Python: codepilot/scheduler/manager.py (ScheduledTask dataclass + SchedulerManager 数据契约)
-// 全盘 Effect-TS（ADR-024）：错误用 Data.TaggedError，数据用 readonly interface
+// 全盘 Effect-TS（ADR-024）：错误用 Schema.TaggedErrorClass，数据用 readonly interface
 // 全盘 Drizzle（ADR-027）：scheduled_task 表持久化
 //
 // 设计要点（与 Python 差异）:
@@ -9,17 +9,17 @@
 // - Python max_instances=1 防重复 → lease 检查（lease 活跃时跳过执行）
 // - Python coalesce=True 合并积压 → recoverMissedExecutions:false + lease 跳过
 // - Python _GLOBAL_MAX_CONCURRENCY=5 → 保留为常量（lease 已保证单任务不重复，全局并发由调用方控制）
-import { Data, Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 // ---------------------------------------------------------------------------
 // 错误类型
 // ---------------------------------------------------------------------------
 
 /** Scheduler 操作错误。 */
-export class SchedulerError extends Data.TaggedError("SchedulerError")<{
-  readonly message: string
-  readonly cause?: unknown
-}> {}
+export class SchedulerError extends Schema.TaggedError<SchedulerError>()("SchedulerError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 // ---------------------------------------------------------------------------
 // 默认常量（对应 Python manager.py 硬编码值）
@@ -34,8 +34,14 @@ export const DEFAULT_GLOBAL_MAX_CONCURRENCY = 5 as const
 /** scheduler 模块 schema 版本。 */
 export const SCHEDULER_SCHEMA_VERSION = 1 as const
 
-/** SQLite busy_timeout 毫秒数（与 memory 模块一致，替代外部锁）。 */
-export const SQLITE_BUSY_TIMEOUT_MS = 5000 as const
+/**
+ * SQLite busy_timeout 毫秒数（与 memory 模块一致，替代外部锁）。
+ *
+ * 通过 re-export 复用 memory 模块定义，避免在 src/index.ts 顶层
+ * `export * from "./scheduler"` 与 `export * from "./memory"` 重复导出
+ * 同名符号导致 TS2308 冲突（audit-v2 #12 / T9.1 修复）。
+ */
+export { SQLITE_BUSY_TIMEOUT_MS } from "../memory/types"
 
 // ---------------------------------------------------------------------------
 // 触发器类型（对应 Python CronTrigger / IntervalTrigger）

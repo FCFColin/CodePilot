@@ -27,11 +27,13 @@ export interface CommandServiceInterface {
   /**
    * 分发并执行命令。`name` 可以是命令名或别名。args 为 slash 后的原始字符串。
    * handler 内部错误被包装为 CommandExecutionError。
+   *
+   * 环境类型为 any，因不同命令依赖不同 Service（由调用方在 Effect.provide 时提供）。
    */
   readonly dispatch: (
     name: string,
     args?: string,
-  ) => Effect.Effect<CommandResult, CommandError>
+  ) => Effect.Effect<CommandResult, CommandError, any>
 }
 
 export class CommandService extends Context.Tag("CommandService")<

@@ -10,10 +10,12 @@
 // - 提交成功 → { action: pass, output: commit_hash }（对应 Python success=True + output=commit_hash）
 // - 提交失败/无变更 → { action: pass }（与 Python success=False 一致，但 TS 不区分 success，统一 pass）
 
-import { Effect } from "effect"
+import { Context, Effect, pipe } from "effect"
 import { GitService } from "../../git/service"
-import type { HookDef, HookInput, HookResult } from "../types"
+import type { HookDef, HookInput, HookResult, HookError } from "../types"
 import { HookAction, HookEvent } from "../types"
+
+type GitServiceShape = Context.Tag.Service<typeof GitService>
 
 // ============================================================================
 // 常量（对应 Python commit.py _COMMIT_TOOL_NAMES）
@@ -47,72 +49,73 @@ const COMMIT_TOOL_NAMES: ReadonlySet<string> = new Set([
  * - Python: success=True/False 区分；TS: 统一为 pass（提交失败仅记 output 文本）
  * - Python: 直接持有 GitManager 实例；TS: 通过 Effect 上下文注入 GitService
  */
-export function gitCommitHook(git: GitService): HookDef {
+export function gitCommitHook(git: GitServiceShape): HookDef {
   return {
     name: "auto_git_commit",
     domain: "tool",
     events: [HookEvent.ToolCallAfter],
     priority: 100,
     timeoutMs: 30_000,
-    execute: (input: HookInput): Effect.Effect<HookResult, never> =>
+    execute: (input: HookInput): Effect.Effect<HookResult, HookError> =>
       Effect.gen(function* () {
         if (input.event !== HookEvent.ToolCallAfter) {
           return {
-            hookName: "auto_git_commit",
+            hookName: "auto_git_commit" as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          }
+          } satisfies HookResult
         }
         const toolName = input.toolName
         if (toolName === undefined || !COMMIT_TOOL_NAMES.has(toolName)) {
           return {
-            hookName: "auto_git_commit",
+            hookName: "auto_git_commit" as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          }
+          } satisfies HookResult
         }
         const path = input.path
         if (path === undefined) {
           return {
-            hookName: "auto_git_commit",
+            hookName: "auto_git_commit" as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          }
+          } satisfies HookResult
         }
-        // 对应 Python: result.startswith("Error") 时跳过
         if (typeof input.result === "string" && input.result.startsWith("Error")) {
           return {
-            hookName: "auto_git_commit",
+            hookName: "auto_git_commit" as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          }
+          } satisfies HookResult
         }
-        const commitResult = yield* git
-          .autoCommit(`auto commit by hook: ${toolName} ${path}`, [path])
-          .pipe(
-            // 提交失败 → pass（与 Python except 一致，不传播异常）
-            Effect.catchAll(() =>
-              Effect.succeed<null>(null),
+        // 提交失败/无变更 → 统一 pass（与 Python success=False 一致，TS 不区分 success）
+        // autoCommit 失败（如 GitError）转 null，走下方 pass 分支，避免错误向上传播
+        const commitResult = yield* pipe(
+          git.autoCommit(`auto commit by hook: ${toolName} ${path}`, [path]),
+          Effect.catchAllCause((cause) =>
+            Effect.logWarning("[GitCommitHook] autoCommit 失败（降级：pass）", { toolName, path, cause }).pipe(
+              Effect.andThen(Effect.succeed(null as string | null)),
             ),
-          )
+          ),
+        )
         if (commitResult === null) {
           return {
-            hookName: "auto_git_commit",
+            hookName: "auto_git_commit" as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          }
+          } satisfies HookResult
         }
         return {
-          hookName: "auto_git_commit",
+          hookName: "auto_git_commit" as const,
           event: input.event,
           domain: input.domain,
           action: HookAction.pass(commitResult),
-        }
+        } satisfies HookResult
       }),
   }
 }

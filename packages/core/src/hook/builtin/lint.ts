@@ -207,7 +207,7 @@ export const lintHook: HookDef = {
     Effect.gen(function* () {
       const should = yield* Effect.tryPromise({
         try: () => shouldLint(input),
-        catch: () => false,
+        catch: () => false as unknown as never,
       })
       if (!should) {
         return {

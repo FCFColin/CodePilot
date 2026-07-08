@@ -121,7 +121,7 @@ describe("legacy-db types", () => {
   })
 
   it("LegacyDbError 是 Data.Error 子类", () => {
-    const err = new LegacyDbError("test")
+    const err = new LegacyDbError({ message: "test" })
     expect(err._tag).toBe("LegacyDbError")
     expect(err.message).toBe("test")
   })

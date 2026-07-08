@@ -2,9 +2,9 @@
 // 对应 Python: codepilot/git/_protocols.py(GitManagerProtocol)
 //          + codepilot/git/manager.py(WorktreeInfo + 常量)
 //          + codepilot/git/commit.py(_CODEPILOT_PREFIX / _ACTION_KEYWORDS / _FILE_PATTERN)
-// 全盘 Effect-TS (ADR-024): Schema.Class / Data.TaggedError / interface
+// 全盘 Effect-TS (ADR-024): Schema.Class / Schema.TaggedErrorClass / interface
 
-import { Data } from "effect"
+import { Schema } from "effect"
 
 // ============================================================================
 // 常量（对应 Python manager._CODEPILOT_PREFIX / _DEFAULT_TIMEOUT / _WORKTREE_DIR
@@ -102,13 +102,13 @@ export interface CreateWorktreeInput {
 // 错误类型（对应 codepilot_foundation.exceptions + GitOperationError）
 // ============================================================================
 
-export class GitError extends Data.TaggedError("GitError")<{
-  readonly message: string
-  readonly operation?: string
-  readonly cause?: unknown
-}> {}
+export class GitError extends Schema.TaggedError<GitError>()("GitError", {
+  message: Schema.String,
+  operation: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
-export class CommitGenError extends Data.TaggedError("CommitGenError")<{
-  readonly message: string
-  readonly cause?: unknown
-}> {}
+export class CommitGenError extends Schema.TaggedError<CommitGenError>()("CommitGenError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}

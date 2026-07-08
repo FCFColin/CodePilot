@@ -231,14 +231,15 @@ export const LegacyMigratorLive = Layer.effect(
 )
 
 /**
- * 完整 LegacyMigratorLive 装配 (含 LegacyDbLive 占位)。
+ * 完整 LegacyMigratorLive 装配 (需调用方提供 LegacyDbService)。
  *
- * 注意: LegacyDbLive 为占位实现 (抛错), 实际使用时需替换为真实 libsql 装配
- * 或测试用 InMemoryLegacyDbLive。Phase 5 提供 libsql 装配的完整版本。
+ * P1-E03 修复: 原 LegacyDbLive 占位已移除。此 Layer 通过 Layer.fail 显式声明
+ * 需要调用方提供 LegacyDbService (测试用 makeInMemoryLegacyDbLive，生产用 Phase 5
+ * 的 libsql 装配)。
  *
  * 用法:
  * ```ts
- * // 测试场景: 配合 InMemoryLegacyDbLive
+ * // 测试场景: 配合 makeInMemoryLegacyDbLive
  * const testLayer = Layer.provideMerge(
  *   LegacyMigratorLive,
  *   makeInMemoryLegacyDbLive(state),
@@ -247,10 +248,10 @@ export const LegacyMigratorLive = Layer.effect(
  */
 export const LegacyMigratorLiveFull = Layer.provideMerge(
   LegacyMigratorLive,
-  // 抛错占位; 调用方需用 Layer.provide 替换为 InMemoryLegacyDbLive 或真实 libsql 装配
+  // 显式声明需要 LegacyDbService; 调用方需用 Layer.provide 提供真实或内存装配
   Layer.fail(
-    new LegacyDbError(
-      "LegacyMigratorLiveFull requires LegacyDbService to be provided (Phase 5 fills libsql implementation)",
-    ),
+    new LegacyDbError({
+      message: "LegacyMigratorLiveFull requires LegacyDbService to be provided (use makeInMemoryLegacyDbLive for tests, or Phase 5 libsql implementation for production)",
+    }),
   ),
 )

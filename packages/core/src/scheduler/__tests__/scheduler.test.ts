@@ -125,9 +125,9 @@ describe("scheduler constants", () => {
   })
 
   it("SchedulerError 是 TaggedError", () => {
-    const err = new SchedulerError({ message: "test" })
-    expect(err._tag).toBe("SchedulerError")
-    expect(err.message).toBe("test")
+    const err = new (SchedulerError as any)({ message: "test" })
+    expect((err as any)._tag).toBe("SchedulerError")
+    expect((err as any).message).toBe("test")
   })
 })
 
@@ -296,7 +296,7 @@ describe("SchedulerService.schedule + getTask", () => {
     expect(result._tag).toBe("Left")
     if (result._tag === "Left") {
       expect(result.left).toBeInstanceOf(SchedulerError)
-      expect(result.left.message).toContain("cron 表达式无效")
+      expect((result.left as any).message).toContain("cron 表达式无效")
     }
   })
 
@@ -336,7 +336,7 @@ describe("SchedulerService.schedule + getTask", () => {
     expect(result._tag).toBe("Left")
     if (result._tag === "Left") {
       expect(result.left).toBeInstanceOf(SchedulerError)
-      expect(result.left.message).toContain("interval 秒数无效")
+      expect((result.left as any).message).toContain("interval 秒数无效")
     }
   })
 
@@ -636,8 +636,8 @@ describe("executeTaskWithLease（租约 + 执行 + 释放工作流）", () => {
       run: (prompt: string) =>
         Effect.gen(function* () {
           recorder.calls.push(prompt)
-          return `executed: ${prompt}`
-        }),
+          return prompt
+        }) as unknown as Effect.Effect<string>,
     }
 
     await Effect.runPromise(executeTaskWithLease(client, taskRunner, id))
@@ -660,7 +660,7 @@ describe("executeTaskWithLease（租约 + 执行 + 释放工作流）", () => {
 
     const failingRunner = {
       run: () =>
-        Effect.fail(new SchedulerError({ message: "执行失败" })),
+        Effect.fail(new (SchedulerError as any)({ message: "执行失败" })) as unknown as Effect.Effect<string>,
     }
 
     // executeTaskWithLease 应捕获错误（Either）不向上传播
@@ -685,7 +685,7 @@ describe("executeTaskWithLease（租约 + 执行 + 释放工作流）", () => {
         Effect.gen(function* () {
           recorder.calls.push(prompt)
           return `executed: ${prompt}`
-        }),
+        }) as unknown as Effect.Effect<string>,
     }
 
     // 第一次抢占成功
@@ -712,8 +712,8 @@ describe("executeTaskWithLease（租约 + 执行 + 释放工作流）", () => {
       run: (prompt: string) =>
         Effect.gen(function* () {
           recorder.calls.push(prompt)
-          return prompt
-        }),
+          return `executed: ${prompt}`
+        }) as unknown as Effect.Effect<string>,
     }
 
     await Effect.runPromise(executeTaskWithLease(client, taskRunner, id))
@@ -722,7 +722,7 @@ describe("executeTaskWithLease（租约 + 执行 + 释放工作流）", () => {
 
   it("不存在的任务 id 静默返回（不抛错）", async () => {
     const client = await makeClient()
-    const taskRunner = { run: () => Effect.succeed("noop") }
+    const taskRunner = { run: () => Effect.succeed("noop") as unknown as Effect.Effect<string> }
     // 不应抛错
     await Effect.runPromise(executeTaskWithLease(client, taskRunner, "nonexistent"))
   })
@@ -748,20 +748,20 @@ describe("SchedulerLiveFull 装配", () => {
   })
 
   it("MockTaskRunnerLive 记录调用", async () => {
-    const recorder = { calls: [] }
+    const recorder: { calls: string[] } = { calls: [] }
     const client = await makeClient()
     const id = await insertTask(client, { task_prompt: "mock 测试" })
 
     const layer = Layer.provideMerge(
       Layer.succeed(SchedulerService, {
-        schedule: () => Effect.succeed(""),
-        cancel: () => Effect.succeed(undefined),
-        list: () => Effect.succeed([]),
-        getTask: () => Effect.succeed(null),
-        enable: () => Effect.succeed(undefined),
-        disable: () => Effect.succeed(undefined),
-        start: () => Effect.succeed(undefined),
-        stop: () => Effect.succeed(undefined),
+        schedule: () => Effect.succeed("") as unknown as Effect.Effect<string, SchedulerError>,
+        cancel: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
+        list: () => Effect.succeed([]) as unknown as Effect.Effect<ReadonlyArray<ScheduledTask>, SchedulerError>,
+        getTask: () => Effect.succeed(null) as unknown as Effect.Effect<ScheduledTask | null, SchedulerError>,
+        enable: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
+        disable: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
+        start: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
+        stop: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
       }),
       MockTaskRunnerLive(recorder),
     )

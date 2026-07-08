@@ -18,6 +18,7 @@ import { PinnedDnsService } from "../security/ssrf"
 import {
   buildMcpToolName,
   McpError,
+  isMcpError,
   type McpClientStatus,
   type McpServerConfig,
   type McpServerConfigMap,
@@ -205,9 +206,9 @@ const makeBreakerStore = (): Effect.Effect<BreakerStore, never, never> =>
       checkOpen: (server, toolName) =>
         Effect.gen(function* () {
           const m = yield* Ref.get(ref)
-          const st = m.get(server)
-          if (!st || st.openedAt === 0) return
-          const elapsed = Date.now() - st.openedAt
+          const session = m.get(server)
+          if (!session || session.openedAt === 0) return
+          const elapsed = Date.now() - session.openedAt
           if (elapsed < BREAKER_RESET_MS) {
             return yield* Effect.fail(McpError.circuitOpen(toolName, server))
           }
@@ -222,7 +223,7 @@ const makeBreakerStore = (): Effect.Effect<BreakerStore, never, never> =>
 
 /** 判断错误是否可重试 (对齐 Python: TimeoutError / ConnectionError / OSError) */
 function isRetryable(err: unknown): boolean {
-  if (err instanceof McpError) {
+  if (isMcpError(err)) {
     return err._tag === "McpTimeoutError" || err._tag === "McpConnectionError"
   }
   // 检查 message 中的网络错误关键字
@@ -232,7 +233,7 @@ function isRetryable(err: unknown): boolean {
 
 const retrySchedule = Schedule.exponential("1 seconds").pipe(
   Schedule.upTo("5 seconds"),
-  Schedule.intersect(Schedule.recurs(1)),
+  Schedule.intersect(Schedule.recurs(2)),
 )
 
 // ---------------------------------------------------------------------------
@@ -254,7 +255,7 @@ export interface McpClientOptions {
 export const McpClientLive = (
   options: McpClientOptions,
 ): Layer.Layer<McpClientService, never, PinnedDnsService> =>
-  Layer.effect(
+  Layer.scoped(
     McpClientService,
     Effect.gen(function* () {
       const dns = yield* PinnedDnsService
@@ -314,18 +315,51 @@ export const McpClientLive = (
       const disconnectInner = (name: string): Effect.Effect<void, McpError> =>
         Effect.gen(function* () {
           const m = yield* Ref.get(sessionsRef)
-          const st = m.get(name)
-          if (!st) return
+          const session = m.get(name)
+          if (!session) return
           yield* Effect.tryPromise({
-            try: () => st.client.close(),
-            catch: () => undefined,
-          })
+            try: () => session.client.close(),
+            catch: (e) => McpError.connection(name, `close failed: ${e instanceof Error ? e.message : String(e)}`, e),
+          }).pipe(
+            Effect.catchAllCause((cause) =>
+              Effect.logWarning("[McpClient] disconnect close failed", { server: name, cause }).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          )
           yield* Ref.update(sessionsRef, (mm) => {
             const next = new Map(mm)
             next.delete(name)
             return next
           })
         })
+
+      // P1-D3.4.1: disconnectAll effect — 同时供 service 方法和 Layer finalizer 复用.
+      // addFinalizer 确保 Layer 卸载时所有 MCP server 连接被显式关闭,
+      // 避免连接泄漏 (参考 Phase 1 Task 1.2 DB Layer finalizer 模式).
+      const disconnectAllEffect: Effect.Effect<void, McpError> = Effect.gen(function* () {
+        const m = yield* Ref.get(sessionsRef)
+        for (const [, st] of m) {
+          yield* Effect.tryPromise({
+            try: () => st.client.close(),
+            catch: (e) => new Error(`close failed: ${e instanceof Error ? e.message : String(e)}`),
+          }).pipe(
+            Effect.catchAllCause((cause) =>
+              Effect.logWarning("[McpClient] disconnectAll close failed", { cause }).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          )
+        }
+        yield* Ref.update(sessionsRef, () => new Map())
+        yield* Ref.update(failedRef, () => new Set())
+      })
+
+      // addFinalizer: scope 关闭时断开所有 MCP server 连接.
+      // catchAllCause 防止 finalizer 抛错中断卸载流程 (与 scheduler/layer.ts finalizer 模式一致)
+      yield* Effect.addFinalizer(() =>
+        disconnectAllEffect.pipe(Effect.catchAllCause(() => Effect.void)),
+      )
 
       return McpClientService.of({
         connectAll: () =>
@@ -344,26 +378,28 @@ export const McpClientLive = (
               (yield* Ref.get(sessionsRef)).size === 0
                 ? Array.from(configs.entries())
                 : Array.from(configs.entries()).filter(([k]) => failed.has(k))
-            for (const [name, cfg] of toConnect) {
-              yield* Effect.either(connectServerInner(name, cfg)).pipe(
-                Effect.flatMap((either) =>
-                  Effect.gen(function* () {
-                    if (either._tag === "Right") {
-                      yield* Ref.update(failedRef, (s) => {
-                        const n = new Set(s)
-                        n.delete(name)
-                        return n
-                      })
-                    } else {
-                      yield* Ref.update(failedRef, (s) => {
-                        const n = new Set(s)
-                        n.add(name)
-                        return n
-                      })
-                    }
-                  }),
+            const results = yield* Effect.all(
+              toConnect.map(([name, cfg]) =>
+                Effect.either(connectServerInner(name, cfg)).pipe(
+                  Effect.map((either) => ({ name, either })),
                 ),
-              )
+              ),
+              { concurrency: "unbounded" },
+            )
+            for (const { name, either } of results) {
+              if (either._tag === "Right") {
+                yield* Ref.update(failedRef, (s) => {
+                  const n = new Set(s)
+                  n.delete(name)
+                  return n
+                })
+              } else {
+                yield* Ref.update(failedRef, (s) => {
+                  const n = new Set(s)
+                  n.add(name)
+                  return n
+                })
+              }
             }
             // 返回当前已连接服务器的工具
             const m = yield* Ref.get(sessionsRef)
@@ -417,7 +453,7 @@ export const McpClientLive = (
             }).pipe(
               Effect.timeout(callTimeout),
               Effect.mapError((e) =>
-                e._tag === "Timeout"
+                e._tag === "TimeoutException"
                   ? McpError.timeout(prefixedName, callTimeout)
                   : (e as McpError),
               ),
@@ -430,7 +466,7 @@ export const McpClientLive = (
                   const msg = e instanceof Error ? e.message : String(e)
                   yield* breaker.recordFailure(server, msg)
                   // 仅可重试错误才会到这 (其他错误直接失败)
-                  if (e instanceof McpError && isRetryable(e)) {
+                  if (isMcpError(e) && isRetryable(e)) {
                     return yield* Effect.fail(e)
                   }
                   return yield* Effect.fail(e as McpError)
@@ -442,7 +478,8 @@ export const McpClientLive = (
             yield* breaker.recordSuccess(server)
 
             // 解析 content (对齐 Python: 合并 text 项)
-            const content = (result.content ?? []) as ReadonlyArray<{
+            const callResult = result as { isError?: boolean; content?: ReadonlyArray<unknown> }
+            const content = (callResult.content ?? []) as ReadonlyArray<{
               type?: string
               text?: string
             }>
@@ -458,10 +495,10 @@ export const McpClientLive = (
 
             return {
               output,
-              isError: result.isError ?? false,
+              isError: callResult.isError ?? false,
               server,
               tool: originalName,
-              content: result.content,
+              content: callResult.content,
             } satisfies McpToolResult
           }),
 
@@ -480,10 +517,10 @@ export const McpClientLive = (
             const failed = yield* Ref.get(failedRef)
             const servers: Record<string, { connected: boolean; tools: number; lastError?: string }> = {}
             for (const name of configs.keys()) {
-              const st = sessions.get(name)
+              const session = sessions.get(name)
               servers[name] = {
-                connected: !!st,
-                tools: st?.tools.length ?? 0,
+                connected: !!session,
+                tools: session?.tools.length ?? 0,
               }
               if (failed.has(name)) {
                 const b = yield* breaker.get(name)
@@ -525,22 +562,29 @@ export const McpClientLive = (
             const failed = yield* Ref.get(failedRef)
             if (failed.size === 0) return 0
             const names = Array.from(failed)
-            let ok = 0
-            for (const name of names) {
-              const configs = yield* Ref.get(configsRef)
-              const cfg = configs.get(name)
-              if (!cfg) continue
-              const either = yield* Effect.either(connectServerInner(name, cfg))
-              if (either._tag === "Right") {
+            const configs = yield* Ref.get(configsRef)
+            const results = yield* Effect.all(
+              names.map((name) => {
+                const cfg = configs.get(name)
+                if (!cfg) return Effect.succeed({ name, ok: false })
+                return Effect.either(connectServerInner(name, cfg)).pipe(
+                  Effect.map((either) => ({ name, ok: either._tag === "Right" })),
+                )
+              }),
+              { concurrency: "unbounded" },
+            )
+            let okCount = 0
+            for (const { name, ok } of results) {
+              if (ok) {
                 yield* Ref.update(failedRef, (s) => {
                   const n = new Set(s)
                   n.delete(name)
                   return n
                 })
-                ok++
+                okCount++
               }
             }
-            return ok
+            return okCount
           }),
 
         disconnect: (name) =>
@@ -591,18 +635,7 @@ export const McpClientLive = (
             return true
           }),
 
-        disconnectAll: () =>
-          Effect.gen(function* () {
-            const m = yield* Ref.get(sessionsRef)
-            for (const [, st] of m) {
-              yield* Effect.tryPromise({
-                try: () => st.client.close(),
-                catch: () => undefined,
-              })
-            }
-            yield* Ref.update(sessionsRef, () => new Map())
-            yield* Ref.update(failedRef, () => new Set())
-          }),
+        disconnectAll: () => disconnectAllEffect,
       })
     }),
   )

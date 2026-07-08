@@ -1,6 +1,6 @@
 // memory 模块类型定义
 // 对应 Python: codepilot/memory/store.py(MemoryEntry dataclass) + manager.py(MemoryManager) 的数据契约
-// 全盘 Effect-TS（ADR-024）：错误用 Data.TaggedError，数据用 readonly interface
+// 全盘 Effect-TS（ADR-024）：错误用 Schema.TaggedErrorClass，数据用 readonly interface
 // 全盘 Drizzle（ADR-027）：双层存储（SQLite + JSON fallback）合并为单一 Drizzle memories 表
 //
 // 设计要点（与 Python 差异）:
@@ -8,17 +8,17 @@
 // - Python 区分 project / global 双层存储，TS 统一为 memories 表，通过 scope + workspace_root 字段区分
 // - Python filelock.FileLock → SQLite WAL + busy_timeout（libsql 原生支持）
 // - Python "text" 字段 → TS "content" 字段（与 Effect API 一致）
-import { Data } from "effect"
+import { Schema } from "effect"
 
 // ---------------------------------------------------------------------------
 // 错误类型（对应 codepilot_foundation.exceptions 的 Memory 相关错误）
 // ---------------------------------------------------------------------------
 
 /** Memory 操作错误。 */
-export class MemoryError extends Data.TaggedError("MemoryError")<{
-  readonly message: string
-  readonly cause?: unknown
-}> {}
+export class MemoryError extends Schema.TaggedError<MemoryError>()("MemoryError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 // ---------------------------------------------------------------------------
 // 作用域（对应 Python scope 字段："project" | "general"）
@@ -79,6 +79,40 @@ export interface MemoryTextRender {
   /** 所属作用域 */
   readonly scope: MemoryScope
 }
+
+// ---------------------------------------------------------------------------
+// memories.json 格式（T8.1: 统一 JSON 格式，替代旧 Markdown）
+// ---------------------------------------------------------------------------
+
+/**
+ * memories.json 条目格式（snake_case，对应 DB 列名与 Effect Schema）。
+ *
+ * 与 MemoryEntry 的差异：
+ * - 字段名为 snake_case（与 JSON 文件 / DB 列一致，对应 Python 旧格式）
+ * - 无 id 字段（JSON 导出不含自增主键）
+ * - workspace_root 可选（scope=general 时为 null）
+ */
+export interface MemoryJsonEntry {
+  /** 唯一键 */
+  readonly key: string
+  /** 记忆内容 */
+  readonly content: string
+  /** 作用域：project 或 general */
+  readonly scope: MemoryScope
+  /** 工作区根路径；scope=general 时为 null */
+  readonly workspace_root: string | null
+  /** 创建时间 ISO8601 */
+  readonly created_at: string
+  /** 最后更新时间 ISO8601 */
+  readonly updated_at: string
+  /** schema 版本 */
+  readonly schema_version: number
+  /** 标签数组 */
+  readonly tags: ReadonlyArray<string>
+}
+
+/** memories.json 文件格式（条目数组）。 */
+export type MemoryJsonFile = ReadonlyArray<MemoryJsonEntry>
 
 // ---------------------------------------------------------------------------
 // 默认常量（对应 Python manager.py 中的硬编码值）

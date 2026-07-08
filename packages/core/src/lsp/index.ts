@@ -12,6 +12,10 @@
 // - LSP 集成范式转换（🟡 重新设计）：Python multilspy → 抽象 LspBackend（Context.Tag）
 // - 默认 LspDegradedLive 始终降级（与 Python multilspy 不可用时的行为一致）
 // - 实际 LSP 集成由调用方注入自定义 LspBackendLive（vscode-languageclient 等）
+//
+// ⚠️ 永久降级声明（audit-v2 #35 / Phase 7 T7.1）：
+// 本模块默认 `LspDegradedLive` 永远降级，不注入真实 LSP 后端。
+// 详见 `docs/degradation-notice.md` §一。
 
 export * from "./types"
 export * from "./service"

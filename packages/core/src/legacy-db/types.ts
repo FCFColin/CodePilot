@@ -1,6 +1,6 @@
 // Legacy DB 模块类型定义
 // 对应 Python: codepilot/db/manager.py + repositories/*.py
-// 全盘 Effect-TS (ADR-024): 错误用 Data.Error, 数据用 readonly interface
+// 全盘 Effect-TS (ADR-024): 错误用 Schema.TaggedErrorClass, 数据用 readonly interface
 // 用途: 旧 SQLite schema (4 表) 兼容层, 为 Phase 5 数据迁移前置
 //
 // 旧 schema 表清单 (与 Python manager.py SCHEMA_SQL 完全一致):
@@ -8,18 +8,15 @@
 // 2. sessions           - 会话表 (CodePilot 旧版, 与 Drizzle 新 schema 不同)
 // 3. memories           - 记忆表
 // 4. audit_logs         - 审计日志表
-import { Data } from "effect"
+import { Schema } from "effect"
 
 // ---------------------------------------------------------------------------
 // 错误类型
 // ---------------------------------------------------------------------------
 
-export class LegacyDbError extends Data.Error<"LegacyDbError"> {
-  readonly _tag = "LegacyDbError"
-  constructor(readonly message: string) {
-    super()
-  }
-}
+export class LegacyDbError extends Schema.TaggedError<LegacyDbError>()("LegacyDbError", {
+  message: Schema.String,
+}) {}
 
 // ---------------------------------------------------------------------------
 // 旧 schema 行类型 (对应 Python aiosqlite.Row → dict(row))

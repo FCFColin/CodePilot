@@ -1,6 +1,6 @@
 // SchedulerLive Layer 实现
 // 对应 Python: codepilot/scheduler/manager.py (SchedulerManager)
-// 全盘 Effect-TS（ADR-024）：Layer.effect + Ref 状态 + 闭包
+// 全盘 Effect-TS（ADR-024）：Layer.scoped + acquireRelease (libsql client) + addFinalizer (node-cron handles) + Ref 状态 + 闭包
 // 全盘 Drizzle（ADR-027）：scheduled_task 表持久化
 //
 // 调度引擎（替代 Python APScheduler AsyncIOScheduler）:
@@ -13,7 +13,7 @@
 // - 抢占成功 → 执行任务；失败（rows=0）→ 跳过（lease 活跃 = 正在执行）
 // - 执行完成（成功/失败）→ 清除 lease + 更新 last_run + run_count
 // - recoverMissedExecutions:false → node-cron 跳过积压 tick（coalesce 语义）
-import { Effect, Layer, Ref } from "effect"
+import { Effect, Fiber, Layer, Ref } from "effect"
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core"
 import { createClient, type Client } from "@libsql/client"
 import { randomUUID } from "node:crypto"
@@ -263,6 +263,72 @@ export interface SchedulerLiveOptions {
   readonly dbUrl?: string
   /** 时区（对应 Python AsyncIOScheduler timezone，传递给 node-cron） */
   readonly timezone?: string
+  /**
+   * makeOnTick 错误处理器（P1-E01 修复）。
+   *
+   * 调度循环中 executeTaskWithLease 抛出的错误（DB 故障等）会被捕获并传递给此回调，
+   * 不传播到 node-cron 调度循环外（对应 Python logger.exception 语义）。
+   * 默认使用 console.error 记录。
+   */
+  readonly onTickError?: (taskId: string, error: unknown) => void
+}
+
+/**
+ * 默认 tick 错误处理器：通过 console.error 记录（对应 Python logger.exception）。
+ * 不抛错，确保调度循环不受影响。
+ */
+function defaultTickErrorHandler(taskId: string, error: unknown): void {
+  const msg = error instanceof Error ? error.message : String(error)
+  // eslint-disable-next-line no-console
+  console.error(`[scheduler] tick 执行失败 task=${taskId}: ${msg}`)
+}
+
+/**
+ * 创建 node-cron tick 回调（P1-E01 修复：错误捕获 + 记录）。
+ *
+ * 使用 Effect.runFork（fire-and-forget）启动 fiber，通过 Effect.catchAll 捕获
+ * executeTaskWithLease 抛出的错误并传递给 onError，确保错误不传播到调度循环外。
+ *
+ * P1-D3.5.1 修复: 若提供 tickFibers 集合, 每个 tick fiber 会被跟踪,
+ * SchedulerLive Layer 卸载时由 finalizer 调用 Fiber.interrupt 中断所有活跃 fiber,
+ * 避免 fiber 泄漏. fiber 完成后通过 addObserver 回调自动从集合移除.
+ *
+ * 导出供测试直接调用（不依赖 node-cron 触发）。
+ *
+ * @param client libsql client
+ * @param taskRunner 任务执行器
+ * @param taskId 任务 id
+ * @param onError 错误回调（默认 console.error）
+ * @param tickFibers 可选的 fiber 跟踪集合（SchedulerLive 传入, Layer 卸载时 interrupt）
+ * @returns 同步的 tick 回调函数（node-cron 兼容）
+ */
+export function createTickHandler(
+  client: Client,
+  taskRunner: TaskRunner,
+  taskId: string,
+  onError: (taskId: string, error: unknown) => void = defaultTickErrorHandler,
+  tickFibers?: Set<Fiber.RuntimeFiber<void, unknown>>,
+): () => void {
+  return () => {
+    const fiber = Effect.runFork(
+      executeTaskWithLease(client, taskRunner, taskId).pipe(
+        Effect.catchAll((error) =>
+          Effect.sync(() => {
+            onError(taskId, error)
+          }),
+        ),
+      ),
+    )
+    // P1-D3.5.1: 跟踪 tick fiber 以便 Layer 卸载时 interrupt
+    if (tickFibers) {
+      tickFibers.add(fiber)
+      // fiber 完成后从集合移除 (addObserver 回调在 fiber exit 时同步调用,
+      // 防止集合无限增长)
+      fiber.addObserver(() => {
+        tickFibers.delete(fiber)
+      })
+    }
+  }
 }
 
 /**
@@ -277,14 +343,19 @@ export interface SchedulerLiveOptions {
 export const SchedulerLive = (
   options: SchedulerLiveOptions = {},
 ): Layer.Layer<SchedulerService, SchedulerError, TaskRunnerTag> =>
-  Layer.effect(
+  Layer.scoped(
     SchedulerService,
     Effect.gen(function* () {
       const taskRunner = yield* TaskRunnerTag
       const dbUrl = options.dbUrl ?? "file::memory:"
       const timezone = options.timezone
 
-      const client = createSchedulerClient(dbUrl)
+      // acquireRelease: 创建 scheduler 专用 libsql client (SchedulerLive 拥有独立
+      // client, 不共享 DrizzleDbService) 并在 scope 关闭时释放, 避免连接泄漏
+      const client = yield* Effect.acquireRelease(
+        Effect.sync(() => createSchedulerClient(dbUrl)),
+        (client) => Effect.sync(() => client.close()),
+      )
       yield* Effect.tryPromise({
         try: () => initSchedulerSchema(client),
         catch: (e) =>
@@ -293,16 +364,50 @@ export const SchedulerLive = (
 
       const runningRef = yield* Ref.make(false)
       const jobsRef = yield* Ref.make<Map<string, NodeCronTask>>(new Map())
+      const onTickError = options.onTickError ?? defaultTickErrorHandler
+
+      // P1-D3.5.1: tick fiber 跟踪集合 — node-cron 回调中 Effect.runFork 创建的
+      // tick fiber 会被加入此集合, Layer 卸载时由 finalizer 调用 Fiber.interrupt
+      // 中断所有活跃 fiber, 避免 fiber 泄漏 (tick fiber 完成后通过 addObserver
+      // 回调自动从集合移除, 防止无限增长)
+      const tickFibers = new Set<Fiber.RuntimeFiber<void, unknown>>()
+
+      // addFinalizer: scope 关闭时停止所有 node-cron 句柄 (对应 stop() 语义),
+      // 避免 cron 定时器在 Layer 卸载后继续触发. libsql client 由 acquireRelease
+      // 单独管理. catchAllCause 防止 finalizer 抛错中断卸载流程
+      // (参考 event-bus.ts:162-173 finalizer 模式)
+      yield* Effect.addFinalizer(() =>
+        Ref.get(jobsRef).pipe(
+          Effect.flatMap((jobs) =>
+            Effect.forEach(
+              Array.from(jobs.values()),
+              (handle) => Effect.sync(() => handle.stop()),
+              { concurrency: "unbounded" },
+            ),
+          ),
+          Effect.catchAllCause(() => Effect.void),
+        ),
+      )
+
+      // P1-D3.5.1 addFinalizer: scope 关闭时 interrupt 所有活跃 tick fiber,
+      // 避免 node-cron 已触发的 tick fiber 在 Layer 卸载后继续运行 (可能访问
+      // 已关闭的 libsql client). interrupt 已完成的 fiber 是 no-op, 无副作用.
+      // 在 node-cron handle.stop finalizer 之后执行 (顺序无关, 两者独立)
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          for (const fiber of tickFibers) {
+            Effect.runFork(Fiber.interrupt(fiber))
+          }
+          tickFibers.clear()
+        }).pipe(Effect.catchAllCause(() => Effect.void)),
+      )
 
       // 创建 cron 回调（node-cron 触发时调用）
-      // 异步执行 executeTaskWithLease，不阻塞 node-cron 事件循环
-      const makeOnTick = (taskId: string) => () => {
-        Effect.runPromise(executeTaskWithLease(client, taskRunner, taskId)).catch(
-          () => {
-            // 静默失败（与 Python logger.exception 一致，不抛出）
-          },
-        )
-      }
+      // P1-E01: 使用 Effect.runFork + Effect.catchAll 捕获错误并记录，
+      // 不传播到 node-cron 调度循环外（对应 Python logger.exception 语义）
+      // P1-D3.5.1: 传入 tickFibers 集合以跟踪 tick fiber
+      const makeOnTick = (taskId: string) =>
+        createTickHandler(client, taskRunner, taskId, onTickError, tickFibers)
 
       // 注册 node-cron 句柄到 Ref（纯更新，创建新 Map）
       const registerJob = (id: string, cronExpr: string, name: string) =>

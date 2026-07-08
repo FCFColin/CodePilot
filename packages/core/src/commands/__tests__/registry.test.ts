@@ -14,7 +14,7 @@ import {
   exitResult,
 } from "../types"
 import { ProviderService, ProviderServiceLive } from "../../provider/service"
-import { ConfigManager } from "../../config/service"
+import { ConfigManager, type ConfigOverride } from "../../config/service"
 
 // Test ConfigManager that returns a fixed config
 // Using type assertion to bypass Schema.Class constructor validation in tests
@@ -48,6 +48,10 @@ const TestConfigManagerLayer = Layer.succeed(ConfigManager, {
   load: () => Effect.succeed(testConfig),
   validate: () => Effect.void,
   getCurrent: () => Effect.succeed(testConfig),
+  set: (key: string, value: unknown) => Effect.void,
+  update: (partial: Record<string, unknown>) => Effect.void,
+  getOverrides: () => Effect.succeed([] as ReadonlyArray<ConfigOverride>),
+  listKeys: () => Effect.succeed([] as ReadonlyArray<string>),
 })
 
 const TestRegistryWithProvider = Layer.provideMerge(
@@ -55,9 +59,9 @@ const TestRegistryWithProvider = Layer.provideMerge(
   Layer.provideMerge(CommandRegistryWithBuiltins, TestConfigManagerLayer),
 )
 
-const runWithProvider = <A, E>(
-  program: Effect.Effect<A, E, CommandService | ProviderService>,
-): Promise<A> => Effect.runPromise(Effect.provide(program, TestRegistryWithProvider))
+const runWithProvider = <A>(
+  program: Effect.Effect<A, CommandError, ConfigManager | ProviderService | CommandService>,
+): Promise<A> => Effect.runPromise(program.pipe(Effect.provide(TestRegistryWithProvider)) as unknown as Effect.Effect<A>)
 
 const makeCmd = (
   name: string,
@@ -72,10 +76,10 @@ const makeCmd = (
 })
 
 const runWithRegistry = <A, E>(
-  program: Effect.Effect<A, E, CommandService>,
+  program: Effect.Effect<A, E, any>,
   // 用 any 容忍 CommandRegistryLive 的 E=CommandError 推断（与 tool 模块测试一致）
   layer: Layer.Layer<CommandService, any, never> = CommandRegistryLive,
-): Promise<A> => Effect.runPromise(Effect.provide(program, layer))
+): Promise<A> => Effect.runPromise(Effect.provide(program, layer) as unknown as Effect.Effect<A, E, never>)
 
 describe("CommandRegistryLive", () => {
   it("should register and list a command", async () => {

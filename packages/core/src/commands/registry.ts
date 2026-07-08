@@ -9,6 +9,7 @@ import {
   validateCommandName,
 } from "./types"
 import { ProviderService } from "../provider/service"
+import { MemoryService } from "../memory/service"
 
 /**
  * CommandService Live 实现。
@@ -218,9 +219,65 @@ const placeholderCommands: ReadonlyArray<CommandDef> = [
   },
   {
     name: "memory",
-    description: "管理跨会话记忆（add <text> | clear）",
-    handler: () =>
-      Effect.succeed(continueResult("（/memory 待 MemoryService 迁移后启用）")),
+    description: "管理跨会话记忆（list | add <text> | clear | export）",
+    handler: (args) =>
+      Effect.gen(function* () {
+        const svc = yield* MemoryService
+        const trimmed = args.trim()
+        // 默认 list（空字符串时 || 确保回退到 "list"）
+        const sub = trimmed.split(/\s+/, 1)[0]?.toLowerCase() || "list"
+
+        if (sub === "list") {
+          // T8.3: /memory list 调用 renderMarkdown 输出人类可读 Markdown
+          const markdown = yield* svc.renderMarkdown().pipe(
+            Effect.mapError((err) =>
+              CommandError.execution("memory", err.message, err),
+            ),
+          )
+          return continueResult(markdown)
+        }
+
+        if (sub === "add") {
+          const content = trimmed.slice(3).trim()
+          if (!content) {
+            return yield* Effect.fail(
+              CommandError.argument("memory", "用法: /memory add <text>"),
+            )
+          }
+          yield* svc.add(content, content).pipe(
+            Effect.mapError((err) =>
+              CommandError.execution("memory", err.message, err),
+            ),
+          )
+          return continueResult(`Memory saved: ${content}`)
+        }
+
+        if (sub === "clear") {
+          yield* svc.clear().pipe(
+            Effect.mapError((err) =>
+              CommandError.execution("memory", err.message, err),
+            ),
+          )
+          return continueResult("All memories cleared.")
+        }
+
+        if (sub === "export") {
+          // T8.1: 导出为 memories.json 格式
+          const json = yield* svc.exportToJson().pipe(
+            Effect.mapError((err) =>
+              CommandError.execution("memory", err.message, err),
+            ),
+          )
+          return continueResult(json)
+        }
+
+        return yield* Effect.fail(
+          CommandError.argument(
+            "memory",
+            "未知子命令。支持: /memory list | /memory add <text> | /memory clear | /memory export",
+          ),
+        )
+      }),
   },
   {
     name: "plan",

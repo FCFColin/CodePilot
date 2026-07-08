@@ -194,7 +194,11 @@ export const CommitGenLive = (config: CommitGenConfig = {}): Layer.Layer<CommitM
         // （对应 Python generate_from_llm 中 except 块回退到 generate）
         const accumulated = yield* provider.stream(request).pipe(
           Stream.runFold("", (acc, ev) => (ev._tag === "TextDelta" ? acc + ev.text : acc)),
-          Effect.catchAll(() => Effect.succeed("")),
+          Effect.catchAllCause((cause) =>
+            Effect.logWarning("[CommitGen] LLM stream 失败（降级到规则生成）", { cause }).pipe(
+              Effect.andThen(Effect.succeed("")),
+            ),
+          ),
         )
 
         if (accumulated === "") {

@@ -32,22 +32,27 @@ export function wrapMcpTool(info: McpToolInfo): ToolDefinition {
     name: info.name,
     description: info.description || `MCP tool from ${info.server}`,
     execute: (input: unknown, _ctx: ToolContext) =>
-      Effect.gen(function* () {
-        const client = yield* McpClientService
-        // input 应符合 inputSchema — 这里宽松转换
-        const args = (input ?? {}) as Record<string, unknown>
-        const result = yield* client.callTool(info.name, args).pipe(
-          Effect.mapError((e) =>
-            ToolError.execution(info.name, e.message, e),
-          ),
-        )
-        const out: ToolResult = {
-          output: result.output,
-          isError: result.isError,
-          metadata: { server: result.server, tool: result.tool },
-        }
-        return out
-      }),
+      Effect.serviceOption(McpClientService).pipe(
+        Effect.flatMap((opt) => {
+          if (opt._tag === "None") {
+            return Effect.fail(
+              ToolError.execution(info.name, "McpClientService not available"),
+            )
+          }
+          const client = opt.value
+          const args = (input ?? {}) as Record<string, unknown>
+          return client.callTool(info.name, args).pipe(
+            Effect.mapError((e) =>
+              ToolError.execution(info.name, e.message, e),
+            ),
+            Effect.map((result) => ({
+              output: result.output,
+              isError: result.isError,
+              metadata: { server: result.server, tool: result.tool },
+            } satisfies ToolResult)),
+          )
+        }),
+      ),
   }
 }
 
@@ -101,5 +106,5 @@ export const bootstrapMcpTools: Effect.Effect<
  * Layer 副作用: 在启动时把 MCP 工具同步到 ToolRegistry。
  * 与 `plugin.register(app)` 等价 — 但在 Effect 上下文中执行。
  */
-export const McpRegistrySyncLive: Layer.Layer<never, never, McpClientService | ToolRegistryService> =
+export const McpRegistrySyncLive: Layer.Layer<never, ToolError, McpClientService | ToolRegistryService> =
   Layer.effectDiscard(syncMcpToolsToRegistry)

@@ -1,6 +1,6 @@
 // @codepilot/core — lsp 子模块类型定义
 // 对应 Python: src/codepilot/lsp/manager.py(LSPDiagnostic / LSPLocation / _LANGUAGE_MAP / _REQUEST_TIMEOUT)
-// 全盘 Effect-TS (ADR-024): Data.TaggedError + readonly interface + 常量
+// 全盘 Effect-TS (ADR-024): Schema.TaggedErrorClass + readonly interface + 常量
 //
 // 设计要点：
 // - LSP 集成范式转换（🟡 重新设计）：Python 通过 multilspy 同步阻塞调用 +
@@ -9,7 +9,7 @@
 // - 语言→扩展名映射保留为常量 LANGUAGE_MAP，方向为 ext→language（与 Python 一致）。
 // - 诊断管理（update / getNew）保留 Python 增量 diff 语义（line + column + message 三元组）。
 
-import { Data, Effect } from "effect"
+import { Schema, Effect } from "effect"
 
 // ============================================================================
 // 常量（对应 Python _LANGUAGE_MAP / _REQUEST_TIMEOUT）
@@ -23,7 +23,7 @@ export const LANGUAGE_MAP: Readonly<Record<string, string>> = {
   ".py": "python",
   ".js": "javascript",
   ".ts": "typescript",
-  ".jsx": "typescript",
+  ".jsx": "javascript",
   ".tsx": "typescript",
   ".go": "go",
   ".rs": "rust",
@@ -79,17 +79,17 @@ export interface LSPHover {
 // 错误类型
 // ============================================================================
 
-export class LspError extends Data.TaggedError("LspError")<{
-  readonly message: string
-  readonly operation?: string
-  readonly cause?: unknown
-}> {}
+export class LspError extends Schema.TaggedError<LspError>()("LspError", {
+  message: Schema.String,
+  operation: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 /** LSP 功能未启用时的降级错误（可用 `_tag === "LspUnavailableError"` 区分）。 */
-export class LspUnavailableError extends Data.TaggedError("LspUnavailableError")<{
-  readonly message: string
-  readonly operation?: string
-}> {}
+export class LspUnavailableError extends Schema.TaggedError<LspUnavailableError>()("LspUnavailableError", {
+  message: Schema.String,
+  operation: Schema.optional(Schema.String),
+}) {}
 
 // ============================================================================
 // 后端接口：LspBackend（抽象 LSP 客户端，便于注入测试 Mock / 实际实现）

@@ -11,19 +11,25 @@
 // - LspLive 接收可选的 LspBackendLive Layer，未提供时退化为 Degraded。
 //
 // 设计文档：docs/migration/adr/ADR-024-effect-ts.md
+//
+// ⚠️ 永久降级声明（audit-v2 #35 / Phase 7 T7.1）：
+// 本模块默认装配 `LspDegradedLive`，**永远降级**，不注入真实 LSP 后端
+// （vscode-languageclient / vscode-languageserver-protocol / multilspy）。
+// 详见 `docs/degradation-notice.md` §一（LSP 模块 — 永远降级）。
+// 抽象层（LspBackend 接口 + LspBackendTag）保留，未来需要时由调用方
+// 注入真实 Backend Layer（重新评估触发条件见 degradation-notice.md §1.3）。
 
 import { Context, Effect, Layer, Ref } from "effect"
 import * as nodePath from "node:path"
 import {
   DEFAULT_LSP_REQUEST_TIMEOUT_MS,
   LANGUAGE_MAP,
+  LspError,
   type LSPDiagnostic,
   type LSPHover,
   type LSPSymbol,
   type LSPLocation,
   type LspBackend,
-  type LspError,
-  type LspUnavailableError,
 } from "./types"
 
 // ============================================================================
@@ -142,63 +148,55 @@ export const LspLive = (config: LspConfig): Layer.Layer<LspService, never, LspBa
           ? filePath
           : nodePath.resolve(config.workspaceRoot, filePath)
 
+      const backend = yield* LspBackendTag
+
       // 后端调用包装：超时 + 错误转换（对应 Python _with_server）
-      const withTimeout = <A, E>(
-        effect: Effect.Effect<A, E, never>,
-      ): Effect.Effect<A, E | LspUnavailableError, never> =>
+      const withTimeout = <A>(
+        effect: Effect.Effect<A, LspError, never>,
+      ): Effect.Effect<A, LspError, never> =>
         effect.pipe(Effect.timeoutFail({
           duration: timeoutMs,
-          onTimeout: () => ({
-            _tag: "LspUnavailableError",
-            message: "LSP 操作超时",
-          }) as unknown as LspUnavailableError,
+          onTimeout: () => new LspError({ message: "LSP 操作超时" }),
         }))
 
       return LspService.of({
         available: () =>
-          Effect.gen(function* () {
-            const backend = yield* LspBackendTag
-            return backend.available
-          }).pipe(
-            Effect.catchAll(() => Effect.succeed(false)),
+          Effect.succeed(backend.available).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`LSP availability check failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.succeed(false)),
+              ),
+            ),
           ),
 
-        gotoDefinition: (filePath, line, column) =>
-          Effect.gen(function* () {
-            const backend = yield* LspBackendTag
-            if (!backend.available) return []
-            const absPath = resolveAbs(filePath)
-            const lang = getLanguage(filePath)
-            if (lang === null) return []
-            return yield* withTimeout(backend.gotoDefinition(absPath, line, column))
-          }),
+        gotoDefinition: (filePath, line, column) => {
+          if (!backend.available) return Effect.succeed([])
+          const absPath = resolveAbs(filePath)
+          const lang = getLanguage(filePath)
+          if (lang === null) return Effect.succeed([])
+          return withTimeout(backend.gotoDefinition(absPath, line, column))
+        },
 
-        hover: (filePath, line, column) =>
-          Effect.gen(function* () {
-            const backend = yield* LspBackendTag
-            if (!backend.available) return null
-            const absPath = resolveAbs(filePath)
-            const lang = getLanguage(filePath)
-            if (lang === null) return null
-            return yield* withTimeout(backend.hover(absPath, line, column))
-          }),
+        hover: (filePath, line, column) => {
+          if (!backend.available) return Effect.succeed(null)
+          const absPath = resolveAbs(filePath)
+          const lang = getLanguage(filePath)
+          if (lang === null) return Effect.succeed(null)
+          return withTimeout(backend.hover(absPath, line, column))
+        },
 
-        findReferences: (filePath, line, column) =>
-          Effect.gen(function* () {
-            const backend = yield* LspBackendTag
-            if (!backend.available) return []
-            const absPath = resolveAbs(filePath)
-            const lang = getLanguage(filePath)
-            if (lang === null) return []
-            return yield* withTimeout(backend.findReferences(absPath, line, column))
-          }),
+        findReferences: (filePath, line, column) => {
+          if (!backend.available) return Effect.succeed([])
+          const absPath = resolveAbs(filePath)
+          const lang = getLanguage(filePath)
+          if (lang === null) return Effect.succeed([])
+          return withTimeout(backend.findReferences(absPath, line, column))
+        },
 
-        workspaceSymbols: (query) =>
-          Effect.gen(function* () {
-            const backend = yield* LspBackendTag
-            if (!backend.available) return []
-            return yield* withTimeout(backend.workspaceSymbols(query))
-          }),
+        workspaceSymbols: (query) => {
+          if (!backend.available) return Effect.succeed([])
+          return withTimeout(backend.workspaceSymbols(query))
+        },
 
         getDiagnostics: (filePath) =>
           Effect.gen(function* () {
@@ -227,11 +225,12 @@ export const LspLive = (config: LspConfig): Layer.Layer<LspService, never, LspBa
           }),
 
         shutdown: () =>
-          Effect.gen(function* () {
-            const backend = yield* LspBackendTag
-            yield* backend.shutdown()
-          }).pipe(
-            Effect.catchAll(() => Effect.void),
+          backend.shutdown().pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`LSP shutdown failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
           ),
       })
     }),
@@ -241,7 +240,13 @@ export const LspLive = (config: LspConfig): Layer.Layer<LspService, never, LspBa
 // LspDegradedLive — 始终降级的 Layer（对应 Python multilspy 不可用时的行为）
 // ============================================================================
 
-/** LSP 始终降级的 Layer：available=false，所有操作返回空结果。 */
+/**
+ * LSP 始终降级的 Layer：available=false，所有操作返回空结果。
+ *
+ * ⚠️ 永久降级（audit-v2 #35 / Phase 7 T7.1）：
+ * 这是本模块的默认 Live Layer，不注入真实 LSP 后端。
+ * 详见 `docs/degradation-notice.md` §一。
+ */
 export const LspDegradedLive: Layer.Layer<LspService, never> = Layer.effect(
   LspService,
   Effect.gen(function* () {

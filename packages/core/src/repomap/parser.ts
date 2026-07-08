@@ -15,7 +15,7 @@ import { createRequire } from "node:module"
 import * as nodePath from "node:path"
 import * as nodeUrl from "node:url"
 import * as nodeFs from "node:fs"
-import { Effect } from "effect"
+import { Effect, Ref } from "effect"
 import { Symbol } from "./types"
 import { RepoMapError } from "./types"
 
@@ -30,12 +30,18 @@ const SYMBOL_NODE_TYPES: ReadonlyMap<string, "class" | "def"> = new Map([
 ])
 
 // ============================================================================
-// 模块级单例（懒加载）
+// 解析器状态（用 Ref 保证 Fiber 安全）
 // ============================================================================
 
-let parserInitDone = false
-let pythonLanguage: Language | null = null
-let languageLoadFailed = false
+interface ParserState {
+  readonly initDone: boolean
+  readonly language: Language | null
+  readonly loadFailed: boolean
+}
+
+const parserStateRef = Effect.runSync(
+  Ref.make<ParserState>({ initDone: false, language: null, loadFailed: false }),
+)
 
 /**
  * 解析 tree-sitter-python.wasm 文件路径。
@@ -75,36 +81,41 @@ function resolvePythonWasmPath(): string {
  * 初始化 Parser 单例 + 加载 Python 语言。
  *
  * 对应 Python 的 `from tree_sitter_language_pack import get_parser`。
- * 失败时设置 languageLoadFailed 标志，后续 parsePython 直接返回空数组
+ * 失败时将 loadFailed 设为 true，后续 parsePython 直接返回空数组
  * （等价 Python 不可用时的静默回退）。
  */
-async function ensureParser(): Promise<Parser | null> {
-  if (languageLoadFailed) return null
-  if (!parserInitDone) {
-    await Parser.init()
-    parserInitDone = true
-  }
-  if (pythonLanguage === null) {
-    try {
-      const wasmPath = resolvePythonWasmPath()
-      // 优先尝试直接路径加载；失败则读取文件为 Uint8Array 加载
-      try {
-        pythonLanguage = await Language.load(wasmPath)
-      } catch {
-        // 直接路径加载失败,改为读取文件内容后以 Uint8Array 形式加载
-        // 这种方式在 Bun 环境下更可靠
-        const wasmBytes = await nodeFs.promises.readFile(wasmPath)
-        pythonLanguage = await Language.load(wasmBytes)
-      }
-    } catch {
-      languageLoadFailed = true
-      return null
+const ensureParser = Effect.catchAll(
+  Effect.gen(function* () {
+    const state = yield* Ref.get(parserStateRef)
+    if (state.loadFailed) return null
+    if (!state.initDone) {
+      yield* Effect.tryPromise(() => Parser.init())
+      yield* Ref.update(parserStateRef, (s) => ({ ...s, initDone: true }))
     }
-  }
-  const parser = new Parser()
-  parser.setLanguage(pythonLanguage)
-  return parser
-}
+    if (state.language === null) {
+      const wasmPath = resolvePythonWasmPath()
+      const lang = yield* Effect.tryPromise(async () => {
+        // 优先尝试直接路径加载；失败则读取文件为 Uint8Array 加载
+        try {
+          return await Language.load(wasmPath)
+        } catch {
+          const wasmBytes = await nodeFs.promises.readFile(wasmPath)
+          return await Language.load(wasmBytes)
+        }
+      })
+      yield* Ref.update(parserStateRef, (s) => ({ ...s, language: lang }))
+    }
+    const updated = yield* Ref.get(parserStateRef)
+    if (updated.language === null || updated.loadFailed) return null
+    const parser = new Parser()
+    parser.setLanguage(updated.language)
+    return parser
+  }),
+  () =>
+    Ref.update(parserStateRef, (s) => ({ ...s, loadFailed: true })).pipe(
+      Effect.map(() => null as Parser | null),
+    ),
+)
 
 // ============================================================================
 // parsePython — 解析 Python 源码,提取类与函数符号
@@ -127,26 +138,17 @@ export const parsePython: (source: string) => Effect.Effect<ReadonlyArray<Symbol
   Effect.gen(function* () {
     if (!source || source.length === 0) return []
 
-    const parser = yield* Effect.tryPromise({
-      try: async () => {
-        const p = await ensureParser()
+    const parser = yield* ensureParser.pipe(
+      Effect.flatMap((p) => {
         if (p === null) {
-          throw new RepoMapError({
+          return Effect.fail(new RepoMapError({
             message: "tree-sitter-language-pack 不可用",
             operation: "parse",
-          })
+          }))
         }
-        return p
-      },
-      catch: (e) =>
-        e instanceof RepoMapError
-          ? e
-          : new RepoMapError({
-              message: `Parser 初始化失败: ${String(e)}`,
-              operation: "parse",
-              cause: e,
-            }),
-    })
+        return Effect.succeed(p)
+      }),
+    )
 
     // web-tree-sitter 的 parse 接受字符串；失败返回 null
     const tree = yield* Effect.tryPromise({
@@ -241,21 +243,20 @@ function extractSignature(node: Node, source: string): string {
  * 用于在 build 前快速判定是否需要降级为空输出。
  */
 export function isParserAvailable(): boolean {
-  return !languageLoadFailed && pythonLanguage !== null
+  const state = Effect.runSync(Ref.get(parserStateRef))
+  return !state.loadFailed && state.language !== null
 }
 
 /**
  * 强制标记 Parser 为不可用（测试钩子，对应 Python _force_unavailable）。
  */
 export function forceUnavailable(): void {
-  languageLoadFailed = true
+  Effect.runSync(Ref.update(parserStateRef, (s) => ({ ...s, loadFailed: true })))
 }
 
 /**
  * 重置 Parser 状态（测试钩子，便于在不同测试用例间隔离）。
  */
 export function resetParserState(): void {
-  parserInitDone = false
-  pythonLanguage = null
-  languageLoadFailed = false
+  Effect.runSync(Ref.set(parserStateRef, { initDone: false, language: null, loadFailed: false }))
 }

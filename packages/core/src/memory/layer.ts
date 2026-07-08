@@ -1,6 +1,6 @@
 // MemoryLive Layer 实现
 // 对应 Python: codepilot/memory/manager.py(MemoryManager) + store.py(MemoryStore)
-// 全盘 Effect-TS（ADR-024）：Layer.effect + 闭包状态
+// 全盘 Effect-TS（ADR-024）：Layer.scoped + acquireRelease 管理 libsql client 生命周期 + 闭包状态
 // 全盘 Drizzle（ADR-027）：memories 表持久化，filelock → SQLite WAL + busy_timeout
 //
 // 并发模型（替代 Python filelock.FileLock）:
@@ -19,6 +19,7 @@ import {
   SQLITE_BUSY_TIMEOUT_MS,
   MemoryError,
   type MemoryEntry,
+  type MemoryJsonEntry,
   type MemoryListOptions,
   type MemoryScope,
 } from "./types"
@@ -122,6 +123,24 @@ function serializeTags(tags: ReadonlyArray<string> | undefined): string | null {
 }
 
 // ============================================================================
+// JSON 格式转换辅助（T8.1: memories.json 统一 JSON 格式）
+// ============================================================================
+
+/** 将 MemoryEntry 转换为 JSON 格式条目（snake_case，对应 MemoryJsonEntry）。 */
+function entryToJson(entry: MemoryEntry): MemoryJsonEntry {
+  return {
+    key: entry.key,
+    content: entry.content,
+    scope: entry.scope,
+    workspace_root: entry.workspaceRoot,
+    created_at: entry.createdAt,
+    updated_at: entry.updatedAt,
+    schema_version: entry.schemaVersion,
+    tags: entry.tags,
+  }
+}
+
+// ============================================================================
 // MemoryLive Layer
 // ============================================================================
 
@@ -139,14 +158,18 @@ export interface MemoryLiveOptions {
  * 持久化：Drizzle libsql（ADR-027），WAL 模式 + busy_timeout 替代 filelock。
  */
 export const MemoryLive = (options: MemoryLiveOptions = {}): Layer.Layer<MemoryService, MemoryError> =>
-  Layer.effect(
+  Layer.scoped(
     MemoryService,
     Effect.gen(function* () {
       const workspaceRoot = options.workspaceRoot ?? process.cwd()
       const dbUrl = options.dbUrl ?? "file::memory:"
 
-      // 初始化数据库（WAL + busy_timeout + 表结构）
-      const { client } = createMemoryDb(dbUrl)
+      // acquireRelease: 创建 memory 专用 libsql client (MemoryLive 拥有独立 client,
+      // 不共享 DrizzleDbService) 并在 scope 关闭时释放, 避免连接泄漏
+      const { client } = yield* Effect.acquireRelease(
+        Effect.sync(() => createMemoryDb(dbUrl)),
+        ({ client }) => Effect.sync(() => client.close()),
+      )
       yield* Effect.tryPromise({
         try: () => initSchema(client),
         catch: (e) =>
@@ -308,6 +331,167 @@ export const MemoryLive = (options: MemoryLiveOptions = {}): Layer.Layer<MemoryS
               for (const gm of generalEntries) parts.push(`- ${gm.content}`)
             }
             return parts.join("\n")
+          }),
+
+        // ---------------------------------------------------------------------
+        // renderMarkdown: 渲染为人类可读 Markdown（T8.2）
+        // 用于 /memory list 命令显示，含 key/tags/时间戳
+        // ---------------------------------------------------------------------
+        renderMarkdown: (opts?: MemoryListOptions) =>
+          Effect.gen(function* () {
+            const scope = opts?.scope
+            const wsRoot = opts?.workspaceRoot
+
+            const result = yield* Effect.tryPromise({
+              try: async () => {
+                if (scope && wsRoot) {
+                  return client.execute({
+                    sql: `SELECT * FROM memories WHERE scope = ? AND workspace_root = ? ORDER BY created_at ASC`,
+                    args: [scope, wsRoot],
+                  })
+                }
+                if (scope) {
+                  return client.execute({
+                    sql: `SELECT * FROM memories WHERE scope = ? ORDER BY created_at ASC`,
+                    args: [scope],
+                  })
+                }
+                return client.execute({
+                  sql: `SELECT * FROM memories ORDER BY scope ASC, created_at ASC`,
+                  args: [],
+                })
+              },
+              catch: (e) => new MemoryError({ message: "渲染 Markdown 失败", cause: e }),
+            })
+
+            const projectEntries: MemoryEntry[] = []
+            const generalEntries: MemoryEntry[] = []
+            for (const row of result.rows) {
+              const entry = rowToEntry(row as unknown as Record<string, unknown>)
+              if (entry.scope === "project") projectEntries.push(entry)
+              else generalEntries.push(entry)
+            }
+
+            if (projectEntries.length === 0 && generalEntries.length === 0) {
+              return "(no memory entries)"
+            }
+
+            const parts: string[] = ["# Memory", ""]
+
+            const renderEntry = (e: MemoryEntry): string => {
+              const lines: string[] = []
+              lines.push(`- **${e.key}**: ${e.content}`)
+              lines.push(`  - Tags: ${e.tags.length > 0 ? e.tags.join(", ") : "(none)"}`)
+              lines.push(`  - Created: ${e.createdAt}`)
+              lines.push(`  - Updated: ${e.updatedAt}`)
+              return lines.join("\n")
+            }
+
+            if (projectEntries.length > 0) {
+              parts.push("## Project Memory")
+              parts.push("")
+              for (const e of projectEntries) parts.push(renderEntry(e))
+              parts.push("")
+            }
+            if (generalEntries.length > 0) {
+              parts.push("## Global Memory")
+              parts.push("")
+              for (const e of generalEntries) parts.push(renderEntry(e))
+              parts.push("")
+            }
+            return parts.join("\n").trimEnd()
+          }),
+
+        // ---------------------------------------------------------------------
+        // exportToJson: 导出为 memories.json 格式（T8.1）
+        // ---------------------------------------------------------------------
+        exportToJson: (opts?: MemoryListOptions) =>
+          Effect.gen(function* () {
+            const scope = opts?.scope
+            const wsRoot = opts?.workspaceRoot
+
+            const result = yield* Effect.tryPromise({
+              try: async () => {
+                if (scope && wsRoot) {
+                  return client.execute({
+                    sql: `SELECT * FROM memories WHERE scope = ? AND workspace_root = ? ORDER BY created_at ASC`,
+                    args: [scope, wsRoot],
+                  })
+                }
+                if (scope) {
+                  return client.execute({
+                    sql: `SELECT * FROM memories WHERE scope = ? ORDER BY created_at ASC`,
+                    args: [scope],
+                  })
+                }
+                return client.execute({
+                  sql: `SELECT * FROM memories ORDER BY created_at ASC`,
+                  args: [],
+                })
+              },
+              catch: (e) => new MemoryError({ message: "导出 JSON 失败", cause: e }),
+            })
+
+            const entries = result.rows.map((row) =>
+              entryToJson(rowToEntry(row as unknown as Record<string, unknown>)),
+            )
+            return JSON.stringify(entries, null, 2)
+          }),
+
+        // ---------------------------------------------------------------------
+        // importFromJson: 从 memories.json 格式导入（T8.1）
+        // ---------------------------------------------------------------------
+        importFromJson: (json: string) =>
+          Effect.gen(function* () {
+            let parsed: unknown
+            try {
+              parsed = JSON.parse(json)
+            } catch (e) {
+              return yield* Effect.fail(
+                new MemoryError({ message: `JSON 解析失败: ${String(e)}`, cause: e }),
+              )
+            }
+
+            if (!Array.isArray(parsed)) {
+              return yield* Effect.fail(
+                new MemoryError({ message: "JSON 根必须为数组" }),
+              )
+            }
+
+            let count = 0
+            for (const raw of parsed) {
+              if (typeof raw !== "object" || raw === null) continue
+              const entry = raw as Record<string, unknown>
+              const key = entry.key
+              const content = entry.content
+              if (typeof key !== "string" || typeof content !== "string") continue
+
+              const entryScope = (typeof entry.scope === "string" ? entry.scope : "project") as MemoryScope
+              const wsRoot = typeof entry.workspace_root === "string" ? entry.workspace_root : (entryScope === "project" ? workspaceRoot : null)
+              const tagsRaw = Array.isArray(entry.tags) ? (entry.tags as unknown[]).filter((t): t is string => typeof t === "string") : []
+              const tags = serializeTags(tagsRaw)
+              const now = typeof entry.created_at === "string" ? entry.created_at : new Date().toISOString()
+              const updatedAt = typeof entry.updated_at === "string" ? entry.updated_at : now
+
+              yield* Effect.tryPromise({
+                try: async () => {
+                  await client.execute({
+                    sql: `INSERT INTO memories (key, content, scope, workspace_root, created_at, updated_at, schema_version, tags)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                          ON CONFLICT(key) DO UPDATE SET
+                            content = excluded.content,
+                            scope = excluded.scope,
+                            workspace_root = excluded.workspace_root,
+                            updated_at = excluded.updated_at,
+                            tags = excluded.tags`,
+                    args: [key, content, entryScope, wsRoot, now, updatedAt, MEMORY_SCHEMA_VERSION, tags],
+                  })
+                },
+                catch: (e) => new MemoryError({ message: `导入记忆失败: ${key}`, cause: e }),
+              })
+              count++
+            }
+            return count
           }),
       })
     }),

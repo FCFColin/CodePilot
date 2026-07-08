@@ -153,18 +153,20 @@ describe("withTmpdir", () => {
   it("创建临时目录并清理", async () => {
     let createdDir = ""
     const result = await Effect.runPromise(
-      withTmpdir(function* (dir) {
-        createdDir = dir
-        const fs = yield* Effect.tryPromise({
-          try: async () => {
-            const f = await import("node:fs/promises")
-            await f.writeFile(`${dir}/test.txt`, "content")
-            return true
-          },
-          catch: () => false,
-        })
-        return { dir, written: fs }
-      }),
+      withTmpdir((dir) =>
+        Effect.gen(function* () {
+          createdDir = dir
+          const fs = yield* Effect.tryPromise({
+            try: async () => {
+              const f = await import("node:fs/promises")
+              await f.writeFile(`${dir}/test.txt`, "content")
+              return true
+            },
+            catch: () => false,
+          })
+          return { dir, written: fs }
+        }),
+      ),
     )
     expect(result.written).toBe(true)
     expect(result.dir).toContain("codepilot-test-")
@@ -177,9 +179,11 @@ describe("withTmpdir", () => {
 
   it("支持自定义前缀", async () => {
     const result = await Effect.runPromise(
-      withTmpdir(function* (dir) {
-        return dir
-      }, { prefix: "custom-prefix-" }),
+      withTmpdir((dir) =>
+        Effect.gen(function* () {
+          return dir
+        }),
+      { prefix: "custom-prefix-" }),
     )
     expect(result).toContain("custom-prefix-")
   })

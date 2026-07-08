@@ -142,10 +142,10 @@ describe("ModelRegistryService Live", () => {
             provider: "test",
             context_window: 8000,
             max_output_tokens: 1024,
-            pricing: new ModelPricing({ input: 1.0, output: 5.0 }),
-            capabilities: new ModelCapabilities({}),
+            pricing: new ModelPricing({ input: 1.0, output: 5.0 } as any),
+            capabilities: new ModelCapabilities({} as any),
             aliases: ["test-alias"],
-          }),
+          } as any),
         )
         return yield* r.getModel("test-alias")
       }),
@@ -157,7 +157,7 @@ describe("ModelRegistryService Live", () => {
 
 describe("ModelInfo Schema (解码与构造)", () => {
   it("Schema 构造使用默认值", () => {
-    const m = new ModelInfo({ name: "minimal" })
+    const m = new ModelInfo({ name: "minimal" } as any)
     expect(m.name).toBe("minimal")
     expect(m.display_name).toBe("")
     expect(m.context_window).toBe(128000)

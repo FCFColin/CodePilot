@@ -9,6 +9,11 @@
 // - 默认 BrowserDegradedLive 始终降级（与 Python playwright 不可用时的行为一致）。
 // - 操作结果使用 BrowserActionResult 结构（success + message），保留 Python 字符串描述语义。
 //
+// ⚠️ browser 永远降级（audit-v2 #36 / T7.2 已接受）：
+// - CodePilot 默认装配 BrowserDegradedLive（本文件 L193），不注入真实 Playwright 后端
+// - BrowserBackendTag 抽象层保留，调用方可通过 Layer.provideMerge 自行注入
+// - 详见 docs/degradation-notice.md（降级理由 / 影响 / 重新评估条件）
+//
 // 设计文档：docs/migration/adr/ADR-024-effect-ts.md
 
 import { Context, Effect, Layer, Ref } from "effect"
@@ -118,22 +123,20 @@ export const BrowserLive = (
       const timeoutMs = config.timeoutMs ?? DEFAULT_BROWSER_TIMEOUT_MS
       const actionCountRef = yield* Ref.make<number>(0)
       const sessionStartRef = yield* Ref.make<number>(0)
+      const backend = yield* BrowserBackendTag
 
-      // 计数器自增（对应 Python self.action_count += 1）
       const incAction = Ref.update(actionCountRef, (n) => n + 1)
 
-      // 后端调用包装：自增计数 + 错误转换（对应 Python 各操作中的 try/except）
       const runAction = <A extends BrowserActionResult>(
         operation: string,
-        effect: Effect.Effect<A, BrowserError, BrowserBackendTag>,
+        action: (b: BrowserBackend) => Effect.Effect<A, BrowserError>,
       ): Effect.Effect<A, BrowserError, never> =>
         Effect.gen(function* () {
           yield* incAction
-          const backend = yield* BrowserBackendTag
           if (!backend.available) {
             return degradedResult(operation) as A
           }
-          return yield* effect.pipe(
+          return yield* action(backend).pipe(
             Effect.timeoutFail({
               duration: timeoutMs,
               onTimeout: () => ({
@@ -146,76 +149,27 @@ export const BrowserLive = (
         })
 
       return BrowserService.of({
-        available: () =>
-          Effect.gen(function* () {
-            const backend = yield* BrowserBackendTag
-            return backend.available
-          }).pipe(Effect.catchAll(() => Effect.succeed(false))),
+        available: () => Effect.succeed(backend.available),
 
         navigate: (url) =>
-          runAction(
-            "navigate",
+          runAction("navigate", (b) =>
             Effect.gen(function* () {
-              const backend = yield* BrowserBackendTag
-              // 设置会话开始时间（首次操作时，对应 Python session_start_time = time.time()）
               yield* Ref.update(sessionStartRef, (t) => (t === 0 ? Date.now() : t))
-              return yield* backend.navigate(url)
+              return yield* b.navigate(url)
             }),
           ),
 
-        click: (selector) =>
-          runAction(
-            "click",
-            Effect.gen(function* () {
-              const backend = yield* BrowserBackendTag
-              return yield* backend.click(selector)
-            }),
-          ),
+        click: (selector) => runAction("click", (b) => b.click(selector)),
 
-        typeText: (selector, text) =>
-          runAction(
-            "typeText",
-            Effect.gen(function* () {
-              const backend = yield* BrowserBackendTag
-              return yield* backend.typeText(selector, text)
-            }),
-          ),
+        typeText: (selector, text) => runAction("typeText", (b) => b.typeText(selector, text)),
 
-        screenshot: (fullPage = false) =>
-          runAction(
-            "screenshot",
-            Effect.gen(function* () {
-              const backend = yield* BrowserBackendTag
-              return yield* backend.screenshot(fullPage)
-            }),
-          ),
+        screenshot: (fullPage = false) => runAction("screenshot", (b) => b.screenshot(fullPage)),
 
-        scroll: (direction, amount = 500) =>
-          runAction(
-            "scroll",
-            Effect.gen(function* () {
-              const backend = yield* BrowserBackendTag
-              return yield* backend.scroll(direction, amount)
-            }),
-          ),
+        scroll: (direction, amount = 500) => runAction("scroll", (b) => b.scroll(direction, amount)),
 
-        evaluate: (expression) =>
-          runAction(
-            "evaluate",
-            Effect.gen(function* () {
-              const backend = yield* BrowserBackendTag
-              return yield* backend.evaluate(expression)
-            }),
-          ),
+        evaluate: (expression) => runAction("evaluate", (b) => b.evaluate(expression)),
 
-        getText: (selector = "body") =>
-          runAction(
-            "getText",
-            Effect.gen(function* () {
-              const backend = yield* BrowserBackendTag
-              return yield* backend.getText(selector)
-            }),
-          ),
+        getText: (selector = "body") => runAction("getText", (b) => b.getText(selector)),
 
         getState: () =>
           Effect.gen(function* () {
@@ -225,10 +179,13 @@ export const BrowserLive = (
           }),
 
         close: () =>
-          Effect.gen(function* () {
-            const backend = yield* BrowserBackendTag
-            yield* backend.close()
-          }).pipe(Effect.catchAll(() => Effect.void)),
+          backend.close().pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Browser close failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          ),
       })
     }),
   )
@@ -237,7 +194,14 @@ export const BrowserLive = (
 // BrowserDegradedLive — 始终降级的 Layer（对应 Python playwright 不可用时）
 // ============================================================================
 
-/** Browser 始终降级的 Layer：available=false，所有操作返回降级提示。 */
+/**
+ * Browser 始终降级的 Layer：available=false，所有操作返回降级提示。
+ *
+ * ⚠️ 这是 CodePilot 默认装配的 Layer（audit-v2 #36 / T7.2 已接受）。
+ * CodePilot CLI / Desktop 不注入真实 Playwright 后端，browser 工具永远降级。
+ * 调用方如需真实浏览器能力，须通过 Layer.provideMerge 注入自定义 BrowserBackendTag。
+ * 详见 docs/degradation-notice.md。
+ */
 export const BrowserDegradedLive: Layer.Layer<BrowserService, never> = Layer.effect(
   BrowserService,
   Effect.gen(function* () {

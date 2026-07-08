@@ -9,9 +9,9 @@
 // - HookResult 重新设计: 用 HookAction 判别联合替代 Python 多 bool 字段
 //   (should_retry/retry_message → retry; override_input → modify_input;
 //    review → review_required; cancel → cancel; context_modification → modify_context)
-// - HookError 用 Data.TaggedError，与 GitError/CommitGenError 一致
+// - HookError 用 Schema.TaggedErrorClass，与 GitError/CommitGenError 一致
 
-import { Data, Effect } from "effect"
+import { Schema, Effect } from "effect"
 
 // ============================================================================
 // HookEvent 枚举（14 种事件，对应 Python HookEvent）
@@ -137,7 +137,7 @@ export function domainOf(event: HookEvent): HookDomain {
 }
 
 // ============================================================================
-// HookError — 标签化错误（Data.TaggedError）
+// HookError — 标签化错误（Schema.TaggedErrorClass）
 // ============================================================================
 
 /**
@@ -148,13 +148,13 @@ export function domainOf(event: HookEvent): HookDomain {
  * - Registration: 注册参数非法（对应 Python validate 失败）
  * - Timeout: hook 执行超时
  */
-export class HookError extends Data.TaggedError("HookError")<{
-  readonly message: string
-  readonly hookName?: string
-  readonly domain?: HookDomain
-  readonly event?: HookEvent
-  readonly cause?: unknown
-}> {
+export class HookError extends Schema.TaggedError<HookError>()("HookError", {
+  message: Schema.String,
+  hookName: Schema.optional(Schema.String),
+  domain: Schema.optional(Schema.String),
+  event: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {
   static execution(hookName: string, message: string, cause?: unknown): HookError {
     return new HookError({ message, hookName, cause })
   }

@@ -1,18 +1,15 @@
 // models 模块类型定义
 // 对应 Python: codepilot/models/registry.py 中的 dataclass / Pydantic 模型
 // 全盘 Effect-TS (ADR-024): Pydantic → Effect Schema, ModelRegistry → ModelRegistryService
-import { Data } from "effect"
+import { Schema } from "effect"
 
 // ---------------------------------------------------------------------------
 // 错误类型
 // ---------------------------------------------------------------------------
 
-export class ModelRegistryError extends Data.Error<"ModelRegistryError"> {
-  readonly _tag = "ModelRegistryError"
-  constructor(readonly message: string) {
-    super()
-  }
-}
+export class ModelRegistryError extends Schema.TaggedError<ModelRegistryError>()("ModelRegistryError", {
+  message: Schema.String,
+}) {}
 
 // ---------------------------------------------------------------------------
 // 模型定价 ($/1M tokens, 对应 Python ModelPricing)

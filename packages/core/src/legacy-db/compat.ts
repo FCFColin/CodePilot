@@ -5,7 +5,7 @@
 // 设计要点:
 // - LegacyDbService 提供"读取旧 schema 表"的能力 (Phase 5 数据迁移前置)
 // - 与 packages/core/src/layers/db-layer.ts 的 DbService (新 schema) 并存
-// - 默认实现 LegacyDbLive 使用 libsql client (与 Drizzle 新 schema 同一驱动栈, ADR-027)
+// - 测试用 makeInMemoryLegacyDbLive 提供内存装配; 真实 libsql 装配归 Phase 5
 // - 兼容 Python 端 AuditRepository/MemoryRepository/SessionRepository 的查询语义
 //
 // 注意: 本模块只读不写 (写入仅限于 schema_migrations 表的版本记录, 迁移器使用)。
@@ -134,27 +134,13 @@ function safeJsonParse<T>(raw: string, fallback: T): T {
 }
 
 // ---------------------------------------------------------------------------
-// 占位 Live Layer (实际实现在 Phase 5 数据迁移时完善 libsql 装配)
+// Live Layer
 // ---------------------------------------------------------------------------
-
-/**
- * LegacyDbLive 默认实现: 抛错占位。
- *
- * 实际实现在 Phase 5 (数据迁移) 时填充, 当前作为类型契约存在。
- * 此处不引入 libsql client 实例化, 避免与 packages/core/src/db/sql.ts 的 createDb
- * 重复装配。Phase 5 会基于 createDb (新) + legacySchema (旧) 构造完整迁移路径。
- *
- * 设计原因: 当前 Phase 3 仅迁移 Python 端的 DB 辅助代码 (类型/Schema/接口),
- * 不实现实际迁移逻辑 (归 Phase 5)。
- */
-export const LegacyDbLive = Layer.effect(
-  LegacyDbService,
-  Effect.sync(() => {
-    throw new LegacyDbError(
-      "LegacyDbLive not implemented - Phase 5 data migration will provide full implementation",
-    )
-  }),
-)
+//
+// P1-E03 修复: 原 LegacyDbLive 为抛错占位 (throw LegacyDbError)。
+// 已移除该占位实现 —— T0.1 已实现新 DrizzleDbService (新 schema)，旧 schema 读取
+// 由 makeInMemoryLegacyDbLive (测试用) 或 Phase 5 的真实 libsql 装配提供。
+// 调用方应使用 makeInMemoryLegacyDbLive 或自行构造 LegacyDbService Layer。
 
 /**
  * 测试用 LegacyDbLive 工厂: 接收一个简单的内存存储, 返回 LegacyDbService Layer。

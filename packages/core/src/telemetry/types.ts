@@ -1,6 +1,6 @@
 // @codepilot/core — telemetry 子模块类型定义
 // 对应 Python: src/codepilot/telemetry/__init__.py + spans.py + metrics.py + health.py + plugin.py
-// 全盘 Effect-TS (ADR-024): Data.TaggedError + readonly interface + 常量
+// 全盘 Effect-TS (ADR-024): Schema.TaggedErrorClass + readonly interface + 常量
 //
 // 设计要点：
 // - OpenCode Honeycomb/Sentry 集成 → TelemetryService (Effect)
@@ -10,7 +10,7 @@
 // - span 包装（spans.py）保留 trace() 装饰器风格 + setSpanAttribute + recordException。
 // - 健康检查（health.py）作为独立辅助函数保留（不作为 Service 方法）。
 
-import { Data, Effect } from "effect"
+import { Schema, Effect } from "effect"
 
 // ============================================================================
 // 常量（对应 Python telemetry/__init__.py 中的环境变量）
@@ -114,11 +114,11 @@ export interface HealthResponse {
 // 错误类型
 // ============================================================================
 
-export class TelemetryError extends Data.TaggedError("TelemetryError")<{
-  readonly message: string
-  readonly operation?: string
-  readonly cause?: unknown
-}> {}
+export class TelemetryError extends Schema.TaggedError<TelemetryError>()("TelemetryError", {
+  message: Schema.String,
+  operation: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 // ============================================================================
 // 后端接口：TelemetryBackend（抽象 OpenTelemetry，便于注入测试 Mock）

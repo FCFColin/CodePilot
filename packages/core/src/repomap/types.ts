@@ -1,14 +1,14 @@
 // @codepilot/core — repomap 子模块类型定义
 // 对应 Python: codepilot/repomap/symbols.py(Symbol)
 //          + codepilot/repomap/mapper.py(RepoMapper 配置/输出)
-// 全盘 Effect-TS (ADR-024): Schema.Class / Data.TaggedError / interface
+// 全盘 Effect-TS (ADR-024): Schema.Class / Schema.TaggedErrorClass / interface
 //
 // 迁移要点：
 // - Python Symbol dataclass → TS readonly interface + Schema 校验
 // - Python RepoMapper.build() 返回 str → TS RepoMap 结构（含 text + entries + scores + hash）
 // - Python SQLite 缓存（key/value） → TS Drizzle repomap_cache 表（path/hash/symbols/pagerank_scores）
 
-import { Data } from "effect"
+import { Schema } from "effect"
 
 // ============================================================================
 // Symbol（对应 Python symbols.Symbol dataclass）
@@ -129,11 +129,11 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
  * Python 实现中所有解析/图算法/缓存异常被静默吞掉返回空字符串；
  * TS 实现按 ADR-024 标准化为标签化错误，便于上层 Effect.catchAll 处理。
  */
-export class RepoMapError extends Data.TaggedError("RepoMapError")<{
-  readonly message: string
-  readonly operation?: "parse" | "rank" | "cache" | "discover" | "render"
-  readonly cause?: unknown
-}> {}
+export class RepoMapError extends Schema.TaggedError<RepoMapError>()("RepoMapError", {
+  message: Schema.String,
+  operation: Schema.optional(Schema.Literal("parse", "rank", "cache", "discover", "render")),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 // ============================================================================
 // 缓存条目（Drizzle 行映射类型，对应 Python _cache 的 key/value）

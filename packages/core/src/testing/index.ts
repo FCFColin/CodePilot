@@ -18,7 +18,9 @@
  */
 
 export * from "./test-effect"
-export * from "./test-effect-factory"
+// Not exported from main bundle — uses bun:test which breaks Node.js ESM.
+// Import directly from source when testing: import { ... } from "src/testing/test-effect-factory"
 export * from "./test-utils"
-export * from "./recorded-tests"
+// Not exported from main bundle — uses bun:test which breaks Node.js ESM.
+// Import directly from source when testing: import { recordedTests } from "src/testing/recorded-tests"
 export * from "./fixtures"

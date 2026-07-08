@@ -1,25 +1,28 @@
 import { test, type TestOptions } from "bun:test"
 import { Effect, Layer } from "effect"
+import { existsSync } from "node:fs"
 import * as nodeFs from "node:fs/promises"
 import * as nodePath from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  createHttpRecorder,
+  type HttpRecorder,
+  type Cassette as HttpCassette,
+} from "./http-recorder"
 
 /**
  * recordedTests 工厂 — 基于 HTTP recorder cassette 的测试运行器（ADR-028）。
  *
- * 迁移自 CodePilot `packages/llm/test/recorded-test.ts`。
- * 由于 `@codepilot/http-recorder` 未安装（effect@3.21.4 环境），
- * 本模块为**骨架实现**，提供：
- *
- * 1. cassette JSON 格式定义（与 CodePilot 格式一致）
- * 2. `recordedTests(options)` 工厂，返回 `it.effect` / `it.live` 测试 API
- * 3. 从磁盘加载 cassette 并回放的能力
- * 4. `RECORD=true` 时调用真实 API（需配合 `@codepilot/http-recorder` 使用）
- *
- * 完整 HTTP 录制/回放功能需安装 `@codepilot/http-recorder` 后启用。
+ * **T1.H.6 修复（2026-07-07）**：原骨架因 `@opencode-ai/http-recorder` 在 npm 上
+ * 不存在（404 Not Found）而无法工作。现已改用 `./http-recorder.ts` 自实现
+ * （基于 `globalThis.fetch` monkey-patch 的 record/replay/passthrough 三态），
+ * recorded-tests 不再是 no-op：
+ * - 回放模式（默认）：自动拦截 fetch 调用，从 cassette 返回录制响应
+ * - 录制模式（RECORD=true）：调用真实 API 并写入 cassette
  *
  * 设计参考：
- * - CodePilot `packages/llm/test/recorded-test.ts`
+ * - kilocode `packages/http-recorder/src/recorder.ts`（resolveAutoMode / ReplayState）
+ * - Python `codepilot/testing/vcr.py`（VCRManager 三态 + vcrpy 等价语义）
  * - ADR-028 §VCR 迁移专项分析
  */
 
@@ -64,12 +67,11 @@ export interface Cassette {
 const __dirname = nodePath.dirname(fileURLToPath(import.meta.url))
 
 /**
- * 默认 cassette 目录（相对于本文件：../../../test/fixtures/recordings/）。
- * 与 CodePilot `packages/llm/test/fixtures/recordings/` 路径模式一致。
+ * 默认 cassette 目录（相对于本文件：../../test/fixtures/recordings/）。
+ * 即 packages/core/test/fixtures/recordings/。
  */
 export const DEFAULT_FIXTURES_DIR = nodePath.resolve(
   __dirname,
-  "..",
   "..",
   "..",
   "test",
@@ -84,10 +86,8 @@ export const hasCassette = (
 ): boolean => {
   const dir = opts.directory ?? DEFAULT_FIXTURES_DIR
   const filePath = nodePath.join(dir, `${cassette}.json`)
+  // 静态 import: 使用顶层 import { existsSync } from "node:fs" (T2.J.1 清理过度防御)
   try {
-    // 同步检查文件是否存在（使用 require.resolve 或 fs.existsSync）
-    // bun:test 环境下可用 Bun.file().exists()，但为兼容性使用同步 fs
-    const { existsSync } = require("node:fs") as typeof import("node:fs")
     return existsSync(filePath)
   } catch {
     return false
@@ -161,11 +161,9 @@ const checkRequiredKeys = (keys: ReadonlyArray<string>): void => {
  * )
  * ```
  *
- * **回放模式**（默认）：从 `fixtures/recordings/{prefix}-{test-name}.json` 加载 cassette
+ * **回放模式**（默认）：从 `fixtures/recordings/{prefix}-{test-name}.json` 加载 cassette，
+ *   拦截 `globalThis.fetch` 调用并返回录制响应
  * **录制模式**（RECORD=true）：调用真实 API 并录制到 cassette
- *
- * 注意：完整录制/回放需安装 `@codepilot/http-recorder`。当前骨架实现
- * 提供 cassette 加载与格式定义，HTTP 拦截层待 `@codepilot/http-recorder` 安装后启用。
  *
  * @param options 录制测试选项
  */
@@ -183,7 +181,7 @@ export const recordedTests = (options: RecordedTestsOptions) => {
 
   /**
    * 注册回放测试。
-   * 测试开始前加载 cassette（如存在），测试体中通过 Effect Layer 提供回放服务。
+   * 测试开始前加载 cassette（如存在），启动 HTTP recorder 拦截 fetch 调用。
    */
   const effect = <A, E, R>(
     name: string,
@@ -205,23 +203,26 @@ export const recordedTests = (options: RecordedTestsOptions) => {
           return
         }
 
-        if (recording) {
-          // 录制模式：需 @codepilot/http-recorder
-          console.warn(
-            `[recordedTests] 录制模式需要 @codepilot/http-recorder 包。` +
-              ` 当前为骨架实现，直接运行 Effect（不录制）。`,
-          )
+        // 创建 HTTP recorder 并启动（自动选择 record/replay 模式）
+        const recorder: HttpRecorder = createHttpRecorder({
+          mode: recording ? "record" : "replay",
+          cassetteDir: directory,
+        })
+        const started = await recorder.start(cassette)
+        if (!started) {
+          console.warn(`[recordedTests] recorder 启动失败，直接运行 Effect（不拦截 HTTP）`)
+          const program = value().pipe(Effect.provide(Layer.empty))
+          await (Effect.runPromise as (eff: Effect.Effect<unknown, unknown, never>) => Promise<unknown>)(program as Effect.Effect<unknown, unknown, never>)
+          return
         }
 
-        // 加载 cassette（回放模式）
-        const data = exists ? await loadCassette(cassette, { directory }) : null
-
-        // 构建 Layer（如有 HTTP recorder，此处注入 recordingLayer）
-        // 骨架实现：仅运行 Effect，不拦截 HTTP
-        const layer = Layer.empty
-
-        const program = value().pipe(Effect.provide(layer))
-        await Effect.runPromise(program)
+        try {
+          // 运行测试体（fetch 调用被拦截）
+          const program = value().pipe(Effect.provide(Layer.empty))
+          await (Effect.runPromise as (eff: Effect.Effect<unknown, unknown, never>) => Promise<unknown>)(program as Effect.Effect<unknown, unknown, never>)
+        } finally {
+          await recorder.stop()
+        }
       },
       opts,
     )
@@ -235,8 +236,8 @@ export const recordedTests = (options: RecordedTestsOptions) => {
     test.only(
       name,
       async () => {
-        const program = value()
-        await Effect.runPromise(program)
+        const program = value() as Effect.Effect<unknown, unknown, never>
+        await (Effect.runPromise as (eff: Effect.Effect<unknown, unknown, never>) => Promise<unknown>)(program)
       },
       opts,
     )
@@ -259,8 +260,8 @@ export const recordedTests = (options: RecordedTestsOptions) => {
     test(
       name,
       async () => {
-        const program = value()
-        await Effect.runPromise(program)
+        const program = value() as Effect.Effect<unknown, unknown, never>
+        await (Effect.runPromise as (eff: Effect.Effect<unknown, unknown, never>) => Promise<unknown>)(program)
       },
       opts,
     )

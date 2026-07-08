@@ -15,8 +15,8 @@ import {
   type PluginModule,
   PluginError,
   PLUGIN_HOOK_NAMES,
-  validatePluginName,
 } from "./types"
+import { validatePluginManifest } from "./validation"
 
 // ============================================================================
 // PluginRegistryLive — 注册表实现
@@ -36,11 +36,8 @@ export const PluginRegistryLive = Layer.effect(
     return PluginRegistryService.of({
       register: (manifest: PluginManifest) =>
         Effect.gen(function* () {
-          if (!validatePluginName(manifest.name)) {
-            return yield* Effect.fail(
-              PluginError.registration(manifest.name, `Invalid plugin name: ${manifest.name}`),
-            )
-          }
+          // T4.6: 验证 name / capabilities / provider_ids / model_ids / timeout
+          yield* validatePluginManifest(manifest)
           yield* Ref.update(pluginsRef, (map) => {
             const next = new Map(map)
             next.set(manifest.name, {
@@ -107,8 +104,24 @@ export const PluginRegistryLive = Layer.effect(
           if (inst.isLoaded) return inst.module
           // 进程内加载：entry_point 为空时直接返回 null（Python 行为一致）
           if (inst.manifest.entry_point === "") return null
-          // 实际模块加载由运行时动态 import 完成；此处保留接口形态
-          // （Python 通过 importlib.import_module，TS 用 dynamic import，但路径解析在调用层处理）
+          // P1-E04: 实际 dynamic import（对应 Python importlib.import_module）
+          // entry_point 可为 node_modules 包名或文件路径（file:// 或相对/绝对路径）
+          // 动态 import (T2.J.1): entry_point 是运行时变量, 必须用 dynamic import 加载用户插件
+          const imported = yield* Effect.tryPromise({
+            try: async () => {
+              const mod = await import(inst.manifest.entry_point)
+              // 插件模块可能以 default 导出（推荐）或命名导出
+              const pluginMod = (mod as { default?: PluginModule }).default ?? (mod as PluginModule)
+              return pluginMod
+            },
+            catch: (e) =>
+              PluginError.load(
+                name,
+                `dynamic import 失败: ${e instanceof Error ? e.message : String(e)}`,
+                e,
+              ),
+          })
+          inst.module = imported
           inst.isLoaded = true
           return inst.module
         }),
@@ -174,7 +187,12 @@ export const PluginHostLive = Layer.effect(
             // 调用 setup（如果存在）
             if (inst.module?.setup) {
               yield* Effect.either(inst.module.setup()).pipe(
-                Effect.catchAll(() => Effect.void),
+                Effect.catchAllCause((cause) =>
+                  Effect.logWarning("[PluginRegistry] plugin setup failed", {
+                    plugin: inst.manifest.name,
+                    cause,
+                  }).pipe(Effect.andThen(Effect.void)),
+                ),
               )
             }
             yield* Ref.update(initializedRef, (s) => new Set(s).add(inst.manifest.name))

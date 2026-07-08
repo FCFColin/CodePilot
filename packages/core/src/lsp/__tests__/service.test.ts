@@ -56,8 +56,8 @@ describe("LANGUAGE_MAP", () => {
     expect(Object.keys(LANGUAGE_MAP).length).toBe(12)
   })
 
-  it(".jsx 映射到 typescript", () => {
-    expect(LANGUAGE_MAP[".jsx"]).toBe("typescript")
+  it(".jsx 映射到 javascript", () => {
+    expect(LANGUAGE_MAP[".jsx"]).toBe("javascript")
   })
 })
 

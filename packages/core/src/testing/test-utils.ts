@@ -135,8 +135,8 @@ export const withTmpdir = <A, E, R>(
         try: async () => {
           await nodeFs.rm(dir, { recursive: true, force: true }).catch(() => {})
         },
-        catch: () => {},
-      })
+        catch: () => new Error("cleanup failed"),
+      }).pipe(Effect.catchAll(() => Effect.succeed(undefined)))
     }
   })
 
@@ -184,8 +184,8 @@ export const createTmpFile = (
       try: async () => {
         await nodeFs.unlink(path).catch(() => {})
       },
-      catch: () => {},
-    })
+      catch: () => new Error("cleanup failed"),
+    }).pipe(Effect.catchAll(() => Effect.succeed(undefined)))
 
     return { path, cleanup } satisfies TmpFileHandle
   })

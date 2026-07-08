@@ -52,16 +52,16 @@ function runGit(
   args: ReadonlyArray<string>,
   cwd?: string,
 ): Effect.Effect<string | null, never, never> {
-  return Effect.tryPromise({
-    try: async () => {
-      // simple-git 的 cwd 由实例构造时决定；如需切换 cwd，重新实例化
-      const target = cwd ? simpleGit(cwd) : git
-      const result = await target.raw(Array.from(args) as string[])
-      return result.trim()
-    },
-    catch: () => null as unknown as string,
+  return Effect.tryPromise(async () => {
+    const target = cwd ? simpleGit(cwd) : git
+    const result = await target.raw(Array.from(args) as string[])
+    return result.trim()
   }).pipe(
-    Effect.catchAll(() => Effect.succeed<string | null>(null)),
+    Effect.catchAll((e) =>
+      Effect.logWarning(`Git command failed: ${String(e)}`).pipe(
+        Effect.andThen(Effect.succeed<string | null>(null)),
+      ),
+    ),
   )
 }
 
@@ -73,14 +73,15 @@ function runGitRaw(
   args: ReadonlyArray<string>,
   cwd?: string,
 ): Effect.Effect<string | null, never, never> {
-  return Effect.tryPromise({
-    try: async () => {
-      const target = cwd ? simpleGit(cwd) : git
-      return await target.raw(Array.from(args) as string[])
-    },
-    catch: () => null as unknown as string,
+  return Effect.tryPromise(async () => {
+    const target = cwd ? simpleGit(cwd) : git
+    return target.raw(Array.from(args) as string[])
   }).pipe(
-    Effect.catchAll(() => Effect.succeed<string | null>(null)),
+    Effect.catchAll((e) =>
+      Effect.logWarning(`Git raw command failed: ${String(e)}`).pipe(
+        Effect.andThen(Effect.succeed<string | null>(null)),
+      ),
+    ),
   )
 }
 
@@ -106,31 +107,31 @@ export class GitService extends Context.Tag("GitService")<
   GitService,
   {
     /** 返回当前工作区是否在 git 仓库中（对应 Python is_git_repo）。 */
-    readonly isGitRepo: () => Effect.Effect<boolean, GitError>
+    readonly isGitRepo: () => Effect.Effect<boolean, never>
 
     /** 仓库根路径，非 git 仓库返回 null。 */
-    readonly repoRoot: () => Effect.Effect<string | null, GitError>
+    readonly repoRoot: () => Effect.Effect<string | null, never>
 
     /** 获取 git status 解析结果（对应 Python get_dirty_files + porcelain）。 */
-    readonly status: () => Effect.Effect<GitStatus, GitError>
+    readonly status: () => Effect.Effect<GitStatus, never>
 
     /** 获取已修改（含未跟踪）文件路径列表（对应 Python get_dirty_files）。 */
-    readonly getDirtyFiles: () => Effect.Effect<ReadonlyArray<string>, GitError>
+    readonly getDirtyFiles: () => Effect.Effect<ReadonlyArray<string>, never>
 
     /** 自动提交指定路径的修改，返回 short hash（对应 Python auto_commit）。 */
     readonly autoCommit: (
       message: string,
       paths: ReadonlyArray<string>,
-    ) => Effect.Effect<AutoCommitResult, GitError>
+    ) => Effect.Effect<AutoCommitResult, never>
 
     /** 撤销最近一次 codepilot 提交（对应 Python undo_last_commit）。 */
-    readonly undoLastCommit: () => Effect.Effect<UndoResult, GitError>
+    readonly undoLastCommit: () => Effect.Effect<UndoResult, never>
 
     /** 获取 HEAD 短 hash（前 8 字符）。 */
-    readonly headShort: () => Effect.Effect<string | null, GitError>
+    readonly headShort: () => Effect.Effect<string | null, never>
 
     /** 获取 diff 文本（对应 ADR-024 任务规范中的 diff）。 */
-    readonly diff: () => Effect.Effect<string, GitError>
+    readonly diff: () => Effect.Effect<string, never>
 
     // ------------------------------------------------------------------------
     // Worktree 隔离操作（对应 Python create_worktree / list_worktrees / delete_worktree / switch_worktree）
@@ -139,20 +140,20 @@ export class GitService extends Context.Tag("GitService")<
     /** 创建新的 git worktree（对应 Python create_worktree）。 */
     readonly createWorktree: (
       input: CreateWorktreeInput,
-    ) => Effect.Effect<WorktreeInfo | null, GitError>
+    ) => Effect.Effect<WorktreeInfo | null, never>
 
     /** 列出所有 git worktree（对应 Python list_worktrees）。 */
-    readonly listWorktrees: () => Effect.Effect<ReadonlyArray<WorktreeInfo>, GitError>
+    readonly listWorktrees: () => Effect.Effect<ReadonlyArray<WorktreeInfo>, never>
 
     /** 删除 git worktree（对应 Python delete_worktree）。 */
     readonly deleteWorktree: (
       worktreePath: string,
-    ) => Effect.Effect<boolean, GitError>
+    ) => Effect.Effect<boolean, never>
 
     /** 切换到指定 worktree（更新 GitService 内部 workspaceRoot 指向）。 */
     readonly switchWorktree: (
       worktreePath: string,
-    ) => Effect.Effect<boolean, GitError>
+    ) => Effect.Effect<boolean, never>
 
     /** 返回当前 workspaceRoot（受 switchWorktree 影响）。 */
     readonly currentWorkspaceRoot: () => string
@@ -184,10 +185,10 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
       const ensureRepo: <A, E>(
         ok: Effect.Effect<A, E, never>,
         fallback: A,
-      ) => Effect.Effect<A, E, GitService> = (ok, fallback) =>
+      ) => Effect.Effect<A, E, never> = (ok, fallback) =>
         repo === null ? Effect.succeed(fallback) : ok
 
-      return {
+      return GitService.of({
         isGitRepo: () => Effect.succeed(repo !== null),
 
         repoRoot: () => Effect.succeed(repo),
@@ -200,7 +201,7 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
               const entries = parsePorcelain(raw)
               const dirtyFiles = entries.map((e) => e.path)
               return { entries, dirtyFiles, raw }
-            }),
+            }) as Effect.Effect<GitStatus, never, never>,
             { entries: [], dirtyFiles: [], raw: "" } as GitStatus,
           ),
 
@@ -209,7 +210,7 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
             Effect.gen(function* () {
               const out = yield* runGitRaw(git, ["status", "--porcelain"], workspaceRoot)
               return parsePorcelain(out ?? "").map((e) => e.path)
-            }),
+            }) as Effect.Effect<ReadonlyArray<string>, never, never>,
             [] as ReadonlyArray<string>,
           ),
 
@@ -234,7 +235,7 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
             const head = yield* runGit(git, ["rev-parse", "HEAD"], workspaceRoot)
             if (head === null) return null
             return head.slice(0, 8)
-          }),
+          }) as Effect.Effect<AutoCommitResult, never, never>,
 
         undoLastCommit: () =>
           Effect.gen(function* () {
@@ -242,7 +243,6 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
             const logLine = yield* runGit(git, ["log", "--oneline", "-1"], workspaceRoot)
             if (logLine === null) return { success: false, message: "无法读取 git log（可能无提交）" }
 
-            // oneline 格式: "<hash> <message>"
             const spaceIdx = logLine.indexOf(" ")
             if (spaceIdx < 0 || spaceIdx === logLine.length - 1) {
               return { success: false, message: "无法解析提交信息" }
@@ -264,14 +264,14 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
 
             if (resetOk === null) return { success: false, message: "git reset 失败" }
             return { success: true, message: commitMessage }
-          }),
+          }) as Effect.Effect<UndoResult, never, never>,
 
         headShort: () =>
           ensureRepo(
             Effect.gen(function* () {
               const head = yield* runGit(git, ["rev-parse", "HEAD"], workspaceRoot)
               return head === null ? null : head.slice(0, 8)
-            }),
+            }) as Effect.Effect<string | null, never, never>,
             null,
           ),
 
@@ -280,7 +280,7 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
             Effect.gen(function* () {
               const out = yield* runGitRaw(git, ["diff", "HEAD"], workspaceRoot)
               return out ?? ""
-            }),
+            }) as Effect.Effect<string, never, never>,
             "",
           ),
 
@@ -295,7 +295,6 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
             const baseRef = input.base ?? "HEAD"
             const worktreePath = nodePath.join(repo, WORKTREE_DIR, input.name)
 
-            // 确保父目录存在（对应 Python worktree_path.parent.mkdir）
             yield* Effect.tryPromise({
               try: async () => {
                 await nodeFs.mkdir(nodePath.dirname(worktreePath), { recursive: true })
@@ -317,15 +316,15 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
               head: head ?? "",
               isMain: false,
             }
-          }),
+          }) as Effect.Effect<WorktreeInfo | null, never, never>,
 
         listWorktrees: () =>
           ensureRepo(
             Effect.gen(function* () {
-              const out = yield* runGitRaw(git, ["worktree", "list", "--porcelain"], repo)
+              const out = yield* runGitRaw(git, ["worktree", "list", "--porcelain"], repo ?? undefined)
               if (out === null) return []
               return parseWorktreeList(out)
-            }),
+            }) as Effect.Effect<ReadonlyArray<WorktreeInfo>, never, never>,
             [] as ReadonlyArray<WorktreeInfo>,
           ),
 
@@ -338,18 +337,16 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
               repo,
             )
             if (ok !== null) return true
-            // 强制删除
             const forceOk = yield* runGit(
               git,
               ["worktree", "remove", "--force", worktreePath],
               repo,
             )
             return forceOk !== null
-          }),
+          }) as Effect.Effect<boolean, never, never>,
 
         switchWorktree: (worktreePath: string) =>
           Effect.gen(function* () {
-            // nodeFs.access 失败表示路径不存在；用 catchAll 转换为 false 值
             const exists = yield* Effect.tryPromise({
               try: async () => {
                 await nodeFs.access(worktreePath)
@@ -359,13 +356,12 @@ export const GitLive = (config: GitConfig): Layer.Layer<GitService, never> =>
             }).pipe(Effect.catchAll(() => Effect.succeed(false)))
             if (!exists) return false
             workspaceRoot = worktreePath
-            // 重新探测仓库（worktree 自身可能是仓库根）
             repo = yield* detectRepo(git, workspaceRoot)
             return true
-          }),
+          }) as Effect.Effect<boolean, never, never>,
 
         currentWorkspaceRoot: () => workspaceRoot,
-      }
+      })
     }),
   )
 
@@ -409,12 +405,11 @@ export function parsePorcelain(raw: string): GitStatusEntry[] {
 /** 解析 git worktree list --porcelain 输出为 WorktreeInfo 列表。 */
 export function parseWorktreeList(raw: string): WorktreeInfo[] {
   const worktrees: WorktreeInfo[] = []
-  let current: Partial<WorktreeInfo> = {}
+  let current: Record<string, string> = {}
 
   const flush = () => {
     if (Object.keys(current).length > 0 && current.path !== undefined) {
       const p = current.path
-      // 第一个 worktree 是主工作区（保留 Python 启发式判断）
       const isMain = !p.includes("codepilot") && !p.includes(".worktrees")
       worktrees.push({
         path: p,

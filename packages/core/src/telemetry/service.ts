@@ -134,6 +134,7 @@ export const TelemetryLive = (): Layer.Layer<TelemetryService, never, TelemetryB
   Layer.effect(
     TelemetryService,
     Effect.gen(function* () {
+      const backend = yield* TelemetryBackendTag
       // 当前 span 栈：用于 setSpanAttribute / recordException（fiber-local 简化版）
       const spanStackRef = yield* Ref.make<Span[]>([])
 
@@ -149,17 +150,18 @@ export const TelemetryLive = (): Layer.Layer<TelemetryService, never, TelemetryB
 
       return TelemetryService.of({
         isEnabled: () =>
-          Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
-            return backend.enabled
-          }).pipe(Effect.catchAll(() => Effect.succeed(false))),
+          Effect.succeed(backend.enabled).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry isEnabled failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.succeed(false)),
+              ),
+            ),
+          ),
 
         startSpan: (name, attributes) =>
           Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
             const span = yield* backend.startSpan(name, attributes)
             yield* pushSpan(span)
-            // 返回包装的 span：end 时自动出栈（对应 Python __exit__）
             const wrapped: Span = {
               setAttribute: (k, v) => span.setAttribute(k, v),
               recordException: (e) => span.recordException(e),
@@ -185,20 +187,25 @@ export const TelemetryLive = (): Layer.Layer<TelemetryService, never, TelemetryB
           }),
 
         incrementCounter: (name, value = 1, attributes) =>
-          Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
-            yield* backend.incrementCounter(name, value, attributes)
-          }).pipe(Effect.catchAll(() => Effect.void)),
+          backend.incrementCounter(name, value, attributes).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry incrementCounter failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          ),
 
         recordHistogram: (name, value, attributes) =>
-          Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
-            yield* backend.recordHistogram(name, value, attributes)
-          }).pipe(Effect.catchAll(() => Effect.void)),
+          backend.recordHistogram(name, value, attributes).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry recordHistogram failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          ),
 
         recordLlmCall: (input) =>
           Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
             yield* backend.incrementCounter("llm.calls", 1)
             if (input.inputTokens) {
               yield* backend.recordHistogram("llm.input_tokens", input.inputTokens)
@@ -209,11 +216,16 @@ export const TelemetryLive = (): Layer.Layer<TelemetryService, never, TelemetryB
             if (input.latencyMs) {
               yield* backend.recordHistogram("llm.latency", input.latencyMs)
             }
-          }).pipe(Effect.catchAll(() => Effect.void)),
+          }).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry recordLlmCall failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          ),
 
         recordToolCall: (input) =>
           Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
             const attrs: MetricAttributes = { tool_name: input.name }
             yield* backend.incrementCounter("tool.calls", 1, attrs)
             if (input.error) {
@@ -222,25 +234,34 @@ export const TelemetryLive = (): Layer.Layer<TelemetryService, never, TelemetryB
             if (input.durationMs) {
               yield* backend.recordHistogram("tool.latency", input.durationMs, attrs)
             }
-          }).pipe(Effect.catchAll(() => Effect.void)),
+          }).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry recordToolCall failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          ),
 
         recordSecurityBlock: (blockType) =>
-          Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
-            yield* backend.incrementCounter("security.blocks", 1, { type: blockType })
-          }).pipe(Effect.catchAll(() => Effect.void)),
+          backend.incrementCounter("security.blocks", 1, { type: blockType }).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry recordSecurityBlock failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          ),
 
         recordSession: () =>
-          Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
-            yield* backend.incrementCounter("session.count", 1)
-          }).pipe(Effect.catchAll(() => Effect.void)),
+          backend.incrementCounter("session.count", 1).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry recordSession failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          ),
 
         shutdown: () =>
-          Effect.gen(function* () {
-            const backend = yield* TelemetryBackendTag
-            yield* backend.shutdown()
-          }),
+          backend.shutdown(),
       })
     }),
   )
@@ -313,14 +334,20 @@ export const withSpan = <A, E, R>(
   name: string,
   attributes: MetricAttributes | undefined,
   effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R | TelemetryService> =>
+): Effect.Effect<A, E | TelemetryError, R | TelemetryService> =>
   Effect.gen(function* () {
     const svc = yield* TelemetryService
     const span = yield* svc.startSpan(name, attributes)
     return yield* effect.pipe(
       Effect.ensuring(
         Effect.gen(function* () {
-          yield* span.end().pipe(Effect.catchAll(() => Effect.void))
+          yield* span.end().pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry span.end failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          )
         }),
       ),
     )

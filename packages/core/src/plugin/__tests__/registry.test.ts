@@ -1,5 +1,7 @@
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer } from "effect"
+import { fileURLToPath } from "node:url"
+import * as nodePath from "node:path"
 import {
   PluginRegistryLive,
   PluginHostLive,
@@ -402,5 +404,89 @@ describe("PluginServiceLive", () => {
     if (either._tag === "Left") {
       expect(either.left._tag).toBe("PluginRegistrationError")
     }
+  })
+})
+
+// ============================================================================
+// loadModule — P1-E04: 真实 dynamic import 测试
+// ============================================================================
+
+describe("PluginRegistryLive.loadModule (dynamic import)", () => {
+  // fixture 插件模块的绝对路径
+  const fixturePath = nodePath.resolve(
+    nodePath.dirname(fileURLToPath(import.meta.url)),
+    "fixtures",
+    "sample-plugin.ts",
+  )
+
+  it("entry_point 为空时返回 null（不导入）", async () => {
+    const program = Effect.gen(function* () {
+      const registry = yield* PluginRegistryService
+      yield* registry.register(makeManifest("empty-entry"))
+      return yield* registry.loadModule("empty-entry")
+    })
+    const mod = await runWithRegistry(program)
+    expect(mod).toBeNull()
+  })
+
+  it("未注册插件 loadModule 抛 PluginNotFoundError", async () => {
+    const program = Effect.gen(function* () {
+      const registry = yield* PluginRegistryService
+      return yield* Effect.either(registry.loadModule("not-registered"))
+    })
+    const either = await runWithRegistry(program)
+    expect(either._tag).toBe("Left")
+    if (either._tag === "Left") {
+      expect(either.left._tag).toBe("PluginNotFoundError")
+    }
+  })
+
+  it("entry_point 指向不存在的模块时抛 PluginLoadError", async () => {
+    const program = Effect.gen(function* () {
+      const registry = yield* PluginRegistryService
+      yield* registry.register(
+        makeManifest("bad-entry", { entry_point: "/nonexistent/module/path.ts" }),
+      )
+      return yield* Effect.either(registry.loadModule("bad-entry"))
+    })
+    const either = await runWithRegistry(program)
+    expect(either._tag).toBe("Left")
+    if (either._tag === "Left") {
+      expect(either.left._tag).toBe("PluginLoadError")
+      expect(either.left.message).toContain("dynamic import 失败")
+    }
+  })
+
+  it("entry_point 指向真实模块时 dynamic import 成功", async () => {
+    const program = Effect.gen(function* () {
+      const registry = yield* PluginRegistryService
+      yield* registry.register(
+        makeManifest("real-plugin", {
+          entry_point: fixturePath,
+          capabilities: { ...DEFAULT_PLUGIN_CAPABILITIES, pre_tool_use: true },
+        }),
+      )
+      const mod = yield* registry.loadModule("real-plugin")
+      return { mod, inst: yield* registry.get("real-plugin") }
+    })
+    const { mod, inst } = await runWithRegistry(program)
+    expect(mod).not.toBeNull()
+    expect(mod?.pre_tool_use).toBeDefined()
+    expect(inst?.isLoaded).toBe(true)
+  })
+
+  it("已加载的模块第二次 loadModule 返回缓存（不重新 import）", async () => {
+    const program = Effect.gen(function* () {
+      const registry = yield* PluginRegistryService
+      yield* registry.register(
+        makeManifest("cached-plugin", { entry_point: fixturePath }),
+      )
+      const first = yield* registry.loadModule("cached-plugin")
+      const second = yield* registry.loadModule("cached-plugin")
+      return { first, second }
+    })
+    const { first, second } = await runWithRegistry(program)
+    // 第二次返回缓存的同一引用
+    expect(second).toBe(first)
   })
 })

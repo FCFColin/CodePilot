@@ -1,14 +1,19 @@
 // @codepilot/core — browser 子模块类型定义
 // 对应 Python: src/codepilot/browser/session.py(BrowserSession + _DEFAULT_TIMEOUT / _MAX_SCREENSHOT_WIDTH)
-// 全盘 Effect-TS (ADR-024): Data.TaggedError + readonly interface + 常量
+// 全盘 Effect-TS (ADR-024): Schema.TaggedErrorClass + readonly interface + 常量
 //
 // 设计要点：
 // - 浏览器集成范式转换（🟡 重新设计）：Python 直接调用 playwright async API；
 //   TS 改为 BrowserBackend 抽象（Context.Tag），默认 BrowserDegradedLive 始终降级。
 // - 默认超时与最大截图宽度常量保留 Python 行为。
 // - 操作返回值保留 Python 字符串风格（success 携带描述文本，error 携带失败原因）。
+//
+// ⚠️ browser 永远降级（audit-v2 #36 / T7.2 已接受）：
+// - CodePilot 默认装配 BrowserDegradedLive，不注入真实 Playwright 后端
+// - BrowserBackendTag 抽象层保留，调用方可自行注入（非默认装配）
+// - 详见 docs/degradation-notice.md（降级理由 / 影响 / 重新评估条件）
 
-import { Data, Effect } from "effect"
+import { Schema, Effect } from "effect"
 
 // ============================================================================
 // 常量（对应 Python _MAX_SCREENSHOT_WIDTH / _DEFAULT_TIMEOUT）
@@ -51,17 +56,17 @@ export interface BrowserActionResult {
 // 错误类型
 // ============================================================================
 
-export class BrowserError extends Data.TaggedError("BrowserError")<{
-  readonly message: string
-  readonly operation?: string
-  readonly cause?: unknown
-}> {}
+export class BrowserError extends Schema.TaggedError<BrowserError>()("BrowserError", {
+  message: Schema.String,
+  operation: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 /** 浏览器后端不可用时的降级错误。 */
-export class BrowserUnavailableError extends Data.TaggedError("BrowserUnavailableError")<{
-  readonly message: string
-  readonly operation?: string
-}> {}
+export class BrowserUnavailableError extends Schema.TaggedError<BrowserUnavailableError>()("BrowserUnavailableError", {
+  message: Schema.String,
+  operation: Schema.optional(Schema.String),
+}) {}
 
 // ============================================================================
 // 后端接口：BrowserBackend（抽象 playwright，便于注入测试 Mock / 实际实现）

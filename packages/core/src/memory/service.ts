@@ -15,6 +15,7 @@ import { Context, Effect } from "effect"
 import {
   MemoryError,
   type MemoryEntry,
+  type MemoryJsonFile,
   type MemoryListOptions,
   type MemoryScope,
 } from "./types"
@@ -100,5 +101,58 @@ export class MemoryService extends Context.Tag("MemoryService")<
      * ```
      */
     readonly renderAllText: () => Effect.Effect<string, MemoryError>
+
+    /**
+     * 渲染记忆为人类可读 Markdown（T8.2: 用于 `/memory list` 命令显示）。
+     *
+     * 与 renderAllText 的差异：
+     * - renderAllText: 紧凑文本格式，用于注入 system prompt
+     * - renderMarkdown: 结构化 Markdown 格式，含 key/tags/时间戳，用于人类阅读
+     *
+     * 输出格式示例：
+     * ```markdown
+     * # Memory
+     *
+     * ## Project Memory
+     *
+     * - **key1**: content1
+     *   - Tags: tag1, tag2
+     *   - Created: 2026-01-01T00:00:00.000Z
+     *   - Updated: 2026-01-02T00:00:00.000Z
+     *
+     * ## Global Memory
+     *
+     * - **key2**: content2
+     *   - Tags: (none)
+     *   - Created: 2026-01-01T00:00:00.000Z
+     * ```
+     */
+    readonly renderMarkdown: (
+      opts?: MemoryListOptions,
+    ) => Effect.Effect<string, MemoryError>
+
+    /**
+     * 导出记忆为 memories.json 格式（T8.1: 统一 JSON 格式）。
+     *
+     * 返回 JSON 字符串（snake_case 字段名，对应 MemoryJsonEntry schema）。
+     * 可选过滤作用域/工作区。
+     *
+     * 用于：
+     * - 人类可导出查看 / 跨机器迁移
+     * - 与旧 Python memories.json 互操作
+     */
+    readonly exportToJson: (
+      opts?: MemoryListOptions,
+    ) => Effect.Effect<string, MemoryError>
+
+    /**
+     * 从 memories.json 格式导入记忆（T8.1: 统一 JSON 格式）。
+     *
+     * 解析 JSON 字符串并 upsert 到 SQLite（按 key 去重）。
+     * 返回导入的条目数。
+     */
+    readonly importFromJson: (
+      json: string,
+    ) => Effect.Effect<number, MemoryError>
   }
 >() {}

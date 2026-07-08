@@ -6,7 +6,7 @@
 // - 复用 legacy-db 模块类型 (LegacyDbError, LegacySessionRow, LegacyMemoryRow, LegacyAuditLogRow)
 // - 迁移结果按表分桶 (sessions / memories / audit_logs / data_migration)
 // - 6 处语义损失点单独建模 (SemanticLossReport)
-import { Data } from "effect"
+import { Schema } from "effect"
 import type {
   LegacyAuditLogRow,
   LegacyMemoryRow,
@@ -18,26 +18,26 @@ import type {
 // ---------------------------------------------------------------------------
 
 /** 迁移过程错误 (含 phase / table / cause 三维度, 便于定位) */
-export class MigrationError extends Data.TaggedError("MigrationError")<{
-  readonly message: string
-  readonly phase?: MigrationPhase
-  readonly table?: string
-  readonly cause?: unknown
-}> {}
+export class MigrationError extends Schema.TaggedError<MigrationError>()("MigrationError", {
+  message: Schema.String,
+  phase: Schema.optional(Schema.String),
+  table: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 /** Schema 同步错误 (Effect.die 中断风险, ADR-027 风险 D3) */
-export class SchemaSyncError extends Data.TaggedError("SchemaSyncError")<{
-  readonly message: string
-  readonly migrationId?: string
-  readonly cause?: unknown
-}> {}
+export class SchemaSyncError extends Schema.TaggedError<SchemaSyncError>()("SchemaSyncError", {
+  message: Schema.String,
+  migrationId: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 /** 配置迁移错误 */
-export class ConfigMigrationError extends Data.TaggedError("ConfigMigrationError")<{
-  readonly message: string
-  readonly sourcePath?: string
-  readonly cause?: unknown
-}> {}
+export class ConfigMigrationError extends Schema.TaggedError<ConfigMigrationError>()("ConfigMigrationError", {
+  message: Schema.String,
+  sourcePath: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 // ---------------------------------------------------------------------------
 // 迁移阶段与配置
@@ -47,10 +47,18 @@ export class ConfigMigrationError extends Data.TaggedError("ConfigMigrationError
 export type MigrationPhase =
   | "schema-sync" // CodePilot 37 migration 文件同步
   | "sessions" // 旧 sessions 表 → session + session_message
+  | "session_message"
   | "memories" // memories 表 → memory 表
   | "audit_logs" // audit_logs 12 事件 → event 表
+  | "audit_log"
   | "data_migration" // data_migration 表去重
   | "config" // .codepilot → .local/share/codepilot
+  | "provider"
+  | "auth_token"
+  | "knowledge_base"
+  | "telemetry"
+  | "workspace"
+  | "tool_call"
   | "verify" // 行数对账
 
 /** 迁移配置 */
@@ -189,7 +197,7 @@ export interface ConfigMigrationResult {
   /** 迁移的文件清单 (源 → 目标) */
   readonly migratedFiles: ReadonlyArray<{ from: string; to: string }>
   /** 环境变量前缀切换记录 (CODEPILOT_ → CODEPILOT_) */
-  readonly envVarMappings: ReadonlyArray<{ from: string; to: string }>
+  readonly envVarMappings: ReadonlyArray<{ from: string; to: string; value?: string }>
   /** 生成的 codepilot.jsonc 路径 */
   readonly CodePilotJsoncPath: string | null
   /** 失败明细 */

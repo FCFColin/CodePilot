@@ -7,8 +7,8 @@ import { Schema } from "effect"
 const req = <A, I, R>(schema: Schema.Schema<A, I, R>, def: () => A) =>
   schema.pipe(
     Schema.optional,
-    Schema.withDefaults({ constructor: def, decoding: def }),
-  )
+    Schema.withDefaults({ constructor: def as any, decoding: def as any }),
+  ) as unknown as Schema.Schema<A, I, R>
 
 // ---------------------------------------------------------------------------
 // ModelPricingSchema (对应 Python ModelPricing)
@@ -45,7 +45,7 @@ export class ModelInfo extends Schema.Class<ModelInfo>("ModelInfo")({
   provider: req(Schema.String, () => ""),
   context_window: req(Schema.Int.pipe(Schema.positive()), () => 128000),
   max_output_tokens: req(Schema.Int.pipe(Schema.positive()), () => 8192),
-  pricing: req(ModelPricing, () => new ModelPricing({})),
-  capabilities: req(ModelCapabilities, () => new ModelCapabilities({})),
+  pricing: req(ModelPricing, () => new ModelPricing({ input: 0.0, output: 0.0, cache_read: 0.0, cache_write: 0.0 })),
+  capabilities: req(ModelCapabilities, () => new ModelCapabilities({ tool_call: true, vision: false, reasoning: false, streaming: true, prompt_cache: false })),
   aliases: req(Schema.Array(Schema.String), () => []),
 }) {}

@@ -2,10 +2,10 @@
 // 迁移自 src/codepilot/mcp/{client,server,_tool_invoker,sandbox_proxy}.py
 // ADR-024 (全盘 Effect-TS): 所有 MCP I/O 通过 Effect 表达
 // ADR-025 (全盘 OpenCode 协议栈): 对接 @modelcontextprotocol/sdk
-import { Data } from "effect"
+import { Schema } from "effect"
 
 // ---------------------------------------------------------------------------
-// 错误类型
+// 错误类型 — 7 个独立 Schema.TaggedErrorClass (与 OpenCode 上游范式对齐)
 // ---------------------------------------------------------------------------
 
 /** MCP 子系统统一错误。`_tag` 鉴别错误类别，匹配项目 `ToolError` 约定。 */
@@ -18,61 +18,106 @@ export type McpErrorTag =
   | "McpSsrfBlockedError"
   | "McpValidationError"
 
-export class McpError extends Data.Error<McpErrorTag> {
-  readonly _tag: McpErrorTag
-  readonly message: string
-  readonly serverName?: string
-  readonly toolName?: string
-  readonly cause?: unknown
+/** MCP 连接错误（对齐 Python ConnectionError） */
+export class McpConnectionError extends Schema.TaggedError<McpConnectionError>()("McpConnectionError", {
+  message: Schema.String,
+  serverName: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
-  constructor(
-    tag: McpErrorTag,
-    message: string,
-    opts?: { serverName?: string; toolName?: string; cause?: unknown },
-  ) {
-    super()
-    this._tag = tag
-    this.message = message
-    this.serverName = opts?.serverName
-    this.toolName = opts?.toolName
-    this.cause = opts?.cause
-  }
+/** MCP 工具未找到错误 */
+export class McpToolNotFoundError extends Schema.TaggedError<McpToolNotFoundError>()("McpToolNotFoundError", {
+  message: Schema.String,
+  toolName: Schema.optional(Schema.String),
+}) {}
 
-  static connection(server: string, message: string, cause?: unknown): McpError {
-    return new McpError("McpConnectionError", message, { serverName: server, cause })
-  }
-  static toolNotFound(prefixed: string): McpError {
-    return new McpError("McpToolNotFoundError", `MCP tool not found: ${prefixed}`, {
+/** MCP 工具执行错误 */
+export class McpToolExecutionError extends Schema.TaggedError<McpToolExecutionError>()("McpToolExecutionError", {
+  message: Schema.String,
+  toolName: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
+
+/** MCP 调用超时错误（对齐 Python TimeoutError） */
+export class McpTimeoutError extends Schema.TaggedError<McpTimeoutError>()("McpTimeoutError", {
+  message: Schema.String,
+  toolName: Schema.optional(Schema.String),
+}) {}
+
+/** MCP 熔断器打开错误 */
+export class McpCircuitBreakerOpenError extends Schema.TaggedError<McpCircuitBreakerOpenError>()("McpCircuitBreakerOpenError", {
+  message: Schema.String,
+  serverName: Schema.optional(Schema.String),
+  toolName: Schema.optional(Schema.String),
+}) {}
+
+/** MCP SSRF 拦截错误 */
+export class McpSsrfBlockedError extends Schema.TaggedError<McpSsrfBlockedError>()("McpSsrfBlockedError", {
+  message: Schema.String,
+  serverName: Schema.optional(Schema.String),
+}) {}
+
+/** MCP 校验错误 */
+export class McpValidationError extends Schema.TaggedError<McpValidationError>()("McpValidationError", {
+  message: Schema.String,
+}) {}
+
+/** MCP 错误类型联合 */
+export type McpError =
+  | McpConnectionError
+  | McpToolNotFoundError
+  | McpToolExecutionError
+  | McpTimeoutError
+  | McpCircuitBreakerOpenError
+  | McpSsrfBlockedError
+  | McpValidationError
+
+/** McpError 工厂 namespace (保留向后兼容的调用方式: McpError.connection() 等) */
+export const McpError = {
+  connection(server: string, message: string, cause?: unknown): McpConnectionError {
+    return new McpConnectionError({ message, serverName: server, cause })
+  },
+  toolNotFound(prefixed: string): McpToolNotFoundError {
+    return new McpToolNotFoundError({ message: `MCP tool not found: ${prefixed}`, toolName: prefixed })
+  },
+  execution(prefixed: string, message: string, cause?: unknown): McpToolExecutionError {
+    return new McpToolExecutionError({ message, toolName: prefixed, cause })
+  },
+  timeout(prefixed: string, timeoutMs: number): McpTimeoutError {
+    return new McpTimeoutError({
+      message: `MCP tool '${prefixed}' timed out after ${timeoutMs}ms`,
       toolName: prefixed,
     })
-  }
-  static execution(prefixed: string, message: string, cause?: unknown): McpError {
-    return new McpError("McpToolExecutionError", message, { toolName: prefixed, cause })
-  }
-  static timeout(prefixed: string, timeoutMs: number): McpError {
-    return new McpError(
-      "McpTimeoutError",
-      `MCP tool '${prefixed}' timed out after ${timeoutMs}ms`,
-      { toolName: prefixed },
-    )
-  }
-  static circuitOpen(prefixed: string, server: string): McpError {
-    return new McpError(
-      "McpCircuitBreakerOpenError",
-      `MCP server '${server}' circuit breaker is open (tool: ${prefixed})`,
-      { serverName: server, toolName: prefixed },
-    )
-  }
-  static ssrfBlocked(server: string, url: string): McpError {
-    return new McpError(
-      "McpSsrfBlockedError",
-      `MCP server '${server}' URL failed SSRF validation: ${url}`,
-      { serverName: server },
-    )
-  }
-  static validation(message: string): McpError {
-    return new McpError("McpValidationError", message)
-  }
+  },
+  circuitOpen(prefixed: string, server: string): McpCircuitBreakerOpenError {
+    return new McpCircuitBreakerOpenError({
+      message: `MCP server '${server}' circuit breaker is open (tool: ${prefixed})`,
+      serverName: server,
+      toolName: prefixed,
+    })
+  },
+  ssrfBlocked(server: string, url: string): McpSsrfBlockedError {
+    return new McpSsrfBlockedError({
+      message: `MCP server '${server}' URL failed SSRF validation: ${url}`,
+      serverName: server,
+    })
+  },
+  validation(message: string): McpValidationError {
+    return new McpValidationError({ message })
+  },
+}
+
+/** McpError 类型守卫（替代原 instanceof McpError 检查） */
+export function isMcpError(e: unknown): e is McpError {
+  return (
+    e instanceof McpConnectionError ||
+    e instanceof McpToolNotFoundError ||
+    e instanceof McpToolExecutionError ||
+    e instanceof McpTimeoutError ||
+    e instanceof McpCircuitBreakerOpenError ||
+    e instanceof McpSsrfBlockedError ||
+    e instanceof McpValidationError
+  )
 }
 
 // ---------------------------------------------------------------------------

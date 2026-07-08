@@ -8,7 +8,7 @@
 // - ScheduledTask: start() / stop() / now(date?) — extends EventEmitter
 // - ScheduleOptions.recoverMissedExecutions 默认 false（跳过积压，对应 Python coalesce=True）
 import * as cron from "node-cron"
-import type { ScheduledTask as NodeCronTask } from "node-cron"
+import type { ScheduledTask as NodeCronTask, TaskFn, TaskOptions } from "node-cron"
 
 /**
  * 验证 cron 表达式是否有效。
@@ -29,20 +29,17 @@ export function validateCronExpression(expression: string): boolean {
  */
 export function scheduleCronTask(
   expression: string,
-  fn: (now: Date | "manual" | "init") => void,
+  fn: TaskFn,
   options?: {
-    readonly scheduled?: boolean
     readonly timezone?: string
     readonly name?: string
   },
 ): NodeCronTask {
-  return cron.schedule(expression, fn, {
-    scheduled: options?.scheduled ?? true,
+  const opts: TaskOptions = {
     timezone: options?.timezone,
-    // recoverMissedExecutions 默认 false → 跳过积压执行（对应 Python coalesce=True）
-    recoverMissedExecutions: false,
     name: options?.name,
-  })
+  }
+  return cron.schedule(expression, fn, opts)
 }
 
 /**

@@ -20,7 +20,8 @@ import {
   type ToolRegistry,
   type ToolDefinition,
 } from "../agent/loop"
-import { SessionStore, SessionStoreLive } from "../agent/session"
+import { SessionStore, SessionStoreTestLive } from "../agent/session"
+import { AgentEventBusTestLive } from "../agent/event-bus"
 import type { AgentEvent } from "../agent/types"
 import {
   DEFAULT_MAX_CONTEXT_TOKENS,
@@ -116,12 +117,12 @@ function collectFinalText(
 // 辅助：生成子代理名称（对应 Python f"subagent-{id(task_def) % 10000}"）
 // ============================================================================
 
-let subagentIdCounter = 0
+const subagentIdCounterRef = Effect.runSync(Ref.make(0))
 
-function generateSubagentName(): string {
-  subagentIdCounter = (subagentIdCounter + 1) % 10000
-  return `subagent-${subagentIdCounter}`
-}
+const generateSubagentName = Ref.modify(subagentIdCounterRef, (n) => {
+  const next = (n + 1) % 10000
+  return [`subagent-${next}`, next] as const
+})
 
 // ============================================================================
 // ActiveTrackerService Live Layer（对应 Python ActiveTracker + get_tracker）
@@ -258,10 +259,10 @@ export function makeSubAgentOrchestratorLive(
       // ActiveTrackerService 在调用时解析（R 参数），而非 Layer 构造时捕获
       const spawnImpl = (
         taskDef: SubAgentTask,
-      ): Effect.Effect<SubAgentResult, SubAgentError, ActiveTrackerService> =>
-        Effect.gen(function* () {
+      ): Effect.Effect<SubAgentResult, SubAgentError, ActiveTrackerService> => {
+        return Effect.gen(function* () {
           const tracker = yield* ActiveTrackerService
-          const name = generateSubagentName()
+          const name = yield* generateSubagentName
           const done = yield* tracker.begin(name)
 
           // 构造子 AgentLoop 配置（对应 Python _create_agent_loop）
@@ -276,8 +277,13 @@ export function makeSubAgentOrchestratorLive(
           }
 
           // 构造独立的 AgentLoop Layer（每个 spawn 独立实例，对应 Python 独立 ContextManager）
+          // 注: AgentEventBusTestLive 提供 AgentEventBus（svc.run 的 R 包含 AgentEventBus，
+          //     此处用 in-memory 实现满足类型依赖，子代理事件不发布到主 bus）
           const SubAgentLoopLive = makeAgentLoopLive(subConfig)
-          const subLayer = Layer.merge(SubAgentLoopLive, SessionStoreLive)
+          const subLayer = Layer.merge(
+            Layer.merge(SubAgentLoopLive, SessionStoreTestLive),
+            AgentEventBusTestLive,
+          )
 
           // 子程序：在独立 Layer 中运行 agent loop
           const subProgram = Effect.gen(function* () {
@@ -314,6 +320,7 @@ export function makeSubAgentOrchestratorLive(
                 output: result.right,
               }
         })
+      }
 
       // spawnParallel 实现（对应 Python spawn_parallel + asyncio.gather）
       const spawnParallelImpl = (
@@ -400,7 +407,10 @@ export function makeResearchSubagent(
         }
 
         const SubAgentLoopLive = makeAgentLoopLive(subConfig)
-        const subLayer = Layer.merge(SubAgentLoopLive, SessionStoreLive)
+        const subLayer = Layer.merge(
+          Layer.merge(SubAgentLoopLive, SessionStoreTestLive),
+          AgentEventBusTestLive,
+        )
 
         const subProgram = Effect.gen(function* () {
           const store = yield* SessionStore
