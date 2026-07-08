@@ -15,7 +15,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { app, BrowserWindow, nativeImage, protocol, net } from "electron"
 import windowState from "electron-window-state"
-import { createWindowRegistry, type WindowRegistry } from "./window-registry"
+import { createWindowRegistry, type WindowRegistry, type WindowRegistryPersistence } from "./window-registry"
 
 // ─── 路径常量 ─────────────────────────────────────────────────────────
 const root = dirname(fileURLToPath(import.meta.url))
@@ -43,17 +43,23 @@ let relaunchHandler = () => {
   app.exit(0)
 }
 const windowIDs = new WeakMap<BrowserWindow, string>()
+
+// 可替换的持久化后端 (T3.7: 默认内存 stub, main.ts 启动时替换为 electron-store)
+let registryPersistence: WindowRegistryPersistence = {
+  read: () => [],
+  write: () => {},
+  cleanup: () => {},
+}
+
+/** 替换窗口注册表的持久化后端 (在 app.whenReady 后由 main.ts 调用) */
+export function setWindowRegistryPersistence(p: WindowRegistryPersistence) {
+  registryPersistence = p
+}
+
 const registry: WindowRegistry<BrowserWindow> = createWindowRegistry<BrowserWindow>({
-  read: () => {
-    // TODO: 接入 electron-store (Phase 4 后续)
-    return []
-  },
-  write: (_ids: string[]) => {
-    // TODO: 接入 electron-store (Phase 4 后续)
-  },
-  cleanup: (_id: string) => {
-    // TODO: 清理 window-state 文件 (Phase 4 后续)
-  },
+  read: () => registryPersistence.read(),
+  write: (ids) => registryPersistence.write(ids),
+  cleanup: (id) => registryPersistence.cleanup(id),
 })
 
 // ─── 公开 API ─────────────────────────────────────────────────────────
@@ -93,6 +99,17 @@ export function setDockIcon() {
   if (!icon.isEmpty()) app.dock?.setIcon(icon)
 }
 
+/** 后台调试模式: 窗口隐藏, 不抢焦点, 不触发 ready-to-show show() */
+let debugBgMode = false
+
+export function setDebugBgMode(enabled: boolean): void {
+  debugBgMode = enabled
+}
+
+export function isDebugBgMode(): boolean {
+  return debugBgMode
+}
+
 export function createMainWindow(id: string = randomUUID()): BrowserWindow {
   const state = windowState({
     file: `window-state-${id.replace(/[^a-zA-Z0-9._-]/g, "-")}.json`,
@@ -123,7 +140,7 @@ export function createMainWindow(id: string = randomUUID()): BrowserWindow {
         }
       : {}),
     webPreferences: {
-      preload: join(root, "../preload/index.js"),
+      preload: resolvePreloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -135,7 +152,10 @@ export function createMainWindow(id: string = randomUUID()): BrowserWindow {
   loadWindow(win, "index.html")
 
   win.once("ready-to-show", () => {
-    win.show()
+    // 后台调试模式: 不显示窗口, 保持隐藏以便后台采集诊断信息
+    if (!debugBgMode) {
+      win.show()
+    }
   })
 
   return win
@@ -157,6 +177,8 @@ export function registerRendererProtocol() {
     }
 
     try {
+      // Task 5.2 (P2-D9.5.2): 本地文件 URL (file:// 协议)，非网络 URL，无需 SSRF 校验。
+      // pathToFileURL 将本地渲染器资源路径转为 file:// URL，已通过 rel.startsWith("..") 防穿越。
       return await net.fetch(pathToFileURL(file).toString())
     } catch {
       return new Response("Not found", { status: 404 })
@@ -165,6 +187,23 @@ export function registerRendererProtocol() {
 }
 
 // ─── 内部辅助 ─────────────────────────────────────────────────────────
+
+/**
+ * 解析 preload 脚本路径。
+ *
+ * electron-vite 默认输出 CJS 格式 (`.js`), 但早期代码引用了 `.mjs`。
+ * 此函数依次尝试 `.js` → `.mjs`，确保无论构建配置如何都能找到 preload。
+ */
+function resolvePreloadPath(): string {
+  const base = join(root, "../preload")
+  for (const name of ["index.js", "index.mjs"]) {
+    const candidate = join(base, name)
+    if (existsSync(candidate)) return candidate
+  }
+  // 兜底: 返回 .js 路径 (electron 会在控制台报错, 便于排查)
+  return join(base, "index.js")
+}
+
 function registerWindow(win: BrowserWindow, id: string) {
   windowIDs.set(win, id)
   registry.register(id, win)
@@ -234,6 +273,9 @@ export function resolveOpentuiDylib(): OpenTuiDylibInfo {
     join(root, "../../node_modules/@opentui", `native-platform-${platform}`, "build", "Release"),
     // Workspace 包路径 (monorepo)
     join(root, "../../../../node_modules/@opentui", `native-platform-${platform}`, "build", "Release"),
+    // process.cwd() 相对路径兜底 (e.g. 从项目根目录启动时)
+    join(process.cwd(), "node_modules/@opentui", `native-platform-${platform}`, "build", "Release"),
+    join(process.cwd(), `node_modules/@opentui/native-platform-${platform}`, "build", "Release"),
   ].filter((p): p is string => p !== null)
 
   for (const dir of searchPaths) {

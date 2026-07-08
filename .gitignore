@@ -7,6 +7,7 @@ __pycache__/
 # Distribution / packaging
 build/
 dist/
+out/
 *.egg-info/
 *.egg
 
@@ -57,6 +58,12 @@ codepilot-log-*
 # 通用日志文件
 *.log
 
+# Test run artifacts
+fail-check.txt
+test-output*.txt
+test-sidecar.*
+test-resolve.*
+
 # 审计日志
 audit.jsonl
 
@@ -86,6 +93,14 @@ node_modules/
 
 # Coverage (TS bun:test)
 coverage/
+
+# TUI renderer verification script build output (T2.4, CI 编译产物)
+packages/tui/scripts/out/
+
+# Electron desktop debug output (--debug-bg 模式产物)
+desktop-debug-report.json
+desktop-debug-screenshot.png
+packages/desktop/desktop-debug-*
 
 # Drizzle
 drizzle/meta/
