@@ -6,11 +6,13 @@ import { Effect, Layer, Stream } from "effect"
 import {
   ANTHROPIC_TOOL_RESULT_ROLE,
   collectStream,
+  handleStreamError,
   LLMProvider,
   makeProviderDescription,
+  streamFromResponse,
   type LLMProviderService,
 } from "./provider"
-import { parseAnthropicStream, sseFraming } from "./stream"
+import { parseAnthropicStream } from "./stream"
 import {
   AuthError,
   type LLMError,
@@ -95,6 +97,7 @@ export function makeAnthropicLive(config: AnthropicConfig): Layer.Layer<LLMProvi
             body.tools = request.tools
           }
 
+          // Task 5.2 (P2-D9.5.2): LLM endpoint 为配置驱动可信 URL，非 user-input URL，无需 SSRF 校验。
           const response = await fetch(url, {
             method: "POST",
             headers: {
@@ -121,40 +124,9 @@ export function makeAnthropicLive(config: AnthropicConfig): Layer.Layer<LLMProvi
             })
           }
 
-          if (!response.body) {
-            throw new ProviderError({ message: "Anthropic 响应无 body stream" })
-          }
-
-          // 将 ReadableStream<Uint8Array> 转换为 Effect Stream
-          const reader = response.body.getReader()
-          const chunkStream = Stream.async<Uint8Array>((emit) => {
-            (async () => {
-              try {
-                while (true) {
-                  const { done, value } = await reader.read()
-                  if (done) break
-                  emit.single(value!)
-                }
-                emit.end()
-              } catch (e) {
-                emit.fail(e instanceof Error ? e : new Error(String(e)))
-              }
-            })()
-          })
-
-          return chunkStream.pipe(
-            sseFraming,
-            (frames) => parseAnthropicStream(frames, { requestTimeoutMs: 120_000 }),
-          )
+          return streamFromResponse(response, parseAnthropicStream, "Anthropic")
         },
-        catch: (e) => {
-          if (e instanceof AuthError || e instanceof RateLimitError || e instanceof ProviderError) {
-            return e as LLMError
-          }
-          return new ProviderError({
-            message: `Anthropic 请求失败: ${e instanceof Error ? e.message : String(e)}`,
-          })
-        },
+        catch: (e) => handleStreamError(e, "Anthropic"),
       }),
     )
 

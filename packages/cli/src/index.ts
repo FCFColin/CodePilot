@@ -34,12 +34,12 @@ async function main(): Promise<void> {
     process.stdout.write(`Provider: ${config.providerName}\n`)
     process.stdout.write(`Model: ${config.model}\n`)
     process.stdout.write(`Workspace: ${config.workspace}\n`)
-    process.stdout.write(`API Key: ${config.apiKey ? "***" : "(未设置)"}\n`)
+    process.stdout.write(`API Key: ${config.apiKey.getSecret() ? "***" : "(未设置)"}\n`)
     process.exit(0)
   }
 
   // 检查 API Key
-  if (!config.apiKey) {
+  if (!config.apiKey.getSecret()) {
     process.stderr.write(
       "错误: 未设置 API Key。请通过 --api-key 或 ANTHROPIC_API_KEY 环境变量提供。\n",
     )

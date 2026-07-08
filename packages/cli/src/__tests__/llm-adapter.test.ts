@@ -5,7 +5,8 @@ import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
 import { adaptLLMProvider } from "../llm-adapter"
 import type { LLMProviderService, LLMEvent, LLMRequest } from "@codepilot/llm"
-import type { ToolCall } from "@codepilot/core"
+import { agent } from "@codepilot/core"
+type ToolCall = agent.ToolCall
 
 // ============================================================================
 // Mock LLMProviderService

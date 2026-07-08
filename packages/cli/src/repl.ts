@@ -3,7 +3,8 @@
 
 import { Effect, Stream } from "effect"
 import type { AppRuntime } from "./app"
-import { AgentLoopService, SessionStore } from "@codepilot/core"
+import { agent } from "@codepilot/core"
+const { AgentLoopService, SessionStore } = agent
 
 // ============================================================================
 // runSingle — 单次执行模式
@@ -30,7 +31,7 @@ export async function runGoal(app: AppRuntime, goal: string): Promise<void> {
     const store = yield* SessionStore
     const sid = yield* store.create()
     const svc = yield* AgentLoopService
-    const stream = yield* svc.run({ userInput: `目标: ${goal}`, sessionId: sid, mode: "goal" })
+    const stream = yield* svc.run({ userInput: `目标: ${goal}`, sessionId: sid, goalMode: true, goal })
     yield* Stream.runDrain(stream)
   })
 
@@ -46,6 +47,14 @@ export async function runRepl(app: AppRuntime): Promise<void> {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
+  })
+
+  let sigint = false
+  process.on("SIGINT", () => {
+    if (sigint) process.exit(0)
+    sigint = true
+    process.stdout.write("\n（按 Ctrl+C 再次确认退出）\n")
+    rl.prompt()
   })
 
   const sid = await Effect.runPromise(

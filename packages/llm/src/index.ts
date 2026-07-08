@@ -4,8 +4,11 @@
 
 export * from "./types"
 export * from "./provider"
+export * from "./sse"
 export * from "./stream"
 export * from "./resilience"
+export * from "./rate-limiter"
+export * from "./circuit-breaker"
 export * from "./failover"
 export * from "./anthropic"
 export * from "./openai-compat"
@@ -21,6 +24,10 @@ import { makeOpenAICompatLive, type OpenAICompatConfig } from "./openai-compat"
 
 export interface ProviderConfig {
   readonly type: "anthropic" | "openai-compat"
+  // P3-D9.1.1: apiKey 仍为 string — core→llm 依赖方向致 llm 包无法引入 @codepilot/core 的
+  // SafeSecret（循环依赖）。cli 层已用 SecretStr 保护，边界处 getSecret() 取明文传入。
+  // 待 SafeSecret 提取为独立 @codepilot/security 包后，llm 层apiKey 改走 SafeSecret。
+  // tracker: docs/migration/deferred-items-tracker.md#P3-D9.1.1-llm
   readonly apiKey: string
   readonly baseUrl?: string
 }

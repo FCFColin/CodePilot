@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from "bun:test"
 import { createConsoleDisplay } from "../console-display"
-import type { UICallback } from "@codepilot/core"
+import { agent } from "@codepilot/core"
+type UICallback = agent.UICallback
 
 describe("createConsoleDisplay", () => {
   function makeBuffers() {

@@ -44,7 +44,7 @@ export type ToolCall = typeof ToolCall.Type
 /** 通用消息结构 */
 export const Message = Schema.Struct({
   role: Role,
-  content: Schema.Union(Schema.String, Schema.Unknown),
+  content: Schema.Union(Schema.String, Schema.Array(Schema.Object)),
 })
 export type Message = typeof Message.Type
 

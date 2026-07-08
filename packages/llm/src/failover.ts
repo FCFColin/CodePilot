@@ -55,10 +55,10 @@ export type FailoverProviderService = LLMProviderService
 export function makeFailoverProvider(
   providers: ReadonlyArray<LLMProviderService>,
   options: FailoverProviderOptions = {},
-): Effect.Effect<FailoverProviderService, never, never> {
+): Effect.Effect<FailoverProviderService, FailoverError, never> {
   if (providers.length === 0) {
     // 与 Python 一致：构造时若为空直接抛错（这里用 Effect.fail 表达，调用方需处理）
-    return Effect.fail(new FailoverError({ message: "至少需要一个 provider" })) as unknown as Effect.Effect<FailoverProviderService, never, never>
+    return Effect.fail(new FailoverError({ message: "至少需要一个 provider" }))
   }
   const interval = options.healthCheckIntervalMs ?? 60_000
   return Ref.make<FailoverState>({

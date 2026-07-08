@@ -73,6 +73,8 @@ const HELP_TEXT = `CodePilot - 终端 AI 编码智能体
 
 const VERSION = "CodePilot v0.1.0"
 
+export type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+
 /**
  * 解析命令行参数。
  *
@@ -83,7 +85,7 @@ const VERSION = "CodePilot v0.1.0"
  * - 短选项: -c, -r, -g, -h
  */
 export function parseArgs(argv: ReadonlyArray<string> = process.argv.slice(2)): CliArgs {
-  const args: Partial<CliArgs> = {}
+  const args: Partial<Mutable<CliArgs>> = {}
   let i = 0
 
   while (i < argv.length) {

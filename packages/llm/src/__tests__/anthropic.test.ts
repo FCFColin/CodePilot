@@ -125,13 +125,13 @@ describe("makeAnthropicLive", () => {
     const layer = makeAnthropicLive(config)
     const request = {
       model: { provider: "anthropic", model: "claude-3-5-sonnet-20241022" },
-      messages: [{ role: "user", content: "Hello" }],
+      messages: [{ role: "user" as const, content: "Hello" }],
       systemPrompt: "",
       tools: [],
       stream: true,
       maxTokens: 1024,
       temperature: 0,
-    }
+    } as import("../types.js").LLMRequest
 
     // Mock fetch
     const originalFetch = globalThis.fetch
@@ -139,7 +139,7 @@ describe("makeAnthropicLive", () => {
       ok: false,
       status: 401,
       text: async () => "Unauthorized",
-    }) as unknown as Response) as typeof fetch
+    }) as unknown as Response) as unknown as typeof fetch
 
     try {
       const result = await Effect.gen(function* () {
@@ -163,20 +163,20 @@ describe("makeAnthropicLive", () => {
     const layer = makeAnthropicLive(config)
     const request = {
       model: { provider: "anthropic", model: "claude-3-5-sonnet-20241022" },
-      messages: [{ role: "user", content: "Hello" }],
+      messages: [{ role: "user" as const, content: "Hello" }],
       systemPrompt: "",
       tools: [],
       stream: true,
       maxTokens: 1024,
       temperature: 0,
-    }
+    } as import("../types.js").LLMRequest
 
     const originalFetch = globalThis.fetch
     globalThis.fetch = (async () => ({
       ok: false,
       status: 429,
       text: async () => "Rate Limited",
-    }) as unknown as Response) as typeof fetch
+    }) as unknown as Response) as unknown as typeof fetch
 
     try {
       const result = await Effect.gen(function* () {

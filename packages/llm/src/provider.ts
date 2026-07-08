@@ -2,8 +2,9 @@
 // 对应 Python: providers.base.BaseProvider + ProviderProtocol
 // 全盘 Effect-TS (ADR-024): 用 Context.Tag Service + Stream 表达
 
-import { Context, Effect, Stream } from "effect"
-import { LLMError, LLMEvent, LLMRequest, type ToolCall, type Usage } from "./types"
+import { Context, Effect, pipe, Stream } from "effect"
+import { sseFraming, type SSEFrame } from "./sse"
+import { AuthError, LLMError, LLMEvent, LLMRequest, ProviderError, RateLimitError, type ToolCall, type Usage } from "./types"
 
 // ============================================================================
 // LLMProviderService — Effect Context Service
@@ -41,6 +42,43 @@ export class LLMProvider extends Context.Tag("LLMProvider")<
 export const DEFAULT_API_VERSION = "v1"
 export const OPENAI_TOOL_RESULT_ROLE = "tool"
 export const ANTHROPIC_TOOL_RESULT_ROLE = "user"
+
+/** 从 fetch Response body 构造 LLM Event Stream（复用流式解析管道）。 */
+export function streamFromResponse(
+  response: Response,
+  parseFn: (frames: Stream.Stream<SSEFrame>) => Stream.Stream<LLMEvent, LLMError>,
+  label: string,
+): Stream.Stream<LLMEvent, LLMError> {
+  if (!response.body) {
+    throw new ProviderError({ message: `${label}响应无 body stream` })
+  }
+  const reader = response.body.getReader()
+  const chunkStream: Stream.Stream<Uint8Array, never> = Stream.async<Uint8Array>((emit) => {
+    ;(async () => {
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          emit.single(value!)
+        }
+        emit.end()
+      } catch (e) {
+        emit.end()
+      }
+    })()
+  })
+  return sseFraming(chunkStream).pipe((frames) => parseFn(frames))
+}
+
+/** 统一的 fetch 错误处理（401/429/其他 → LLMError）。 */
+export function handleStreamError(e: unknown, label: string): LLMError {
+  if (e instanceof AuthError || e instanceof RateLimitError || e instanceof ProviderError) {
+    return e
+  }
+  return new ProviderError({
+    message: `${label}请求失败: ${e instanceof Error ? e.message : String(e)}`,
+  })
+}
 
 /** 创建一个最小可用的 provider 描述对象（供具体 provider 实现复用默认值）。 */
 export function makeProviderDescription(input: {

@@ -1,90 +1,37 @@
-// @codepilot/llm — SSE 流处理
+// @codepilot/llm — OpenAI / Anthropic 流式解析
 // 对应 Python: providers._impl._sse_parser（Anthropic / OpenAI 兼容流式解析）
-// 全盘 Effect-TS (ADR-024): 用 Stream + 自定义 parser 表达
 //
 // 注：LLMEvent 是 tagged union，运行时用 plain object 构造（Schema 用于边界校验，
 //     非运行时构造器）。TaggedError 子类（ProviderError/FailoverError）才是类。
 
 import { Effect, Stream } from "effect"
 import { Done, LLMError, LLMEvent, ProviderError, repairJson, TextDelta, ThinkingDelta, ToolCallEvent, UsageEvent, tryParseJson } from "./types"
+import { sseFraming, type SSEFrame } from "./sse"
 
-// 事件构造工厂（plain tagged object）
+// Re-export SSE 工具（测试与外部消费者期望从 stream 模块导入）
+export { sseFraming, framesFromStrings, parseSSEBlock, type SSEFrame } from "./sse"
+
+// ============================================================================
+// LLMEvent 构造辅助函数（plain object 构造，对应 Python 端的 dataclass 实例化）
+// ============================================================================
+
 const textDelta = (text: string): TextDelta => ({ _tag: "TextDelta", text })
 const thinkingDelta = (text: string): ThinkingDelta => ({ _tag: "ThinkingDelta", text })
-const toolCallEvent = (id: string, name: string, arguments_: Record<string, unknown>): ToolCallEvent => ({
+const toolCallEvent = (id: string, name: string, args: Record<string, unknown>): ToolCallEvent => ({
   _tag: "ToolCall",
   id,
   name,
-  arguments: arguments_,
+  arguments: args,
 })
 const usageEvent = (inputTokens: number, outputTokens: number): UsageEvent => ({
   _tag: "Usage",
   inputTokens,
   outputTokens,
 })
-const doneEvent = (stopReason: string): Done => ({ _tag: "Done", stopReason })
-
-// ============================================================================
-// SSE 帧（frame）— 对应 SSE 协议的 data:/event:/id: 行
-// ============================================================================
-
-export interface SSEFrame {
-  readonly event?: string
-  readonly data: string
-  readonly id?: string
-  readonly retry?: number
-}
-
-/**
- * 将原始文本字节流切分为 SSE 帧流。
- * 对应 OpenCode route/framing.ts 的 sseFraming。
- * SSE 协议：事件以空行分隔；每行 "field: value"。
- */
-export function sseFraming(
-  chunks: Stream.Stream<Uint8Array | string>,
-): Stream.Stream<SSEFrame> {
-  return chunks.pipe(
-    Stream.map((c) => (typeof c === "string" ? c : new TextDecoder().decode(c))),
-    Stream.mapAccum("", (buffer, chunk) => {
-      const text = buffer + chunk
-      const frames: SSEFrame[] = []
-      let cursor = 0
-      while (true) {
-        const sep = text.indexOf("\n\n", cursor)
-        if (sep === -1) break
-        const block = text.slice(cursor, sep)
-        cursor = sep + 2
-        const frame = parseSSEBlock(block)
-        if (frame !== null) frames.push(frame)
-      }
-      const remaining = text.slice(cursor)
-      return [remaining, frames] as const
-    }),
-    Stream.flatMap((frames) => Stream.fromIterable(frames)),
-  )
-}
-
-function parseSSEBlock(block: string): SSEFrame | null {
-  const lines = block.split("\n")
-  let event: string | undefined
-  let data: string[] = []
-  let id: string | undefined
-  let retry: number | undefined
-  for (const line of lines) {
-    if (line === "" || line.startsWith(":")) continue
-    const colon = line.indexOf(":")
-    if (colon === -1) continue
-    const field = line.slice(0, colon)
-    let value = line.slice(colon + 1)
-    if (value.startsWith(" ")) value = value.slice(1)
-    if (field === "event") event = value
-    else if (field === "data") data.push(value)
-    else if (field === "id") id = value
-    else if (field === "retry") retry = Number(value)
-  }
-  if (data.length === 0 && event === undefined) return null
-  return { event, data: data.join("\n"), id, retry }
-}
+const doneEvent = (finishReason: string): Done => ({
+  _tag: "Done",
+  stopReason: finishReason,
+})
 
 // ============================================================================
 // OpenAI 兼容流式解析（对应 Python iter_stream_openai）
@@ -371,10 +318,3 @@ function parseAnthropicFrame(
   return events
 }
 
-// ============================================================================
-// 辅助：从字符串数组构造 SSE 帧 Stream（用于测试与一次性解析）
-// ============================================================================
-
-export function framesFromStrings(lines: ReadonlyArray<string>): Stream.Stream<SSEFrame> {
-  return sseFraming(Stream.fromIterable(lines))
-}

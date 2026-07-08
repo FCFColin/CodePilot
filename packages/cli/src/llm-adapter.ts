@@ -6,9 +6,12 @@
 // 本适配器将 LLM 事件数组收集为 ProviderResponse。
 
 import { Effect } from "effect"
-import type { Provider, ProviderResponse, ToolCall } from "@codepilot/core"
-import { AgentLoopError } from "@codepilot/core"
 import type { LLMProviderService, LLMRequest, LLMEvent } from "@codepilot/llm"
+import { agent } from "@codepilot/core"
+type Provider = agent.Provider
+type ProviderResponse = agent.ProviderResponse
+type ToolCall = agent.ToolCall
+const { AgentLoopError } = agent
 
 // ============================================================================
 // adaptLLMProvider — 将 LLMProviderService 适配为 AgentLoop.Provider
@@ -59,9 +62,9 @@ export function adaptLLMProvider(
         const events = yield* llm.generate(request).pipe(
           Effect.mapError(
             (e) =>
-              new AgentLoopError(
-                `LLM 调用失败: ${e instanceof Error ? e.message : String(e)}`,
-              ),
+              new AgentLoopError({
+                message: `LLM 调用失败: ${e instanceof Error ? e.message : String(e)}`,
+              }),
           ),
         )
 

@@ -111,21 +111,21 @@ describe("makeOpenAICompatLive", () => {
   it("stream 应在 401 时返回 AuthError", async () => {
     const layer = makeOpenAICompatLive(config)
     const request = {
-      model: { provider: "openai", model: "gpt-4o" },
-      messages: [{ role: "user", content: "Hello" }],
+      model: { provider: "openai", model: "gpt-4" },
+      messages: [{ role: "user" as const, content: "Hello" }],
       systemPrompt: "",
       tools: [],
       stream: true,
       maxTokens: 1024,
       temperature: 0,
-    }
+    } as import("../types.js").LLMRequest
 
     const originalFetch = globalThis.fetch
     globalThis.fetch = (async () => ({
       ok: false,
       status: 401,
       text: async () => "Unauthorized",
-    }) as unknown as Response) as typeof fetch
+    }) as unknown as Response) as unknown as typeof fetch
 
     try {
       const result = await Effect.gen(function* () {

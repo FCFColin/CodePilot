@@ -5,12 +5,14 @@
 import { Effect, Layer, Stream } from "effect"
 import {
   collectStream,
+  handleStreamError,
   LLMProvider,
   makeProviderDescription,
   OPENAI_TOOL_RESULT_ROLE,
+  streamFromResponse,
   type LLMProviderService,
 } from "./provider"
-import { parseOpenAIStream, sseFraming } from "./stream"
+import { parseOpenAIStream } from "./stream"
 import {
   AuthError,
   type LLMError,
@@ -98,6 +100,7 @@ export function makeOpenAICompatLive(config: OpenAICompatConfig): Layer.Layer<LL
             body.tools = request.tools
           }
 
+          // Task 5.2 (P2-D9.5.2): LLM endpoint 为配置驱动可信 URL，非 user-input URL，无需 SSRF 校验。
           const response = await fetch(url, {
             method: "POST",
             headers: {
@@ -127,35 +130,9 @@ export function makeOpenAICompatLive(config: OpenAICompatConfig): Layer.Layer<LL
             throw new ProviderError({ message: "OpenAI 兼容 API 响应无 body stream" })
           }
 
-          const reader = response.body.getReader()
-          const chunkStream = Stream.async<Uint8Array>((emit) => {
-            (async () => {
-              try {
-                while (true) {
-                  const { done, value } = await reader.read()
-                  if (done) break
-                  emit.single(value!)
-                }
-                emit.end()
-              } catch (e) {
-                emit.fail(e instanceof Error ? e : new Error(String(e)))
-              }
-            })()
-          })
-
-          return chunkStream.pipe(
-            sseFraming,
-            (frames) => parseOpenAIStream(frames, { requestTimeoutMs: 120_000 }),
-          )
+          return streamFromResponse(response, parseOpenAIStream, "OpenAI 兼容 API")
         },
-        catch: (e) => {
-          if (e instanceof AuthError || e instanceof RateLimitError || e instanceof ProviderError) {
-            return e as LLMError
-          }
-          return new ProviderError({
-            message: `OpenAI 兼容 API 请求失败: ${e instanceof Error ? e.message : String(e)}`,
-          })
-        },
+        catch: (e) => handleStreamError(e, "OpenAI 兼容 API"),
       }),
     )
 

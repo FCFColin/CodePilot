@@ -2,7 +2,8 @@
 // 控制台 DisplayManager — UICallback 的终端实现
 // 对应 Python: codepilot.ui.display.DisplayManager
 
-import type { UICallback } from "@codepilot/core"
+import { agent } from "@codepilot/core"
+type UICallback = agent.UICallback
 
 // ============================================================================
 // ConsoleDisplayOptions
