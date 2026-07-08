@@ -45,11 +45,13 @@ export interface MessageListProps {
 /**
  * Stream controller: 流式追加 API.
  * 由 StreamProvider 通过 SolidJS Context 注入, 消费方调用 appendText/appendThinking/finalize.
+ * pushUserMessage: P2-2.2 新增, 用于 onSendMessage 回调中立即把用户输入推入消息列表.
  */
 export interface StreamController {
   readonly appendText: (delta: string) => void
   readonly appendThinking: (delta: string) => void
   readonly finalize: () => void
+  readonly pushUserMessage: (text: string) => void
   readonly messages: Accessor<ReadonlyArray<ChatMessage>>
   readonly streamingText: Accessor<string>
   readonly streamingThinking: Accessor<string>
@@ -68,13 +70,18 @@ const StreamContext = createContext<StreamController>()
  * 然后在外部通过 useStreamController() 获取 controller 引用:
  *   const stream = useStreamController()
  *   stream.appendText("hello")
+ *
+ * P2-2.2: 支持外部注入 controller (用于 tui.ts 创建并驱动流式更新):
+ *   <StreamProvider controller={externalController}>...</StreamProvider>
+ *   外部 controller 通常由 createMessageListController() 创建, tui.ts 持有引用后
+ *   在 onSendMessage 回调中调用 appendText/finalize/pushUserMessage 驱动 UI 更新.
  */
-export function StreamProvider(props: ParentProps) {
+export function StreamProvider(props: ParentProps<{ readonly controller?: StreamController }>) {
   const [messages, setMessages] = createSignal<ChatMessage[]>([])
   const [streamingText, setStreamingText] = createSignal("")
   const [streamingThinking, setStreamingThinking] = createSignal("")
 
-  const controller: StreamController = {
+  const internalController: StreamController = {
     messages,
     streamingText,
     streamingThinking,
@@ -82,6 +89,18 @@ export function StreamProvider(props: ParentProps) {
       batch(() => setStreamingText((prev) => prev + delta)),
     appendThinking: (delta: string) =>
       batch(() => setStreamingThinking((prev) => prev + delta)),
+    pushUserMessage: (text: string) =>
+      batch(() =>
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `msg-${Date.now()}`,
+            role: "user" as const,
+            content: text,
+            timestamp: Date.now(),
+          },
+        ]),
+      ),
     finalize: () =>
       batch(() => {
         const text = streamingText()
@@ -102,6 +121,9 @@ export function StreamProvider(props: ParentProps) {
         setStreamingThinking("")
       }),
   }
+
+  // P2-2.2: 优先使用外部注入的 controller, 否则使用内部创建的
+  const controller = props.controller ?? internalController
 
   return <StreamContext.Provider value={controller}>{props.children}</StreamContext.Provider>
 }
@@ -142,6 +164,19 @@ export function MessageList(props: MessageListProps) {
     batch(() => localStreamingThinking[1]((prev) => prev + delta))
     props.onStreamThrottle?.()
   }
+  const pushUserMessage = (text: string) => {
+    batch(() =>
+      localMessages[1]((prev) => [
+        ...prev,
+        {
+          id: `msg-${Date.now()}`,
+          role: "user" as const,
+          content: text,
+          timestamp: Date.now(),
+        },
+      ]),
+    )
+  }
   const finalize = () => {
     batch(() => {
       const text = localStreamingText[0]()
@@ -176,6 +211,7 @@ export function MessageList(props: MessageListProps) {
       streamingThinking: localStreamingThinking[0],
       appendText,
       appendThinking,
+      pushUserMessage,
       finalize,
     }
   }
@@ -222,7 +258,7 @@ export function MessageList(props: MessageListProps) {
   )
 }
 
-/** 直接暴露 signal-based 控制器 (用于测试) */
+/** 直接暴露 signal-based 控制器 (用于测试, 以及 tui.ts 外部驱动流式更新) */
 export function createMessageListController() {
   const [messages, setMessages] = createSignal<ChatMessage[]>([])
   const [streamingText, setStreamingText] = createSignal("")
@@ -234,13 +270,27 @@ export function createMessageListController() {
     streamingThinking,
     appendText: (delta: string) => batch(() => setStreamingText((p) => p + delta)),
     appendThinking: (delta: string) => batch(() => setStreamingThinking((p) => p + delta)),
+    pushUserMessage: (text: string) =>
+      batch(() =>
+        setMessages((prev) => [
+          ...prev,
+          { id: `msg-${Date.now()}`, role: "user" as const, content: text, timestamp: Date.now() },
+        ]),
+      ),
     finalize: () =>
       batch(() => {
         const text = streamingText()
-        if (text) {
+        const thinking = streamingThinking()
+        if (text || thinking) {
           setMessages((prev) => [
             ...prev,
-            { id: `msg-${Date.now()}`, role: "assistant", content: text, timestamp: Date.now() },
+            {
+              id: `msg-${Date.now()}`,
+              role: "assistant" as const,
+              content: text,
+              thinking: thinking || undefined,
+              timestamp: Date.now(),
+            },
           ])
         }
         setStreamingText("")

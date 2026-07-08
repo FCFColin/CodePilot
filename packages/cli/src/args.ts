@@ -37,6 +37,8 @@ export interface CliArgs {
   readonly goal?: string
   /** 显示版本 */
   readonly version?: boolean
+  /** 禁用 TUI，降级到 readline REPL */
+  readonly noTui?: boolean
   /** 显示帮助 */
   readonly help?: boolean
 }
@@ -65,6 +67,7 @@ const HELP_TEXT = `CodePilot - 终端 AI 编码智能体
   --verbose              详细日志
   --dry-run              预览模式
   --json                 JSON 格式输出
+  --no-tui               禁用 TUI，降级到 readline REPL
   -c, --continue         继续最近一次会话
   -r, --resume <id>      恢复指定会话
   -g, --goal <desc>      目标模式
@@ -119,6 +122,10 @@ export function parseArgs(argv: ReadonlyArray<string> = process.argv.slice(2)): 
         break
       case "--no-auto-commit":
         args.noAutoCommit = true
+        i++
+        break
+      case "--no-tui":
+        args.noTui = true
         i++
         break
       case "-c":

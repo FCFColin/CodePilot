@@ -36,8 +36,10 @@ import {
   createRouteState,
   createLocalState,
   createThemeState,
+  createGoalState,
   type Route,
   type ThemeMode,
+  type GoalState,
 } from "../store"
 import type { KeymapState } from "../keymap"
 
@@ -614,3 +616,17 @@ export function useHistoryBundle(): HistoryBundle {
   if (!value) throw new Error("HistoryBundle context must be used within a HistoryProvider")
   return value
 }
+
+// ---------------------------------------------------------------------------
+// 29. GoalProvider (P3-2.2: goal 模式状态, 本仓库新增)
+// 用途: tui.ts 持有 goal signal 引用, 在 /goal /cancel 时更新; StatusBar 读取显示
+// 注: 此 Provider 在 28 层架构之外 (功能层), 不计入 PROVIDER_COUNT
+// ---------------------------------------------------------------------------
+
+export const { use: useGoal, provider: GoalProvider } = createSimpleContext<
+  GoalState,
+  { state: GoalState }
+>({
+  name: "Goal",
+  init: (props) => props.state,
+})

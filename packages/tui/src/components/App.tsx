@@ -53,6 +53,7 @@ import {
   EditorContextProvider,
   LocationProvider,
   HistoryProvider,
+  GoalProvider,
   type TuiPaths,
   type TuiTerminalEnvironment,
   type TuiStartup,
@@ -60,11 +61,13 @@ import {
   type PluginRuntime,
   type Args,
 } from "./context"
-import type { Route, ThemeMode, TuiState } from "../store"
+import type { Route, ThemeMode, TuiState, GoalState } from "../store"
+import { createGoalState } from "../store"
 import type { KeymapState } from "../keymap"
 import { ChatPanel } from "./ChatPanel"
 import { StatusBar } from "./StatusBar"
 import { HistoryFileProvider } from "./HistoryProvider"
+import { StreamProvider, type StreamController } from "./MessageList"
 
 // ---------------------------------------------------------------------------
 // AppProps (对应 OpenCode TuiInput + App props)
@@ -100,6 +103,26 @@ export interface AppProps {
    * 文件持久化版会从 paths.state 读取/写入 prompt-history.jsonl / frecency.jsonl / prompt-stash.jsonl
    */
   readonly useHistoryFile?: boolean
+  /**
+   * P2-2.2: 用户提交输入回调.
+   * 由 tui.ts 注入, 触发 AgentLoopService.run() 并驱动流式回复.
+   * ChatPanel → InputBar.onSubmit 透传到此.
+   */
+  readonly onSendMessage?: (text: string) => void
+  /**
+   * P2-2.2: 外部注入的 StreamController, 用于驱动 MessageList 流式更新.
+   * 由 tui.ts 通过 createMessageListController() 创建并持有引用,
+   * 在 onSendMessage 回调中调用 appendText/finalize/pushUserMessage.
+   * 若未提供, StreamProvider 内部创建 controller (向后兼容).
+   */
+  readonly streamController?: StreamController
+  /**
+   * P3-2.2: goal 模式状态 (active/description signal).
+   * 由 tui.ts 通过 createGoalState() 创建并持有引用,
+   * 在 /goal /cancel 回调中更新 active/description; StatusBar 读取显示状态.
+   * 若未提供, App 内部创建 (向后兼容, 但 tui.ts 无法驱动状态).
+   */
+  readonly goalState?: GoalState
 }
 
 // ---------------------------------------------------------------------------
@@ -164,12 +187,13 @@ function AppErrorBoundary(props: ParentProps) {
 
 // ---------------------------------------------------------------------------
 // AppContent (居于 28 层 Provider 内部, 渲染主 UI)
+// P2-2.2: 接收 onSendMessage 并透传给 ChatPanel → InputBar.onSubmit
 // ---------------------------------------------------------------------------
 
-function AppContent() {
+function AppContent(props: { onSendMessage?: (text: string) => void }) {
   return (
     <box flexGrow={1} minHeight={0} flexDirection="column">
-      <ChatPanel />
+      <ChatPanel onSendMessage={props.onSendMessage} />
       <StatusBar />
     </box>
   )
@@ -180,16 +204,32 @@ function AppContent() {
  * T6.1 (audit-v2 #44/#91): HistoryProvider.tsx 文件持久化版默认不启用问题修复
  * - useHistoryFile=true: 在 HistoryProvider (内存聚合) 外层包裹 HistoryFileProvider (jsonl 持久化)
  * - useHistoryFile=false (默认): 仅使用 context.tsx 中的内存 PromptHistoryProvider (测试友好)
+ *
+ * P2-2.2: 同时包裹 StreamProvider, 注入外部 streamController (若提供),
+ * 使 tui.ts 的 onSendMessage 回调能驱动 MessageList 流式更新.
  */
-function AppContentWithOptionalHistoryFile(props: { useHistoryFile: boolean; stateDir: string; cwd: string }) {
+function AppContentWithOptionalHistoryFile(props: {
+  useHistoryFile: boolean
+  stateDir: string
+  cwd: string
+  onSendMessage?: (text: string) => void
+  streamController?: StreamController
+}) {
+  // P2-2.2: StreamProvider 始终包裹, 注入外部 controller (若提供)
+  const content = (
+    <StreamProvider controller={props.streamController}>
+      <AppContent onSendMessage={props.onSendMessage} />
+    </StreamProvider>
+  )
+
   if (props.useHistoryFile) {
     return (
       <HistoryFileProvider stateDir={props.stateDir} cwd={props.cwd}>
-        <AppContent />
+        {content}
       </HistoryFileProvider>
     )
   }
-  return <AppContent />
+  return content
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +242,8 @@ export function App(props: AppProps) {
   const startup = () => props.startup ?? defaultStartup()
   const pluginRuntime = () => props.pluginRuntime ?? defaultPluginRuntime()
   const args = () => props.args ?? {}
+  // P3-2.2: goal 状态 (外部注入优先, 否则内部创建 fallback)
+  const goalState = props.goalState ?? createGoalState()
 
   return (
     <ExitProvider exit={(reason) => props.state.exit.exit(reason)}>
@@ -233,11 +275,15 @@ export function App(props: AppProps) {
                                                         <EditorContextProvider>
                                                           <LocationProvider>
                                                             <HistoryProvider>
-                                                              <AppContentWithOptionalHistoryFile
-                                                                useHistoryFile={Boolean(props.useHistoryFile)}
-                                                                stateDir={paths().state}
-                                                                cwd={paths().cwd}
-                                                              />
+                                                              <GoalProvider state={goalState}>
+                                                                <AppContentWithOptionalHistoryFile
+                                                                  useHistoryFile={Boolean(props.useHistoryFile)}
+                                                                  stateDir={paths().state}
+                                                                  cwd={paths().cwd}
+                                                                  onSendMessage={props.onSendMessage}
+                                                                  streamController={props.streamController}
+                                                                />
+                                                              </GoalProvider>
                                                             </HistoryProvider>
                                                           </LocationProvider>
                                                         </EditorContextProvider>

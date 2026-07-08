@@ -44,10 +44,6 @@
   "dependencies": {
     "@codepilot/core": "workspace:*",
     "@codepilot/llm": "workspace:*",
-    "@codepilot/plugin": "workspace:*",
-    "@codepilot/schema": "workspace:*",
-    "@codepilot/sdk": "workspace:*",
-    "@codepilot/server": "workspace:*",
     "@codepilot/tui": "workspace:*"
   },
   "publishConfig": {

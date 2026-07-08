@@ -23,6 +23,11 @@ export interface ChatPanelProps {
   readonly sessionID?: string
   /** flush 触发回调 (供外部同步状态, 可选) */
   readonly onFlush?: () => void
+  /**
+   * P2-2.2: 用户提交输入回调, 透传给 InputBar.onSubmit.
+   * 由 App.tsx 注入 (源自 tui.ts 的 onSendMessage).
+   */
+  readonly onSendMessage?: (text: string) => void
 }
 
 export function ChatPanel(props: ChatPanelProps = {}) {
@@ -92,7 +97,7 @@ export function ChatPanel(props: ChatPanelProps = {}) {
         <MessageList sessionID={sessionID()!} onStreamThrottle={scheduleFlush} />
         <ToolCallView />
       </Show>
-      <InputBar slashCommands={slashCommands()} />
+      <InputBar slashCommands={slashCommands()} onSubmit={props.onSendMessage} />
     </box>
   )
 }

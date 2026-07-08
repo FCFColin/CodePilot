@@ -271,6 +271,53 @@ function registerIpcHandlers(kvStore: KVStoreBackend, updater: UpdaterController
     pickedFileTokens.delete(token)
   })
 
+  // ─── File System (P1-8: 文件树遍历 + 文件读取) ──────────────────────
+  // fs:list  — 列出目录内容 (目录优先, 隐藏文件/node_modules 过滤)
+  // fs:read  — 读取文件内容为 utf-8 文本 (只读预览)
+  ipcMain.handle(
+    "fs:list",
+    async (
+      _event,
+      dirPath: string,
+    ): Promise<Array<{ name: string; path: string; type: "file" | "dir" }>> => {
+      const { readdir } = await import("node:fs/promises")
+      try {
+        const entries = await readdir(dirPath, { withFileTypes: true })
+        const result: Array<{ name: string; path: string; type: "file" | "dir" }> = []
+        for (const entry of entries) {
+          // 过滤隐藏文件 (以 . 开头) 和 node_modules / .git 等
+          if (entry.name.startsWith(".") || entry.name === "node_modules") continue
+          const fullPath = join(dirPath, entry.name)
+          const isDir = entry.isDirectory()
+          result.push({
+            name: entry.name,
+            path: fullPath,
+            type: isDir ? "dir" : "file",
+          })
+        }
+        // 目录优先, 然后按名称排序 (大小写不敏感)
+        result.sort((a, b) => {
+          if (a.type !== b.type) return a.type === "dir" ? -1 : 1
+          return a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+        })
+        return result
+      } catch (error) {
+        console.error("[main] fs:list failed", { dirPath, error })
+        return []
+      }
+    },
+  )
+
+  ipcMain.handle("fs:read", async (_event, filePath: string): Promise<string> => {
+    const { readFile } = await import("node:fs/promises")
+    try {
+      return await readFile(filePath, "utf-8")
+    } catch (error) {
+      console.error("[main] fs:read failed", { filePath, error })
+      throw error
+    }
+  })
+
   ipcMain.handle(
     "save-file-picker",
     async (_event, opts?: { title?: string; defaultPath?: string }): Promise<string | null> => {
@@ -401,14 +448,21 @@ function registerIpcHandlers(kvStore: KVStoreBackend, updater: UpdaterController
     },
   )
   ipcMain.handle("session:delete", async (_event, id: string): Promise<void> => {
-    await callSidecar<void>(`/sessions/${encodeURIComponent(id)}`, { method: "DELETE" })
+    // body 必须包含 id: callSidecar 不会从 path 提取 :id, 需在 params 中显式传递
+    // (sidecar-entry.ts session:delete 期望 { id: string })
+    await callSidecar<void>(`/sessions/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      body: { id },
+    })
   })
   ipcMain.handle(
     "session:update",
     async (_event, id: string, updates: { title?: string }): Promise<void> => {
+      // body 必须包含 id: callSidecar 不会从 path 提取 :id, 需在 params 中显式传递
+      // (sidecar-entry.ts session:update 期望 { id: string, title: string })
       await callSidecar<void>(`/sessions/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: updates,
+        body: { id, ...updates },
       })
     },
   )
@@ -502,6 +556,34 @@ function registerIpcHandlers(kvStore: KVStoreBackend, updater: UpdaterController
         }
         console.error("[main] llm:complete failed", error)
         return ""
+      }
+    },
+  )
+
+  // ─── Agent Stream (P1-2.2: 流式 AI 回复 IPC 转发) ──────────────────
+  // agent:stream:start — 调用 sidecar agent:run RPC (立即返回 streamStarted),
+  //   实际 AgentEvent 流通过 sidecarClient.onEvent → webContents.send 异步推送。
+  //   事件转发在 main() 中全局注册 (广播到所有 BrowserWindow, 单窗口场景下无歧义)。
+  //   sidecar 未就绪时抛错, renderer 的 Promise.reject 触发错误 UI;
+  //   流式过程中的错误通过 agent:stream:error 事件推送。
+  ipcMain.handle(
+    "agent:stream:start",
+    async (
+      _event,
+      params: { prompt: string; sessionId: string; goalMode?: boolean; goal?: string },
+    ): Promise<void> => {
+      try {
+        await callSidecar<{ ok: boolean; streamStarted: boolean }>("/agent/run", {
+          method: "POST",
+          body: params,
+        })
+      } catch (error) {
+        if (error instanceof SidecarNotReadyError) {
+          console.warn("[main] agent:stream:start: sidecar not ready")
+          throw new Error("sidecar not ready")
+        }
+        console.error("[main] agent:stream:start failed", error)
+        throw error
       }
     },
   )
@@ -687,6 +769,37 @@ async function main() {
           console.log("[main] sidecar ready (utilityProcess IPC)", event.payload)
         } else if (event.event === "error") {
           console.error("[main] sidecar error event:", event.payload)
+        }
+      })
+      // P1-2.2: 转发 sidecar agent 流式事件到所有 renderer (全局广播)
+      // sidecar agent:run RPC 立即返回, AgentEvent 流通过 parentPort 异步推送;
+      // 此处监听 sidecar 事件, 转发为 webContents.send 到所有打开的 BrowserWindow。
+      // 全局广播策略 (非 per-renderer 监听):
+      //   - 单窗口场景下无歧义 (spec P1-2.2 允许此简化)
+      //   - 无需管理监听器生命周期 (无内存泄漏风险)
+      //   - sidecar 事件无 correlation ID, 多窗口并发流会交错 (已知限制, P1 阶段可接受)
+      sidecarClient.onEvent((event) => {
+        if (event.event === "agent:delta") {
+          const agentEvent = event.payload
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) {
+              win.webContents.send("agent:stream:delta", agentEvent)
+            }
+          }
+        } else if (event.event === "agent:end") {
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) {
+              win.webContents.send("agent:stream:end")
+            }
+          }
+        } else if (event.event === "agent:error") {
+          const payload = event.payload as { message?: string } | undefined
+          const message = payload?.message ?? "unknown agent error"
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) {
+              win.webContents.send("agent:stream:error", message)
+            }
+          }
         }
       })
       // 注册到全局, 使 callSidecar / isSidecarReady / killSidecar 可用

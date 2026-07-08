@@ -44,6 +44,15 @@ export function InputBar(props: InputBarProps = {}) {
         (c) => c.display === `/${slashName}` || c.aliases?.includes(`/${slashName}`),
       )
       if (cmd) {
+        // P3-2.2: 带参数的 slash 命令 (如 "/goal <描述>") 透传给宿主 onSubmit 处理,
+        // 而非调用 onSelect (onSelect 不接收参数, 会丢弃描述文本)
+        const args = text.slice(slashName.length + 1).trim()
+        if (args) {
+          props.onSubmit?.(text)
+          history.append({ input: text, parts: [{ type: "text", text }] })
+          setInput("")
+          return
+        }
         cmd.onSelect()
         setInput("")
         return

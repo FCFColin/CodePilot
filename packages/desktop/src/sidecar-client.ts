@@ -48,6 +48,19 @@ export interface SidecarEvent {
   readonly payload?: unknown
 }
 
+/**
+ * sidecar → 主进程: 已知事件名 (P1-2.1 新增 agent:* 事件)。
+ *
+ * SidecarEvent.event 为宽泛 string 以保持向后兼容; 此联合类型列出 sidecar
+ * 当前会发送的所有事件名, 供 P1-2.2/P1-2.3 (main.ts/preload.ts) 类型收紧参考。
+ */
+export type SidecarEventName =
+  | "ready" // sidecar 启动完成 (payload: { pid, time })
+  | "error" // sidecar 致命错误 (payload: { message, stack? })
+  | "agent:delta" // P1-2.1: AgentEvent 流式事件 (payload: AgentEvent)
+  | "agent:end" // P1-2.1: AgentEvent 流结束 (无 payload)
+  | "agent:error" // P1-2.1: AgentLoop 错误 (payload: { message: string })
+
 /** sidecar → 主进程: 消息类型判别 */
 export type SidecarMessage = SidecarResponse | SidecarEvent
 
@@ -578,6 +591,7 @@ export async function callSidecar<T = unknown>(
  * - PUT    /providers/default → provider:set-default
  * - GET    /tools             → tool:list
  * - POST   /llm/complete      → llm:complete
+ * - POST   /agent/run         → agent:run  (P1-2.2: 流式 AI 回复)
  */
 function httpPathToRpcMethod(path: string, method: string): string | null {
   // 移除 query string
@@ -630,6 +644,11 @@ function httpPathToRpcMethod(path: string, method: string): string | null {
   // /llm/complete
   if (segments.length === 2 && segments[0] === "llm" && segments[1] === "complete") {
     if (method === "POST") return "llm:complete"
+    return null
+  }
+  // /agent/run (P1-2.2: 流式 AI 回复, sidecar 立即返回 streamStarted, 事件通过 onEvent 推送)
+  if (segments.length === 2 && segments[0] === "agent" && segments[1] === "run") {
+    if (method === "POST") return "agent:run"
     return null
   }
   return null

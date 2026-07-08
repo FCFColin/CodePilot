@@ -3,13 +3,14 @@
 // 设计: 显示 agent / model / 路由 / token 用量 / 安全状态
 
 import { createMemo, Show } from "solid-js"
-import { useRoute, useLocal, useTheme, useOpencodeKeymap } from "./context"
+import { useRoute, useLocal, useTheme, useOpencodeKeymap, useGoal } from "./context"
 
 export function StatusBar() {
   const route = useRoute()
   const local = useLocal()
   const theme = useTheme()
   const keymap = useOpencodeKeymap()
+  const goal = useGoal()
 
   const routeLabel = createMemo(() => {
     const r = route.data()
@@ -27,6 +28,12 @@ export function StatusBar() {
   // 命令总数 (palette + input)
   const commandCount = createMemo(() => keymap.keymap.commands().length)
 
+  // P3-2.2: goal 描述截断到 30 字符 (避免撑爆状态栏)
+  const goalLabel = createMemo(() => {
+    const desc = goal.description()
+    return desc.length > 30 ? `${desc.slice(0, 30)}…` : desc
+  })
+
   return (
     <box flexShrink={0} flexDirection="row" backgroundColor="blue">
       <text padding={1}> {local.agent()} </text>
@@ -34,6 +41,9 @@ export function StatusBar() {
       <text padding={1}> | {routeLabel()} </text>
       <Show when={theme.locked()} fallback={<text padding={1}> | {theme.mode()} </text>}>
         <text padding={1}> | 🔒 {theme.mode()} </text>
+      </Show>
+      <Show when={goal.active()}>
+        <text padding={1} fg="yellow"> | 🎯 {goalLabel()} </text>
       </Show>
       <text padding={1}> | cmds: {commandCount()} </text>
     </box>

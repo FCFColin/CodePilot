@@ -13,6 +13,7 @@
   "dependencies": {
     "@codepilot/core": "workspace:*",
     "@codepilot/llm": "workspace:*",
+    "@codepilot/tui": "workspace:*",
     "effect": "^3.21.4"
   }
 }

@@ -11,6 +11,8 @@
 
 import { defineConfig, externalizeDepsPlugin } from "electron-vite"
 import { resolve } from "node:path"
+import solidPlugin from "vite-plugin-solid"
+import tailwindcss from "@tailwindcss/vite"
 
 // IDE 环境 (如 CatPaw) 可能设置 ELECTRON_RUN_AS_NODE=1, 导致 Electron 以
 // Node.js 模式运行而非应用模式。此处清除该变量, 确保 Electron 正常启动。
@@ -46,6 +48,12 @@ export default defineConfig({
   },
   renderer: {
     root: "src",
+    plugins: [
+      // P1-1.2: SolidJS 编译插件 (hot:false 避免 HMR 与 electron-vite 冲突)
+      solidPlugin({ hot: false }),
+      // P1-1.2: Tailwind CSS v4 Vite 插件
+      tailwindcss(),
+    ],
     build: {
       rollupOptions: {
         input: { index: resolve(__dirname, "src/index.html") },

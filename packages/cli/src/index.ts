@@ -5,6 +5,7 @@
 import { parseArgs, showHelp, showVersion } from "./args"
 import { configFromArgs, createApp, type AppConfig, type AppRuntime } from "./app"
 import { runSingle, runGoal, runRepl } from "./repl"
+import { runTui } from "./tui"
 
 // ============================================================================
 // main — CLI 主入口
@@ -65,9 +66,12 @@ async function main(): Promise<void> {
     } else if (args.prompt) {
       // 单次执行模式
       await runSingle(app, args.prompt)
-    } else {
-      // REPL 模式
+    } else if (args.noTui) {
+      // --no-tui: 降级到 readline REPL
       await runRepl(app)
+    } else {
+      // 默认进入全屏 TUI
+      await runTui(app)
     }
   } catch (e) {
     if (e instanceof Error && e.message.includes("SIGINT")) {
@@ -87,6 +91,6 @@ main().catch((e) => {
   process.exit(1)
 })
 
-export { parseArgs, createApp, configFromArgs, runSingle, runGoal, runRepl }
+export { parseArgs, createApp, configFromArgs, runSingle, runGoal, runRepl, runTui }
 export type { CliArgs } from "./args"
 export type { AppConfig, AppRuntime } from "./app"

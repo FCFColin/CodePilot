@@ -8,6 +8,9 @@
 
 import { contextBridge, ipcRenderer, webUtils } from "electron"
 
+// P1-2.3: AgentEvent 类型 (type-only import, 编译时擦除, 不影响 preload 沙箱运行时)
+import type { AgentEvent } from "@codepilot/core"
+
 // ─── 类型定义 (与 OpenCode preload/types.ts 对齐) ──────────────────────────
 export type ServerReadyData = {
   url: string
@@ -62,6 +65,9 @@ export type ElectronAPI = {
   saveFilePicker: (opts?: { title?: string; defaultPath?: string }) => Promise<string | null>
   openLink: (url: string) => void
   openPath: (path: string, app?: string) => Promise<void>
+  // ─── File System (P1-8: 文件树遍历 + 文件读取) ──────────────────────
+  listDir: (path: string) => Promise<Array<{ name: string; path: string; type: "file" | "dir" }>>
+  readFile: (path: string) => Promise<string>
   showNotification: (title: string, body?: string) => void
   getWindowFocused: () => Promise<boolean>
   setWindowFocus: () => Promise<void>
@@ -98,6 +104,22 @@ export type ElectronAPI = {
   updaterInstall: () => Promise<void>
   updaterGetStatus: () => Promise<unknown>
   onUpdaterStatus: (cb: (status: unknown) => void) => () => void
+
+  // ─── Agent Stream (P1-2.3: 流式 AI 回复 API) ──────────────────────
+  // agentStreamStart: 发起流式请求, 立即返回; 后续事件通过 onAgentStream* 订阅
+  // onAgentStreamDelta: 订阅 AgentEvent 流 (text_delta / tool_call / tool_result / usage / ...)
+  // onAgentStreamEnd: 订阅流结束 (turn_end 后 sidecar 推送 agent:end)
+  // onAgentStreamError: 订阅流错误 (AgentLoop 抛错时 sidecar 推送 agent:error)
+  // 每个订阅返回 unsubscribe 函数, 在 SolidJS onCleanup 中调用以避免内存泄漏
+  agentStreamStart: (params: {
+    prompt: string
+    sessionId: string
+    goalMode?: boolean
+    goal?: string
+  }) => Promise<void>
+  onAgentStreamDelta: (cb: (event: AgentEvent) => void) => () => void
+  onAgentStreamEnd: (cb: () => void) => () => void
+  onAgentStreamError: (cb: (error: string) => void) => () => void
 }
 
 // ─── API 实现 (精简版, 来自 OpenCode preload/index.ts) ──────────────────────
@@ -150,6 +172,9 @@ const api: ElectronAPI = {
     }),
   openLink: (url) => ipcRenderer.send("open-link", url),
   openPath: (path, app) => ipcRenderer.invoke("open-path", path, app),
+  // ─── File System (P1-8: 文件树遍历 + 文件读取) ──────────────────────
+  listDir: (path) => ipcRenderer.invoke("fs:list", path),
+  readFile: (path) => ipcRenderer.invoke("fs:read", path),
   showNotification: (title, body) => ipcRenderer.send("show-notification", title, body),
   getWindowFocused: () => ipcRenderer.invoke("get-window-focused"),
   setWindowFocus: () => ipcRenderer.invoke("set-window-focus"),
@@ -198,6 +223,24 @@ const api: ElectronAPI = {
     ipcRenderer.on("updater:status", handler)
     void ipcRenderer.invoke("updater:subscribe")
     return () => ipcRenderer.removeListener("updater:status", handler)
+  },
+
+  // ─── Agent Stream (P1-2.3: 流式 AI 回复 API) ──────────────────────
+  agentStreamStart: (params) => ipcRenderer.invoke("agent:stream:start", params),
+  onAgentStreamDelta: (cb) => {
+    const handler = (_: unknown, event: AgentEvent) => cb(event)
+    ipcRenderer.on("agent:stream:delta", handler)
+    return () => ipcRenderer.removeListener("agent:stream:delta", handler)
+  },
+  onAgentStreamEnd: (cb) => {
+    const handler = () => cb()
+    ipcRenderer.on("agent:stream:end", handler)
+    return () => ipcRenderer.removeListener("agent:stream:end", handler)
+  },
+  onAgentStreamError: (cb) => {
+    const handler = (_: unknown, error: string) => cb(error)
+    ipcRenderer.on("agent:stream:error", handler)
+    return () => ipcRenderer.removeListener("agent:stream:error", handler)
   },
 }
 

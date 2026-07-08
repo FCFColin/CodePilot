@@ -210,6 +210,24 @@ export function createLocalState(initial?: { agent?: string; model?: { providerI
 }
 
 // ---------------------------------------------------------------------------
+// Goal 模式状态 (P3-2.2: /goal 命令进入持续循环模式)
+// tui.ts 持有引用, 注入 App → GoalProvider → StatusBar 读取显示
+// ---------------------------------------------------------------------------
+
+export interface GoalState {
+  readonly active: () => boolean
+  readonly description: () => string
+  readonly setActive: (active: boolean) => void
+  readonly setDescription: (desc: string) => void
+}
+
+export function createGoalState(): GoalState {
+  const [active, setActive] = createSignal(false)
+  const [description, setDescription] = createSignal("")
+  return { active, description, setActive, setDescription }
+}
+
+// ---------------------------------------------------------------------------
 // 顶层 TuiState 装配 (供 App.tsx 注入到对应 Provider)
 // ---------------------------------------------------------------------------
 
