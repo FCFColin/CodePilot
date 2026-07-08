@@ -127,7 +127,7 @@ CodePilot 实际结构为 29 模块(17 主模块 + 12 个新增子目录),与既
 - **测试规模**:120 文件 / 1749 用例(单元 1557 + 集成 140 + e2e 25 + bench 7 + test_complex 12 + regression 8)。
 - **覆盖率**:coverage.json 快照 percent_covered = 22.11%(covered 2182 / 7781 statements),分支覆盖 1.18%(26 / 2204 branches);fail_under = 80 门禁。
 - **CI 矩阵**:3 OS(ubuntu/windows/macos)× 3 Python(3.11/3.12/3.13)= 9 组合,fail-fast: false。
-- **VCR 设施**:vcrpy 6.x(YAML cassette)+ src/codepilot/testing/vcr.py + 19 个 VCR 用例。
+- **VCR 设施**:vcrpy 6.x(YAML cassette)+ src/codepilot/testing/vcr.py + 19 个 VCR 测试方法（位于 `tests/unit/testing/test_vcr.py`，非 19 个 cassette 文件；Python 端实际 cassette 数为 0）。
 - 完整数据详见 `docs/migration/sections/T1.6-testing-ci.md`。
 
 ---

@@ -15,7 +15,7 @@
 | 超出后果 | Agent 循环强制终止，挂起状态丢失 |
 | 降解策略 | 无（硬上限，不可配置） |
 
-**代码位置**：`agent/loop.py:105` `config/_models.py:64`（`max_iterations = 100`）
+**代码位置**：`packages/core/src/agent/loop.ts` `packages/core/src/provider/types.ts`（`max_iterations`）
 
 ---
 
@@ -27,7 +27,7 @@
 | 超出后果 | 文件内容被截断，截断标记写入返回结果 |
 | 降解策略 | 自动截断，在返回结果中追加 `[... file truncated, total N bytes ...]` |
 
-**代码位置**：`packages/codepilot-tools/src/codepilot_tools/_impl/file_read.py:33`（`_MAX_FILE_SIZE = 100 * 1024`）
+**代码位置**：`packages/core/src/tool/builtin/read.ts`（文件读取大小上限）
 
 ---
 
@@ -40,7 +40,7 @@
 | 超出后果 | 超过 200 行的部分丢弃，超过 1MB 字节的部分丢弃 |
 | 降解策略 | 行数和字节数双重截断，追加 `[output truncated]` 标记 |
 
-**代码位置**：`packages/codepilot-tools/src/codepilot_tools/_impl/shell_exec.py:40-44`
+**代码位置**：`packages/core/src/tool/builtin/bash.ts`（输出行数与字节数双重截断）
 
 ---
 
@@ -54,7 +54,7 @@
 | 超出后果 | 超过 120K 后消息被截断丢弃，历史信息永久丢失 |
 | 降解策略 | 四层渐进压缩（详见 layered_compressor.py），最近 N 轮始终保留 |
 
-**代码位置**：`config/_models.py:53` `context/compressor.py` `context/layered_compressor.py`
+**代码位置**：`packages/core/src/context/strategies.ts`（压缩策略） `packages/core/src/context/compress-llm.ts`（LLM 压缩）
 
 ---
 
@@ -69,7 +69,7 @@
 | 超出后果 | 熔断器开启后所有请求立即失败，不发起网络调用 |
 | 降解策略 | 熔断器自动恢复（60s 后半开 → 试探成功 → 关闭） |
 
-**代码位置**：`providers/_impl/openai_compat.py:228-231` `providers/_impl/anthropic.py:192-195` `resilience.py`
+**代码位置**：`packages/llm/src/openai-compat.ts` `packages/llm/src/anthropic.ts` `packages/llm/src/resilience.ts`
 
 ---
 
@@ -94,7 +94,7 @@
 | 超出后果 | JSON 序列化 / 反序列化耗时→用户体验恶化（>5s） |
 | 降解策略 | 触发旧会话自动清理（`session/_cleanup.py`） |
 
-**代码位置**：`session/storage.py` `session/_cleanup.py`
+**代码位置**：`packages/core/src/session/manager.ts` `packages/core/src/session/checkpoint.ts`
 
 ---
 
@@ -124,4 +124,4 @@
 
 - [性能预算](performance-budget.md)
 - [系统架构文档](architecture.md)
-- [测试欠债地图](test-debt.md)
+- [测试欠债地图（归档）](archive/test-debt.md)
