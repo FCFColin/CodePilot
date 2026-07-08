@@ -27,7 +27,7 @@ import {
   toolCall,
   workspace,
 } from "../db/schema"
-import type { Database } from "../db/sql"
+import type { Database } from "../db"
 import { MigrationError, type MigrationPhase } from "./types"
 
 // ---------------------------------------------------------------------------

@@ -9,7 +9,7 @@
 //   注: DrizzleDbNode 在本文件内声明 (因 drizzle-db-service.ts 不在本任务可修改范围)
 import { Context, Schema, Effect, Layer } from "effect"
 import { DrizzleDbService, DrizzleDbLive } from "../db/drizzle-db-service"
-import type { Database } from "../db/sql"
+import type { Database } from "../db"
 import { makeGlobalNode } from "./layer-node"
 
 export class DbError extends Schema.TaggedError<DbError>()("DbError", {

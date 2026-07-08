@@ -13,7 +13,7 @@ import {
   DEFAULT_ENV_FILE,
   LOCAL_CONFIG_FILE,
   type CliArgs,
-} from "./types"
+} from "./schema"
 
 // ============================================================================
 // 内部辅助：文件读取

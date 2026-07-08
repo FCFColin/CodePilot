@@ -15,4 +15,5 @@
 export * from "./types"
 export * from "./service"
 export * from "./registry"
-export * from "./builtin"
+export * from "./builtin/lint"
+export * from "./builtin/git-commit"

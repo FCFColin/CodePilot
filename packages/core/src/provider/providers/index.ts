@@ -11,18 +11,22 @@ export {
   type AnthropicProviderOptions,
 } from "./base-openai"
 
-// 12 个 Provider 工厂函数
+// 6 个 OpenAI 兼容 Provider 工厂（数据驱动合并自 provider-factories.ts）
+export {
+  groqFactory, GROQ_DEFAULT_BASE_URL,
+  deepseekFactory, DEEPSEEK_DEFAULT_BASE_URL,
+  openrouterFactory, OPENROUTER_DEFAULT_BASE_URL,
+  mistralFactory, MISTRAL_DEFAULT_BASE_URL,
+  togetherFactory, TOGETHER_DEFAULT_BASE_URL,
+  lmstudioFactory, LMSTUDIO_DEFAULT_BASE_URL,
+} from "./provider-factories"
+
+// 其余 Provider 工厂函数
 export { openaiFactory, makeOpenAIProvider, OPENAI_DEFAULT_BASE_URL } from "./openai"
 export { anthropicFactory, ANTHROPIC_DEFAULT_BASE_URL } from "./anthropic"
 export { googleFactory, makeGoogleProvider } from "./google"
-export { groqFactory, GROQ_DEFAULT_BASE_URL } from "./groq"
-export { mistralFactory, MISTRAL_DEFAULT_BASE_URL } from "./mistral"
 export { azureFactory, AZURE_API_VERSION } from "./azure"
-export { openrouterFactory, OPENROUTER_DEFAULT_BASE_URL } from "./openrouter"
-export { togetherFactory, TOGETHER_DEFAULT_BASE_URL } from "./together"
-export { deepseekFactory, DEEPSEEK_DEFAULT_BASE_URL } from "./deepseek"
 export { ollamaFactory, makeOllamaProvider } from "./ollama"
-export { lmstudioFactory, LMSTUDIO_DEFAULT_BASE_URL } from "./lmstudio"
 export {
   mockFactory,
   makeMockProvider,

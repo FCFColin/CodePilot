@@ -2,7 +2,7 @@
 // 全盘 Effect-TS（ADR-024）：Context.Tag Service + Layer
 import { Context, Effect, Schema, Ref } from "effect"
 import type { Config } from "./schema"
-import type { CliArgs } from "./types"
+import type { CliArgs } from "./schema"
 
 /** 配置加载/校验错误（对应 codepilot_foundation.exceptions.ConfigError） */
 export class ConfigValidationError extends Schema.TaggedError<ConfigValidationError>()("ConfigValidationError", {

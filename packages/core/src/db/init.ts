@@ -12,7 +12,15 @@ import { migrate } from "drizzle-orm/libsql/migrator"
 import { readdir } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { createDb, type Database } from "./sql"
+import { createClient } from "@libsql/client"
+import { drizzle } from "drizzle-orm/libsql"
+import * as schema from "./schema"
+import type { Database } from "./schema"
+
+export function createDb(url: string = "file::memory:"): Database {
+  const client = createClient({ url })
+  return drizzle(client, { schema })
+}
 
 /**
  * 获取当前模块所在目录 (跨 ESM/CJS 兼容)。
@@ -125,6 +133,6 @@ export async function createDbWithMigrations(
   return db
 }
 
-export { createDb, type Database } from "./sql"
+export type { Database }
 
 

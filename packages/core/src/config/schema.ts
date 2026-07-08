@@ -381,3 +381,34 @@ export class Config extends Schema.Class<Config>("Config")({
     () => ({}),
   ),
 }) {}
+
+// ============================================================================
+// 配置常量和类型（原 types.ts）
+// ============================================================================
+
+export const ENV_PREFIX = "CODEPILOT_" as const
+export const ENV_NESTED_DELIMITER = "__" as const
+export const DEFAULT_ENV_FILE = ".codepilot.env" as const
+export const USER_CONFIG_PATH = "~/.config/codepilot/config.yml" as const
+export const LOCAL_CONFIG_FILE = ".codepilot.yml" as const
+
+export const PROVIDER_TYPES = ["openai", "anthropic"] as const
+export type ProviderType = (typeof PROVIDER_TYPES)[number]
+
+export const COMPRESSION_STRATEGIES = ["summary", "truncate", "hybrid", "layered"] as const
+export type CompressionStrategy = (typeof COMPRESSION_STRATEGIES)[number]
+
+export const COMMIT_MESSAGE_STYLES = ["rules", "llm"] as const
+export type CommitMessageStyle = (typeof COMMIT_MESSAGE_STYLES)[number]
+
+export const AGENT_MODES = ["primary", "subagent", "all"] as const
+export type AgentMode = (typeof AGENT_MODES)[number]
+
+export interface CliArgs {
+  readonly provider?: string
+  readonly model?: string
+  readonly api_key?: string
+  readonly workspace?: string
+  readonly no_approve?: boolean
+  readonly no_auto_commit?: boolean
+}

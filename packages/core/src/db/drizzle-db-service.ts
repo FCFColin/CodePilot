@@ -12,7 +12,7 @@ import { Context, Schema as EffectSchema, Effect, Layer } from "effect"
 import { eq } from "drizzle-orm"
 import { createDb, runMigrations } from "./init"
 import { session, sessionMessage, type Schema } from "./schema"
-import type { Database } from "./sql"
+import type { Database } from "./schema"
 
 // ============================================================================
 // DrizzleDbService — 提供 Drizzle 数据库实例 + 便捷查询方法

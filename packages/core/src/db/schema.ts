@@ -596,3 +596,6 @@ export const schema = {
 }
 
 export type Schema = typeof schema
+
+import { drizzle } from "drizzle-orm/libsql"
+export type Database = ReturnType<typeof drizzle<typeof schema>>

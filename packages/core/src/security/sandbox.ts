@@ -16,7 +16,7 @@ import {
   UNCONDITIONAL_EXECUTOR_PREFIXES,
   DANGEROUS_RM_TARGETS,
 } from "./types"
-import { redactSensitiveValues, redactEnvVars } from "./redact"
+import { redactSensitiveValues, redactEnvVars } from "./filter"
 
 // ---------------------------------------------------------------------------
 // 配置

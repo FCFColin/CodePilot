@@ -3,7 +3,7 @@ import path from "node:path"
 import { Effect, Schema } from "effect"
 import { GlobInput, toInputSchema } from "../schema"
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "../types"
-import { isPathTraversal } from "../utils/path"
+import { isPathTraversal } from "../utils"
 import { SandboxService } from "../../security/sandbox"
 
 /**

@@ -19,7 +19,7 @@ import { SessionExportService, sanitizeArguments } from "../src/session/manager"
 import { SandboxService } from "../src/security"
 // T8.4 #79: redactSensitiveValues 在 security namespace 未导出（仅在 security/redact.ts 内部）
 // 直接从 redact.ts 导入，对应 Python _redactor.redact_sensitive_values
-import { redactSensitiveValues } from "../src/security/redact"
+import { redactSensitiveValues } from "../src/security/filter"
 import { HookService, HookServiceLive } from "../src/hook"
 import { withTmpdir } from "../src/testing"
 

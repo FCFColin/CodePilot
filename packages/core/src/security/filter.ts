@@ -5,10 +5,25 @@ import {
   REDACTED_PLACEHOLDER,
   MAX_TOOL_RESULT_LENGTH,
 } from "./types"
-import { redactSensitiveValues, redactEnvVars } from "./redact"
+import { REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS } from "./types"
 
-// Re-export for backward compatibility (tests import from filter.ts)
-export { redactSensitiveValues, redactEnvVars } from "./redact"
+const VALUE_REDACT_RE = new RegExp(
+  "(" + Array.from(SENSITIVE_KEY_PATTERNS).join("|") + `)['"\\s]*[:=]\\s*\\S+`,
+  "gi",
+)
+
+const ENV_VAR_RE = /\b([A-Z][A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|KEY|CREDENTIAL)[A-Z0-9_]*)=\S+/gi
+const ENV_NAME_RE = /\b([A-Z][A-Z0-9_]{2,})=\S+/g
+
+export function redactSensitiveValues(text: string): string {
+  return text.replace(VALUE_REDACT_RE, (m, p1) => p1 + "=" + REDACTED_PLACEHOLDER)
+}
+
+export function redactEnvVars(text: string): string {
+  let r = text.replace(ENV_VAR_RE, (m, p1) => p1 + "=" + REDACTED_PLACEHOLDER)
+  r = r.replace(ENV_NAME_RE, (m, p1) => p1 + "=" + REDACTED_PLACEHOLDER)
+  return r
+}
 
 // ---------------------------------------------------------------------------
 // 脱敏工具
