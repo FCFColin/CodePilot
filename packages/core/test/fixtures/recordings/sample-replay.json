@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "metadata": {
+    "provider": "example",
+    "protocol": "http",
+    "tags": ["sample", "replay"],
+    "recordedAt": "2026-07-07T00:00:00.000Z"
+  },
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/api/hello"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"message\":\"hello world\"}",
+        "bodyEncoding": "text"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://example.test/api/echo",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"input\":\"ping\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"reply\":\"pong\"}",
+        "bodyEncoding": "text"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/api/stream"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "text/event-stream"
+        },
+        "body": "data: chunk-1\n\ndata: chunk-2\n\ndata: [DONE]\n\n",
+        "bodyEncoding": "text"
+      }
+    }
+  ]
+}

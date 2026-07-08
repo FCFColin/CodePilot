@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "metadata": {
+    "provider": "example",
+    "protocol": "http",
+    "tags": ["sample", "recorded-test"],
+    "recordedAt": "2026-07-07T00:00:00.000Z"
+  },
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/api/hello"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"message\":\"hello world\"}",
+        "bodyEncoding": "text"
+      }
+    }
+  ]
+}

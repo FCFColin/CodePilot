@@ -38,11 +38,14 @@ const TARGET_PEAK_MB = 256
 // ---------------------------------------------------------------------------
 
 interface MemorySnapshot {
-  readonly heapUsed: number // MB
-  readonly heapTotal: number // MB
-  readonly rss: number // MB
-  readonly external: number // MB
+  readonly heapUsed: number // MB（1 位小数）
+  readonly heapTotal: number // MB（1 位小数）
+  readonly rss: number // MB（1 位小数）
+  readonly external: number // MB（1 位小数）
 }
+
+/** 保留 1 位小数（避免小数据被 round 为 0MB，看起来像占位）。 */
+const mb = (bytes: number): number => Math.round((bytes / 1024 / 1024) * 10) / 10
 
 const snapshot = (): MemorySnapshot => {
   // 强制 GC 以获得更稳定的读数（需 --expose-gc 标志）
@@ -51,16 +54,16 @@ const snapshot = (): MemorySnapshot => {
   }
   const mem = process.memoryUsage()
   return {
-    heapUsed: Math.round(mem.heapUsed / 1024 / 1024),
-    heapTotal: Math.round(mem.heapTotal / 1024 / 1024),
-    rss: Math.round(mem.rss / 1024 / 1024),
-    external: Math.round(mem.external / 1024 / 1024),
+    heapUsed: mb(mem.heapUsed),
+    heapTotal: mb(mem.heapTotal),
+    rss: mb(mem.rss),
+    external: mb(mem.external),
   }
 }
 
 const formatSnapshot = (label: string, snap: MemorySnapshot): string => {
-  return `${label}: heap=${snap.heapUsed}MB / ${snap.heapTotal}MB, ` +
-    `rss=${snap.rss}MB, external=${snap.external}MB`
+  return `${label}: heap=${snap.heapUsed.toFixed(1)}MB / ${snap.heapTotal.toFixed(1)}MB, ` +
+    `rss=${snap.rss.toFixed(1)}MB, external=${snap.external.toFixed(1)}MB`
 }
 
 interface BenchResult {
@@ -85,9 +88,16 @@ const checkMemory = (
 
 const formatResult = (r: BenchResult): string => {
   const status = r.passed ? "PASS" : "FAIL"
-  return `[${status}] ${r.name}: heap=${r.snapshot.heapUsed}MB ` +
-    `(target≤${r.targetMb}MB, rss=${r.snapshot.rss}MB)`
+  return `[${status}] ${r.name}: heap=${r.snapshot.heapUsed.toFixed(1)}MB ` +
+    `(target≤${r.targetMb}MB, rss=${r.snapshot.rss.toFixed(1)}MB)`
 }
+
+// ---------------------------------------------------------------------------
+// 数据保留（使分配的对象在 snapshot 时仍驻留 heap，避免被 GC 回收导致 heap=0MB）
+// ---------------------------------------------------------------------------
+
+/** 累积保留所有分配的数据，模拟真实会话/项目内存增长。 */
+const retainedData: unknown[] = []
 
 // ---------------------------------------------------------------------------
 // 基准测试
@@ -107,6 +117,7 @@ const benchConversation100 = (): BenchResult => {
       content: `This is message ${i}. `.repeat(50), // ~1KB per message
     })
   }
+  retainedData.push(messages) // 保留以免 GC 回收
   return checkMemory("100 轮对话上下文", TARGET_PEAK_MB)
 }
 
@@ -119,6 +130,7 @@ const benchConversation500 = (): BenchResult => {
       content: `This is message ${i}. `.repeat(50),
     })
   }
+  retainedData.push(messages) // 保留以免 GC 回收
   return checkMemory("500 轮对话上下文", MAX_MEMORY_MB)
 }
 
@@ -132,6 +144,7 @@ const benchRepoMap = (): BenchResult => {
     }
     files.push({ path: `src/module_${i}/file_${i}.ts`, symbols })
   }
+  retainedData.push(files) // 保留以免 GC 回收
   return checkMemory("RepoMap（1000 文件）", TARGET_PEAK_MB)
 }
 
