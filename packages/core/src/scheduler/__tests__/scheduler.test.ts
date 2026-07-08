@@ -1,8 +1,9 @@
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer } from "effect"
 import { createClient, type Client } from "@libsql/client"
-import { SchedulerService, TaskRunnerTag } from "../service"
 import {
+  SchedulerService,
+  TaskRunnerTag,
   SchedulerLive,
   SchedulerTestLive,
   MockTaskRunnerLive,
@@ -12,7 +13,7 @@ import {
   acquireLease,
   releaseLease,
   executeTaskWithLease,
-} from "../layer"
+} from "../service"
 import {
   DEFAULT_LEASE_SECONDS,
   DEFAULT_GLOBAL_MAX_CONCURRENCY,

@@ -31,7 +31,7 @@ export const LoggerLive = Layer.effect(
   Effect.gen(function* () {
     const emit = (level: string, fields: Record<string, unknown>, msg: string) =>
       Effect.sync(() =>
-        console[level === "error" ? "error" : level === "warn" ? "warn" : "log"](
+        console[({ error: "error", warn: "warn" } as Record<string, "error" | "warn" | "log">)[level] ?? "log"](
           JSON.stringify({ level, msg, ...fields, ts: Date.now() }),
         ),
       )

@@ -4,7 +4,7 @@ import { describe, it, expect } from "bun:test"
 import { Effect } from "effect"
 import { createClient, type Client } from "@libsql/client"
 import { SchedulerError, type TaskRunner } from "../types"
-import { initSchedulerSchema, createTickHandler } from "../layer"
+import { initSchedulerSchema, createTickHandler } from "../service"
 
 // ============================================================================
 // 辅助：独立的内存库 client

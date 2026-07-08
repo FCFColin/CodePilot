@@ -288,14 +288,7 @@ export function resolveMockResponse(
   const fromBaseUrl = baseUrl ? parseMockBaseUrl(baseUrl) : {}
   const fromEnv = readMockEnv(env)
 
-  // 显式覆盖链: env > baseUrl > default
-  // 注意 withUsage 默认为 true，需要区分"未设置"与"显式 false"
-  const withUsage =
-    fromEnv.withUsage !== undefined
-      ? fromEnv.withUsage
-      : fromBaseUrl.withUsage !== undefined
-        ? fromBaseUrl.withUsage
-        : fromDefault.withUsage
+  const withUsage = fromEnv.withUsage ?? fromBaseUrl.withUsage ?? fromDefault.withUsage
 
   return {
     text: fromEnv.text ?? fromBaseUrl.text ?? fromDefault.text,

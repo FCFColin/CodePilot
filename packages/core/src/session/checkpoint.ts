@@ -62,7 +62,7 @@ function runGit(
 ): Effect.Effect<string | null, never, never> {
   return Effect.tryPromise(async () => {
     const git = simpleGit(cwd)
-    const out = await git.raw(Array.from(args) as string[])
+    const out = await git.raw(Array.from(args))
     return out.trim()
   }).pipe(
     Effect.catchAll(() => Effect.succeed<string | null>(null)),
