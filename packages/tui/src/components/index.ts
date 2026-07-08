@@ -31,9 +31,12 @@ export {
 export { StatusBar, createStatusBarController, type StatusBarController } from "./StatusBar"
 export {
   ToolCallView,
+  ToolCallProvider,
+  useToolCallController,
   formatArgs,
   createToolCallController,
   type ToolCall,
+  type ToolCallControllerValue,
   type ToolCallController,
   type ToolCallViewProps,
 } from "./ToolCallView"

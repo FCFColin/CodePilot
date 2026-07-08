@@ -1,8 +1,13 @@
 // components/ToolCallView.tsx - 工具调用展示
 // 对应 OpenCode packages/tui/src/routes/session.tsx 中 tool call 渲染
 // 设计: 显示工具名 + 参数 + 结果 (折叠/展开)
+//
+// T6.1 重构: 移除 globalThis 污染, 改为 SolidJS Context API
+// - ToolCallProvider 在外层注入 tool call controller (addCall/updateCall)
+// - useToolCallController() 通过 Context 读取 controller
+// - 向后兼容: createToolCallController() 保留供测试/外部使用
 
-import { createSignal, For, Show, createMemo, batch } from "solid-js"
+import { createSignal, createContext, useContext, For, Show, createMemo, batch, type ParentProps } from "solid-js"
 
 export interface ToolCall {
   readonly id: string
@@ -17,6 +22,57 @@ export interface ToolCallViewProps {
   /** 工具调用列表 (默认为 signal 内部维护) */
   readonly toolCalls?: ReadonlyArray<ToolCall>
 }
+
+// ---------------------------------------------------------------------------
+// ToolCallController Context (T6.1: 替代 globalThis.__codepilotToolCallView)
+// ---------------------------------------------------------------------------
+
+export interface ToolCallControllerValue {
+  readonly addCall: (call: ToolCall) => void
+  readonly updateCall: (id: string, updates: Partial<ToolCall>) => void
+}
+
+const ToolCallContext = createContext<ToolCallControllerValue>()
+
+/**
+ * ToolCallProvider: 在外层包裹, 提供 tool call controller 给内部组件消费。
+ */
+export function ToolCallProvider(props: ParentProps) {
+  const [internalCalls, setInternalCalls] = createSignal<ToolCall[]>([])
+
+  const controller: ToolCallControllerValue = {
+    addCall: (call: ToolCall) =>
+      batch(() => setInternalCalls((prev) => [...prev, call])),
+    updateCall: (id: string, updates: Partial<ToolCall>) =>
+      batch(() =>
+        setInternalCalls((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, ...updates } : c)),
+        ),
+      ),
+  }
+
+  return (
+    <ToolCallContext.Provider value={controller}>
+      {props.children}
+    </ToolCallContext.Provider>
+  )
+}
+
+/**
+ * useToolCallController: 获取 ToolCallProvider 注入的 controller。
+ * 必须在 <ToolCallProvider> 内部调用, 否则抛错。
+ */
+export function useToolCallController(): ToolCallControllerValue {
+  const value = useContext(ToolCallContext)
+  if (!value) {
+    throw new Error("useToolCallController must be used within a <ToolCallProvider>")
+  }
+  return value
+}
+
+// ---------------------------------------------------------------------------
+// ToolCallView 组件
+// ---------------------------------------------------------------------------
 
 export function ToolCallView(props: ToolCallViewProps = {}) {
   const [expanded, setExpanded] = createSignal<Set<string>>(new Set())
@@ -56,14 +112,6 @@ export function ToolCallView(props: ToolCallViewProps = {}) {
         prev.map((c) => (c.id === id ? { ...c, ...updates } : c)),
       )
     })
-  }
-
-  // 暴露给外部 (用于测试)
-  if (typeof globalThis !== "undefined") {
-    const g = globalThis as unknown as {
-      __codepilotToolCallView?: { addCall: typeof addCall; updateCall: typeof updateCall }
-    }
-    g.__codepilotToolCallView = { addCall, updateCall }
   }
 
   return (
