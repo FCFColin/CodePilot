@@ -2,6 +2,8 @@
 
 > 本文档定义 CodePilot CLI 的日志级别使用规范，确保团队成员统一日志输出标准。
 > 参考：RFC 5424 (Syslog Protocol) 日志级别定义
+> **版本**: 0.2.0
+> **最后更新**: 2026-07-07
 
 ## 日志级别定义
 
@@ -62,7 +64,7 @@ logger.warning("会话文件超过 50MB", session_id=record["session_id"], file_
 **规则**：
 - 生产环境输出
 - 必须包含完整上下文（provider, model, tool_name 等）
-- 应触发监控告警
+- 记录至本地日志文件，供用户查看
 - 使用 `logger.exception()` 自动包含堆栈追踪
 
 **示例**：
@@ -79,7 +81,7 @@ logger.error("审计日志写入失败", event_type=event_type.value)
 **规则**：
 - 生产环境输出
 - 必须记录到审计日志（audit_logger）
-- 应触发紧急告警（PagerDuty/On-call）
+- 记录至本地日志文件，供用户立即查看
 
 **示例**：
 ```python

@@ -60,8 +60,6 @@ Sandbox、CommandFilter、ApprovalManager 是核心架构组件，不是可选�
 
 ## 已交付能力
 
-## 已交付能力
-
 | 能力 | 状态 |
 |------|------|
 | Provider 抽象（OpenAI 兼容 + Anthropic） | 已交付 |

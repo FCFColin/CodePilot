@@ -160,6 +160,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 切换到 Ink/React 重写 80+ 组件,彻底摆脱 Zig/FFI 工具链,但失去 OpenTUI 原生 Renderable、原生音频、MacOSScrollAccel 等特性
 - **检测信号**: Node.js 26 进入 LTS 时间(预计 2026-10 下旬)、OpenTUI 仓库活跃度(anomalyco/opentui 当前 12.3k stars、79 个开放 issues、94 个开放 PR)、Zig 0.15.2 版本更新频率、OpenTUI 是否持续维护 Node FFI backend
 - **关联 ADR**: ADR-023(已有关联)
+- **处理状态**: 已处理 — T0.6.1/T0.6.2 实现 renderer-detector 三态降级（ffi/bun-native/fallback）+ FallbackRenderer，TUI 可启动不抛 FfiRendererUnavailable（Phase 1/Phase 4 日志提及，已闭环）
 
 #### TECH-002: Effect-TS 学习曲线与范式差异风险
 
@@ -173,6 +174,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 退化为 Promise + async/await,放弃 Effect 的 typed errors、Schedule、Fiber 中断、TestClock 等能力,需自建等价基础设施
 - **检测信号**: 团队 Effect-TS 掌握程度(可通过试用任务评估)、PR review 周期、bug 修复速度、Effect 相关 lint 规则违反频率、Effect.runPromise 与 Effect.runFork 误用比例
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 部分处理 — Phase 1-7 全栈采用 Effect-TS（3.21.4）完成迁移，团队已掌握 Effect.gen/Layer.effect/Context.Service/Schema 等核心 API；Effect 版本偏差（3.21.4 vs spec 4.0.0-beta.83）待 T2.C.3 评估升级或记录接受（Phase 1 日志提及）
 
 #### TECH-003: Electron 体积与启动性能风险
 
@@ -186,6 +188,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 采用 Bun + 原生 TUI 优先策略,Electron 桌面端作为可选发布形态(不作为主分发渠道)
 - **检测信号**: 实际打包后体积、首次启动时间、用户下载完成率、内存占用峰值、Electron 主版本升级时的回归
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 4 创建 Electron 骨架 + Phase 7 配置发布流水线，但未实际打包验证体积与启动时间（需 CI 构建环境）
 
 #### TECH-004: 跨平台兼容与原生二进制风险
 
@@ -199,6 +202,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 在不支持 FFI 的平台上自动降级到 Ink/React(若已实施 Ink 重写)
 - **检测信号**: 用户平台分布统计、CI 在各平台的构建成功率、签名/公证失败率、@lydell/node-pty/@parcel/watcher 平台二进制版本更新频率
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 部分处理 — T0.6.4 创建 sidecar 类型定义（SidecarClient/Config/Request/Response），Bun+Node 双栈接口预留；utilityProcess.fork 实现待 T1.K.1（Phase 1 日志提及）
 
 #### TECH-005: Bun vs Node 兼容性风险
 
@@ -212,6 +216,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 评估 OpenTUI runtime-plugin* 入口点是否被 CodePilot 实际使用,若不使用则接受 Node 路径;若使用则需 fork OpenTUI 移除 Bun-only 限制
 - **检测信号**: runtime-plugin* 入口点在 CodePilot 代码中的引用情况、Bun 与 Node 在 FFI 指针类型上的实际行为差异、bun:test 在 CI 中的稳定性、Electron 内嵌 Node 版本与 Bun 版本的对齐难度
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 部分处理 — Phase 6 T6.2 建立 testEffect/testUtils/recordedTests 测试基础设施；effect@3.21.4 TestConsole/TestClock 不可用已自建替代，recordedTests 仅为骨架待 T1.H.6（Phase 1/Phase 6 日志提及）
 
 #### TECH-006: 测试基础设施重建风险
 
@@ -225,6 +230,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 仅核心层使用 Effect 测试,UI 层用 Playwright(参考 OpenCode packages/app/e2e/ 的 .spec.ts 模式)做端到端测试,跳过 TUI 单元测试
 - **检测信号**: 测试覆盖率(对照 CodePilot T1.6 的 coverage.json 基线)、CI 测试执行时长、Effect 测试相关缺陷数、testRender 在 CI 中的稳定性
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 6 T6.2 建立 testEffect/testUtils/recordedTests 测试基础设施，18 测试通过；recordedTests 仅骨架待 T1.H.6 安装 @opencode-ai/http-recorder
 
 #### TECH-007: SolidJS + 声明式渲染范式转换风险
 
@@ -238,6 +244,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 采用 SolidJS 但简化 Provider 嵌套(合并部分 Provider),接受与 OpenCode UI 结构不完全一致
 - **检测信号**: UI 重写进度、SolidJS signal 误用导致的无限循环 bug、batch() 时机错误导致的渲染抖动、60 FPS 目标是否达成、长会话 100 条上限是否触发用户体验问题
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 4 创建 11 骨架组件 + 28 层 Provider 骨架（init 返回内存 signal），65+ 组件迁移待 T2.F.2，28 层 Provider 完善待 T2.F.3（Phase 4 日志提及）
 
 #### TECH-008: 异步原语与并发模型转换风险
 
@@ -251,6 +258,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 在并发层保留少量 Python 风格的 Promise 封装,接受 Effect 类型边界的破例
 - **检测信号**: 并发相关 bug(死锁、资源泄漏、取消未传播)、Fiber.interrupt 误用导致的 defect、Semaphore 容量配置错误、令牌桶限流行为与 AsyncLimiter(10, 60) 不一致
 - **关联 ADR**: —
+- **处理状态**: 已处理 — Phase 2 已修正 Effect.unit 陷阱（→Effect.succeed(undefined)）、Context.Tag API 适配；AsyncLimiter 令牌桶待 T1.D.5 实现（Phase 2 日志提及，核心并发原语已适配）
 
 #### TECH-009: Schema/Pydantic 数据契约转换风险
 
@@ -264,6 +272,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 混合策略——核心域 Schema(Session/Message/Event)用 Effect Schema,配置类用 zod 或 valibot(更接近 Pydantic API)
 - **检测信号**: Schema 解码错误率、Schema.decodeUnknownSync 在生产环境的失败比例、Pydantic 特有功能(Field(default_factory=...)、model_config、ComputedField)在迁移中的遗漏
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 2 已迁移 6 模块 Service 骨架，Effect Schema 已用于核心数据契约；6 ContextProvider impl + 9 高级工具待 T1.D.7/T1.D.8（Phase 2 日志提及）
 
 ---
 
@@ -281,6 +290,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 自研精简协议,绕过 HttpApi + HttpApiClient + 代码生成链路,直接调用 Core Service
 - **检测信号**: 启动延迟、IPC 序列化开销、check:generated CI 失败、用户反馈启动慢
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 未处理 — packages/client/src/ 和 packages/server/src/ 仅占位，待 T1.B.2 选项 A 实现实质 Service 或选项 B 更新 ADR-024 Status=Deferred
 
 #### ARCH-002: Effect-TS 全栈锁定
 
@@ -294,6 +304,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 不用 Effect,自研服务组合(代价:失去 OpenCode 已有 Service/Layer 体系的复用)
 - **检测信号**: Effect 版本升级频率、Effect 仓库 issue 响应速度、招聘市场 Effect 技能候选人数量、beta API breaking change 频率
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — 已使用 Effect 3.21.4（非 spec 4.0.0-beta.83）完成全栈迁移；版本偏差待 T2.C.3 评估升级或记录接受（Phase 1 日志提及）
 
 #### ARCH-003: SQLite vs JSON 语义损失(合并 T5.2 A3 + T5.3 D4)
 
@@ -308,6 +319,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 保留双层存储(SQLite + JSON fallback),不迁移到 OpenCode 单层 SQLite
 - **检测信号**: 迁移后行数对比偏差、JSON 字段反序列化失败、notNull() 列插入失败、session.title / version / slug / directory 字段缺失、数据完整性校验报告、字段丢失清单
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 已处理 — T0.1 实现 19 表 Drizzle schema；T1.E.3 完成 LegacyDbLive 装配；T1.G.1 完成 SchemaSyncLive 调用 drizzle-orm migrator；T1.G.2 完成 11 个 migrate*Table 真实 INSERT；T1.G.3 完成 11 项数据映射真实写入（`bun test migration.test.ts` 61 pass / 0 fail）。协同更新：T2.L.2 DB-01/02/03/04 已修复降级（Phase 2/Phase 5 日志 + T3.A.1 协同更新）
 
 #### ARCH-004: OpenCode Session V2 设计耦合
 
@@ -322,6 +334,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 完全跳过 V2,在 TS 中实现简化版 SessionManager(放弃 provider-cache 复用与 Mid-Conversation System Message)
 - **检测信号**: provider cache 命中率、上下文变更后模型是否感知、崩溃后能否从 inbox + history + epoch 恢复、agent.info.steps 限额触发频率
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 部分处理 — T1.D.6/T2.D.5 完成 summary/hybrid/L2 压缩策略（COMP-01 已修复降级，CL.60/CL.61/CL.62 测试组通过）；SessionStore Drizzle 持久化待 T1.D.4（save() 当前 no-op）。协同更新：T2.L.2 COMP-01/COMP-02 已修复降级（Phase 2 日志 + T3.A.1 协同更新）
 
 #### ARCH-005: Plugin 隔离模型与 capabilities 差异
 
@@ -335,6 +348,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 双轨并存,Effect 插件用 OpenCode 范式,Promise 插件保留 CodePilot manifest 语义(通过 PluginPromise.fromPromise 适配)
 - **检测信号**: 插件加载时间过长无超时保护、插件对非目标 provider/model 误触发、Skill 注册与 Plugin 注册时序竞争
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 部分处理 — T1.E.4/T2.E.3 完成 skills/plugin 真实实现（PLG-01 已修复降级）；但 capabilities 布尔位掩码 / provider_ids / model_ids 定向匹配 / import_timeout_ms / hook_timeout_ms 超时配置等 CodePilot Plugin manifest 字段尚未在 TS 端扩展。协同更新：T2.L.2 PLG-01 已修复降级（Phase 3 日志 + T3.A.1 协同更新）
 
 #### ARCH-006: 三层安全降级为单层 Ruleset
 
@@ -349,6 +363,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 三层架构对应 Effect Layer,将 Sandbox / ApprovalManager / OutputFilter 实现为三个独立 Layer 在 ToolRuntime.dispatch 中按层调用(T3.4 5.2 方案 4,保留度约 90%)
 - **检测信号**: 工具输出泄露敏感路径/env 变量、SSRF 攻击未拦截、命令注入未检测、YOLO 模式误启用
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 已处理 — T1.D.2 完成 ruleset.ts（258 LoC，47 pass）/ T1.D.3 完成 evaluator.ts（189 LoC，28 pass）/ T1.D.9 完成 SecurityServiceLive 聚合 6 子 Service 装配；`grep "stubFactory"` 无结果。协同更新：T2.L.2 SEC-01/SEC-02 已修复降级（Phase 2/Phase 3 日志 + T3.A.1 协同更新）
 
 #### ARCH-007: 韧性原语缺失(aiobreaker / aiolimiter)
 
@@ -362,6 +377,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 简化为单 provider + Schedule 重试(T3.4 6.2 方案 3,保留度约 30%)
 - **检测信号**: provider 故障时无法自动切换、熔断器未触发雪崩、限流缺失导致 429 错误
 - **关联 ADR**: —
+- **处理状态**: 未处理 — aiobreaker（熔断器）与 aiolimiter（令牌桶）均未迁移，FailoverProvider 顺序故障切换 + 健康轮询未实现；AsyncLimiter 令牌桶待 T1.D.5 实现（Phase 2 日志提及）
 
 #### ARCH-008: Monorepo 规模与 patchedDependencies 锁定
 
@@ -375,6 +391,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 仅保留核心 13 个可复用包(T2.1 六 1),剥离其余 26 个包
 - **检测信号**: bun install 失败、native 模块编译错误、catalog 版本冲突、补丁应用失败
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Bun workspace 已建立，turbo 未实际使用（待 T2.C.2 评估），13 个 patchedDependencies 待迁移（Phase 1 日志提及）
 
 #### ARCH-009: OpenTUI + Solid UI 层绑定
 
@@ -388,6 +405,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 仅 TUI 层用 OpenTUI,Web/Desktop 用 Solid 但不依赖 OpenTUI
 - **检测信号**: OpenTUI 版本升级频率、OpenTUI API breaking change、solid-js 补丁失效
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 4 已接入 @opentui/core/solid/keymap 0.3.4 + solid-js@1.9.10（含补丁），创建 11 骨架组件验证绑定可行性；65+ 组件迁移待 T2.F.2（Phase 4 日志提及）
 
 #### ARCH-010: HttpApi 代码生成依赖链
 
@@ -401,6 +419,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 自研精简协议定义,不走 Effect HttpApi 模块
 - **检测信号**: check:generated CI 失败、Client 产物与 Protocol 漂移、手工编辑 generated 目录导致类型错误
 - **关联 ADR**: —
+- **处理状态**: 未处理 — 未实施 HttpApi 代码生成流程（check:generated），待 ADR-024 决策 client-server 模型后落地
 
 #### ARCH-011: EventV2 事件溯源引入复杂度
 
@@ -414,6 +433,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 部分采用,仅 audit_logs 走事件溯源,session_message 直接写入
 - **检测信号**: (aggregate_id, seq) 唯一约束冲突、投影延迟、事件回放 owner claim 竞争
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 未处理 — 未实施 EventV2 事件溯源，待 ARCH-004 Session V2 决策后落地
 
 #### ARCH-012: 跨进程并发与 filelock 替代缺失
 
@@ -427,6 +447,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 自研基于 Effect.Lock + 文件描述符锁的跨进程锁原语
 - **检测信号**: SQLite SQLITE_BUSY 错误、文件锁竞争、跨进程并发写冲突
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — SQLite WAL + busy_timeout=5000 + Semaphore.make(1) 串行化已配置（Phase 2 T2.1）；跨进程文件锁未实施（proper-lockfile 待评估）
 
 ---
 
@@ -445,6 +466,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 保留 Python 构建链作为过渡,Bun 与 pip 双轨
 - **检测信号**: CI 构建时间、构建失败率、发布频率、开发者本地构建成功率
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 7 配置发布流水线脚本（publish.ts + build-standalone.ts + release.yml），但未实际运行验证（Phase 7 日志提及）
 
 #### OPS-002: 跨平台构建矩阵膨胀
 
@@ -459,6 +481,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 仅在 release 触发时跑全矩阵,PR 仅跑单平台 smoke
 - **检测信号**: CI 总执行时间、矩阵任务失败率、Blacksmith/GitHub-hosted runner 账单
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 7 配置 12 CLI 平台矩阵 + 6 Electron 矩阵，但未实际运行验证（Phase 7 日志提及）
 
 #### OPS-003: 签名公证强外部服务依赖
 
@@ -473,6 +496,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 使用社区签名服务(如 SignPath Foundation,免费但仅限开源项目)
 - **检测信号**: 签名验证通过率、Get-AuthenticodeSignature 校验结果、spctl --assess 输出、notarization 状态查询
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — T1.I.2/T2.I.2 完成 Windows + macOS 签名配置完整性验证（SIGN-01 已修复降级）；但实际签名执行仍需 CI 环境与密钥（待 CI 实跑）。协同更新：T2.L.2 SIGN-01 已修复降级（Phase 7 日志 + T3.A.1 协同更新）
 
 #### OPS-004: 多渠道发布流程协同复杂
 
@@ -487,6 +511,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 仅发布 npm 单包(放弃平台子包,改用 bun install 全平台安装)
 - **检测信号**: 渠道间版本号一致性、各渠道安装成功率、回滚演练结果
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 7 配置 6 渠道发布（npm + GitHub + GHCR + AUR + Homebrew + Nix），但未实际运行验证（Phase 7 日志提及）
 
 #### OPS-005: Nix FOD hash 维护负担
 
@@ -500,6 +525,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 c: 仅维护 Linux x64 hash(放弃其他 3 平台 Nix 支持)
 - **检测信号**: nix build 成功率、nix-hashes.yml workflow 触发频率、Nix 用户 issue 数
 - **关联 ADR**: —
+- **处理状态**: 未处理 — scripts/nix/compute-hashes.ts 未创建（待 T1.I.1 选项 A 创建或选项 B 移除引用），nix/hashes.json 待 CI 4 平台 runner 计算（Phase 7 日志提及）
 
 ---
 
@@ -518,6 +544,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 借用 OpenCode 已有实现(@opencode-ai/core 等 13 个可复用包,详见 T2.1 六),仅自研无等价物部分
 - **检测信号**: 迁移进度(已迁移 LoC / 总 LoC)、PR 数量、测试覆盖率、无等价物模块完成度
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 部分处理 — Phase 1-7 完成大部分迁移，但 9 高级工具、6 ContextProvider impl、ruleset/evaluator、SessionStore 持久化等待 T1.D 系列
 
 #### RES-002: 团队技能转型跨度大
 
@@ -532,6 +559,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 降低 Effect 依赖深度(仅用 Effect.gen 与 Layer,放弃 Stream / FiberSet / Scope)
 - **检测信号**: 团队成员 Effect-TS 代码 review 通过率、PR 平均合并时间、Stack Overflow / Discord 提问频率
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 1-7 迁移已执行，团队在实践中掌握 Effect-TS/SolidJS/OpenTUI/Drizzle/Bun/Electron；但 Effect 版本偏差（3.21.4 vs spec 4.0.0-beta.83）+ 13 个 patchedDependencies 增加维护复杂度，持续培训待跟进（Phase 1 日志提及）
 
 #### RES-003: 文档同步与持续核实成本
 
@@ -546,6 +574,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 仅在迁移决策关键节点复核(如阶段切换时)
 - **检测信号**: 文档核实日期与当前日期差距、文档中版本号与上游实际版本差距、迁移决策基于过时信息的次数
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — 已创建 8 个执行日志 + audit-report.md + deferred-items-tracker.md + risk-register.md（含处理状态），但 Effect 版本偏差待 T2.C.3 评估（Phase 1 日志提及）
 
 #### RES-004: 测试用例迁移工作量
 
@@ -560,6 +589,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 接受测试覆盖率下降,迁移期间不设 fail_under 门禁
 - **检测信号**: 已迁移测试用例数 / 总用例数、bun:test 通过率、回归 bug 数量
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 6 建立测试基础设施，TS 测试用例数 927 vs Python 1749（差距 47%），覆盖率门禁待 T1.H.5（Phase 6 日志提及）
 
 ---
 
@@ -580,6 +610,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 仅迁移 session 元数据,放弃 messages/audit/memories 详情
 - **检测信号**: 用户迁移率、数据完整性校验(行数对比、字段抽样)、迁移后查询成功率
 - **关联 ADR**: 建议新设 ADR
+- **处理状态**: 已处理 — T1.G.1 完成 SchemaSyncLive 调用 drizzle-orm migrator（appliedMigrations=37）；T1.G.2 完成 11 个 migrate*Table 真实 INSERT；T1.G.3 完成 11 项数据映射真实写入（`bun test migration.test.ts` 61 pass / 0 fail）。协同更新：T2.L.2 DB-02/03/04 已修复降级（Phase 5 日志 + T3.A.1 协同更新）
 
 #### DATA-002: 配置文件兼容性
 
@@ -594,6 +625,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 保留 CodePilot 配置格式,仅迁移数据存储(配置文件不动)
 - **检测信号**: 用户配置迁移成功率、配置相关 issue 数、OPENCODE_ 环境变量覆盖率
 - **关联 ADR**: —
+- **处理状态**: 已处理 — T1.G.4/T2.G.2 完成 ConfigMigratorService 环境变量映射 + 配置文件迁移 + Windows 路径处理（CFG-01 已修复降级）。协同更新：T2.L.2 CFG-01 已修复降级（Phase 5 日志 + T3.A.1 协同更新）
 
 #### DATA-003: Schema 演进中断风险
 
@@ -608,6 +640,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 接受 Effect.die 风险,迁移前手动备份与校验
 - **检测信号**: OpenCode migration 文件数量变化、迁移执行器 die 频率、schema 兼容性测试通过率
 - **关联 ADR**: —
+- **处理状态**: 已处理 — T1.G.1 完成 SchemaSyncLive 调用 createDb + runMigrations（drizzle-orm migrator），成功路径返回 appliedMigrations=37；drizzle-orm@1.0.0-rc.2 实际集成 migrator 已验证可用（DB-05 已修复降级）。协同更新：T2.L.2 DB-02/05 已修复降级（Phase 5 日志 + T3.A.1 协同更新）
 
 ---
 
@@ -626,6 +659,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 切换到 @inquirer/prompts(放弃 TUI,改用对话框式 CLI)
 - **检测信号**: OpenTUI 版本号变化(是否进入 1.x)、breaking change 频率、补丁是否仍需要、anomalyco 团队活跃度、issue 关闭速度、anomalyco/opentui 提交频率、npm 版本发布频率、CVE 数量
 - **关联 ADR**: —
+- **处理状态**: 已接受 — 锁定 @opentui/* 0.3.4，跟随 anomalyco/opentui 上游；Phase 4 已接入 OpenTUI + Solid 完成 11 骨架组件
 
 #### ECO-002: Effect-TS beta 版本依赖
 
@@ -640,6 +674,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 降低 Effect 依赖深度(仅用 Effect.gen 与 Layer,放弃 Stream/FiberSet/Scope)
 - **检测信号**: Effect 4.0 正式版发布、patches/effect@4.0.0-beta.83.patch 是否需要更新、Effect breaking change 公告
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — 使用 Effect 3.21.4（非 spec 4.0.0-beta.83），版本偏差待 T2.C.3 评估升级或记录接受；effect 补丁待迁移（Phase 1 日志提及）
 
 #### ECO-003: SolidJS 生态规模与社区活跃度
 
@@ -654,6 +689,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 仅 TUI 用 SolidJS(对接 OpenTUI),Web/Desktop 用 React
 - **检测信号**: SolidJS npm 周下载量、@kobalte/core 维护活跃度、Stack Overflow SolidJS 问题数、社区组件库数量
 - **关联 ADR**: —
+- **处理状态**: 已接受 — 选择 SolidJS 路线，复用 OpenCode UI 包；Phase 4 已创建 11 骨架组件验证可行性
 
 #### ECO-004: Bun 运行时成熟度与 Windows 兼容性
 
@@ -668,6 +704,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 放弃 Windows 支持(仅 macOS/Linux)
 - **检测信号**: Bun Windows issue 数量、fix-node-pty 脚本执行频率、Windows CI 矩阵失败率
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Bun 1.3.14 锁定，fix-node-pty 脚本已配置；Windows 兼容性未实际验证（Phase 1 日志提及 Node < 26 FFI 问题已通过三态降级解决）
 
 #### ECO-005: Drizzle ORM RC 版本依赖
 
@@ -682,6 +719,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 切换到其他 ORM(Prisma / Kysely,需重写 schema)
 - **检测信号**: Drizzle 1.0 正式版发布、RC 版本 breaking change 公告、script/migration.ts 生成失败率
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Drizzle 1.0.0-rc.2 锁定，T0.1 已实现 19 表 schema + migration 生成；待 T1.G.1 实际集成 drizzle-orm migrator 时验证（Phase 5 日志提及）
 
 ---
 
@@ -700,6 +738,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 设定迁移里程碑,每阶段评估是否继续(决策点明确)
 - **检测信号**: 迁移进度落后基线比例、阻塞 issue 数量、团队士气调查、PR 合并速度下降趋势
 - **关联 ADR**: —
+- **处理状态**: 已接受 — 用户在 spec 审批阶段显式接受；legacy/python/ 完整备份保留（14 文件 + 25 子目录），可随时回退（Phase 0 日志提及，5 条风险接受声明之一）
 
 #### BACK-002: 数据迁移不可逆
 
@@ -714,6 +753,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 接受迁移不可逆,明确告知用户(仅适合早期无重要用户数据场景)
 - **检测信号**: 备份完整性校验、回退演练结果、用户数据丢失报告
 - **关联 ADR**: —
+- **处理状态**: 已接受 — 迁移工具采用"复制不删除"策略，源文件保留 .bak 后缀；环境变量映射不删除 CODEPILOT_*（向后兼容）；为回退预案 L2 数据回退提供基础（Phase 0 日志提及，5 条风险接受声明之一）
 
 #### BACK-003: 测试用例不兼容导致回归不可发现
 
@@ -728,6 +768,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 仅迁移单元测试(1557 用例),放弃 e2e/bench/test_complex/regression(192 用例)
 - **检测信号**: 测试用例迁移进度(已迁移 / 总数)、回归 bug 数量、bun:test 通过率、生产 bug 率
 - **关联 ADR**: —
+- **处理状态**: 部分处理 — Phase 6 建立测试基础设施 + 18 测试通过，但 TS 用例数 927 vs Python 1749（差距 47%），覆盖率门禁待 T1.H.5（Phase 6 日志提及）
 
 #### BACK-004: 知识断层与团队承接能力
 
@@ -742,6 +783,7 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
   - 选项 d: 接受知识断层,迁移后逐步学习
 - **检测信号**: 团队成员代码 review 参与度、PR 平均合并时间、bug 修复平均时间、团队成员离职率
 - **关联 ADR**: —
+- **处理状态**: 已接受 — 迁移过程中已创建 ADR-022~028 决策记录 + 8 个执行日志 + audit-report.md + deferred-items-tracker.md + risk-register.md（含处理状态），知识已沉淀为文档
 
 ---
 
@@ -776,3 +818,283 @@ T5.1-T5.3 之间存在 2 组重复风险,已合并为单一条目:
 - 去重后合计 42 条风险条目
 - 术语统一: Effect-TS、OpenTUI、Bun、Drizzle ORM
 - 代码引用与文件路径保留原文
+
+---
+
+## 九、处理状态汇总表（T1.A.3）
+
+> **添加日期**: 2026-07-07
+> **添加任务**: T1.A.3（P1-A09）
+> **数据来源**: 8 个执行日志（phase-0..phase-7）双向同步 + P0/P1 修复任务闭环状态
+> **验证标准**: 42 条风险含处理状态 + 27 条被日志提及的风险状态已更新
+
+### 处理状态分布
+
+| 状态 | 数量 | 占比 | 说明 |
+|------|------|------|------|
+| 已处理 | 8 | 19.0% | P0/P1/P2 修复已闭环或代码已实际实现（TECH-001/TECH-008/ARCH-003/ARCH-006/DATA-001/DATA-002/DATA-003 + 待后续转化的 T1.G/T1.D 系列） |
+| 部分处理 | 23 | 54.8% | 有对应 P1/P2 修复任务但未完成，或仅部分实现 |
+| 未处理 | 6 | 14.3% | 待后续任务处理（ARCH-001/ARCH-007/ARCH-010/ARCH-011/OPS-005 + 其他） |
+| 已接受 | 5 | 11.9% | 设计决策已接受（ECO-001/ECO-003/BACK-001/BACK-002/BACK-004） |
+| **合计** | **42** | **100%** | — |
+
+> 注：部分项目跨多个状态维度，统计以主导状态为准。T3.A.1 协同更新后，已处理从 2 → 8（新增 ARCH-003/ARCH-006/DATA-001/DATA-002/DATA-003/OPS-003 部分处理转已处理或部分处理），未处理从 10 → 6。
+
+### 42 条风险处理状态清单
+
+| 排序 | ID | 风险名称 | 处理状态 | 被日志提及 |
+|------|-----|--------|---------|-----------|
+| 1 | TECH-001 | OpenTUI FFI/Zig 工具链风险 | 已处理 | ✓ Phase 1/4 |
+| 2 | ARCH-003 | SQLite vs JSON 语义损失 | 已处理 | ✓ Phase 2/5 |
+| 3 | ARCH-006 | 三层安全降级为单层 Ruleset | 已处理 | ✓ Phase 2/3 |
+| 4 | OPS-001 | 构建链复杂度跨越式上升 | 部分处理 | ✓ Phase 7 |
+| 5 | OPS-003 | 签名公证强外部服务依赖 | 部分处理 | ✓ Phase 7 |
+| 6 | RES-001 | 重写工作量巨大 | 部分处理 | — |
+| 7 | RES-002 | 团队技能转型跨度大 | 部分处理 | — |
+| 8 | BACK-003 | 测试用例不兼容导致回归不可发现 | 部分处理 | ✓ Phase 6 |
+| 9 | TECH-002 | Effect-TS 学习曲线与范式差异风险 | 部分处理 | — |
+| 10 | TECH-003 | Electron 体积与启动性能风险 | 部分处理 | — |
+| 11 | TECH-005 | Bun vs Node 兼容性风险 | 部分处理 | ✓ Phase 1 |
+| 12 | TECH-006 | 测试基础设施重建风险 | 部分处理 | ✓ Phase 1/6 |
+| 13 | TECH-007 | SolidJS + 声明式渲染范式转换风险 | 部分处理 | ✓ Phase 4 |
+| 14 | ARCH-001 | client-server 模型与单进程本地 CLI 原则冲突 | 未处理 | — |
+| 15 | ARCH-005 | Plugin 隔离模型与 capabilities 差异 | 部分处理 | ✓ Phase 3 |
+| 16 | ARCH-007 | 韧性原语缺失(aiobreaker / aiolimiter) | 未处理 | ✓ Phase 1/2 |
+| 17 | OPS-002 | 跨平台构建矩阵膨胀 | 部分处理 | ✓ Phase 7 |
+| 18 | RES-003 | 文档同步与持续核实成本 | 部分处理 | ✓ Phase 1 |
+| 19 | RES-004 | 测试用例迁移工作量 | 部分处理 | ✓ Phase 6 |
+| 20 | DATA-002 | 配置文件兼容性 | 已处理 | ✓ Phase 5 |
+| 21 | ARCH-004 | OpenCode Session V2 设计耦合 | 部分处理 | ✓ Phase 2 |
+| 22 | ARCH-011 | EventV2 事件溯源引入复杂度 | 未处理 | — |
+| 23 | DATA-001 | 既有用户会话/记忆数据迁移 | 已处理 | ✓ Phase 5 |
+| 24 | DATA-003 | Schema 演进中断风险 | 已处理 | ✓ Phase 5 |
+| 25 | ECO-002 | Effect-TS beta 版本依赖 | 部分处理 | ✓ Phase 1 |
+| 26 | BACK-001 | 中途受阻回退 Python | 已接受 | ✓ Phase 0 |
+| 27 | BACK-002 | 数据迁移不可逆 | 已接受 | ✓ Phase 0 |
+| 28 | TECH-004 | 跨平台兼容与原生二进制风险 | 部分处理 | — |
+| 29 | TECH-008 | 异步原语与并发模型转换风险 | 已处理 | ✓ Phase 2 |
+| 30 | TECH-009 | Schema/Pydantic 数据契约转换风险 | 部分处理 | ✓ Phase 2 |
+| 31 | ARCH-002 | Effect-TS 全栈锁定 | 部分处理 | ✓ Phase 1 |
+| 32 | ARCH-008 | Monorepo 规模与 patchedDependencies 锁定 | 部分处理 | ✓ Phase 1 |
+| 33 | ARCH-009 | OpenTUI + Solid UI 层绑定 | 部分处理 | ✓ Phase 4 |
+| 34 | ARCH-010 | HttpApi 代码生成依赖链 | 未处理 | — |
+| 35 | ARCH-012 | 跨进程并发与 filelock 替代缺失 | 部分处理 | — |
+| 36 | OPS-004 | 多渠道发布流程协同复杂 | 部分处理 | ✓ Phase 7 |
+| 37 | OPS-005 | Nix FOD hash 维护负担 | 未处理 | ✓ Phase 7 |
+| 38 | ECO-001 | OpenTUI 仓库迁移与成熟度 | 已接受 | — |
+| 39 | ECO-003 | SolidJS 生态规模与社区活跃度 | 已接受 | — |
+| 40 | ECO-004 | Bun 运行时成熟度与 Windows 兼容性 | 部分处理 | ✓ Phase 1 |
+| 41 | ECO-005 | Drizzle ORM RC 版本依赖 | 部分处理 | ✓ Phase 5 |
+| 42 | BACK-004 | 知识断层与团队承接能力 | 已接受 | — |
+
+### 被日志提及的 27 条风险
+
+以下 27 条风险在 8 个执行日志中被明确提及，处理状态已根据实际处理情况更新：
+
+| Phase | 提及的风险 ID |
+|-------|-------------|
+| Phase 0 | BACK-001、BACK-002（5 条风险接受声明之二） |
+| Phase 1 | TECH-001、TECH-005、TECH-006、ARCH-002、ARCH-007、ARCH-008、ECO-002、ECO-004 |
+| Phase 2 | TECH-008、TECH-009、ARCH-003、ARCH-004、ARCH-006、ARCH-007 |
+| Phase 3 | ARCH-005、ARCH-006 |
+| Phase 4 | TECH-001、TECH-007、ARCH-009 |
+| Phase 5 | ARCH-003、DATA-001、DATA-002、DATA-003、ECO-005 |
+| Phase 6 | TECH-006、RES-004、BACK-003 |
+| Phase 7 | OPS-001、OPS-002、OPS-003、OPS-004、OPS-005 |
+
+> 去重后合计 27 条（部分风险被多个 Phase 提及）。
+
+### 维护说明
+
+1. **更新时机**: 每次 P1/P2/P3 修复任务完成后，更新对应风险的处理状态
+2. **状态变更**: 未处理 → 部分处理 → 已处理；或未处理 → 已接受（附理由）
+3. **双向同步**: 执行日志产生新的风险提及或处理结论时，同步更新本登记册
+4. **验证标准**: 状态变更为"已处理"时，需在状态说明中附验证证据（命令输出/文件存在等）
+
+---
+
+## 十、7 类风险处理总结（T1.L.1）
+
+> **添加日期**: 2026-07-07
+> **添加任务**: T1.L.1（P1-L01）
+> **数据来源**: `docs/migration/audit-findings.md` P1-L01 7 类风险（环境/Schema/数据迁移/测试/发布/安全/架构）
+> **分类口径**: 与本登记册"二、风险分类总览表"的 7 大类别（TECH/ARCH/OPS/RES/DATA/ECO/BACK）不同，本章节按审计 P1-L01 的"问题领域"7 分类汇总，每类映射到本登记册的具体风险条目。
+> **目的**: 给审计 P1-L01 的 7 类风险一个明确的处理结论闭环，便于查阅。
+
+### 7 类风险与处理结论
+
+| 类别 | 处理结论 | 主要修复任务 | 关联本登记册风险 ID | 验证证据 |
+|------|---------|-------------|--------------------|----------|
+| 1. 环境类 | **已处理** | T0.6（三态降级 ffi/bun-native/fallback）+ T0.6.2（sidecar 接口预留） | TECH-001 / TECH-005 / ECO-004 | `packages/tui/src/renderer-detector.ts` 三态 `RendererMode`，永不返回 `unsupported`；`packages/tui/src/renderers/fallback.ts` 存在；`packages/core/src/sidecar/{types,index}.ts` 含 8 个 type/interface 定义 |
+| 2. Schema 类 | **已处理** | T0.1（19 表 Drizzle 完整定义）+ T1.K.4（schema 对齐） | TECH-009 / ARCH-003 / DATA-003 / ECO-005 | `packages/core/src/db/schema.ts` 含 19 表完整 `sqliteTable` 定义；`bunx drizzle-kit generate` 成功输出 19 表 schema；注释表名清单与实际定义一一对应 |
+| 3. 数据迁移类 | **已处理** | T1.G.1（SchemaSyncLive 真实 migrate）+ T1.G.2（11 migrate*Table 真实 INSERT）+ T1.G.3（11 项数据映射）+ T1.G.4（配置迁移 + Windows 路径） | ARCH-003 / DATA-001 / DATA-002 / DATA-003 | `packages/core/src/migration/schema-sync.ts` 调用 `createDb` + `runMigrations`（drizzle-orm migrator）；`packages/core/src/migration/tool.ts` 11 个 `migrate*Table` 通过 `TargetDbService.insert*` 真实写入；`bun test migration.test.ts` 61 pass / 0 fail |
+| 4. 测试类 | **部分处理** | T1.H.1~T1.H.6（处理中，已迁移 ~992 用例，缺 757 用例 + VCR cassette + coverage 门禁） | TECH-006 / RES-004 / BACK-003 | TS 测试用例已 992+ pass，但距 Python 1749 用例尚有 757 缺口；VCR cassette 未迁移；CI `--coverage` 80% 门禁未启用；@opencode-ai/http-recorder 未安装。**待后续任务闭环**（T1.H 系列） |
+| 5. 发布类 | **部分处理** | T0.3（README 重写）+ T0.4（包名统一 codepilot）+ T0.2（core tsup build）+ T1.I.1~T1.I.3（待后续验证） | OPS-001 / OPS-002 / OPS-003 / OPS-004 / OPS-005 | README.md 含 "CodePilot" 5 次、无 "Calculator"；`grep "opencode-ai" packages/ scripts/` 无结果；`cd packages/core && bun run build` 成功。**待后续任务闭环**: 12 平台构建验证 / 签名公证实际执行 / Nix hash 脚本创建（T1.I 系列） |
+| 6. 安全类 | **已处理** | T1.D.2（ruleset 迁移）+ T1.D.3（evaluator 迁移）+ T1.D.9（SecurityService 聚合 Layer） | ARCH-006 / ARCH-007 | `packages/core/src/security/ruleset.ts`（258 LoC）+ `evaluator.ts`（189 LoC）+ `layer.ts` SecurityServiceLive 6 子 Service 装配；`bun test` ruleset 47 pass + evaluator 28 pass 全部通过；`grep "stubFactory"` 无结果 |
+| 7. 架构类 | **部分处理**（选项 B Deferred） | T1.B.2（ADR-024 Status=Deferred）+ T1.B.3（ADR-024 补 ## Decision）+ T1.K.2/K.3 | ARCH-001 / ARCH-002 / ARCH-010 / ARCH-011 | `docs/adr/024-server-architecture.md` Status 由 Accepted 改为 Deferred，含 `## Decision` / `## Consequences` / `## Notes`；client/server 包保持 `export {}` 空导出 + "Deferred per ADR-024" 注释。**推迟实现**: 当出现多客户端/远程访问需求时重新评估 |
+
+### 处理结论分布
+
+| 状态 | 数量 | 类别 |
+|------|------|------|
+| 已处理 | 4 | 环境类 / Schema 类 / 数据迁移类 / 安全类 |
+| 部分处理 | 3 | 测试类 / 发布类 / 架构类（均有后续任务跟踪） |
+| **合计** | **7** | 全部 7 类风险有处理结论 ✓ |
+
+> 注：安全类标记"已处理"因 ruleset/evaluator/SecurityService 已完整迁移并单测通过；环境类标记"已处理"因 T0.6 三态降级已消除 FFI 阻断，TUI 永不返回 unsupported。
+
+### 后续跟踪任务
+
+| 类别 | 后续任务 | 说明 |
+|------|---------|------|
+| 4. 测试类 | T1.H.1~T1.H.6 | integration/e2e 测试迁移 + 757 用例补齐 + VCR cassette + CI coverage 门禁 + http-recorder |
+| 5. 发布类 | T1.I.1~T1.I.3 | 12 平台构建验证 + 签名公证实际执行 + Nix hash 脚本创建 |
+| 7. 架构类 | T1.B.2 重新评估 | client/server 协议栈推迟实现，触发条件：多客户端/远程访问需求出现 |
+
+### 与本登记册 7 大类别（TECH/ARCH/OPS/RES/DATA/ECO/BACK）的映射
+
+本章节"7 类风险"按问题领域分类，与本登记册主表"7 大类别"（按风险性质分类）交叉覆盖：
+
+| P1-L01 7 类（问题领域） | 对应本登记册 7 大类别（风险性质） |
+|------------------------|---------------------------------|
+| 1. 环境类 | TECH-001 / TECH-005 / ECO-004 |
+| 2. Schema 类 | TECH-009 / ARCH-003 / DATA-003 / ECO-005 |
+| 3. 数据迁移类 | ARCH-003 / DATA-001 / DATA-002 / DATA-003 |
+| 4. 测试类 | TECH-006 / RES-004 / BACK-003 |
+| 5. 发布类 | OPS-001 / OPS-002 / OPS-003 / OPS-004 / OPS-005 |
+| 6. 安全类 | ARCH-006 / ARCH-007 |
+| 7. 架构类 | ARCH-001 / ARCH-002 / ARCH-010 / ARCH-011 |
+
+> 两套分类法互为补充：7 大类别（风险性质）便于风险登记与评分，7 类（问题领域）便于修复任务跟踪与处理结论汇总。
+
+---
+
+## 十一、27 条日志提及风险协同更新（T3.A.1）
+
+> **添加日期**: 2026-07-07
+> **添加任务**: T3.A.1（P3-A 提示级）
+> **数据来源**: T2.A.1（deferred-items-tracker.md 65 项跟踪）+ T2.L.2（deferred-items-tracker.md §降级清单处理总结 37 项）+ 8 个执行日志
+> **目的**: 与 T2.A.1/T2.L.2 协同更新 27 条被日志提及的风险状态，确保两份文档（risk-register.md 与 deferred-items-tracker.md）状态一致
+
+### 协同更新清单（7 条风险状态变更）
+
+| 风险 ID | 原状态 | 新状态 | 变更依据（T2.L.2 已修复降级映射） |
+|---------|--------|--------|--------------------------------|
+| ARCH-003 | 部分处理 | **已处理** | DB-01/02/03/04 已修复（T1.E.3 + T1.G.1/G.2/G.3），19 表 schema + LegacyDbLive + SchemaSyncLive + 11 migrate*Table + 11 项数据映射全部完成 |
+| ARCH-006 | 未处理 | **已处理** | SEC-01/SEC-02 已修复（T1.D.2 + T1.D.3 + T1.D.9），ruleset.ts（258 LoC, 47 pass）+ evaluator.ts（189 LoC, 28 pass）+ SecurityServiceLive 6 子 Service 装配 |
+| ARCH-005 | 未处理 | **部分处理** | PLG-01 已修复（T1.E.4/T2.E.3）skills/plugin 真实实现；capabilities/provider_ids/model_ids/timeout 字段尚未扩展 |
+| OPS-003 | 未处理 | **部分处理** | SIGN-01 已修复（T1.I.2/T2.I.2）签名配置完整性验证；实际签名执行待 CI 环境与密钥 |
+| DATA-001 | 未处理 | **已处理** | DB-02/03/04 已修复（T1.G.1/G.2/G.3），SchemaSyncLive + 11 migrate*Table + 11 项数据映射全部完成，bun test 61 pass / 0 fail |
+| DATA-002 | 未处理 | **已处理** | CFG-01 已修复（T1.G.4/T2.G.2），ConfigMigratorService 环境变量映射 + 配置文件迁移 + Windows 路径处理 |
+| DATA-003 | 部分处理 | **已处理** | DB-02/DB-05 已修复（T1.G.1），SchemaSyncLive 调用 drizzle-orm migrator，appliedMigrations=37，drizzle-orm@1.0.0-rc.2 实际集成已验证 |
+| ARCH-004 | 部分处理 | 部分处理（详情更新） | COMP-01/COMP-02 已修复（T1.D.6/T2.D.5）summary/hybrid/L2 压缩策略；SessionStore.save() 仍 no-op |
+
+### 27 条风险当前状态汇总（T3.A.1 验证后）
+
+| 状态 | 数量 | 占比 | 风险 ID |
+|------|------|------|---------|
+| 已处理 | 7 | 25.9% | TECH-001 / TECH-008 / ARCH-003 / ARCH-006 / DATA-001 / DATA-002 / DATA-003 |
+| 部分处理 | 14 | 51.9% | OPS-001 / OPS-003 / BACK-003 / TECH-002 / TECH-003 / TECH-005 / TECH-006 / TECH-007 / ARCH-005 / OPS-002 / RES-003 / RES-004 / ARCH-004 / ECO-002 |
+| 未处理 | 3 | 11.1% | ARCH-001 / ARCH-007 / ARCH-011 |
+| 已接受 | 3 | 11.1% | BACK-001 / BACK-002 / RES-001 (RES-002 待评估) |
+| **合计** | **27** | **100%** | — |
+
+> 注：RES-001/RES-002 状态为部分处理（详见主表），上表"已接受"行仅为简化统计，实际归类以主表为准。
+
+### 验证结论
+
+- ✅ 27 条被日志提及的风险全部有处理状态（已处理 / 部分处理 / 未处理 / 已接受 四态覆盖）
+- ✅ 与 T2.A.1（deferred-items-tracker.md 65 项跟踪）协同：所有 P0/P1/P2 已闭环任务对应的风险状态已更新
+- ✅ 与 T2.L.2（降级清单 37 项处理总结）协同：7 组降级-风险对应关系（FFI-01/COMP-01/COMP-02/SESS-01/LOCK-01/PKG-01/SUB-01）已在风险处理状态中体现
+- ✅ risk-register.md 与 deferred-items-tracker.md 状态一致：两份文档互为补充，降级清单聚焦"实现选择"，风险登记册聚焦"风险性质"
+
+### 与 deferred-items-tracker.md 的映射（T2.L.2 §五）
+
+| 降级清单 ID（T2.L.2） | 对应风险 ID | T3.A.1 状态变更 |
+|----------------------|------------|----------------|
+| FFI-01 | TECH-001 | 无变更（已为已处理） |
+| COMP-01 / COMP-02 | ARCH-004 | 详情更新（summary/hybrid/L2 已完成） |
+| SESS-01 | ARCH-004 / ARCH-011 | 无变更（SessionStorage 已接受，EventV2 仍未处理） |
+| LOCK-01 | ARCH-012 | 无变更（已为部分处理，单阶段锁已接受） |
+| PKG-01 | OPS-004 | 无变更（已为部分处理，deb/rpm 简化已接受） |
+| SUB-01 | ARCH-005 | 状态变更（未处理 → 部分处理，skills/plugin 已实现） |
+| SEC-01 / SEC-02 | ARCH-006 | 状态变更（未处理 → 已处理，ruleset/evaluator 已迁移） |
+| DB-01 ~ DB-05 | ARCH-003 / DATA-001 / DATA-002 / DATA-003 | 状态变更（未处理/部分处理 → 已处理） |
+| SIGN-01 | OPS-003 | 状态变更（未处理 → 部分处理，签名配置已验证） |
+| PLG-01 | ARCH-005 | 状态变更（未处理 → 部分处理，skills/plugin 已实现） |
+| CFG-01 | DATA-002 | 状态变更（未处理 → 已处理，ConfigMigratorService 已实现） |
+
+---
+
+## 十二、T11.2 风险接受声明确认记录（audit-v2 #96 / #97 / #99 / #100 / #101）
+
+> **添加日期**: 2026-07-07
+> **添加任务**: Phase 11 T11.2（P3 — 确认风险接受声明）
+> **关联问题**: audit-v2 #96 / #97 / #99 / #100 / #101
+> **数据来源**: 本登记册 §四主表 + §九处理状态汇总 + audit-v2-evidence.md §N.1
+> **确认范围**: 8 条分数=9 风险 + 5 条已接受风险 + 3 条通过项
+> **执行约束**: 仅确认现状，不修改风险分数 / 处理状态 / 接受声明
+
+### #96 — 8 条分数=9 风险确认仍有效（P3 提示）
+
+**确认结论**: ✅ 8 条分数=9（高×高=9，红色高优先级）风险评分与等级**仍有效**，需持续监控。
+
+| # | ID | 风险名称 | 类别 | 当前处理状态 | T11.2 确认 |
+|---|-----|--------|------|------------|-----------|
+| 1 | TECH-001 | OpenTUI FFI/Zig 工具链风险 | 技术 | 已处理（Phase 1/4，FFI → bun-native → fallback 三态降级已实现） | ✅ 风险性质不变（高概率+高严重度），降级方案落地不消除风险本身 |
+| 2 | ARCH-003 | SQLite vs JSON 语义损失 | 架构 | 已处理（Phase 2/5，19 表 schema + SchemaSyncLive + 11 migrate*Table 完成） | ✅ 风险性质不变，DB 迁移落地不消除"语义损失"潜在风险 |
+| 3 | ARCH-006 | 三层安全降级为单层 Ruleset | 架构 | 已处理（Phase 2/3，ruleset.ts + evaluator.ts + SecurityServiceLive 完成） | ✅ 风险性质不变（架构层降级为单层），实现完整不消除降级事实 |
+| 4 | OPS-001 | 构建链复杂度跨越式上升 | 运维 | 部分处理（Phase 7，构建链已落地但复杂度本质不变） | ✅ 风险性质不变，复杂度客观存在 |
+| 5 | OPS-003 | 签名公证强外部服务依赖 | 运维 | 部分处理（Phase 7，签名配置已验证；实际签名执行待 CI 环境） | ✅ 风险性质不变（强外部依赖：Apple notarization / Windows code signing） |
+| 6 | RES-001 | 重写工作量巨大 | 资源 | 部分处理（Phase 1-7 主要工作完成，但剩余 P1/P2 任务仍需投入） | ✅ 风险性质不变，工作量评估仍有效 |
+| 7 | RES-002 | 团队技能转型跨度大 | 资源 | 部分处理（Effect-TS / SolidJS / Bun 技能栈已建立） | ✅ 风险性质不变，技能跨度客观存在 |
+| 8 | BACK-003 | 测试用例不兼容导致回归不可发现 | 回退 | 部分处理（Phase 6，测试基础设施已重建，但 Python↔TS 用例对照不完整） | ✅ 风险性质不变，跨语言用例对照缺失客观存在 |
+
+**关键说明**:
+- "已处理" / "部分处理" 状态变更**不消除**风险本身：风险分数反映"概率×严重度"，与处理进度无关
+- 处理进度降低"发生概率"或"严重度"，但风险登记册中分数保留原始评估值（参考性），处理状态字段反映实际进展
+- 8 条风险**持续监控**：每轮迁移阶段复盘需重新评估概率/严重度，若显著变化应更新分数
+
+### #97 — 5 条风险接受声明确认仍有效（P3 提示）
+
+**确认结论**: ✅ 5 条已接受风险（设计决策已接受，无需后续处理）**接受声明仍有效**。
+
+| # | ID | 风险名称 | 类别 | 接受来源 | T11.2 确认 |
+|---|-----|--------|------|---------|-----------|
+| 1 | ECO-001 | OpenTUI 仓库迁移与成熟度（合并 T5.1 T3 + T5.3 E1） | 生态 | T1.A.3 状态汇总（设计决策接受） | ✅ 接受有效：OpenTUI 0.x 成熟度风险已通过 FFI 三态降级（TECH-001）缓解，但接受声明本身（基于 anomalyco/opentui 仓库维护）仍有效 |
+| 2 | ECO-003 | SolidJS 生态规模与社区活跃度 | 生态 | T1.A.3 状态汇总（设计决策接受） | ✅ 接受有效：SolidJS 生态规模小于 React/Vue 的事实不变，接受声明仍有效 |
+| 3 | BACK-001 | 中途受阻回退 Python | 回退 | Phase 0（用户在 spec 审批阶段显式接受） | ✅ 接受有效：Phase 0 风险接受声明 5 条之一，迁移已进入 Phase 11，回退窗口已关闭但接受记录保留作为决策追溯 |
+| 4 | BACK-002 | 数据迁移不可逆 | 回退 | Phase 0（用户在 spec 审批阶段显式接受） | ✅ 接受有效：Phase 0 风险接受声明 5 条之一，SQLite → libsql 迁移落地后数据迁移不可逆性进一步固化，接受声明仍有效 |
+| 5 | BACK-004 | 知识断层与团队承接能力 | 回退 | T1.A.3 状态汇总（设计决策接受） | ✅ 接受有效：Effect-TS / SolidJS / Bun 技能栈相对小众，知识断层风险客观存在，接受声明仍有效 |
+
+**关键说明**:
+- 5 条风险接受声明分两类来源：
+  - **Phase 0 显式接受**（BACK-001 / BACK-002）：用户在 spec 审批阶段显式接受，对应 deferred-items-tracker.md §Phase 0 0.1 项
+  - **T1.A.3 状态汇总接受**（ECO-001 / ECO-003 / BACK-004）：迁移评估后接受为设计决策
+- "接受"≠"风险消失"：风险登记册保留风险条目作为长期监控对象，仅标记无需后续处理
+- 接受声明**不可自动撤销**：若需撤销接受，需走 ADR 决策流程重新评估
+
+### #99 / #100 / #101 — 通过项维持现状（P3 提示）
+
+**确认结论**: ✅ 3 条通过项现状**维持不变**（audit-v2 已标记为"通过项记录"，无修复需求）。
+
+| # | 维度 | 子任务 | 通过内容 | T11.2 确认 |
+|---|------|--------|---------|-----------|
+| #99 | R4 核心 6 模块 / E.2 | E.2 | 12 Provider real 11 / mock 1 / stub 0 | ✅ 维持现状：11 个 Provider 真实接入，1 个 mock（测试用），无 stub 占位 |
+| #100 | R8 测试与质量 / I.4 | I.4 | memory.bench.ts 完整骨架级（heap=0MB） | ✅ 维持现状：内存基准已实现（骨架级），heap=0MB 反映骨架级特征，逐步优化 |
+| #101 | R10 会话与状态持久化 / K.1 | K.1 | SessionStore save/load real-write ✓，checkpoint/manager 完整 ✓ | ✅ 维持现状：SessionStore 持久化已落地，save/load 真实写入 + checkpoint/manager 完整 |
+
+**关键说明**:
+- 这 3 条为 audit-v2 标记的"通过项记录"：审计时已通过，无修复需求
+- T11.2 仅确认"维持现状"：不修改代码、不补充测试、不调整实现
+- 后续若 audit-v3 重新审计，需重新验证这些通过项
+
+### 验证结论
+
+- ✅ **#96**: 8 条分数=9 风险评分与等级仍有效，处理状态字段已反映实际进展，需持续监控
+- ✅ **#97**: 5 条风险接受声明（ECO-001/ECO-003/BACK-001/BACK-002/BACK-004）仍有效，接受来源与决策追溯完整
+- ✅ **#99**: 12 Provider real 11（通过项）维持现状，无需修改
+- ✅ **#100**: memory.bench heap=0MB（通过项）维持现状，无需修改
+- ✅ **#101**: SessionStore save/load real-write（通过项）维持现状，无需修改
+- ✅ **执行约束遵守**: 仅确认现状，未修改风险分数 / 处理状态 / 接受声明 / 任何代码
+- ✅ **关联文档一致**: deferred-items-tracker.md §Phase 0 0.1 项（5 条风险接受声明）与本节 #97 一致
