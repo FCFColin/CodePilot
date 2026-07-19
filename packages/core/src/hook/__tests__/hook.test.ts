@@ -729,9 +729,7 @@ describe("builtin/lint", () => {
   })
 
   it("should return pass for unsupported file extension", async () => {
-    const { tmpdir } = await import("node:os")
-    const { join: joinPath } = await import("node:path")
-    const path = joinPath(tmpdir(), "codepilot-test-lint-unsupported.txt")
+    const path = join(tmpdir(), "test-lint-unsupported.txt")
     const input = {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
@@ -750,9 +748,7 @@ describe("builtin/lint", () => {
   })
 
   it("should skip when result starts with Error", async () => {
-    const { tmpdir } = await import("node:os")
-    const { join: joinPath } = await import("node:path")
-    const path = joinPath(tmpdir(), "codepilot-test-lint-error.ts")
+    const path = join(tmpdir(), "test-lint-error.ts")
     const input = {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
