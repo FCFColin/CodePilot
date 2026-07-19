@@ -1,6 +1,9 @@
 // @codepilot/core — context providers 子模块入口
 //
-// 共享辅助函数（helpers）
+// 对外暴露：
+// - 6 个 ContextProvider impl（File/Directory/Git/Diff/Search/Web）
+// - 共享辅助函数（helpers）
 //
 // （全盘 Effect-TS）
 export * from "./helpers"
+export * from "./impl"

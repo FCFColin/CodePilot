@@ -38,6 +38,7 @@ import { SecurityLive, PinnedDnsLive } from "@codepilot/security"
 import { TelemetryNoopLive, AuditLogServiceLive } from "./telemetry"
 import { makeDrizzleDbLive } from "@codepilot/db"
 import { PluginLive } from "./plugin"
+import { ContextLive, ContextProviderRegistrationLayer } from "./context"
 
 // ============================================================================
 // resolveDbUrl — 共享的 SQLite 数据库路径解析
@@ -275,13 +276,21 @@ export async function createAppBase(
     ? (Layer.provideMerge as any)(v2ToolsInner, LocationRegistryLive as AnyLayer) as AnyLayer
     : null
 
-  // ── 7. mergeAll 全部（dbLayer 保留供消费者可见）─────────────────
+  // ── 7. Context（Task 2.1b）─────────────────────────────────────
+  const contextLayer = ContextLive({ dbUrl: options.dbUrl }) as AnyLayer
+  // ContextProviderRegistrationLayer 依赖 ContextService（由 contextLayer 提供），
+  // 通过 Layer.mergeAll 自动解析依赖。
+  const contextRegistrationLayer = ContextProviderRegistrationLayer as AnyLayer
+
+  // ── 8. mergeAll 全部（dbLayer 保留供消费者可见）─────────────────
   const allLayers: AnyLayer[] = [
     dbLayer as AnyLayer,
     sessionLayer,
     telemetryLayer,
     auditLayer,
     securityLayer,
+    contextLayer,
+    contextRegistrationLayer,
   ]
   // advancedServicesLayer 已包含 dbLayer + 7 Service（LocationRegistry 在 v2ToolsLayer 注入），
   // 但 mergeAll 仍需要它可见供 AgentLoopService 等消费者解析（MemoryService/RepoMapService 等）

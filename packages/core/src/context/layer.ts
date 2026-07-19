@@ -9,6 +9,12 @@ import { createDb, runMigrations } from "@codepilot/db"
 import type { PinnedDnsService } from "@codepilot/security"
 import { Tokenizer } from "./tokenizer"
 import { ContextService } from "./service"
+import { makeFileProvider } from "./providers/impl/file"
+import { makeDirectoryProvider } from "./providers/impl/directory"
+import { makeGitProvider } from "./providers/impl/git"
+import { makeDiffProvider } from "./providers/impl/diff"
+import { makeSearchProvider } from "./providers/impl/search"
+import { makeWebProvider } from "./providers/impl/web"
 import {
   CompressionStats,
   ContextError,
@@ -387,3 +393,29 @@ export const ContextTestLiveWithCompressLLM = (
   compressLLMLayer: Layer.Layer<CompressLLM>,
 ): Layer.Layer<ContextService, never> =>
   Layer.provide(ContextLiveInner({ ...options, dbUrl: "file::memory:" }), compressLLMLayer)
+
+// ============================================================================
+// ContextProviderRegistrationLayer — 注册 6 个内置 SystemContextProvider
+// ============================================================================
+
+/**
+ * ContextProviderRegistrationLayer — 注册 6 个内置 SystemContextProvider。
+ *
+ * 在 ContextService 构建后调用 registerProvider 注册每个提供者。
+ * directory/git/diff 为 "always-on" 项目概览提供者（仅需 workspaceRoot）；
+ * file/search/web 默认空参数，由调用方按需注册具体配置。
+ */
+export const ContextProviderRegistrationLayer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const ctx = yield* ContextService
+    const workspaceRoot = process.cwd()
+
+    yield* ctx.registerProvider(makeDirectoryProvider({ workspaceRoot }))
+    yield* ctx.registerProvider(makeGitProvider({ workspaceRoot }))
+    yield* ctx.registerProvider(makeDiffProvider({ workspaceRoot }))
+    yield* ctx.registerProvider(makeFileProvider({ workspaceRoot }))
+    yield* ctx.registerProvider(makeSearchProvider({ workspaceRoot }))
+    yield* ctx.registerProvider(makeWebProvider({ urls: [] }))
+    yield* Effect.logInfo("[Context] 6 built-in context providers registered")
+  }),
+)
