@@ -16,7 +16,7 @@ import {
   MAX_QUESTION_LENGTH,
   type PrintFn,
   type ReadFn,
-} from "../question"
+} from "@codepilot/tool"
 
 // ---------------------------------------------------------------------------
 // 常量验证
