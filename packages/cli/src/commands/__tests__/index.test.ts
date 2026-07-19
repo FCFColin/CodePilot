@@ -440,11 +440,11 @@ describe("子命令分发", () => {
     expect(captured.join("")).toContain("baseUrl")
   })
 
-  it("/plugin install myplugin 应调用 install 子命令", () => {
+  it("/plugin install myplugin 应调用 install 子命令", async () => {
     const captured: string[] = []
     const ctx = makeMockCtx(captured)
     const registry = getCommandRegistry()
-    dispatchSlashCommand("/plugin install myplugin", ctx, registry)
+    await dispatchSlashCommand("/plugin install myplugin", ctx, registry)
     expect(captured.join("")).toContain("myplugin")
   })
 

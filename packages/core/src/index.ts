@@ -45,6 +45,7 @@ export {
   PluginService,
   PluginRegistryService,
   PluginHostService,
+  PluginManifestSchema,
 } from "./plugin"
 
 // ./telemetry (cli/commands/server.ts: TelemetryNoopLive, AuditLogServiceLive)

@@ -8,8 +8,10 @@
 
 import type { SlashCommand } from "./types"
 import type { AppRuntime } from "../app"
-import { Effect } from "effect"
-import { McpClientService, PluginRegistryService } from "@codepilot/core"
+import { Effect, Schema } from "effect"
+import { McpClientService, PluginService, PluginRegistryService, PluginManifestSchema } from "@codepilot/core"
+import { join } from "node:path"
+import { readFile } from "node:fs/promises"
 
 // ============================================================================
 // 辅助: 在 app.layer 中运行 Effect 程序
@@ -376,15 +378,62 @@ export const mcpCommands: readonly SlashCommand[] = [
       {
         name: "install",
         description: "安装指定插件",
-        argDescription: "<name>",
-        handler: (args, ctx) => {
-          const name = args.trim()
-          if (!name) {
-            ctx.write("用法: /plugin install <name>\n")
+        argDescription: "<path>",
+        handler: async (args, ctx) => {
+          const path = args.trim()
+          if (!path) {
+            ctx.write("用法: /plugin install <path>\n")
             return
           }
-          ctx.write(`📦 安装插件 ${name}\n`)
-          ctx.write("  (插件安装功能待实现，请通过配置文件注册插件)\n")
+
+          const result = await runInLayer(
+            ctx.app,
+            Effect.gen(function* () {
+              const manifestPath = join(path, "plugin.json")
+              let content: string
+              try {
+                content = yield* Effect.promise(() => readFile(manifestPath, "utf-8"))
+              } catch {
+                try {
+                  content = yield* Effect.promise(() => readFile(join(path, "manifest.json"), "utf-8"))
+                } catch {
+                  return { ok: false as const, error: `未找到 plugin.json 或 manifest.json: ${path}` }
+                }
+              }
+
+              let parsed: Record<string, unknown>
+              try {
+                parsed = JSON.parse(content)
+              } catch (e) {
+                return { ok: false as const, error: `JSON 解析失败: ${e instanceof Error ? e.message : String(e)}` }
+              }
+
+              const manifest = yield* Schema.decodeUnknown(PluginManifestSchema)(parsed)
+
+              const pluginOpt = yield* Effect.serviceOption(PluginService)
+              if (pluginOpt._tag === "Some") {
+                yield* pluginOpt.value.load(manifest)
+                return { ok: true as const, name: manifest.name }
+              }
+
+              const regOpt = yield* Effect.serviceOption(PluginRegistryService)
+              if (regOpt._tag === "None") {
+                return { ok: false as const, error: "插件服务未装配" }
+              }
+              yield* regOpt.value.register(manifest)
+              return { ok: true as const, name: manifest.name }
+            }),
+            ctx.write,
+            "安装插件失败",
+          )
+
+          if (!result) return
+
+          if (result.ok) {
+            ctx.write(`✓ 插件 ${result.name} 安装成功\n`)
+          } else {
+            ctx.write(`✗ ${result.error}\n`)
+          }
         },
       },
       {
