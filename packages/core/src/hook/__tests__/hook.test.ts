@@ -1,5 +1,7 @@
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer } from "effect"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   ALL_HOOK_DOMAINS,
   ALL_HOOK_EVENTS,
@@ -283,7 +285,7 @@ describe("HookServiceLive — execute", () => {
       const svc = yield* HookService
       return yield* svc.execute(HookEvent.ToolCallAfter, {
         tool_name: "write_file",
-        path: "/tmp/x.ts",
+        path: join(tmpdir(), "x.ts"),
         result: "ok",
       })
     })
@@ -388,7 +390,7 @@ describe("HookServiceLive — execute", () => {
               hookName: "input-modifier",
               event: HookEvent.ToolCallBefore,
               domain: "tool",
-              action: HookAction.modifyInput({ path: "/tmp/rewritten.ts" }),
+              action: HookAction.modifyInput({ path: join(tmpdir(), "rewritten.ts") }),
             }),
         }),
       )
@@ -397,7 +399,7 @@ describe("HookServiceLive — execute", () => {
     const result = await runWith(program)
     expect(result.action.kind).toBe("modify_input")
     if (result.action.kind === "modify_input") {
-      expect(result.action.input).toEqual({ path: "/tmp/rewritten.ts" })
+      expect(result.action.input).toEqual({ path: join(tmpdir(), "rewritten.ts") })
     }
   })
 
@@ -645,7 +647,7 @@ describe("HookServiceLive — execute", () => {
       )
       yield* svc.execute(HookEvent.ToolCallAfter, {
         tool_name: "write_file",
-        path: "/tmp/x.py",
+        path: join(tmpdir(), "x.py"),
         result: "wrote",
       })
       return capturedInput
@@ -653,7 +655,7 @@ describe("HookServiceLive — execute", () => {
     const captured = await runWith(program)
     expect(captured as any).toEqual({
       toolName: "write_file",
-      path: "/tmp/x.py",
+      path: join(tmpdir(), "x.py"),
       result: "wrote",
     })
   })
@@ -684,7 +686,7 @@ describe("builtin/lint", () => {
       event: HookEvent.ToolCallBefore,
       domain: "tool" as const,
       toolName: "write_file",
-      path: "/tmp/x.py",
+      path: join(tmpdir(), "x.py"),
       context: {},
     }
     const result = await Effect.runPromise(lintHook.execute(input))
@@ -696,7 +698,7 @@ describe("builtin/lint", () => {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
       toolName: "bash",
-      path: "/tmp/x.py",
+      path: join(tmpdir(), "x.py"),
       context: {},
     }
     const result = await Effect.runPromise(lintHook.execute(input))
@@ -719,7 +721,7 @@ describe("builtin/lint", () => {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
       toolName: "write_file",
-      path: "/tmp/non-existent-file-12345.py",
+      path: join(tmpdir(), "non-existent-file-12345.py"),
       context: {},
     }
     const result = await Effect.runPromise(lintHook.execute(input))
@@ -727,7 +729,9 @@ describe("builtin/lint", () => {
   })
 
   it("should return pass for unsupported file extension", async () => {
-    const path = "/tmp/test-lint-unsupported.txt"
+    const { tmpdir } = await import("node:os")
+    const { join: joinPath } = await import("node:path")
+    const path = joinPath(tmpdir(), "codepilot-test-lint-unsupported.txt")
     const input = {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
@@ -746,7 +750,9 @@ describe("builtin/lint", () => {
   })
 
   it("should skip when result starts with Error", async () => {
-    const path = "/tmp/test-lint-error.ts"
+    const { tmpdir } = await import("node:os")
+    const { join: joinPath } = await import("node:path")
+    const path = joinPath(tmpdir(), "codepilot-test-lint-error.ts")
     const input = {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
@@ -793,7 +799,7 @@ describe("builtin/git-commit", () => {
       event: HookEvent.ToolCallBefore,
       domain: "tool" as const,
       toolName: "write_file",
-      path: "/tmp/x.ts",
+      path: join(tmpdir(), "x.ts"),
       context: {},
     }
     const result = await Effect.runPromise(hook.execute(input))
@@ -806,7 +812,7 @@ describe("builtin/git-commit", () => {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
       toolName: "bash",
-      path: "/tmp/x.ts",
+      path: join(tmpdir(), "x.ts"),
       context: {},
     }
     const result = await Effect.runPromise(hook.execute(input))
@@ -831,7 +837,7 @@ describe("builtin/git-commit", () => {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
       toolName: "write_file",
-      path: "/tmp/x.ts",
+      path: join(tmpdir(), "x.ts"),
       result: "Error: disk full",
       context: {},
     }
@@ -845,7 +851,7 @@ describe("builtin/git-commit", () => {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
       toolName: "write_file",
-      path: "/tmp/x.ts",
+      path: join(tmpdir(), "x.ts"),
       result: "ok",
       context: {},
     }
@@ -862,7 +868,7 @@ describe("builtin/git-commit", () => {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
       toolName: "write_file",
-      path: "/tmp/x.ts",
+      path: join(tmpdir(), "x.ts"),
       result: "ok",
       context: {},
     }
@@ -882,7 +888,7 @@ describe("builtin/git-commit", () => {
       event: HookEvent.ToolCallAfter,
       domain: "tool" as const,
       toolName: "write_file",
-      path: "/tmp/x.ts",
+      path: join(tmpdir(), "x.ts"),
       result: "ok",
       context: {},
     }
