@@ -18,7 +18,6 @@ describe("Schema 文件数验证 (T3.5 #86)", () => {
     expect(SchemaModule.ScheduledTask).toBeDefined()
     expect(SchemaModule.RepoSymbol).toBeDefined()
     expect(SchemaModule.LSPDiagnostic).toBeDefined()
-    expect(SchemaModule.BrowserActionResult).toBeDefined()
     expect(SchemaModule.HookAction).toBeDefined()
     expect(SchemaModule.TelemetryEvent).toBeDefined()
     expect(SchemaModule.McpTool).toBeDefined()
@@ -276,16 +275,6 @@ describe("lsp schema (T3.5 #86)", () => {
       message: "type error",
     })
     expect(diag.severity).toBe("error")
-  })
-})
-
-describe("browser schema (T3.5 #86)", () => {
-  it("BrowserActionResult 可解码", () => {
-    const result = Schema.decodeUnknownSync(SchemaModule.BrowserActionResult)({
-      success: true,
-      message: "navigated",
-    })
-    expect(result.success).toBe(true)
   })
 })
 

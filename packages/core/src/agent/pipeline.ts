@@ -11,11 +11,10 @@
  * - 模式预设（ACT_MODE / PLAN_MODE / ASK_MODE）
  * - AgentRole 与角色注册表
  * - UserInputSanitizer（prompt injection 检测）
- * - LoopDetector（重复调用模式检测）
  * - AgentInfo / AgentRegistry
  * - Constants: GOAL_ACHIEVED_MARKER, MAX_ITERATIONS, MAX_SESSION_TOKENS
  */
-import type { AgentModeName, AgentRole, ModeConfig, ToolCall } from "./types"
+import type { AgentModeName, AgentRole, ModeConfig } from "./types"
 
 // ============================================================================
 // 系统提示常量
@@ -230,114 +229,6 @@ export class UserInputSanitizer {
 }
 
 // ============================================================================
+// AgentRegistry
 // ============================================================================
-// LoopDetector — 重复调用模式检测
-// ============================================================================
-
-/** 重复工具调用检测器。 */
-export class LoopDetector {
-  private history: Array<{ name: string; argsHash: string }> = []
-  private forceStopped = false
-
-  /** 记录一次工具调用，返回是否检测到循环。 */
-  record(toolCall: ToolCall): boolean {
-    const argsHash = JSON.stringify(toolCall.arguments)
-    this.history.push({ name: toolCall.name, argsHash })
-
-    // 检测最近 LOOP_DETECTION_THRESHOLD 次相同调用
-    if (this.history.length >= LOOP_DETECTION_THRESHOLD) {
-      const last = this.history.slice(-LOOP_DETECTION_THRESHOLD)
-      const allSame = last.every((h) => h.name === last[0].name && h.argsHash === last[0].argsHash)
-      if (allSame) {
-        this.forceStopped = true
-        return true
-      }
-    }
-    return false
-  }
-
-  /** 是否已强制停止。 */
-  isForceStopped(): boolean {
-    return this.forceStopped
-  }
-
-  /** 重置状态（每轮对话开始时调用）。 */
-  reset(): void {
-    this.history = []
-    this.forceStopped = false
-  }
-}
-
-// ============================================================================
-// AgentInfo / AgentRegistry
-// ============================================================================
-
-/** Agent 定义信息。 */
-export interface AgentInfo {
-  readonly name: AgentModeName
-  readonly description: string
-  /** "primary"（用户可切换）| "hidden"（系统内部）。 */
-  readonly mode: "primary" | "hidden"
-  readonly systemPrompt: string
-  readonly maxToolCalls: number
-  readonly permissionRules?: Readonly<Record<string, string>>
-}
-
-/** Agent 注册表：管理所有可用 Agent 的注册、查找。 */
-export class AgentRegistry {
-  private readonly agents = new Map<AgentModeName, AgentInfo>()
-
-  constructor() {
-    this.register({
-      name: "code",
-      description: "默认编码 Agent，完整工具访问权限",
-      mode: "primary",
-      systemPrompt: DEFAULT_SYSTEM_PROMPT,
-      maxToolCalls: MAX_TOOL_CALLS_PER_TURN,
-    })
-    this.register({
-      name: "plan",
-      description: "计划 Agent，仅使用只读工具，用于制定方案",
-      mode: "primary",
-      systemPrompt: PLAN_SYSTEM_PROMPT,
-      maxToolCalls: 5,
-    })
-    this.register({
-      name: "ask",
-      description: "问答 Agent，仅使用只读工具，用于解释代码",
-      mode: "primary",
-      systemPrompt: ASK_SYSTEM_PROMPT,
-      maxToolCalls: 10,
-    })
-  }
-
-  /** 注册 Agent（同名覆盖）。 */
-  register(info: AgentInfo): void {
-    this.agents.set(info.name, info)
-  }
-
-  /** 按名称查找 Agent。 */
-  get(name: AgentModeName): AgentInfo | undefined {
-    return this.agents.get(name)
-  }
-
-  /** 列出所有 primary Agent（用户可切换的）。 */
-  list(): ReadonlyArray<AgentInfo> {
-    return [...this.agents.values()].filter((a) => a.mode === "primary")
-  }
-
-  /** 列出所有 Agent（包括 hidden）。 */
-  listAll(): ReadonlyArray<AgentInfo> {
-    return [...this.agents.values()]
-  }
-
-  /** 将 AgentInfo 转换为 ModeConfig。 */
-  toModeConfig(info: AgentInfo): ModeConfig {
-    return {
-      name: info.name,
-      systemPrompt: info.systemPrompt || getModeConfig(info.name).systemPrompt,
-      onlyReadonly: info.name !== "code",
-      maxToolCallsPerTurn: info.maxToolCalls,
-    }
-  }
-}
+// AgentRegistry has been moved to agent-registry.ts (Context.Tag pattern)

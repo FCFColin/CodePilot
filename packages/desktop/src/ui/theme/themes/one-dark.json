@@ -1,0 +1,30 @@
+{
+  "name": "one-dark",
+  "displayName": "One Dark",
+  "mode": "dark",
+  "colors": {
+    "background": "#282c34",
+    "surface": "#21252b",
+    "hover": "#1b1f23",
+    "foreground": "#abb2bf",
+    "foregroundMuted": "#828997",
+    "foregroundSubtle": "#5c6370",
+    "border": "#3b4048",
+    "borderStrong": "#4b5263",
+    "accent": "#61afef",
+    "accentForeground": "#282c34",
+    "destructive": "#e06c75",
+    "destructiveForeground": "#282c34",
+    "success": "#98c379",
+    "warning": "#e5c07b"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

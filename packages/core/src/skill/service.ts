@@ -1,6 +1,4 @@
 // @codepilot/core — Skill 模块（作为 Plugin 的 transform 域）
-// 对应 Python: src/codepilot/skills/registry.py
-// ADR-024 (全盘 Effect-TS): 通过 Context.Tag 暴露 SkillService，Live 实现内置在本文件
 //
 // 设计要点:
 // - Skill 是 Plugin 的 transform 域：通过 asPluginTransform() 暴露为
@@ -8,9 +6,13 @@
 // - frontmatter 解析（YAML）保留 Python 的正则实现，运行时由调用方提供 YAML 解析。
 // - 按需加载：scan_directory 仅记录 SkillInfo，loadInstructions 才读取正文（首次缓存）。
 
+/// <reference path="./types.d.ts" />
+// service.ts 通过 ./bundled 间接导入 .md 文件；引用 ./types.d.ts 使 *.md 模块声明
+// 在依赖 core 的包（cli/desktop）tsc 编译范围内可见（其 tsconfig include 不含 core/src）。
 import { Context, Effect, Layer, Ref } from "effect"
-import type { PluginManifest } from "../plugin/types"
-import { DEFAULT_PLUGIN_CAPABILITIES } from "../plugin/types"
+import type { PluginManifest } from "../plugin"
+import { DEFAULT_PLUGIN_CAPABILITIES } from "../plugin"
+import { BUNDLED_SKILLS } from "./bundled"
 
 // ============================================================================
 // 错误类型
@@ -57,6 +59,8 @@ export interface SkillInfo {
   readonly source: SkillSource
   readonly file_path: string
   readonly triggers: ReadonlyArray<string>
+  /** 技能适用场景说明（bundled skills 从 frontmatter 解析，可选）。 */
+  readonly whenToUse?: string
 }
 
 // ============================================================================
@@ -100,6 +104,10 @@ export function parseFrontmatter(
 export interface SkillInterface {
   /** 注册技能（同名覆盖，project 覆盖 global）。 */
   readonly register: (skill: SkillInfo) => Effect.Effect<void, SkillError>
+  /** 注册全部内置技能（解析 frontmatter 并预填充 instructions 缓存）。 */
+  readonly registerBundledSkills: (
+    yamlParse: (text: string) => unknown,
+  ) => Effect.Effect<number, SkillError>
   /** 扫描目录中的 .md 文件并注册（对应 scan_directory）。 */
   readonly scanDirectory: (
     directory: string,
@@ -149,6 +157,37 @@ export const SkillRegistryLive = Layer.effect(
             next.set(skill.name, skill)
             return next
           })
+        }),
+
+      registerBundledSkills: (yamlParse: (text: string) => unknown) =>
+        Effect.gen(function* () {
+          let count = 0
+          for (const entry of BUNDLED_SKILLS) {
+            // 规范化行尾（Windows \r\n → \n），确保 YAML 解析正则匹配
+            const content = entry.content.replace(/\r\n/g, "\n")
+            const parsed = parseFrontmatter(content, yamlParse)
+            if (parsed === null) continue
+            const { data, body } = parsed
+            const name = typeof data.name === "string" ? data.name : entry.name
+            const description = typeof data.description === "string" ? data.description : ""
+            const whenToUse = typeof data.whenToUse === "string" ? data.whenToUse : ""
+            const rawTriggers = Array.isArray(data.triggers) ? data.triggers : []
+            const triggers = rawTriggers.map((t) => String(t))
+            const file_path = `bundled:${name}`
+            yield* Ref.update(skillsRef, (map) => {
+              const next = new Map(map)
+              next.set(name, { name, description, source: "global", file_path, triggers, whenToUse })
+              return next
+            })
+            // 预填充 instructions 缓存（loadInstructions 不再需要 readFile）
+            yield* Ref.update(instructionsCacheRef, (m) => {
+              const next = new Map(m)
+              next.set(name, body)
+              return next
+            })
+            count++
+          }
+          return count
         }),
 
       scanDirectory: (

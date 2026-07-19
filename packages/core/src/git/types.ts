@@ -1,8 +1,7 @@
 // @codepilot/core — git 子模块类型定义
-// 对应 Python: codepilot/git/_protocols.py(GitManagerProtocol)
 //          + codepilot/git/manager.py(WorktreeInfo + 常量)
 //          + codepilot/git/commit.py(_CODEPILOT_PREFIX / _ACTION_KEYWORDS / _FILE_PATTERN)
-// 全盘 Effect-TS (ADR-024): Schema.Class / Schema.TaggedErrorClass / interface
+// : Schema.Class / Schema.TaggedErrorClass / interface
 
 import { Schema } from "effect"
 

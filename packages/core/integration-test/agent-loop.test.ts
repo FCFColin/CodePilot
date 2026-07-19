@@ -13,10 +13,13 @@
  */
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
+import { makeDrizzleDbLive } from "@codepilot/db"
 import { agent } from "../src"
-const { AgentLoopService, makeAgentLoopLive, SessionStore, SessionStoreTestLive } = agent
+const { AgentLoopService, makeAgentLoopLive, SessionStore, SessionStoreTestLive, AgentEventBusTestLive } = agent
 import type { ToolRegistry, ToolDefinition, Provider } from "../src/agent/loop"
-import type { AgentEvent, ProviderResponse, ToolCall, ToolResult } from "../src/agent/types"
+import type { AgentEvent, ProviderResponse, ToolCall } from "../src/agent/types"
+import type { ToolResult } from "@codepilot/tool"
+import { AgentEvent as Ev } from "../src/agent/types"
 
 // ============================================================================
 // Mock Provider：按预设序列返回 ProviderResponse
@@ -35,18 +38,27 @@ function makeMockProvider(opts: MockProviderOpts): Provider & { callCount: numbe
   let callCount = 0
   const capturedSystemPrompts: string[] = []
   return {
-    chat: (params) =>
+    stream: (params) =>
       Effect.gen(function* () {
         if (opts.captureSystemPrompt) capturedSystemPrompts.push(params.systemPrompt)
         if (opts.raiseOnCall !== undefined && callCount === opts.raiseOnCall) {
           callCount++
-          return yield* Effect.fail({ _tag: "AgentLoopError", message: "mock provider error" } as any)
+          return Stream.fromIterable([Ev.error("mock provider error")])
         }
         callCount++
         if (idx >= opts.responses.length) {
-          return opts.responses[opts.responses.length - 1]!
+          idx = opts.responses.length - 1
         }
-        return opts.responses[idx++]!
+        const response = opts.responses[idx++] ?? opts.responses[opts.responses.length - 1]
+        const events: AgentEvent[] = []
+        if (response.text) events.push(Ev.textDelta(response.text))
+        if (response.thinking) events.push(Ev.thinkingDelta(response.thinking))
+        for (const tc of response.toolCalls) events.push(Ev.toolCall(tc.name, tc.arguments))
+        events.push(Ev.usage(response.usage.inputTokens, response.usage.outputTokens))
+        if (response.stopReason && response.stopReason.startsWith("error")) {
+          events.push(Ev.error(response.stopReason))
+        }
+        return Stream.fromIterable(events)
       }),
     formatAssistantMessage: (text, toolCalls) =>
       JSON.stringify({ role: "assistant", text, toolCalls }),
@@ -95,11 +107,8 @@ function makeMockToolRegistry(tools: MockToolOpts[]): ToolRegistry {
         Effect.gen(function* () {
           if (t.delay) yield* Effect.sleep(`${t.delay} millis` as never)
           const result: ToolResult = {
-            toolCallId: "call-1",
-            name: t.name,
-            content: t.resultContent ?? `result of ${t.name}`,
-            success: t.success ?? true,
-            durationMs: 5,
+            output: t.resultContent ?? `result of ${t.name}`,
+            isError: !(t.success ?? true),
           }
           return result
         }),
@@ -148,9 +157,22 @@ async function runAgent(
   provider: Provider,
   toolRegistry: ToolRegistry,
   userInput: string,
+  opts?: { maxIterations?: number },
 ): Promise<AgentEvent[]> {
-  const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry })
-  const fullLayer = Layer.merge(AgentLoopLive, SessionStoreTestLive)
+  const AgentLoopLive = makeAgentLoopLive({
+    provider,
+    toolRegistry,
+    modelId: "deepseek-chat",
+    maxIterations: opts?.maxIterations,
+  })
+  // P1-18: makeAgentLoopLive 构建期需 SessionStore | AgentEventBus | DrizzleDbService
+  const baseDepsLayer = Layer.mergeAll(
+    SessionStoreTestLive,
+    AgentEventBusTestLive,
+    makeDrizzleDbLive({ url: "file::memory:" }),
+  )
+  const agentLoopLayer = Layer.provide(AgentLoopLive, baseDepsLayer)
+  const fullLayer = Layer.mergeAll(baseDepsLayer, agentLoopLayer)
   const program = Effect.gen(function* () {
     const store = yield* SessionStore
     const sid = yield* store.create()
@@ -223,7 +245,7 @@ describe("AgentLoop 集成测试 (T1.H.1)", () => {
       const toolResultEvent = events.find((e) => e.type === "tool_result") as any
       expect(toolResultEvent).toBeDefined()
       expect(toolResultEvent.success).toBe(false)
-      expect(toolResultEvent.result.toLowerCase()).toContain("unknown tool")
+      expect(toolResultEvent.result.toLowerCase()).toContain("not found")
     })
 
     it("工具执行失败时 success=false", async () => {
@@ -326,15 +348,16 @@ describe("AgentLoop 集成测试 (T1.H.1)", () => {
   })
 
   describe("max_tool_calls_per_turn 上限", () => {
+    // P1-18 已修复：session-loop.ts 在 maxSteps 超限时发布 error event 到 bus（Task 3.3 合并后由 session-loop.ts:609-622 实施）。
     it("工具调用上限触发 error 事件", async () => {
-      // 持续返回工具调用，触发 max_tool_calls_per_turn
+      // 持续返回工具调用，触发 maxSteps 上限（用小 maxIterations 避免测试超时）
       const provider = makeMockProvider({
         responses: [resp("call again", [tc("read_file", { path: "loop.txt" })])],
       })
       const registry = makeMockToolRegistry([
         { name: "read_file", resultContent: "content" },
       ])
-      const events = await runAgent(provider, registry, "keep reading")
+      const events = await runAgent(provider, registry, "keep reading", { maxIterations: 3 })
 
       // 应触发 error 事件（上限）
       const errorEvents = events.filter((e) => e.type === "error")

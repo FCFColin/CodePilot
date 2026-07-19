@@ -2,6 +2,8 @@
 export * from "./commands"
 export * from "./state"
 export * from "./keybindings"
+// Task 29 / P1-1: 适配层 — 桥接 keybindings/ (Task 28) 与现有 keymap 系统
+export * from "./bindings-adapter"
 
 import { PALETTE_COMMANDS, INPUT_COMMANDS, type Command } from "./commands"
 

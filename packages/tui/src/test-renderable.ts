@@ -1,7 +1,6 @@
 // 测试 Renderable - 验证 OpenTUI 渲染器可启动（ADR-023 + T0.6 降级策略）
 // 参考 OpenCode packages/tui/src/ 下的 Renderable 用法
 //
-// T0.6: 支持三态 (ffi / bun-native / fallback)
 // - ffi / bun-native: 加载 @opentui/core 验证 native 路径
 // - fallback: 验证基础 ANSI 渲染器可实例化（不加载 native addon）
 

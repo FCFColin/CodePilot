@@ -1,8 +1,6 @@
 // components/ChatPanel.tsx - 对话面板
-// 对应 OpenCode packages/tui/src/routes/session.tsx 主面板
 // 设计: 包含 MessageList + InputBar + 流式输出节流 (SSE 16ms + batch())
 //
-// T6.1 重构 (audit-v2 #44/#91): 补齐 flush 实现, 移除 Phase 4 骨架占位文本
 // - flush 通过 batch() 合并 signal 更新 (实际接入 SolidJS 调度)
 // - 提供 onFlush 回调, 允许外部 (如 SSE 消费方) 在 flush 时点同步状态
 // - home 路由显示引导文案 (非"骨架"字样), session 路由显示完整对话面板

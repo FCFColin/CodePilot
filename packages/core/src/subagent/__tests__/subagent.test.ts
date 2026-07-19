@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Stream } from "effect"
+import { makeDrizzleDbLive } from "@codepilot/db"
 import {
   ActiveTrackerService,
   SubAgentService,
@@ -12,7 +13,7 @@ import {
   makeResearchSubagent,
   makeSubAgentFullLayer,
   makeSubAgentOrchestratorLive,
-} from "../orchestrator"
+} from "../coordinator"
 import {
   DEFAULT_MAX_CONTEXT_TOKENS,
   DEFAULT_MAX_ITERATIONS,
@@ -32,6 +33,19 @@ import type {
   ToolCall,
   ToolResult,
 } from "../../agent/types"
+import { AgentEvent as Ev } from "../../agent/types"
+
+// ============================================================================
+// P1-18: makeSubAgentFullLayer 内部 spawn 用 makeAgentLoopLive，构建期需 DrizzleDbService
+// 辅助函数：合并 makeSubAgentFullLayer + makeDrizzleDbLive，返回完整 Layer
+// ============================================================================
+
+function makeFullLayerWithDb(provider: Provider, toolRegistry: ToolRegistry) {
+  return Layer.mergeAll(
+    makeSubAgentFullLayer({ provider, toolRegistry }),
+    makeDrizzleDbLive({ url: "file::memory:" }),
+  )
+}
 
 // ============================================================================
 // 测试辅助：Mock Provider（按预设脚本返回响应，复用自 agent/__tests__/loop.test.ts 模式）
@@ -50,12 +64,18 @@ interface MockProviderOptions {
 function makeMockProvider(opts: MockProviderOptions): Provider {
   let idx = 0
   return {
-    chat: () =>
+    stream: () =>
       Effect.gen(function* () {
         if (idx >= opts.responses.length) {
-          return opts.responses[opts.responses.length - 1]
+          idx = opts.responses.length - 1
         }
-        return opts.responses[idx++]
+        const response = opts.responses[idx++] ?? opts.responses[opts.responses.length - 1]
+        const events: AgentEvent[] = []
+        if (response.text) events.push(Ev.textDelta(response.text))
+        if (response.thinking) events.push(Ev.thinkingDelta(response.thinking))
+        for (const tc of response.toolCalls) events.push(Ev.toolCall(tc.name, tc.arguments))
+        events.push(Ev.usage(response.usage.inputTokens, response.usage.outputTokens))
+        return Stream.fromIterable(events)
       }),
     formatAssistantMessage:
       opts.formatAssistantMessage ??
@@ -350,7 +370,7 @@ describe("SubAgentService", () => {
       responses: [resp("子代理执行完成")],
     })
     const toolRegistry = makeMockToolRegistry([])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -372,16 +392,20 @@ describe("SubAgentService", () => {
     // 每个 provider 返回不同的文本，验证顺序
     let callCount = 0
     const provider: Provider = {
-      chat: () =>
+      stream: () =>
         Effect.gen(function* () {
           callCount++
-          return resp(`结果 ${callCount}`)
+          const response = resp(`结果 ${callCount}`)
+          const events: AgentEvent[] = []
+          if (response.text) events.push(Ev.textDelta(response.text))
+          events.push(Ev.usage(response.usage.inputTokens, response.usage.outputTokens))
+          return Stream.fromIterable(events)
         }),
       formatAssistantMessage: (text) =>
         JSON.stringify({ role: "assistant", text }),
     }
     const toolRegistry = makeMockToolRegistry([])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -415,7 +439,7 @@ describe("SubAgentService", () => {
   it("spawnParallel: 空数组返回空数组", async () => {
     const provider = makeMockProvider({ responses: [resp("x")] })
     const toolRegistry = makeMockToolRegistry([])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -432,7 +456,7 @@ describe("SubAgentService", () => {
   it("spawn: 返回的 SubAgentResult 包含 task/success/output 字段", async () => {
     const provider = makeMockProvider({ responses: [resp("hello")] })
     const toolRegistry = makeMockToolRegistry([])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -454,7 +478,7 @@ describe("SubAgentService", () => {
   it("spawn: 完成后 tracker 应清空", async () => {
     const provider = makeMockProvider({ responses: [resp("done")] })
     const toolRegistry = makeMockToolRegistry([])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -475,7 +499,7 @@ describe("SubAgentService", () => {
       responses: [resp("a"), resp("b"), resp("c")],
     })
     const toolRegistry = makeMockToolRegistry([])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -497,8 +521,13 @@ describe("SubAgentService", () => {
   it("makeSubAgentOrchestratorLive: 与 ActiveTrackerLive 合并装配可用", async () => {
     const provider = makeMockProvider({ responses: [resp("ok")] })
     const toolRegistry = makeMockToolRegistry([])
-    const SubAgentLive = makeSubAgentOrchestratorLive({ provider, toolRegistry })
-    const fullLayer = Layer.merge(SubAgentLive, ActiveTrackerLive)
+    const SubAgentLive = makeSubAgentOrchestratorLive({ provider, toolRegistry, modelId: "deepseek-chat" })
+    // P1-18: makeSubAgentOrchestratorLive 内部 spawn 用 makeAgentLoopLive，构建期需 DrizzleDbService
+    const fullLayer = Layer.mergeAll(
+      SubAgentLive,
+      ActiveTrackerLive,
+      makeDrizzleDbLive({ url: "file::memory:" }),
+    )
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -516,7 +545,7 @@ describe("SubAgentService", () => {
   it("spawn: 任务自定义限额被传递到子 AgentLoop（不报错即验证）", async () => {
     const provider = makeMockProvider({ responses: [resp("limited")] })
     const toolRegistry = makeMockToolRegistry([])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -545,7 +574,7 @@ describe("SubAgentService", () => {
       { name: "write_file" },
       { name: "search_code" },
     ])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const svc = yield* SubAgentService
@@ -622,7 +651,7 @@ describe("makeSubAgentFullLayer", () => {
   it("提供 SubAgentService + ActiveTrackerService + SubagentRegistryService", async () => {
     const provider = makeMockProvider({ responses: [resp("full")] })
     const toolRegistry = makeMockToolRegistry([])
-    const fullLayer = makeSubAgentFullLayer({ provider, toolRegistry })
+    const fullLayer = makeFullLayerWithDb(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       // 三个服务都应可用

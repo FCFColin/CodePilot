@@ -3,10 +3,9 @@ import { Effect, Layer } from "effect"
 import { createClient, type Client } from "@libsql/client"
 import {
   SchedulerService,
-  TaskRunnerTag,
   SchedulerLive,
   SchedulerTestLive,
-  MockTaskRunnerLive,
+  makeMockTaskRunner,
   SchedulerLiveFull,
   scheduledTasks,
   initSchedulerSchema,
@@ -748,34 +747,12 @@ describe("SchedulerLiveFull 装配", () => {
     expect(id).toBeTruthy()
   })
 
-  it("MockTaskRunnerLive 记录调用", async () => {
+  it("makeMockTaskRunner 记录调用", async () => {
     const recorder: { calls: string[] } = { calls: [] }
-    const client = await makeClient()
-    const id = await insertTask(client, { task_prompt: "mock 测试" })
-
-    const layer = Layer.provideMerge(
-      Layer.succeed(SchedulerService, {
-        schedule: () => Effect.succeed("") as unknown as Effect.Effect<string, SchedulerError>,
-        cancel: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
-        list: () => Effect.succeed([]) as unknown as Effect.Effect<ReadonlyArray<ScheduledTask>, SchedulerError>,
-        getTask: () => Effect.succeed(null) as unknown as Effect.Effect<ScheduledTask | null, SchedulerError>,
-        enable: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
-        disable: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
-        start: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
-        stop: () => Effect.succeed(undefined) as unknown as Effect.Effect<void, SchedulerError>,
-      }),
-      MockTaskRunnerLive(recorder),
-    )
-
-    // 直接调用 executeTaskWithLease（绕过 SchedulerService）
-    // MockTaskRunnerLive 的 run 方法返回 `executed: <prompt>`
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const runner = yield* TaskRunnerTag
-        const result = yield* runner.run("mock 测试")
-        expect(result).toBe("executed: mock 测试")
-      }).pipe(Effect.provide(layer)),
-    )
+    // Task 2.4: makeMockTaskRunner 直接返回 TaskRunner 实例 (原 MockTaskRunnerLive Layer 已删除)
+    const runner = makeMockTaskRunner(recorder)
+    const result = await Effect.runPromise(runner.run("mock 测试"))
+    expect(result).toBe("executed: mock 测试")
     expect(recorder.calls).toEqual(["mock 测试"])
   })
 })

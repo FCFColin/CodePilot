@@ -1,0 +1,27 @@
+﻿
+    format: "utf-8",
+    parser: [Function: parser],
+  },
+  System.Management.Automation.RemoteException
+        at onFatalException (D:\Project\编码智能体CLI\node_modules\.bun\simple-git@3.36.0+759ce506b1ed1a42\node_modules\simp
+le-git\dist\esm\index.js:1290:79)
+        at attemptTask (D:\Project\编码智能体CLI\node_modules\.bun\simple-git@3.36.0+759ce506b1ed1a42\node_modules\simple-gi
+t\dist\esm\index.js:1283:22)
+> (fail) (unnamed) [14.95ms]
+  System.Management.Automation.RemoteException
+  (skip) P3-8.4 @shikijs/stream 流式路径专属验证 > 流式高亮 token 含颜色 (style=color:...)
+  (skip) P3-8.4 @shikijs/stream 流式路径专属验证 > 流式高亮不完整代码: 仍逐行高亮 (不等闭合)
+  (skip) P3-8.5 流式 vs 降级路径一致性 > 无论 stream 是否可用, 都返回 <pre> HTML (降级透明)
+  (skip) P3-8.5 流式 vs 降级路径一致性 > 连续多次调用结果稳定 (幂等, 无状态泄漏)
+  System.Management.Automation.RemoteException
+  System.Management.Automation.RemoteException
+> 1 tests failed:
+> (fail) (unnamed) [14.95ms]
+  System.Management.Automation.RemoteException
+>  4561 pass
+   27 skip
+>  1 fail
+   11855 expect() calls
+> Ran 4589 tests across 188 files. [64.62s]
+
+

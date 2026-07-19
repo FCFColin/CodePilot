@@ -1,16 +1,18 @@
-// context/Session.tsx — 会话 Provider (P1-7 完善)
+// context/session.tsx — 会话 Provider (P1-4 迁移自 desktop)
 //
-// 设计:
+// 设计 (与 desktop 原版一致):
 //   - 当前活动会话 ID (signal, null 表示未选中)
-//   - 会话列表 (signal, 通过 window.api.listSessions 加载, 按 updatedAt 降序)
+//   - 会话列表 (signal, 通过 platform.api.listSessions 加载, 按 updatedAt 降序)
 //   - refreshSessions: 重新加载会话列表
 //   - createSession: 调用 api.createSession() → 刷新列表 → 自动切换到新会话
 //   - deleteSession: 调用 api.deleteSession(id) → 从列表移除 → 若删除当前会话则切换到首个
 //   - renameSession: 调用 api.updateSession(id, { title }) → 更新列表中的标题
-//   - selectSession: 切换当前活动会话 (消息历史加载由 P1-6 聊天面板订阅 currentSessionId 实现)
+//   - selectSession: 切换当前活动会话
 //
-// 依赖: P1-3 (Session RPC), P1-4 (Platform Provider)
-// 参考: spec.md §会话侧边栏 Requirement (line 150-173)
+// 与 desktop 原版差异:
+//   - 类型从 ElectronAPI 改为 PlatformAPI (平台无关)
+//   - SessionInfo 使用 app 包本地定义 (不依赖 desktop 类型)
+//   - 其余逻辑 1:1 迁移
 
 import {
   createSignal,
@@ -19,9 +21,9 @@ import {
   onMount,
   type ParentProps,
 } from "solid-js"
-import { usePlatform } from "./Platform"
+import { usePlatform, type PlatformSessionEntry } from "./Platform"
 
-/** 会话信息 (title 已兜底为非空字符串) */
+/** 会话信息 (title 已兜底为非空字符串)。 */
 export interface SessionInfo {
   readonly id: string
   readonly title: string
@@ -29,25 +31,25 @@ export interface SessionInfo {
 }
 
 export interface SessionContextValue {
-  /** 会话列表 (按 updatedAt 降序) */
+  /** 会话列表 (按 updatedAt 降序)。 */
   readonly sessions: () => SessionInfo[]
-  /** 当前活动会话 ID (null 表示未选中) */
+  /** 当前活动会话 ID (null 表示未选中)。 */
   readonly currentSessionId: () => string | null
-  /** 切换活动会话 */
+  /** 切换活动会话。 */
   readonly selectSession: (id: string) => void
-  /** 重新加载会话列表 */
+  /** 重新加载会话列表。 */
   readonly refreshSessions: () => Promise<void>
-  /** 新建会话 (创建后自动切换) */
+  /** 新建会话 (创建后自动切换)。 */
   readonly createSession: () => Promise<void>
-  /** 删除会话 (删除当前会话时自动切换到首个) */
+  /** 删除会话 (删除当前会话时自动切换到首个)。 */
   readonly deleteSession: (id: string) => Promise<void>
-  /** 重命名会话 */
+  /** 重命名会话。 */
   readonly renameSession: (id: string, title: string) => Promise<void>
 }
 
 const SessionContext = createContext<SessionContextValue>()
 
-/** 默认会话标题 (后端未返回 title 或为空时使用) */
+/** 默认会话标题 (后端未返回 title 或为空时使用)。 */
 const DEFAULT_SESSION_TITLE = "(未命名会话)"
 
 /**
@@ -62,12 +64,8 @@ export function useSession(): SessionContextValue {
   return ctx
 }
 
-/** 将后端返回的会话条目映射为 SessionInfo (title 兜底) */
-function toSessionInfo(s: {
-  id: string
-  title?: string
-  updatedAt?: string
-}): SessionInfo {
+/** 将后端返回的会话条目映射为 SessionInfo (title 兜底)。 */
+function toSessionInfo(s: PlatformSessionEntry): SessionInfo {
   return {
     id: s.id,
     title: s.title && s.title.length > 0 ? s.title : DEFAULT_SESSION_TITLE,
@@ -75,14 +73,14 @@ function toSessionInfo(s: {
   }
 }
 
-/** 将 updatedAt (number | string) 转为毫秒时间戳用于排序 */
+/** 将 updatedAt (number | string) 转为毫秒时间戳用于排序。 */
 function toMillis(v: number | string): number {
   if (typeof v === "number") return v
   const t = Date.parse(v)
   return Number.isNaN(t) ? 0 : t
 }
 
-/** 按 updatedAt 降序排序 (最新在前, 无 updatedAt 排末尾) */
+/** 按 updatedAt 降序排序 (最新在前, 无 updatedAt 排末尾)。 */
 function sortByUpdatedAtDesc(list: SessionInfo[]): SessionInfo[] {
   return [...list].sort((a, b) => {
     const ta = a.updatedAt ? toMillis(a.updatedAt) : 0
@@ -94,13 +92,15 @@ function sortByUpdatedAtDesc(list: SessionInfo[]): SessionInfo[] {
 /**
  * Session Provider — 会话状态管理 + CRUD 操作。
  * 挂载时自动加载会话列表。
+ *
+ * 依赖: 必须在 PlatformProvider 内部使用 (通过 usePlatform 获取 api)。
  */
 export function SessionProvider(props: ParentProps) {
   const platform = usePlatform()
   const [currentSessionId, setCurrentSessionId] = createSignal<string | null>(null)
   const [sessions, setSessions] = createSignal<SessionInfo[]>([])
 
-  /** 重新加载会话列表 (保留 currentSessionId 不变) */
+  /** 重新加载会话列表 (保留 currentSessionId 不变)。 */
   async function refreshSessions(): Promise<void> {
     try {
       const raw = await platform.api.listSessions()
@@ -111,7 +111,7 @@ export function SessionProvider(props: ParentProps) {
     }
   }
 
-  /** 新建会话 → 刷新列表 → 自动切换到新会话 */
+  /** 新建会话 → 刷新列表 → 自动切换到新会话。 */
   async function createSession(): Promise<void> {
     try {
       const { id } = await platform.api.createSession()
@@ -123,14 +123,14 @@ export function SessionProvider(props: ParentProps) {
     }
   }
 
-  /** 删除会话 → 从列表移除 → 若删除当前会话则切换到首个 */
+  /** 删除会话 → 从列表移除 → 若删除当前会话则切换到首个。 */
   async function deleteSession(id: string): Promise<void> {
     try {
       await platform.api.deleteSession(id)
       let nextFirst: string | null = null
       setSessions((prev) => {
         const filtered = prev.filter((s) => s.id !== id)
-        nextFirst = filtered.length > 0 ? filtered[0].id : null
+        nextFirst = filtered.length > 0 ? filtered[0]!.id : null
         return filtered
       })
       setCurrentSessionId((cur) => (cur === id ? nextFirst : cur))
@@ -139,7 +139,7 @@ export function SessionProvider(props: ParentProps) {
     }
   }
 
-  /** 重命名会话 → 调用 updateSession → 更新列表中的 title */
+  /** 重命名会话 → 调用 updateSession → 更新列表中的 title。 */
   async function renameSession(id: string, title: string): Promise<void> {
     const trimmed = title.trim()
     if (trimmed.length === 0) return
@@ -153,7 +153,7 @@ export function SessionProvider(props: ParentProps) {
     }
   }
 
-  /** 切换活动会话 */
+  /** 切换活动会话。 */
   function selectSession(id: string): void {
     setCurrentSessionId(id)
   }
@@ -174,6 +174,8 @@ export function SessionProvider(props: ParentProps) {
   }
 
   return (
-    <SessionContext.Provider value={value}>{props.children}</SessionContext.Provider>
+    <SessionContext.Provider value={value}>
+      {props.children}
+    </SessionContext.Provider>
   )
 }

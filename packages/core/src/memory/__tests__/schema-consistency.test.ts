@@ -18,6 +18,14 @@ import { MemoryService } from "../service"
 import { MemoryTestLive } from "../service"
 import { MemoryEntry as MemoryEntrySchema, MemoryJsonEntry } from "../../schema/memory"
 import { MEMORY_SCHEMA_VERSION, type MemoryEntry } from "../types"
+import {
+  memory,
+  scheduledTasks,
+  repomapCache,
+  contextHistory,
+  contextSnapshot,
+  schema,
+} from "@codepilot/db"
 
 const runWith = <A, E>(
   effect: Effect.Effect<A, E, MemoryService>,
@@ -277,5 +285,87 @@ describe("T8.5: 端到端 schema 一致性", () => {
     expect(result.g1!.workspaceRoot).toBeNull()
     expect(result.g1!.tags).toEqual([])
     expect(result.g1!.schemaVersion).toBe(MEMORY_SCHEMA_VERSION)
+  })
+})
+
+// ============================================================================
+// Task 2.3: 5 张运行时表 schema 集中化验证
+// 验证 memory + scheduledTasks + repomapCache + contextHistory + contextSnapshot
+// 均在 db/schema.ts 中定义并导出到 schema 对象
+// ============================================================================
+
+describe("Task 2.3: 5 张运行时表 schema 集中化", () => {
+  it("5 张表均从 db/schema.ts 导出（非 undefined）", () => {
+    expect(memory).toBeDefined()
+    expect(scheduledTasks).toBeDefined()
+    expect(repomapCache).toBeDefined()
+    expect(contextHistory).toBeDefined()
+    expect(contextSnapshot).toBeDefined()
+  })
+
+  it("5 张表均包含在 schema 导出对象中", () => {
+    expect(schema.memory).toBe(memory)
+    expect(schema.scheduledTasks).toBe(scheduledTasks)
+    expect(schema.repomapCache).toBe(repomapCache)
+    expect(schema.contextHistory).toBe(contextHistory)
+    expect(schema.contextSnapshot).toBe(contextSnapshot)
+  })
+
+  it("memory 表含预期列", () => {
+    const cols = Object.keys(memory)
+    expect(cols).toContain("id")
+    expect(cols).toContain("key")
+    expect(cols).toContain("content")
+    expect(cols).toContain("scope")
+    expect(cols).toContain("workspaceRoot")
+    expect(cols).toContain("tags")
+    expect(cols).toContain("schemaVersion")
+    expect(cols).toContain("createdAt")
+    expect(cols).toContain("updatedAt")
+  })
+
+  it("scheduledTasks 表含预期列", () => {
+    const cols = Object.keys(scheduledTasks)
+    expect(cols).toContain("id")
+    expect(cols).toContain("name")
+    expect(cols).toContain("triggerType")
+    expect(cols).toContain("triggerConfig")
+    expect(cols).toContain("actionType")
+    expect(cols).toContain("actionConfig")
+    expect(cols).toContain("enabled")
+    expect(cols).toContain("runCount")
+    expect(cols).toContain("createdAt")
+    expect(cols).toContain("updatedAt")
+  })
+
+  it("repomapCache 表含预期列", () => {
+    const cols = Object.keys(repomapCache)
+    expect(cols).toContain("id")
+    expect(cols).toContain("workspaceRoot")
+    expect(cols).toContain("filePath")
+    expect(cols).toContain("hash")
+    expect(cols).toContain("symbols")
+    expect(cols).toContain("createdAt")
+    expect(cols).toContain("updatedAt")
+  })
+
+  it("contextHistory 表含预期列", () => {
+    const cols = Object.keys(contextHistory)
+    expect(cols).toContain("id")
+    expect(cols).toContain("sessionId")
+    expect(cols).toContain("action")
+    expect(cols).toContain("tokenCount")
+    expect(cols).toContain("details")
+    expect(cols).toContain("createdAt")
+  })
+
+  it("contextSnapshot 表含预期列", () => {
+    const cols = Object.keys(contextSnapshot)
+    expect(cols).toContain("id")
+    expect(cols).toContain("sessionId")
+    expect(cols).toContain("messages")
+    expect(cols).toContain("tokenCount")
+    expect(cols).toContain("strategy")
+    expect(cols).toContain("createdAt")
   })
 })

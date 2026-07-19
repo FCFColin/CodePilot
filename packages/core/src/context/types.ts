@@ -1,7 +1,7 @@
 // context 模块类型定义
-// 对应 Python: codepilot/context/types.py + _protocols.py + providers/base.py + manager.py(ContextStats)
 // 全盘 Effect-TS（ADR-024）：Schema.Class 用于需持久化的数据，interface 用于运行时契约
 import { Schema, Effect } from "effect"
+import type { PinnedDnsService } from "@codepilot/security"
 
 // ============================================================================
 // 消息与内容块（对应 Python providers.base.Message + Anthropic content blocks）
@@ -107,9 +107,9 @@ export interface SystemContextProvider {
   readonly name: string
   readonly description: string
   /** 返回渲染后的上下文文本。 */
-  readonly getContent: () => Effect.Effect<string, ContextError>
+  readonly getContent: () => Effect.Effect<string, ContextError, PinnedDnsService>
   /** 判断是否需要重新加载（默认 True）。 */
-  readonly shouldRefresh?: () => Effect.Effect<boolean, ContextError>
+  readonly shouldRefresh?: () => Effect.Effect<boolean, ContextError, PinnedDnsService>
 }
 
 // ============================================================================

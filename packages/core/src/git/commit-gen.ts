@@ -1,14 +1,12 @@
-// CommitMessageGenerator Effect Service
-// 对应 Python: codepilot/git/commit.py(CommitMessageGenerator)
-// 全盘 Effect-TS (ADR-024): Context.Tag Service + LLMProvider Service 接入
+// CommitMessageGenerator — 函数式实现（Task 2.4: 从 Context.Tag 降级为函数）
+// : generateCommitMessage (纯函数) + generateCommitMessageFromLlm (LLMProvider 依赖)
 //
-// 迁移要点：
 // - Python generate(): 纯规则生成（关键词识别 + 文件名提取 + 截断）
 // - Python generate_from_llm(provider, diff_summary): 调用 BaseProvider.chat 流式
-// - TS generate(): 同等规则（Effect.sync 包装）
-// - TS generateFromLlm(): 通过 LLMProvider Service 流式收集 TextDelta，
+// - TS generateCommitMessage(): 同等规则（纯函数）
+// - TS generateCommitMessageFromLlm(): 通过 LLMProvider Service 流式收集 TextDelta，
 //   失败时降级为规则生成（保持 Python 回退语义）
-import { Context, Effect, Layer, Stream } from "effect"
+import { Effect, Stream } from "effect"
 import { LLMProvider } from "@codepilot/llm"
 import {
   ACTION_KEYWORDS,
@@ -39,42 +37,6 @@ const DEFAULT_LLM_MAX_TOKENS = 64
 const DEFAULT_LLM_TEMPERATURE = 0.3
 const DEFAULT_PROVIDER_ID = "anthropic"
 const DEFAULT_MODEL_NAME = "claude-3-5-haiku-latest"
-
-// ============================================================================
-// CommitMessageGenerator — Effect Context Service
-// 对应 Python CommitMessageGenerator 类
-// ============================================================================
-
-export class CommitMessageGenerator extends Context.Tag("CommitMessageGenerator")<
-  CommitMessageGenerator,
-  {
-    /**
-     * 纯规则生成提交信息（对应 Python generate）。
-     *
-     * 规则：
-     * 1. 关键词识别操作类型（add/modify/delete/update/create 等）
-     * 2. 提取 diff 摘要中的文件名
-     * 3. 格式: "[codepilot] <action>: <file1>, <file2>"
-     * 4. 超过 maxLength 截断并加 "..."
-     */
-    readonly generate: (
-      diffSummary: string,
-      maxLength?: number,
-    ) => Effect.Effect<string, never>
-
-    /**
-     * 调用 LLM provider 生成提交信息（对应 Python generate_from_llm）。
-     *
-     * 系统提示要求生成不超过 72 字符的 git 提交信息，前缀固定 [codepilot]，
-     * 禁止 Markdown。失败时降级为规则生成（保持 Python 回退语义）。
-     *
-     * 需要 LLMProvider Service 在 Effect 上下文中。
-     */
-    readonly generateFromLlm: (
-      diffSummary: string,
-    ) => Effect.Effect<string, CommitGenError, LLMProvider>
-  }
->() {}
 
 // ============================================================================
 // 系统提示（对应 Python generate_from_llm 中的 system_prompt）
@@ -159,74 +121,59 @@ function cleanLlmOutput(accumulated: string): string {
 }
 
 // ============================================================================
-// CommitGenLive — 生产 Layer
+// LLM 生成（对应 Python generate_from_llm）
 // ============================================================================
 
-export const CommitGenLive = (config: CommitGenConfig = {}): Layer.Layer<CommitMessageGenerator, never> =>
-  Layer.succeed(CommitMessageGenerator, {
-    generate: (diffSummary: string, maxLength?: number) =>
-      Effect.sync(() =>
-        generateCommitMessage(diffSummary, maxLength ?? config.maxLength ?? DEFAULT_COMMIT_MAX_LENGTH),
+/**
+ * 调用 LLM provider 生成提交信息（对应 Python generate_from_llm）。
+ *
+ * 系统提示要求生成不超过 72 字符的 git 提交信息，前缀固定 [codepilot]，
+ * 禁止 Markdown。失败时降级为规则生成（保持 Python 回退语义）。
+ *
+ * 需要 LLMProvider Service 在 Effect 上下文中。
+ */
+export function generateCommitMessageFromLlm(
+  diffSummary: string,
+  config: CommitGenConfig = {},
+): Effect.Effect<string, CommitGenError, LLMProvider> {
+  return Effect.gen(function* () {
+    const provider = yield* LLMProvider
+    const request = {
+      model: {
+        provider: config.providerId ?? DEFAULT_PROVIDER_ID,
+        model: config.modelName ?? DEFAULT_MODEL_NAME,
+      },
+      messages: [
+        {
+          role: "user" as const,
+          content: `Diff summary:\n${diffSummary}\n\nGenerate a commit message:`,
+        },
+      ],
+      systemPrompt: SYSTEM_PROMPT,
+      tools: [],
+      stream: true,
+      maxTokens: config.llmMaxTokens ?? DEFAULT_LLM_MAX_TOKENS,
+      temperature: config.llmTemperature ?? DEFAULT_LLM_TEMPERATURE,
+    }
+
+    // 流式收集 TextDelta，失败时返回空串以触发规则生成降级
+    // （对应 Python generate_from_llm 中 except 块回退到 generate）
+    const accumulated = yield* provider.stream(request).pipe(
+      Stream.runFold("", (acc, ev) => (ev._tag === "TextDelta" ? acc + ev.text : acc)),
+      Effect.catchAllCause((cause) =>
+        Effect.logWarning("[CommitGen] LLM stream 失败（降级到规则生成）", { cause }).pipe(
+          Effect.andThen(Effect.succeed("")),
+        ),
       ),
+    )
 
-    generateFromLlm: (diffSummary: string) =>
-      Effect.gen(function* () {
-        const provider = yield* LLMProvider
-        const request = {
-          model: {
-            provider: config.providerId ?? DEFAULT_PROVIDER_ID,
-            model: config.modelName ?? DEFAULT_MODEL_NAME,
-          },
-          messages: [
-            {
-              role: "user" as const,
-              content: `Diff summary:\n${diffSummary}\n\nGenerate a commit message:`,
-            },
-          ],
-          systemPrompt: SYSTEM_PROMPT,
-          tools: [],
-          stream: true,
-          maxTokens: config.llmMaxTokens ?? DEFAULT_LLM_MAX_TOKENS,
-          temperature: config.llmTemperature ?? DEFAULT_LLM_TEMPERATURE,
-        }
-
-        // 流式收集 TextDelta，失败时返回空串以触发规则生成降级
-        // （对应 Python generate_from_llm 中 except 块回退到 generate）
-        const accumulated = yield* provider.stream(request).pipe(
-          Stream.runFold("", (acc, ev) => (ev._tag === "TextDelta" ? acc + ev.text : acc)),
-          Effect.catchAllCause((cause) =>
-            Effect.logWarning("[CommitGen] LLM stream 失败（降级到规则生成）", { cause }).pipe(
-              Effect.andThen(Effect.succeed("")),
-            ),
-          ),
-        )
-
-        if (accumulated === "") {
-          // LLM 失败或空输出，降级到规则生成（保持 Python 回退语义）
-          return generateCommitMessage(
-            diffSummary,
-            config.maxLength ?? DEFAULT_COMMIT_MAX_LENGTH,
-          )
-        }
-        return cleanLlmOutput(accumulated)
-      }),
+    if (accumulated === "") {
+      // LLM 失败或空输出，降级到规则生成（保持 Python 回退语义）
+      return generateCommitMessage(
+        diffSummary,
+        config.maxLength ?? DEFAULT_COMMIT_MAX_LENGTH,
+      )
+    }
+    return cleanLlmOutput(accumulated)
   })
-
-// ============================================================================
-// CommitGenTestLive — 测试用 Layer（仅规则生成，generateFromLlm 直接返回规则结果）
-// ============================================================================
-
-export const CommitGenTestLive = (config: CommitGenConfig = {}): Layer.Layer<CommitMessageGenerator, never> =>
-  Layer.succeed(CommitMessageGenerator, {
-    generate: (diffSummary: string, maxLength?: number) =>
-      Effect.sync(() =>
-        generateCommitMessage(diffSummary, maxLength ?? config.maxLength ?? DEFAULT_COMMIT_MAX_LENGTH),
-      ),
-
-    // 测试模式下不调用真实 LLM，直接返回规则生成结果
-    // （Effect<string, never, never> 可赋值给 Effect<string, CommitGenError, LLMProvider>）
-    generateFromLlm: (diffSummary: string) =>
-      Effect.sync(() =>
-        generateCommitMessage(diffSummary, config.maxLength ?? DEFAULT_COMMIT_MAX_LENGTH),
-      ),
-  })
+}

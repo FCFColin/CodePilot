@@ -1,6 +1,4 @@
 // @codepilot/core — Hook 模块类型定义
-// 对应 Python: src/codepilot/hooks/{registry,lint,commit,_protocols}.py
-// ADR-024 (全盘 Effect-TS): 所有 hook I/O 通过 Effect 表达
 //
 // 设计要点:
 // - 14 HookEvent 保留原枚举值（兼容 Python 语义）
@@ -10,6 +8,8 @@
 //   (should_retry/retry_message → retry; override_input → modify_input;
 //    review → review_required; cancel → cancel; context_modification → modify_context)
 // - HookError 用 Schema.TaggedErrorClass，与 GitError/CommitGenError 一致
+// - P1-8 增强: HookKind (transform/shell/prompt/agent) + ShellType (bash/powershell)
+//   + HookCondition (if 过滤) + HookSemantics (once/async)
 
 import { Schema, Effect } from "effect"
 
@@ -302,6 +302,105 @@ export function validateHookName(name: string): boolean {
 /** 默认 hook 优先级（数字小先执行）。 */
 export const DEFAULT_HOOK_PRIORITY = 100
 
+// ============================================================================
+// P1-8: HookKind — hook 实现形式分类
+// ============================================================================
+
+/**
+ * Hook 实现形式（P1-8）。
+ *
+ * - transform: plugin transform 形态（默认，向后兼容；通过 execute 函数实现）
+ * - shell: 通过 shell 命令实现（bash / powershell，对应 spec 中的 "bash command hook"）
+ * - prompt: prompt 域专用 hook（监听 UserPromptSubmit，对用户输入做消毒/注入/拦截）
+ * - agent: agent 域专用 hook（监听 AgentStart/End/Error/Abort，对 agent 生命周期做反应）
+ *
+ * 注意: kind 仅描述实现形式与场景归类，不替代 domain 字段；domain 仍由 EVENT_TO_DOMAIN 路由。
+ * - kind="prompt" 时建议 domain="prompt"
+ * - kind="agent" 时建议 domain="agent"
+ * - kind="shell" 时 domain 可为任意（按 events 字段触发）
+ * - kind="transform"（默认）保持原有 plugin transform 语义
+ */
+export type HookKind = "transform" | "shell" | "prompt" | "agent"
+
+// ============================================================================
+// P1-8: ShellType — shell 命令类型
+// ============================================================================
+
+/**
+ * Shell 命令类型（P1-8）。
+ *
+ * - bash: 类 Unix 系统默认（/bin/bash -c <command>）
+ * - powershell: Windows 系统（powershell.exe -NoProfile -Command <command>）
+ *
+ * ShellType 仅在 HookKind="shell" 时生效；其他 kind 忽略此字段。
+ */
+export type ShellType = "bash" | "powershell"
+
+// ============================================================================
+// P1-8: HookCondition — if 条件过滤
+// ============================================================================
+
+/**
+ * Hook 条件过滤（P1-8 的 `if` 语义，对应 spec 中的 if 条件过滤）。
+ *
+ * 所有字段都为 AND 关系；任一字段不匹配则跳过该 hook。
+ * 字段为空/未指定表示不限制。
+ *
+ * 设计:
+ * - 结构化字段（event/toolName/pathPattern）可序列化（配置文件场景）
+ * - predicate 字段为运行时函数（代码注册场景，不可序列化）
+ *
+ * 与 HookDef.events 的关系:
+ * - events 是粗粒度事件白名单（注册时确定）
+ * - when 是细粒度条件（运行时基于 HookInput 判断）
+ * - 两者叠加：events 先过滤 → when 再过滤
+ */
+export interface HookCondition {
+  /** 事件过滤（与 events 互补；为空表示不限）。 */
+  readonly event?: HookEvent | ReadonlyArray<HookEvent>
+  /** 工具名过滤（仅 tool 域有效；字符串相等或数组包含）。 */
+  readonly toolName?: string | ReadonlyArray<string>
+  /**
+   * 路径 glob 过滤（仅 tool 域有效；支持 * 和 ** 通配符）。
+   * 如 "*.ts" 匹配所有 .ts 文件；"src/**" 匹配 src/ 下所有文件。
+   */
+  readonly pathPattern?: string
+  /** 自定义断言（运行时函数；不可序列化；返回 false 跳过该 hook）。 */
+  readonly predicate?: (input: HookInput) => boolean
+}
+
+// ============================================================================
+// P1-8: HookSemantics — once / async 语义
+// ============================================================================
+
+/**
+ * Hook 执行语义选项（P1-8）。
+ *
+ * 这些字段直接放在 HookDef 上（而非独立接口），保持 HookDef 单一入口。
+ * 详见 HookDef.once / HookDef.async 字段说明。
+ */
+export interface HookSemantics {
+  /**
+   * once 语义：仅执行一次。
+   *
+   * HookServiceLive 内部维护 Ref<Set<hookName>>；首次执行后记录 name，
+   * 后续触发直接跳过（返回 pass 结果）。适用于初始化、首次提示等场景。
+   */
+  readonly once?: boolean
+  /**
+   * async 语义：fire-and-forget。
+   *
+   * 通过 Effect.fork 在后台执行，不阻塞主流程；async hook 不参与短路
+   * （其结果无法被同步等待）。适用于日志、通知、缓存预热等场景。
+   *
+   * 注意: async hook 即使返回 cancel/retry/modify_input 也不会触发短路。
+   */
+  readonly async?: boolean
+}
+
+/** 默认 shell 命令超时（毫秒，比普通 hook 更宽松）。 */
+export const DEFAULT_SHELL_HOOK_TIMEOUT_MS = 30_000
+
 /**
  * Hook 定义（注册接口）。
  *
@@ -314,6 +413,17 @@ export const DEFAULT_HOOK_PRIORITY = 100
  * - priority: 优先级，数字小先执行（默认 100）
  * - timeoutMs: 单 hook 执行超时（默认 3000ms，对应 PluginManifest.hook_timeout_ms）
  * - execute: Effect 实现（接收 HookInput，返回 HookResult 或失败为 HookError）
+ *
+ * P1-8 新增字段:
+ * - kind: hook 实现形式（默认 "transform"，向后兼容）
+ * - when: if 条件过滤（结构化字段 + predicate，运行时基于 HookInput 判断）
+ * - once: 仅执行一次（首次后跳过）
+ * - async: fire-and-forget（Effect.fork，不阻塞主流程）
+ * - command: shell 命令字符串（仅 kind="shell" 时有效）
+ * - shell: shell 类型 bash/powershell（仅 kind="shell" 时有效）
+ *
+ * kind="shell" 时若未提供 execute，HookServiceLive 会用 command+shell 自动执行；
+ * 若同时提供 execute，则 execute 优先（用户自定义执行逻辑）。
  */
 export interface HookDef {
   readonly name: string
@@ -324,6 +434,18 @@ export interface HookDef {
   readonly execute: (
     input: HookInput,
   ) => Effect.Effect<HookResult, HookError>
+  /** P1-8: hook 实现形式（默认 "transform"，向后兼容）。 */
+  readonly kind?: HookKind
+  /** P1-8: if 条件过滤（对 events 过滤后的 hook 再次过滤）。 */
+  readonly when?: HookCondition
+  /** P1-8: once 语义（仅执行一次）。 */
+  readonly once?: boolean
+  /** P1-8: async 语义（fire-and-forget，不阻塞主流程）。 */
+  readonly async?: boolean
+  /** P1-8: shell 命令字符串（仅 kind="shell" 时有效）。 */
+  readonly command?: string
+  /** P1-8: shell 类型（仅 kind="shell" 时有效，默认按 process.platform 选择）。 */
+  readonly shell?: ShellType
 }
 
 /** 默认 hook 超时（毫秒，对应 PluginManifest.hook_timeout_ms=3000）。 */

@@ -1,5 +1,4 @@
 // components/StatusBar.tsx - 状态栏
-// 对应 OpenCode packages/tui/src/routes/session.tsx 底部状态栏
 // 设计: 显示 agent / model / 路由 / token 用量 / 安全状态
 
 import { createMemo, Show } from "solid-js"
@@ -16,7 +15,11 @@ export function StatusBar() {
     const r = route.data()
     if (r.type === "home") return "home"
     if (r.type === "session") return `session:${r.sessionID.slice(0, 8)}`
-    return `plugin:${r.id}`
+    if (r.type === "plugin") return `plugin:${r.id}`
+    if (r.type === "settings") return "settings"
+    if (r.type === "sessions") return "sessions"
+    if (r.type === "help") return "help"
+    return "unknown"
   })
 
   const modelLabel = createMemo(() => {

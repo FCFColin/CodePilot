@@ -13,7 +13,8 @@
  * 使用 mock provider + mock toolRegistry, 不调用真实 LLM API。
  */
 import { describe, it, expect } from "bun:test"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Stream } from "effect"
+import { makeDrizzleDbLive } from "@codepilot/db"
 import { agent } from "../src"
 import * as subagent from "../src/subagent"
 const { AgentLoopService, makeAgentLoopLive, SessionStore, SessionStoreTestLive } = agent
@@ -38,37 +39,9 @@ import {
   RESEARCH_SYSTEM_PROMPT,
 } from "../src/subagent/types"
 import type { Provider, ToolRegistry, ToolDefinition } from "../src/agent/loop"
-import type { ProviderResponse, ToolCall, ToolResult } from "../src/agent/types"
-
-// ============================================================================
-// Mock Provider
-// ============================================================================
-
-interface MockProviderOpts {
-  responses: ProviderResponse[]
-  raiseOnCall?: number
-}
-
-function makeMockProvider(opts: MockProviderOpts): Provider {
-  let idx = 0
-  let callCount = 0
-  return {
-    chat: () =>
-      Effect.gen(function* () {
-        if (opts.raiseOnCall !== undefined && callCount === opts.raiseOnCall) {
-          callCount++
-          return yield* Effect.fail(new SubAgentError({ message: "mock provider error" }) as never)
-        }
-        callCount++
-        if (idx >= opts.responses.length) {
-          return opts.responses[opts.responses.length - 1]!
-        }
-        return opts.responses[idx++]!
-      }),
-    formatAssistantMessage: (text, toolCalls) =>
-      JSON.stringify({ role: "assistant", text, toolCalls }),
-  } as Provider
-}
+import type { AgentEvent, ProviderResponse, ToolCall, ToolResult } from "../src/agent/types"
+import { AgentEvent as Ev } from "../src/agent/types"
+import { makeScriptedProvider } from "../test-utils/fixtures"
 
 function resp(text: string, toolCalls: ToolCall[] = [], stopReason = "stop"): ProviderResponse {
   return {
@@ -129,7 +102,11 @@ function withSubagentLayer<R, A>(
   config: { provider: Provider; toolRegistry: ToolRegistry },
   program: Effect.Effect<A, never, R | SubAgentService | ActiveTrackerService | SubagentRegistryService>,
 ): Promise<A> {
-  const layer = makeSubAgentFullLayer(config)
+  // P1-18: makeSubAgentFullLayer 内部 spawn 用 makeAgentLoopLive，构建期需 DrizzleDbService
+  const layer = Layer.mergeAll(
+    makeSubAgentFullLayer(config),
+    makeDrizzleDbLive({ url: "file::memory:" }),
+  )
   return Effect.runPromise(Effect.provide(program, layer))
 }
 
@@ -357,7 +334,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
 
   describe("makeResearchSubagent 工厂", () => {
     it("返回 name=research 的 SubAgentProtocol", () => {
-      const provider = makeMockProvider({ responses: [resp("done")] })
+      const provider = makeScriptedProvider({ responses: [resp("done")] })
       const toolRegistry = emptyRegistry()
       const research = makeResearchSubagent({ provider, toolRegistry })
       expect(research.name).toBe("research")
@@ -366,7 +343,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
     })
 
     it("run 返回最终文本 (mock provider)", async () => {
-      const provider = makeMockProvider({ responses: [resp("research result")] })
+      const provider = makeScriptedProvider({ responses: [resp("research result")] })
       const toolRegistry = emptyRegistry()
       const research = makeResearchSubagent({ provider, toolRegistry })
       const result = await Effect.runPromise(research.run("investigate X"))
@@ -374,7 +351,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
     })
 
     it("自定义 systemPrompt 与限额覆盖默认值", () => {
-      const provider = makeMockProvider({ responses: [resp("ok")] })
+      const provider = makeScriptedProvider({ responses: [resp("ok")] })
       const toolRegistry = emptyRegistry()
       const research = makeResearchSubagent({
         provider,
@@ -391,7 +368,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
 
   describe("SubAgentService spawn", () => {
     it("spawn 成功返回 SubAgentResult(success=true)", async () => {
-      const provider = makeMockProvider({ responses: [resp("task done")] })
+      const provider = makeScriptedProvider({ responses: [resp("task done")] })
       const toolRegistry = emptyRegistry()
       const program = Effect.gen(function* () {
         const svc = yield* SubAgentService
@@ -405,7 +382,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
     })
 
     it("spawn 失败时返回 SubAgentResult(success=false)", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [],
         raiseOnCall: 0,
       })
@@ -421,7 +398,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
     })
 
     it("spawn 自定义 systemPrompt 不影响结果返回", async () => {
-      const provider = makeMockProvider({ responses: [resp("ok")] })
+      const provider = makeScriptedProvider({ responses: [resp("ok")] })
       const toolRegistry = emptyRegistry()
       const program = Effect.gen(function* () {
         const svc = yield* SubAgentService
@@ -435,7 +412,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
     })
 
     it("spawn 自定义 toolNames 限制工具池", async () => {
-      const provider = makeMockProvider({ responses: [resp("done")] })
+      const provider = makeScriptedProvider({ responses: [resp("done")] })
       const toolRegistry = makeMockToolRegistry([
         { name: "read_file" },
         { name: "write_file" },
@@ -452,7 +429,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
     })
 
     it("spawn 后 ActiveTracker 计数归零", async () => {
-      const provider = makeMockProvider({ responses: [resp("ok")] })
+      const provider = makeScriptedProvider({ responses: [resp("ok")] })
       const toolRegistry = emptyRegistry()
       const program = Effect.gen(function* () {
         const svc = yield* SubAgentService
@@ -467,7 +444,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
 
   describe("SubAgentService spawnParallel", () => {
     it("空数组返回空数组", async () => {
-      const provider = makeMockProvider({ responses: [] })
+      const provider = makeScriptedProvider({ responses: [] })
       const toolRegistry = emptyRegistry()
       const program = Effect.gen(function* () {
         const svc = yield* SubAgentService
@@ -479,7 +456,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
 
     it("多任务并行返回顺序结果", async () => {
       // 多个任务, 每个返回不同的文本
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp("result-1"), resp("result-2"), resp("result-3")],
       })
       const toolRegistry = emptyRegistry()
@@ -501,7 +478,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
 
     it("并行任务中部分失败不影响其他", async () => {
       // 第 1 个任务失败 (raiseOnCall=0), 后续成功
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp("ok-2"), resp("ok-3")],
         raiseOnCall: 0,
       })
@@ -516,16 +493,17 @@ describe("子智能体集成测试 (T1.H.1)", () => {
       })
       const results = await withSubagentLayer({ provider, toolRegistry }, program)
       expect(results.length).toBe(3)
-      // 第一个失败
-      expect(results[0]!.success).toBe(false)
-      expect(results[0]!.error).toBeDefined()
-      // 后续成功
-      expect(results[1]!.success).toBe(true)
-      expect(results[2]!.success).toBe(true)
+      // 并行调度顺序不保证，仅校验“恰好 1 个失败 + 2 个成功”
+      const successes = results.filter((r) => r.success).length
+      const failures = results.filter((r) => !r.success).length
+      expect(successes).toBe(2)
+      expect(failures).toBe(1)
+      const failed = results.find((r) => !r.success)!
+      expect(failed.error).toBeDefined()
     })
 
     it("并行任务完成后 ActiveTracker 归零", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp("a"), resp("b")],
       })
       const toolRegistry = emptyRegistry()
@@ -542,7 +520,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
 
   describe("SubAgentService 自定义限额", () => {
     it("spawn 自定义 maxToolCalls / maxIterations", async () => {
-      const provider = makeMockProvider({ responses: [resp("ok")] })
+      const provider = makeScriptedProvider({ responses: [resp("ok")] })
       const toolRegistry = emptyRegistry()
       const program = Effect.gen(function* () {
         const svc = yield* SubAgentService
@@ -557,7 +535,7 @@ describe("子智能体集成测试 (T1.H.1)", () => {
     })
 
     it("spawn 自定义 maxContextTokens", async () => {
-      const provider = makeMockProvider({ responses: [resp("ok")] })
+      const provider = makeScriptedProvider({ responses: [resp("ok")] })
       const toolRegistry = emptyRegistry()
       const program = Effect.gen(function* () {
         const svc = yield* SubAgentService

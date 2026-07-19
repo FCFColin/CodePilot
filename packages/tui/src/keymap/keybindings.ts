@@ -70,6 +70,27 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeyBinding> = [
   { command: "input.undo", keys: "ctrl+z", mode: "input" },
   { command: "command.palette.show", keys: "ctrl+p", mode: "dialog" },
   { command: "app.exit", keys: "ctrl+q", mode: "dialog" },
+  // P7-9: 新增键位绑定
+  { command: "template.insert", keys: "ctrl+t", mode: "input" },
+  { command: "input.validate", keys: "ctrl+v", mode: "input" },
+  { command: "codepilot.debug", keys: "ctrl+d", mode: "base" },
+  { command: "session.resume", keys: "ctrl+r", mode: "base" },
+  { command: "session.save", keys: "ctrl+s", mode: "base" },
+  { command: "find.show", keys: "ctrl+f", mode: "base" },
+  { command: "goto.line", keys: "ctrl+g", mode: "base" },
+]
+
+// ===========================================================================
+// 保留命令名集合 (不在 palette/input 中但被默认键位引用)
+// ===========================================================================
+
+export const RESERVED_COMMAND_NAMES: ReadonlyArray<string> = [
+  "template.insert",
+  "input.validate",
+  "session.resume",
+  "session.save",
+  "find.show",
+  "goto.line",
 ]
 
 // ===========================================================================
@@ -79,6 +100,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeyBinding> = [
 export const KNOWN_COMMAND_NAMES: ReadonlySet<string> = new Set<string>([
   ...PALETTE_COMMANDS.map((c) => c.name),
   ...INPUT_COMMANDS,
+  ...RESERVED_COMMAND_NAMES,
 ])
 
 // ===========================================================================

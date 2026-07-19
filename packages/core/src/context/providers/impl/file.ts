@@ -1,8 +1,8 @@
 // FileContextProvider — 文件上下文提供者
 // 对应 Python: codepilot/context/providers/impl/instructions_provider.py（读取文件内容模式）
 // 扩展：支持多文件 + 元数据（行数/字节数/mtime）
-// 全盘 Effect-TS（ADR-024）：Context.Tag Service + 工厂函数返回 SystemContextProvider
-import { Context, Effect, Layer } from "effect"
+// 工厂函数模式（Task 2.5）：返回 SystemContextProvider，不再使用 Context.Tag 包装
+import { Effect } from "effect"
 import { stat, readFile } from "node:fs/promises"
 import { extname, relative, resolve, isAbsolute } from "node:path"
 import { ContextError, type SystemContextProvider } from "../../types"
@@ -23,21 +23,6 @@ export interface FileProviderOptions {
   readonly includeMetadata?: boolean
 }
 
-/**
- * FileContextProvider — Effect Context.Tag Service。
- *
- * 提供文件内容与元数据，由 SystemContext 聚合渲染。
- * 使用 node:fs/promises API（Bun/Node 兼容）。
- */
-export class FileContextProvider extends Context.Tag("FileContextProvider")<
-  FileContextProvider,
-  {
-    /** 返回渲染后的文件上下文文本。 */
-    readonly getContent: () => Effect.Effect<string, ContextError>
-    /** 文件可能被修改，默认每次刷新。 */
-    readonly shouldRefresh: () => Effect.Effect<boolean, ContextError>
-  }
->() {}
 
 // ============================================================================
 // 内部实现
@@ -122,15 +107,6 @@ const makeFileProviderService = (options: FileProviderOptions) => {
   }
 }
 
-// ============================================================================
-// Layer + 工厂
-// ============================================================================
-
-/** FileProviderLive — 生产 Layer，将服务注入 Context。 */
-export const FileProviderLive = (
-  options: FileProviderOptions,
-): Layer.Layer<FileContextProvider> =>
-  Layer.succeed(FileContextProvider, makeFileProviderService(options))
 
 /**
  * makeFileProvider — 工厂函数，返回 SystemContextProvider 实例。

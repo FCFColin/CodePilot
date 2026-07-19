@@ -1,8 +1,6 @@
 // components/Logo.tsx - ASCII Logo 显示
-// 对应 OpenCode packages/tui/src/component/logo.tsx
 // 设计: CodePilot ASCII art + 版本号 + 副标题, 启动时短暂展示
 //
-// T6.1 (audit-v2 #44/#91): 新增组件, 逐步补齐 65+ SolidJS 组件缺口
 
 import { For, Show } from "solid-js"
 

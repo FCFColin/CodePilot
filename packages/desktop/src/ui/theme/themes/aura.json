@@ -1,0 +1,30 @@
+{
+  "name": "aura",
+  "displayName": "Aura",
+  "mode": "dark",
+  "colors": {
+    "background": "#15141b",
+    "surface": "#1c1b22",
+    "hover": "#25232d",
+    "foreground": "#edecee",
+    "foregroundMuted": "#a6a3ab",
+    "foregroundSubtle": "#7c7886",
+    "border": "#2a2832",
+    "borderStrong": "#3b3846",
+    "accent": "#a277ff",
+    "accentForeground": "#15141b",
+    "destructive": "#ff6767",
+    "destructiveForeground": "#edecee",
+    "success": "#61ffca",
+    "warning": "#ffca85"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

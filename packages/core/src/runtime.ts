@@ -37,6 +37,7 @@ import { SkillRegistryLive, SkillError } from "./skill/service"
 import { SecurityLive, PinnedDnsLive } from "@codepilot/security"
 import { TelemetryNoopLive, AuditLogServiceLive } from "./telemetry"
 import { makeDrizzleDbLive } from "@codepilot/db"
+import { PluginLive } from "./plugin"
 
 // ============================================================================
 // resolveDbUrl — 共享的 SQLite 数据库路径解析
@@ -234,6 +235,7 @@ export async function createAppBase(
       }),
       ActiveTrackerLive,
       QuestionLive,
+      PluginLive,
     ) as AnyLayer
     // RepoMapLive 依赖 DrizzleDbService → 注入 dbLayer
     const servicesLayerWithDb = Layer.provide(servicesLayer, dbLayer) as AnyLayer

@@ -1,13 +1,15 @@
 // Task 3.1.5 (S7 安全防护消费) — WebContextProvider SSRF 防护验证测试
+// Task 2.5: 降级为工厂函数模式（makeWebProvider 替代 WebProviderLive Layer）
 // 断言:
 //  1. 装配 PinnedDnsService 时，SSRF URL（私有 IP/localhost）被拦截（输出 [SSRF blocked: ...]）
 //  2. 装配 PinnedDnsService 时，公网 URL 仍可抓取（fetch 进行，输出含内容）
 //  3. 未装配 PinnedDnsService 时，降级为原生 fetch（SSRF URL 不被拦截，fetch 照常进行）
 import { describe, it, expect, afterEach } from "bun:test"
 import { Effect, Layer } from "effect"
-import { WebContextProvider, WebProviderLive } from "../impl/web"
-import { PinnedDnsService } from "../../../security/ssrf"
-import { SsrfError } from "../../../security/types"
+import { makeWebProvider } from "../impl/web"
+import type { SystemContextProvider } from "../../types"
+import { PinnedDnsService } from "@codepilot/security"
+import { SsrfError } from "@codepilot/security"
 
 // ----------------------------------------------------------------------------
 // mock PinnedDnsService: 拦截私有/保留/环回地址（与生产 PinnedDnsLive 语义一致，
@@ -86,19 +88,19 @@ afterEach(() => {
 })
 
 // ----------------------------------------------------------------------------
-// 运行辅助：合并 WebProviderLive 与可选的 PinnedDnsService Layer
+// 运行辅助：调用 provider.getContent()，可选注入 PinnedDnsService Layer
 // ----------------------------------------------------------------------------
 
 const runGetContent = async (
-  webLayer: Layer.Layer<WebContextProvider>,
+  provider: SystemContextProvider,
   extraLayer?: Layer.Layer<PinnedDnsService>,
 ): Promise<string> => {
-  const program = Effect.gen(function* () {
-    const s = yield* WebContextProvider
-    return yield* s.getContent()
-  })
-  const layer = extraLayer ? Layer.mergeAll(webLayer, extraLayer) : webLayer
-  return Effect.runPromise(Effect.provide(program, layer))
+  const program = provider.getContent()
+  // 无 PinnedDnsService 时 serviceOption 返回 None（runtime 不需要该依赖）
+  if (extraLayer) {
+    return Effect.runPromise(Effect.provide(program, extraLayer))
+  }
+  return Effect.runPromise(program as Effect.Effect<string, ContextError>) as Promise<string>
 }
 
 describe("WebContextProvider SSRF protection (Task 3.1.2)", () => {
@@ -106,7 +108,7 @@ describe("WebContextProvider SSRF protection (Task 3.1.2)", () => {
     it("blocks http://localhost/ (loopback hostname)", async () => {
       stubFetch("should-not-reach") // fetch 不应被调用
       const result = await runGetContent(
-        WebProviderLive({ urls: ["http://localhost/secret"], timeoutMs: 1000 }),
+        makeWebProvider({ urls: ["http://localhost/secret"], timeoutMs: 1000 }),
         mockPinnedDnsLayer,
       )
       expect(result).toContain("[SSRF blocked:")
@@ -116,7 +118,7 @@ describe("WebContextProvider SSRF protection (Task 3.1.2)", () => {
     it("blocks http://127.0.0.1/ (loopback IP)", async () => {
       stubFetch("should-not-reach")
       const result = await runGetContent(
-        WebProviderLive({ urls: ["http://127.0.0.1/secret"], timeoutMs: 1000 }),
+        makeWebProvider({ urls: ["http://127.0.0.1/secret"], timeoutMs: 1000 }),
         mockPinnedDnsLayer,
       )
       expect(result).toContain("[SSRF blocked:")
@@ -126,7 +128,7 @@ describe("WebContextProvider SSRF protection (Task 3.1.2)", () => {
     it("blocks http://10.0.0.1/ (private RFC1918)", async () => {
       stubFetch("should-not-reach")
       const result = await runGetContent(
-        WebProviderLive({ urls: ["http://10.0.0.1/"], timeoutMs: 1000 }),
+        makeWebProvider({ urls: ["http://10.0.0.1/"], timeoutMs: 1000 }),
         mockPinnedDnsLayer,
       )
       expect(result).toContain("[SSRF blocked:")
@@ -135,7 +137,7 @@ describe("WebContextProvider SSRF protection (Task 3.1.2)", () => {
     it("blocks http://192.168.1.1/ (private RFC1918)", async () => {
       stubFetch("should-not-reach")
       const result = await runGetContent(
-        WebProviderLive({ urls: ["http://192.168.1.1/"], timeoutMs: 1000 }),
+        makeWebProvider({ urls: ["http://192.168.1.1/"], timeoutMs: 1000 }),
         mockPinnedDnsLayer,
       )
       expect(result).toContain("[SSRF blocked:")
@@ -146,7 +148,7 @@ describe("WebContextProvider SSRF protection (Task 3.1.2)", () => {
     it("fetches https://example.com/ (public host)", async () => {
       stubFetch("public-content-marker")
       const result = await runGetContent(
-        WebProviderLive({ urls: ["https://example.com/"], timeoutMs: 1000 }),
+        makeWebProvider({ urls: ["https://example.com/"], timeoutMs: 1000 }),
         mockPinnedDnsLayer,
       )
       expect(result).not.toContain("[SSRF blocked:")
@@ -158,7 +160,7 @@ describe("WebContextProvider SSRF protection (Task 3.1.2)", () => {
     it("does NOT block localhost (degraded) and fetches via raw fetch", async () => {
       stubFetch("degraded-content-marker")
       const result = await runGetContent(
-        WebProviderLive({ urls: ["http://localhost/secret"], timeoutMs: 1000 }),
+        makeWebProvider({ urls: ["http://localhost/secret"], timeoutMs: 1000 }),
       )
       // 降级：无 PinnedDnsService 时不拦截 SSRF，fetch 照常进行
       expect(result).not.toContain("[SSRF blocked:")

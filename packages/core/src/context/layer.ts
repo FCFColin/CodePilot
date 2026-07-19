@@ -1,13 +1,12 @@
 // ContextLive Layer 实现
-// 对应 Python: manager.py + _messages.py + _compression.py + compressor.py
 //          + layered_compressor.py + _strategies.py + _strategy_*.py + utils.py
 //          + providers/base.py(SystemContext) + providers/registry.py
 // 全盘 Effect-TS（ADR-024）：Layer.effect + 闭包状态
 // 全盘 Drizzle（ADR-027）：context_history 表持久化对话历史
 import { Effect, Layer } from "effect"
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core"
-import { drizzle } from "drizzle-orm/libsql"
 import { createClient } from "@libsql/client"
+import { createDb, runMigrations } from "@codepilot/db"
+import type { PinnedDnsService } from "@codepilot/security"
 import { Tokenizer } from "./tokenizer"
 import { ContextService } from "./service"
 import {
@@ -33,54 +32,13 @@ import {
 } from "./strategies"
 
 // ============================================================================
-// Drizzle Schema（ADR-027：context 模块自有表，不修改共享 db/schema.ts）
-// ============================================================================
-
-/**
- * sqliteTable 定义 — 作为 Drizzle ORM schema 文档/参考保留。
- *
- * 实际表结构由下方 raw SQL `CREATE TABLE IF NOT EXISTS` 在运行时创建，
- * 与 sqliteTable 定义保持同步。双方式共存的原因：
- * - sqliteTable 提供 TypeScript 类型推导和 IDE 自动补全
- * - raw SQL 确保 Layer 构建时表必然存在，不受 migrations 状态影响
- *
- * 如需迁移至纯 Drizzle schema 驱动，删掉 raw SQL 并将
- * `createContextDb` 使用的 schema 注册到全局 db/schema.ts 即可。
- */
-const contextHistorySchema = sqliteTable("context_history", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  session_id: text("session_id").notNull(),
-  role: text("role").notNull(),
-  content: text("content").notNull(),
-  timestamp: text("timestamp").notNull(),
-  compression_id: integer("compression_id"),
-})
-
-/** 上下文快照表（对应 OpenCode session_context_epoch）。 */
-const contextSnapshotSchema = sqliteTable("context_snapshot", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  session_id: text("session_id").notNull(),
-  baseline: text("baseline").notNull(),
-  snapshot: text("snapshot").notNull(),
-  created_at: text("created_at").notNull(),
-})
-
-type ContextDb = ReturnType<typeof drizzle<{ contextHistory: typeof contextHistorySchema; contextSnapshot: typeof contextSnapshotSchema }>>
-
-/** 创建 context 模块专用 Drizzle 实例（libsql 内存库）。 */
-function createContextDb(url = "file::memory:"): ContextDb {
-  const client = createClient({ url })
-  return drizzle(client, { schema: { contextHistory: contextHistorySchema, contextSnapshot: contextSnapshotSchema } })
-}
-
-// ============================================================================
 // SystemContext 聚合器（对应 Python providers/base.py SystemContext）
 // ============================================================================
 
 function renderProviders(
   providers: Map<string, SystemContextProvider>,
   cache: Map<string, string>,
-): Effect.Effect<string, ContextError> {
+): Effect.Effect<string, ContextError, PinnedDnsService> {
   return Effect.gen(function* () {
     const sections: string[] = []
     for (const [, provider] of providers) {
@@ -142,16 +100,11 @@ const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<Context
       const providers = new Map<string, SystemContextProvider>()
       const providerCache = new Map<string, string>()
 
-      // 初始化 Drizzle 表（失败不阻塞 Layer 构建）
+      // 初始化 Drizzle 表（通过 migrations 创建，失败不阻塞 Layer 构建）
       yield* Effect.tryPromise({
         try: async () => {
-          const client = createClient({ url: options.dbUrl ?? "file::memory:" })
-          await client.execute(
-            `CREATE TABLE IF NOT EXISTS context_history (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, timestamp TEXT NOT NULL, compression_id INTEGER)`,
-          )
-          await client.execute(
-            `CREATE TABLE IF NOT EXISTS context_snapshot (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, baseline TEXT NOT NULL, snapshot TEXT NOT NULL, created_at TEXT NOT NULL)`,
-          )
+          const db = createDb(options.dbUrl ?? "file::memory:")
+          await runMigrations(db)
         },
         catch: (e) => new ContextError({ message: "Drizzle 表初始化失败", cause: e }),
       }).pipe(
@@ -173,7 +126,7 @@ const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<Context
         return total
       }
 
-      const buildEffectivePrompt: () => Effect.Effect<string, ContextError> = () =>
+      const buildEffectivePrompt: () => Effect.Effect<string, ContextError, PinnedDnsService> = () =>
         Effect.gen(function* () {
           if (providers.size === 0) return systemPrompt
           const providerContent = yield* renderProviders(providers, providerCache)

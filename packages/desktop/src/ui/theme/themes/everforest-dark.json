@@ -1,0 +1,30 @@
+{
+  "name": "everforest-dark",
+  "displayName": "Everforest Dark",
+  "mode": "dark",
+  "colors": {
+    "background": "#2d353b",
+    "surface": "#232a2e",
+    "hover": "#1c2226",
+    "foreground": "#d3c6aa",
+    "foregroundMuted": "#a7c5bf",
+    "foregroundSubtle": "#7a8478",
+    "border": "#343f44",
+    "borderStrong": "#3d484d",
+    "accent": "#a7c080",
+    "accentForeground": "#2d353b",
+    "destructive": "#e67e80",
+    "destructiveForeground": "#d3c6aa",
+    "success": "#a7c080",
+    "warning": "#dbbc7f"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

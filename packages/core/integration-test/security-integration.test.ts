@@ -20,15 +20,15 @@ import {
   fromConfig,
   BUILTIN_DENY_RULES,
   getBuiltinDenyRules,
-} from "../src/security/ruleset"
+} from "@codepilot/security"
 import {
   PermissionEvaluatorService,
   PermissionEvaluatorLive,
   makePermissionEvaluator,
   evaluatePermission,
-} from "../src/security/evaluator"
-import { ApprovalService, ApprovalLive, queuePrompt } from "../src/security/approval"
-import { SandboxService, SandboxLive } from "../src/security/sandbox"
+} from "@codepilot/security"
+import { ApprovalService, ApprovalLive, queuePrompt } from "@codepilot/security"
+import { SandboxService, SandboxLive } from "@codepilot/security"
 import {
   OutputFilterService,
   OutputFilterLive,
@@ -36,7 +36,7 @@ import {
   sanitizeText,
   redactSensitiveValues,
   redactEnvVars,
-} from "../src/security/filter"
+} from "@codepilot/security"
 
 // ============================================================================
 // 测试用例
@@ -172,7 +172,7 @@ describe("安全集成测试 (T1.H.1)", () => {
         return yield* ev.assertPermission("read_file", { path: "test.txt" })
       })
       const result = await Effect.runPromise(
-        Effect.provide(program, Layer.merge(RulesetLive(baseRules), PermissionEvaluatorLive)),
+        Effect.provide(program, Layer.mergeAll(RulesetLive(baseRules), PermissionEvaluatorLive)),
       )
       expect(result).toBe(true)
     })
@@ -183,7 +183,7 @@ describe("安全集成测试 (T1.H.1)", () => {
         return yield* ev.assertPermission("shell_exec", { command: "rm -rf /" })
       })
       const result = await Effect.runPromise(
-        Effect.provide(program, Layer.merge(RulesetLive([]), PermissionEvaluatorLive)),
+        Effect.provide(program, Layer.mergeAll(RulesetLive([]), PermissionEvaluatorLive)),
       )
       expect(result).toBe(false)
     })
@@ -202,7 +202,7 @@ describe("安全集成测试 (T1.H.1)", () => {
       const result = await Effect.runPromise(
         Effect.provide(
           program,
-          Layer.merge(RulesetLive(baseRules), Layer.merge(approvalLayer, PermissionEvaluatorLive)),
+          Layer.mergeAll(RulesetLive(baseRules), approvalLayer, PermissionEvaluatorLive),
         ),
       )
       expect(result).toBe(true)
@@ -215,7 +215,7 @@ describe("安全集成测试 (T1.H.1)", () => {
         return yield* ev.assertPermission("edit", { path: "test.txt" })
       })
       const result = await Effect.runPromise(
-        Effect.provide(program, Layer.merge(RulesetLive(baseRules), PermissionEvaluatorLive)),
+        Effect.provide(program, Layer.mergeAll(RulesetLive(baseRules), PermissionEvaluatorLive)),
       )
       expect(result).toBe(false)
     })

@@ -78,7 +78,10 @@ export function createSessionListController(initial?: {
   const [selectedId, setSelectedId] = createSignal<string>(initial?.selectedId ?? "")
   const [query, setQuery] = createSignal<string>("")
 
-  const filtered = createMemo(() => {
+  // 使用普通函数而非 createMemo: 在无 reactive root (createRoot) 的测试环境中,
+  // createMemo 不会跟踪 signal 变化, 导致 setQuery 后 filtered() 不更新。
+  // 普通函数每次调用时重新计算, 保证结果正确。
+  const filtered = (): ReadonlyArray<SessionEntry> => {
     const q = query().toLowerCase().trim()
     const list = sessions()
     if (!q) return list
@@ -87,7 +90,7 @@ export function createSessionListController(initial?: {
         s.id.toLowerCase().includes(q) ||
         (s.title ?? "").toLowerCase().includes(q),
     )
-  })
+  }
 
   return {
     sessions,

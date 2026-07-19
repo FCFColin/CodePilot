@@ -1,10 +1,10 @@
 // SchedulerService Effect Service + SchedulerLive Layer 实现
-// 对应 Python: codepilot/scheduler/manager.py (SchedulerManager)
 // 全盘 Effect-TS（ADR-024）：Layer.scoped + acquireRelease + Ref 状态 + 闭包
 // 全盘 Drizzle（ADR-027）：scheduled_task 表持久化
 import { Context, Effect, Fiber, Layer, Ref } from "effect"
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core"
 import { createClient, type Client } from "@libsql/client"
+import { drizzle } from "drizzle-orm/libsql"
+import { schema, runMigrations } from "@codepilot/db"
 import { randomUUID } from "node:crypto"
 import {
   DEFAULT_LEASE_SECONDS,
@@ -24,24 +24,10 @@ import {
 } from "./cron"
 
 // ============================================================================
-// Drizzle Schema
+// Drizzle Schema — 已集中到 db/schema.ts（Task 2.1），此处 re-export 供测试引用
 // ============================================================================
 
-export const scheduledTasks = sqliteTable("scheduled_task", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  cron: text("cron").notNull(),
-  expression: text("expression"),
-  task_prompt: text("task_prompt").notNull(),
-  trigger_type: text("trigger_type").notNull(),
-  created_at: text("created_at").notNull(),
-  last_run: text("last_run"),
-  next_run: text("next_run"),
-  run_count: integer("run_count").notNull().default(0),
-  enabled: integer("enabled").notNull().default(1),
-  lease_seconds: integer("lease_seconds").notNull().default(DEFAULT_LEASE_SECONDS),
-  lease_until: text("lease_until"),
-})
+export { scheduledTasks } from "@codepilot/db"
 
 const SQLITE_BUSY_TIMEOUT_MS = 5000
 
@@ -57,26 +43,9 @@ export async function initSchedulerSchema(client: Client): Promise<void> {
   await client.execute(`PRAGMA journal_mode=WAL;`)
   await client.execute(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS};`)
   await client.execute(`PRAGMA synchronous=NORMAL;`)
-  await client.execute(
-    `CREATE TABLE IF NOT EXISTS scheduled_task (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      cron TEXT NOT NULL,
-      expression TEXT,
-      task_prompt TEXT NOT NULL,
-      trigger_type TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      last_run TEXT,
-      next_run TEXT,
-      run_count INTEGER NOT NULL DEFAULT 0,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      lease_seconds INTEGER NOT NULL DEFAULT ${DEFAULT_LEASE_SECONDS},
-      lease_until TEXT
-    );`,
-  )
-  await client.execute(
-    `CREATE INDEX IF NOT EXISTS idx_scheduled_task_enabled ON scheduled_task(enabled);`,
-  )
+  // 表结构由 drizzle migrations 创建（0001_add_scheduler_memories_repomap_context.sql）
+  const db = drizzle(client, { schema })
+  await runMigrations(db)
 }
 
 // ============================================================================
@@ -194,7 +163,7 @@ export function executeTaskWithLease(
 
 function defaultTickErrorHandler(taskId: string, error: unknown): void {
   const msg = error instanceof Error ? error.message : String(error)
-  console.error(`[scheduler] tick 执行失败 task=${taskId}: ${msg}`)
+  Effect.runSync(Effect.logError(`[scheduler] tick 执行失败 task=${taskId}: ${msg}`))
 }
 
 export function createTickHandler(
@@ -222,15 +191,6 @@ export function createTickHandler(
     }
   }
 }
-
-// ============================================================================
-// TaskRunnerTag
-// ============================================================================
-
-export class TaskRunnerTag extends Context.Tag("TaskRunnerTag")<
-  TaskRunnerTag,
-  TaskRunner
->() {}
 
 // ============================================================================
 // SchedulerService
@@ -273,11 +233,12 @@ export interface SchedulerLiveOptions {
 
 export const SchedulerLive = (
   options: SchedulerLiveOptions = {},
-): Layer.Layer<SchedulerService, SchedulerError, TaskRunnerTag> =>
+  taskRunner: TaskRunner,
+): Layer.Layer<SchedulerService, SchedulerError> =>
   Layer.scoped(
     SchedulerService,
     Effect.gen(function* () {
-      const taskRunner = yield* TaskRunnerTag
+      // Task 2.4: taskRunner 由参数注入 (原 TaskRunner Tag 已删除)
       const dbUrl = options.dbUrl ?? "file::memory:"
       const timezone = options.timezone
 
@@ -547,22 +508,28 @@ export const SchedulerLive = (
 
 export const SchedulerTestLive = (
   options: Omit<SchedulerLiveOptions, "dbUrl"> = {},
-): Layer.Layer<SchedulerService, SchedulerError, TaskRunnerTag> =>
-  SchedulerLive({ ...options, dbUrl: "file::memory:" })
+  taskRunner: TaskRunner,
+): Layer.Layer<SchedulerService, SchedulerError> =>
+  SchedulerLive({ ...options, dbUrl: "file::memory:" }, taskRunner)
 
-export const MockTaskRunnerLive = (
+/**
+ * 创建 mock TaskRunner 实例 (Task 2.4: 替代原 MockTaskRunnerLive Layer)。
+ *
+ * @param recorder 可选调用记录器
+ * @returns TaskRunner 实例
+ */
+export const makeMockTaskRunner = (
   recorder?: { calls: string[] },
-): Layer.Layer<TaskRunnerTag> =>
-  Layer.succeed(TaskRunnerTag, {
-    run: (prompt: string) =>
-      Effect.gen(function* () {
-        if (recorder) recorder.calls.push(prompt)
-        return `executed: ${prompt.slice(0, 50)}`
-      }),
-  })
+): TaskRunner => ({
+  run: (prompt: string) =>
+    Effect.gen(function* () {
+      if (recorder) recorder.calls.push(prompt)
+      return `executed: ${prompt.slice(0, 50)}`
+    }),
+})
 
 export const SchedulerLiveFull = (
   options: SchedulerLiveOptions = {},
   recorder?: { calls: string[] },
 ): Layer.Layer<SchedulerService, SchedulerError> =>
-  Layer.provideMerge(SchedulerLive(options), MockTaskRunnerLive(recorder))
+  SchedulerLive(options, makeMockTaskRunner(recorder))

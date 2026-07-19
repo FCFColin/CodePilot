@@ -3,7 +3,7 @@
 // 全盘 Effect-TS (ADR-024): Effect.runPromise + Effect.provide(GitLive)
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "bun:test"
 import { Effect } from "effect"
-import simpleGit from "simple-git"
+import { spawnSync } from "node:child_process"
 import * as nodeFs from "node:fs/promises"
 import * as nodePath from "node:path"
 import * as nodeOs from "node:os"
@@ -17,20 +17,34 @@ import { CODEPILOT_PREFIX } from "../types"
 let tmpDir: string
 let repoDir: string
 
+/** 同步执行 git 命令，返回 stdout 字符串。避免 simple-git 在 Bun/Windows 下
+ *  因 child_process.spawn 返回 undefined 导致的问题。 */
+function gitRunSync(args: string[], cwd: string): string {
+  const r = spawnSync("git", args, {
+    cwd,
+    windowsHide: true,
+    encoding: "utf8",
+    maxBuffer: 10 * 1024 * 1024,
+  })
+  if (r.error || r.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${r.stderr || r.error?.message}`)
+  }
+  return r.stdout ?? ""
+}
+
 /** 在临时目录创建真实 git 仓库，返回仓库根路径。 */
 async function makeTempRepo(): Promise<string> {
   tmpDir = await nodeFs.mkdtemp(nodePath.join(nodeOs.tmpdir(), "codepilot-git-test-"))
   repoDir = nodePath.join(tmpDir, "repo")
   await nodeFs.mkdir(repoDir, { recursive: true })
-  const git = simpleGit(repoDir)
-  await git.init()
+  gitRunSync(["init"], repoDir)
   // 设置 user.email / user.name（避免 commit 失败）
-  await git.addConfig("user.email", "test@codepilot.local")
-  await git.addConfig("user.name", "CodePilot Test")
+  gitRunSync(["config", "user.email", "test@codepilot.local"], repoDir)
+  gitRunSync(["config", "user.name", "CodePilot Test"], repoDir)
   // 制造一个初始提交
   await nodeFs.writeFile(nodePath.join(repoDir, "README.md"), "# init\n")
-  await git.add("README.md")
-  await git.commit("initial commit")
+  gitRunSync(["add", "README.md"], repoDir)
+  gitRunSync(["commit", "-m", "initial commit"], repoDir)
   return repoDir
 }
 
@@ -225,9 +239,8 @@ describe("GitService Live", () => {
     expect(hash!.length).toBe(8)
 
     // 验证提交信息带 [codepilot] 前缀
-    const git = simpleGit(repoDir)
-    const log = await git.log({ maxCount: 1 })
-    expect(log.latest!.message.startsWith(CODEPILOT_PREFIX)).toBe(true)
+    const latestMsg = gitRunSync(["log", "-1", "--pretty=%s"], repoDir).trim()
+    expect(latestMsg.startsWith(CODEPILOT_PREFIX)).toBe(true)
   })
 
   it("autoCommit 在非 git 仓库返回 null", async () => {
@@ -269,9 +282,8 @@ describe("GitService Live", () => {
   it("undoLastCommit 拒绝非 codepilot 提交", async () => {
     // 创建非 codepilot 提交
     await writeDirtyFiles({ "non-codepilot.ts": "y\n" })
-    const git = simpleGit(repoDir)
-    await git.add("non-codepilot.ts")
-    await git.commit("manual commit by developer")
+    gitRunSync(["add", "non-codepilot.ts"], repoDir)
+    gitRunSync(["commit", "-m", "manual commit by developer"], repoDir)
     const result = await runWith(
       Effect.gen(function* () {
         const svc = yield* GitService

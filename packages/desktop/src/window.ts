@@ -336,7 +336,7 @@ function detectLinuxLibc(): "glibc" | "musl" {
     // Node 22+ 提供 process.report?.header?.glibcVersion / musl
     const report = process.report
     if (report) {
-      const header = report.getHeader?.() as unknown as { glibcVersion?: string } | undefined
+      const header = (report as unknown as { getHeader?: () => { glibcVersion?: string } | undefined }).getHeader?.()
       if (header?.glibcVersion) return "glibc"
     }
   } catch {}

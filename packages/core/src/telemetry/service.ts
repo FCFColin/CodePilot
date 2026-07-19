@@ -1,8 +1,6 @@
 // TelemetryService Effect Service
-// 对应 Python: src/codepilot/telemetry/__init__.py + spans.py + metrics.py
-// 全盘 Effect-TS (ADR-024): Context.Tag Service + Layer.effect + TelemetryBackend 注入
+// : Context.Tag Service + Layer.effect + TelemetryBackend 注入
 //
-// 迁移要点：
 // - OpenCode Honeycomb/Sentry 集成 → TelemetryService (Effect)
 //   Python 通过 opentelemetry-api OTLP 导出；TS 改为 TelemetryBackend 抽象。
 // - 默认 TelemetryNoopLive 始终 no-op（与 Python opentelemetry 未安装时一致）。
@@ -10,7 +8,7 @@
 // - metrics.py 的 Metrics 类 → TelemetryService 的 recordLlmCall / recordToolCall 等方法
 // - 健康检查（health.py）作为独立辅助函数 startHealthServer（不作为 Service 方法）
 //
-// 设计文档：docs/migration/adr/ADR-024-effect-ts.md
+// 
 
 import { Context, Effect, Layer, Ref } from "effect"
 import {
@@ -61,7 +59,6 @@ export class TelemetryBackendTag extends Context.Tag("TelemetryBackend")<
 
 // ============================================================================
 // TelemetryService — Effect Context Service
-// 对应 Python telemetry/__init__.py + spans.py + metrics.py 的总和
 // ============================================================================
 
 export class TelemetryService extends Context.Tag("TelemetryService")<

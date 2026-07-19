@@ -1,8 +1,6 @@
 // components/InputDialog.tsx - 输入对话框
-// 对应 OpenCode packages/tui/src/ui/dialog.tsx (input dialog 变体)
 // 设计: 显示提示 + 输入框 + 确认/取消按钮, 用于获取用户单行输入
 //
-// T6.1 (audit-v2 #44/#91): 新增组件, 逐步补齐 65+ SolidJS 组件缺口
 
 import { Show, createMemo, createSignal } from "solid-js"
 

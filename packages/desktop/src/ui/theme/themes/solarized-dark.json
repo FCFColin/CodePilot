@@ -1,0 +1,30 @@
+{
+  "name": "solarized-dark",
+  "displayName": "Solarized Dark",
+  "mode": "dark",
+  "colors": {
+    "background": "#002b36",
+    "surface": "#073642",
+    "hover": "#0d404c",
+    "foreground": "#93a1a1",
+    "foregroundMuted": "#839496",
+    "foregroundSubtle": "#657b83",
+    "border": "#0a3a44",
+    "borderStrong": "#14657a",
+    "accent": "#268bd2",
+    "accentForeground": "#002b36",
+    "destructive": "#dc322f",
+    "destructiveForeground": "#fdf6e3",
+    "success": "#859900",
+    "warning": "#b58900"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

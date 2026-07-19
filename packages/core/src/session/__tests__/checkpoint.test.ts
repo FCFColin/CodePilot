@@ -9,7 +9,7 @@
 //    与 Python 行为一致)
 import { describe, it, expect, beforeAll, afterAll } from "bun:test"
 import { Effect, Layer } from "effect"
-import simpleGit from "simple-git"
+import { spawnSync } from "node:child_process"
 import * as nodeFs from "node:fs/promises"
 import * as nodePath from "node:path"
 import * as nodeOs from "node:os"
@@ -30,18 +30,26 @@ import {
 let tmpDir: string
 let repoDir: string
 
+/** 同步执行 git 命令, 失败时抛出异常。替代 simple-git (在 Bun/Windows 下 spawn 返回 stdout 可能为 undefined)。 */
+function gitRunSync(args: string[], cwd: string): string {
+  const r = spawnSync("git", args, { cwd, windowsHide: true, encoding: "utf8", maxBuffer: 10 * 1024 * 1024 })
+  if (r.error || r.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${r.stderr || r.error?.message}`)
+  }
+  return r.stdout ?? ""
+}
+
 /** 在临时目录创建真实 git 仓库, 返回仓库根路径。 */
 async function makeTempRepo(): Promise<string> {
   tmpDir = await nodeFs.mkdtemp(nodePath.join(nodeOs.tmpdir(), "codepilot-session-test-"))
   repoDir = nodePath.join(tmpDir, "repo")
   await nodeFs.mkdir(repoDir, { recursive: true })
-  const git = simpleGit(repoDir)
-  await git.init()
-  await git.addConfig("user.email", "test@codepilot.local")
-  await git.addConfig("user.name", "CodePilot Test")
+  gitRunSync(["init"], repoDir)
+  gitRunSync(["config", "user.email", "test@codepilot.local"], repoDir)
+  gitRunSync(["config", "user.name", "CodePilot Test"], repoDir)
   await nodeFs.writeFile(nodePath.join(repoDir, "README.md"), "# init\n")
-  await git.add("README.md")
-  await git.commit("initial commit")
+  gitRunSync(["add", "README.md"], repoDir)
+  gitRunSync(["commit", "-m", "initial commit"], repoDir)
   return repoDir
 }
 
@@ -75,20 +83,19 @@ const runWith = <A, E>(
   Effect.runPromise(
     effect.pipe(
       Effect.provide(
-        Layer.merge(CheckpointLive, GitLive({ workspaceRoot: repoPath })),
+        Layer.mergeAll(CheckpointLive, GitLive({ workspaceRoot: repoPath })),
       ),
     ) as Effect.Effect<A, E, never>,
   )
 
 /** 在指定目录初始化临时 git 仓库 (用于隔离测试)。 */
 async function initTempRepo(repoPath: string): Promise<void> {
-  const git = simpleGit(repoPath)
-  await git.init()
-  await git.addConfig("user.email", "test@codepilot.local")
-  await git.addConfig("user.name", "CodePilot Test")
+  gitRunSync(["init"], repoPath)
+  gitRunSync(["config", "user.email", "test@codepilot.local"], repoPath)
+  gitRunSync(["config", "user.name", "CodePilot Test"], repoPath)
   await nodeFs.writeFile(nodePath.join(repoPath, "README.md"), "# init\n")
-  await git.add("README.md")
-  await git.commit("initial commit")
+  gitRunSync(["add", "README.md"], repoPath)
+  gitRunSync(["commit", "-m", "initial commit"], repoPath)
 }
 
 // ============================================================================
@@ -591,18 +598,15 @@ describe("types: validateSessionId", () => {
 // ============================================================================
 
 import {
-  SessionExportService,
-  SessionExportLive,
   renderMarkdown,
   renderJSON,
+  exportSession,
   sanitizeArguments,
   redactMessageContent,
 } from "../manager"
 import type { SessionRecord } from "../types"
 
-describe("SessionExportService", () => {
-  const runWithExport = <A, E>(effect: Effect.Effect<A, E, SessionExportService>) =>
-    Effect.runPromise(effect.pipe(Effect.provide(SessionExportLive)))
+describe("SessionExport 纯函数 (P1-3 SubTask 3.1 降级后)", () => {
 
   const sampleRecord: SessionRecord = {
     sessionId: "test-001",
@@ -629,13 +633,8 @@ describe("SessionExportService", () => {
     schemaVersion: 1,
   }
 
-  it("toMarkdown 生成完整 Markdown", async () => {
-    const md = await runWithExport(
-      Effect.gen(function* () {
-        const svc = yield* SessionExportService
-        return yield* svc.toMarkdown(sampleRecord)
-      }),
-    )
+  it("toMarkdown 生成完整 Markdown", () => {
+    const md = renderMarkdown(sampleRecord)
     expect(md).toContain("# CodePilot 会话记录 test-001")
     expect(md).toContain("## 元数据")
     expect(md).toContain("test-001")
@@ -650,13 +649,8 @@ describe("SessionExportService", () => {
     expect(md).toContain("considering response") // thinking
   })
 
-  it("toJSON 生成 JSON 格式", async () => {
-    const json = await runWithExport(
-      Effect.gen(function* () {
-        const svc = yield* SessionExportService
-        return yield* svc.toJSON(sampleRecord)
-      }),
-    )
+  it("toJSON 生成 JSON 格式", () => {
+    const json = renderJSON(sampleRecord)
     const parsed = JSON.parse(json)
     expect(parsed.sessionId).toBe("test-001")
     expect(parsed.provider).toBe("openai")
@@ -664,21 +658,11 @@ describe("SessionExportService", () => {
     expect(parsed.toolCalls.length).toBe(1)
   })
 
-  it("export 按 format 选择导出", async () => {
-    const md = await runWithExport(
-      Effect.gen(function* () {
-        const svc = yield* SessionExportService
-        return yield* svc.export(sampleRecord, "markdown")
-      }),
-    )
+  it("export 按 format 选择导出", () => {
+    const md = exportSession(sampleRecord, "markdown")
     expect(md.startsWith("# CodePilot")).toBe(true)
 
-    const json = await runWithExport(
-      Effect.gen(function* () {
-        const svc = yield* SessionExportService
-        return yield* svc.export(sampleRecord, "json")
-      }),
-    )
+    const json = exportSession(sampleRecord, "json")
     expect(() => JSON.parse(json)).not.toThrow()
   })
 

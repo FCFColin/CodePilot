@@ -1,5 +1,4 @@
 // components/CommandPalette.tsx - 命令面板 (30+11 命令)
-// 对应 OpenCode packages/tui/src/component/command-palette.tsx
 // 设计:
 // - 30 palette 命令 (PALETTE_COMMANDS) + 11 input 命令 (INPUT_COMMANDS) = 41 总命令
 // - 模糊搜索 (fuzzy filter)

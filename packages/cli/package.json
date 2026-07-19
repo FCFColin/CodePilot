@@ -13,7 +13,10 @@
   "dependencies": {
     "@codepilot/core": "workspace:*",
     "@codepilot/llm": "workspace:*",
+    "@codepilot/server": "workspace:*",
     "@codepilot/tui": "workspace:*",
-    "effect": "^3.21.4"
+    "@types/js-yaml": "^4.0.9",
+    "effect": "^3.21.4",
+    "js-yaml": "^5.2.1"
   }
 }

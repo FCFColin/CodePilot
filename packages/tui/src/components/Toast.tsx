@@ -1,5 +1,4 @@
 // components/Toast.tsx - Toast 通知渲染
-// 对应 OpenCode packages/tui/src/ui/toast.tsx
 // 设计: 从 ToastProvider 读取 toasts 列表, 渲染堆叠通知 (info/warn/error)
 
 import { For, Show } from "solid-js"

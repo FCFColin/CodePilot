@@ -5,7 +5,7 @@
  * - 参数解析（parseArgs）所有分支：位置参数 / --flag / --value / 短选项 / 错误路径
  * - 配置构造（configFromArgs）：env / args / 默认值 / provider 切换
  * - 控制台显示（createConsoleDisplay）：UICallback 完整事件流转
- * - LLM 适配器（adaptLLMProvider）：LLMEvent[] → ProviderResponse 收集
+ * - LLM 适配器（adaptLLMProviderToRunner）：LLMEvent[] → ProviderResponse 收集
  * - AppRuntime 组装（createApp）：mock LLM provider，验证 layer 装配与 runSingle 端到端
  * - runSingle / runGoal：mock provider + mock toolRegistry，验证 stream 完整执行
  *
@@ -13,6 +13,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
+import { makeDrizzleDbLive } from "@codepilot/db"
 import { parseArgs, showHelp, showVersion } from "../../cli/src/args"
 import {
   configFromArgs,
@@ -22,19 +23,21 @@ import {
 } from "../../cli/src/app"
 import { runSingle, runGoal } from "../../cli/src/repl"
 import { createConsoleDisplay } from "../../cli/src/console-display"
-import { adaptLLMProvider } from "../../cli/src/llm-adapter"
-import { agent, makeSecretStr } from "../src"
+import { adaptLLMProviderToRunner, agent, makeSecretStr } from "../src"
+import { GOAL_ACHIEVED_MARKER } from "../src/agent/pipeline"
 const {
   AgentLoopService,
   makeAgentLoopLive,
   SessionStore,
   SessionStoreTestLive,
+  AgentEventBusTestLive,
   ToolRegistry,
   ToolDefinition,
   UICallback,
   ToolExecutionError,
 } = agent
 import type { Provider, ProviderResponse, ToolCall, ToolResult, AgentEvent } from "../src/agent/types"
+import { AgentEvent as Ev } from "../src/agent/types"
 import type {
   LLMProviderService,
   LLMRequest,
@@ -73,17 +76,23 @@ function makeMockProvider(opts: MockProviderOpts): Provider {
   let idx = 0
   let callCount = 0
   return {
-    chat: () =>
+    stream: () =>
       Effect.gen(function* () {
         if (opts.raiseOnCall !== undefined && callCount === opts.raiseOnCall) {
           callCount++
-          return yield* Effect.fail({ _tag: "AgentLoopError", message: "mock error" } as never)
+          return Stream.fromIterable([Ev.error("mock error")])
         }
         callCount++
         if (idx >= opts.responses.length) {
-          return opts.responses[opts.responses.length - 1]!
+          idx = opts.responses.length - 1
         }
-        return opts.responses[idx++]!
+        const response = opts.responses[idx++] ?? opts.responses[opts.responses.length - 1]
+        const events: AgentEvent[] = []
+        if (response.text) events.push(Ev.textDelta(response.text))
+        if (response.thinking) events.push(Ev.thinkingDelta(response.thinking))
+        for (const tc of response.toolCalls) events.push(Ev.toolCall(tc.name, tc.arguments))
+        events.push(Ev.usage(response.usage.inputTokens, response.usage.outputTokens))
+        return Stream.fromIterable(events)
       }),
     formatAssistantMessage: (text, toolCalls) =>
       JSON.stringify({ role: "assistant", text, toolCalls }),
@@ -116,13 +125,13 @@ function makeMockToolRegistry(tools: Array<{ name: string; resultContent?: strin
       description: `mock ${t.name}`,
       idempotent: false,
       execute: () =>
-        Effect.succeed({
-          toolCallId: "call-1",
-          name: t.name,
-          content: t.resultContent ?? `result of ${t.name}`,
-          success: t.success ?? true,
-          durationMs: 5,
-        } satisfies ToolResult),
+        Effect.gen(function* () {
+          const result = {
+            output: t.resultContent ?? `result of ${t.name}`,
+            isError: !(t.success ?? true),
+          } as unknown as ToolResult
+          return result
+        }),
     }
   }
   return {
@@ -139,11 +148,15 @@ function makeMockToolRegistry(tools: Array<{ name: string; resultContent?: strin
 }
 
 // ============================================================================
-// Mock LLMProviderService（用于 adaptLLMProvider 测试）
+// Mock LLMProviderService（用于 adaptLLMProviderToRunner 测试）
 // ============================================================================
 
 function makeMockLLMService(events: LLMEvent[]): LLMProviderService {
   return {
+    // LLMProviderService.stream 签名：(request) => Stream<LLMEvent, LLMError>
+    // 返回 Stream 直接（非 Effect<Stream>），与 provider.ts:21 / mock.ts:207 一致。
+    // P1-23: 修复前缺 stream 方法，触发 `llm.stream is not a function` (llm-adapter.ts:191)。
+    stream: () => Stream.fromIterable(events),
     generate: () => Effect.succeed(events),
     formatAssistantMessage: (text, toolCalls) => ({ role: "assistant", content: text, toolCalls }),
   } as LLMProviderService
@@ -336,7 +349,7 @@ describe("CLI e2e — configFromArgs", () => {
     expect(config.providerType).toBe("anthropic")
     expect(config.model).toBe("claude-3-5-sonnet-20241022")
     expect(config.baseUrl).toBe("https://api.anthropic.com")
-    expect(config.apiKey.getSecret()).toBe("")
+    expect(config.apiKey).toBe("")
   })
 
   it("args 优先于 env", () => {
@@ -344,19 +357,19 @@ describe("CLI e2e — configFromArgs", () => {
     process.env.CODEPILOT_API_KEY = "env-key"
     const config = configFromArgs({ provider: "args-provider", apiKey: "args-key" })
     expect(config.providerName).toBe("args-provider")
-    expect(config.apiKey.getSecret()).toBe("args-key")
+    expect(config.apiKey).toBe("args-key")
   })
 
   it("ANTHROPIC_API_KEY 作为 fallback", () => {
     process.env.ANTHROPIC_API_KEY = "anthropic-key"
     const config = configFromArgs({})
-    expect(config.apiKey.getSecret()).toBe("anthropic-key")
+    expect(config.apiKey).toBe("anthropic-key")
   })
 
   it("OPENAI_API_KEY 作为更次级 fallback", () => {
     process.env.OPENAI_API_KEY = "openai-key"
     const config = configFromArgs({})
-    expect(config.apiKey.getSecret()).toBe("openai-key")
+    expect(config.apiKey).toBe("openai-key")
   })
 
   it("非 anthropic provider 切换为 openai-compat 类型", () => {
@@ -487,50 +500,55 @@ describe("CLI e2e — createConsoleDisplay 事件流转", () => {
 })
 
 // ============================================================================
-// 5. adaptLLMProvider LLMEvent → ProviderResponse
+// 5. adaptLLMProviderToRunner LLMEvent → AgentEvent 流式映射 (Phase 1)
 // ============================================================================
 
-describe("CLI e2e — adaptLLMProvider", () => {
-  it("TextDelta 事件累积为 text 字段", async () => {
+describe("CLI e2e — adaptLLMProviderToRunner (stream)", () => {
+  // 辅助：消费 stream 返回的 AgentEvent 数组
+  async function collectStream(provider: ReturnType<typeof adaptLLMProviderToRunner>, params: Parameters<Parameters<typeof adaptLLMProviderToRunner>[0] & { stream: Function }["stream"]>[0]): Promise<any[]> {
+    const stream = await Effect.runPromise(provider.stream(params))
+    return Effect.runPromise(Stream.runCollect(stream).pipe(Effect.map((a) => Array.from(a) as any[])))
+  }
+
+  it("TextDelta 事件映射为 text_delta AgentEvent", async () => {
     const events: LLMEvent[] = [
       { _tag: "TextDelta", text: "hello " },
       { _tag: "TextDelta", text: "world" },
       { _tag: "Done", stopReason: "stop" },
     ]
     const llm = makeMockLLMService(events)
-    const provider = adaptLLMProvider(llm, { model: "test-model", provider: "anthropic" })
-    const response = await Effect.runPromise(
-      provider.chat({
-        messages: [{ role: "user", content: "hi" }],
-        systemPrompt: "",
-        tools: [],
-      }),
-    )
-    expect(response.text).toBe("hello world")
-    expect(response.stopReason).toBe("stop")
+    const provider = adaptLLMProviderToRunner(llm, { model: "test-model", provider: "anthropic" })
+    const agentEvents = await collectStream(provider, {
+      messages: [{ role: "user", content: "hi" }],
+      systemPrompt: "",
+      tools: [],
+    })
+    const textEvents = agentEvents.filter((e) => e.type === "text_delta")
+    expect(textEvents).toHaveLength(2)
+    expect(textEvents[0].text).toBe("hello ")
+    expect(textEvents[1].text).toBe("world")
   })
 
-  it("ToolCall 事件收集为 toolCalls 数组", async () => {
+  it("ToolCall 事件映射为 tool_call AgentEvent", async () => {
     const events: LLMEvent[] = [
       { _tag: "ToolCall", id: "call-1", name: "read_file", arguments: { path: "/a" } },
       { _tag: "ToolCall", id: "call-2", name: "write_file", arguments: { path: "/b" } },
       { _tag: "Done", stopReason: "tool_use" },
     ]
     const llm = makeMockLLMService(events)
-    const provider = adaptLLMProvider(llm, { model: "m", provider: "anthropic" })
-    const response = await Effect.runPromise(
-      provider.chat({
-        messages: [{ role: "user", content: "x" }],
-        systemPrompt: "",
-        tools: [],
-      }),
-    )
-    expect(response.toolCalls.length).toBe(2)
-    expect(response.toolCalls[0]!.name).toBe("read_file")
-    expect(response.toolCalls[1]!.name).toBe("write_file")
+    const provider = adaptLLMProviderToRunner(llm, { model: "m", provider: "anthropic" })
+    const agentEvents = await collectStream(provider, {
+      messages: [{ role: "user", content: "x" }],
+      systemPrompt: "",
+      tools: [],
+    })
+    const toolCallEvents = agentEvents.filter((e) => e.type === "tool_call")
+    expect(toolCallEvents).toHaveLength(2)
+    expect(toolCallEvents[0].name).toBe("read_file")
+    expect(toolCallEvents[1].name).toBe("write_file")
   })
 
-  it("ThinkingDelta 事件累积为 thinking 字段", async () => {
+  it("ThinkingDelta 事件映射为 thinking_delta AgentEvent", async () => {
     const events: LLMEvent[] = [
       { _tag: "ThinkingDelta", text: "Let me " },
       { _tag: "ThinkingDelta", text: "think..." },
@@ -538,65 +556,66 @@ describe("CLI e2e — adaptLLMProvider", () => {
       { _tag: "Done", stopReason: "stop" },
     ]
     const llm = makeMockLLMService(events)
-    const provider = adaptLLMProvider(llm, { model: "m", provider: "anthropic" })
-    const response = await Effect.runPromise(
-      provider.chat({
-        messages: [{ role: "user", content: "x" }],
-        systemPrompt: "",
-        tools: [],
-      }),
-    )
-    expect(response.thinking).toBe("Let me think...")
-    expect(response.text).toBe("Answer")
+    const provider = adaptLLMProviderToRunner(llm, { model: "m", provider: "anthropic" })
+    const agentEvents = await collectStream(provider, {
+      messages: [{ role: "user", content: "x" }],
+      systemPrompt: "",
+      tools: [],
+    })
+    const thinkingEvents = agentEvents.filter((e) => e.type === "thinking_delta")
+    expect(thinkingEvents).toHaveLength(2)
+    expect(thinkingEvents[0].text).toBe("Let me ")
+    const textEvents = agentEvents.filter((e) => e.type === "text_delta")
+    expect(textEvents[0].text).toBe("Answer")
   })
 
-  it("Usage 事件累加 inputTokens / outputTokens", async () => {
+  it("Usage 事件映射为 usage AgentEvent", async () => {
     const events: LLMEvent[] = [
       { _tag: "Usage", inputTokens: 10, outputTokens: 5 },
       { _tag: "Usage", inputTokens: 20, outputTokens: 15 },
       { _tag: "Done", stopReason: "stop" },
     ]
     const llm = makeMockLLMService(events)
-    const provider = adaptLLMProvider(llm, { model: "m", provider: "anthropic" })
-    const response = await Effect.runPromise(
-      provider.chat({
-        messages: [{ role: "user", content: "x" }],
-        systemPrompt: "",
-        tools: [],
-      }),
-    )
-    expect(response.usage.inputTokens).toBe(30)
-    expect(response.usage.outputTokens).toBe(20)
+    const provider = adaptLLMProviderToRunner(llm, { model: "m", provider: "anthropic" })
+    const agentEvents = await collectStream(provider, {
+      messages: [{ role: "user", content: "x" }],
+      systemPrompt: "",
+      tools: [],
+    })
+    const usageEvents = agentEvents.filter((e) => e.type === "usage")
+    expect(usageEvents).toHaveLength(2)
+    // Phase 1: Usage 事件逐个映射，不累积
+    expect(usageEvents[0].inputTokens).toBe(10)
+    expect(usageEvents[1].inputTokens).toBe(20)
   })
 
-  it("LLM generate 失败时包装为 AgentLoopError", async () => {
+  it("LLM stream 失败时转为 AgentEvent.error（不中断）", async () => {
     const llm: LLMProviderService = {
-      generate: () => Effect.fail(new Error("network down")),
+      stream: () => Stream.fail(new Error("network down")),
       formatAssistantMessage: () => ({}),
     } as LLMProviderService
-    const provider = adaptLLMProvider(llm, { model: "m", provider: "anthropic" })
-    const result = await Effect.runPromise(
-      provider
-        .chat({
-          messages: [{ role: "user", content: "x" }],
-          systemPrompt: "",
-          tools: [],
-        })
-        .pipe(Effect.either),
-    )
-    expect(result._tag).toBe("Left")
+    const provider = adaptLLMProviderToRunner(llm, { model: "m", provider: "anthropic" })
+    const stream = await Effect.runPromise(provider.stream({
+      messages: [{ role: "user", content: "x" }],
+      systemPrompt: "",
+      tools: [],
+    }))
+    const agentEvents = await Effect.runPromise(Stream.runCollect(stream).pipe(Effect.map((a) => Array.from(a) as any[])))
+    const errorEvents = agentEvents.filter((e) => e.type === "error")
+    expect(errorEvents.length).toBeGreaterThanOrEqual(1)
+    expect(errorEvents[0].error).toContain("network down")
   })
 
   it("formatAssistantMessage 字符串原样返回，对象序列化", () => {
     const llmStr = makeMockLLMService([])
-    const p1 = adaptLLMProvider(llmStr, { model: "m", provider: "anthropic" })
+    const p1 = adaptLLMProviderToRunner(llmStr, { model: "m", provider: "anthropic" })
     expect(p1.formatAssistantMessage("hi", [])).toBe(JSON.stringify({ role: "assistant", content: "hi", toolCalls: [] }))
 
     const llmObj: LLMProviderService = {
-      generate: () => Effect.succeed([]),
+      stream: () => Stream.empty(),
       formatAssistantMessage: () => ({ role: "assistant", content: "raw" }),
     } as LLMProviderService
-    const p2 = adaptLLMProvider(llmObj, { model: "m", provider: "anthropic" })
+    const p2 = adaptLLMProviderToRunner(llmObj, { model: "m", provider: "anthropic" })
     expect(p2.formatAssistantMessage("hi", [])).toBe(JSON.stringify({ role: "assistant", content: "raw" }))
   })
 })
@@ -618,15 +637,24 @@ function makeMockApp(
     provider,
     toolRegistry,
     uiCallback: display,
+    modelId: "deepseek-chat",
   })
-  const fullLayer = Layer.merge(agentLayer, SessionStoreTestLive)
+  // P1-18: makeAgentLoopLive 构建期需 SessionStore | AgentEventBus | DrizzleDbService
+  const baseDepsLayer = Layer.mergeAll(
+    SessionStoreTestLive,
+    AgentEventBusTestLive,
+    makeDrizzleDbLive({ url: "file::memory:" }),
+  )
+  const agentLoopLayer = Layer.provide(agentLayer, baseDepsLayer)
+  const fullLayer = Layer.mergeAll(baseDepsLayer, agentLoopLayer)
   return {
-    config: {
-      providerType: "anthropic",
-      apiKey: makeSecretStr("mock-key"),
-      model: "mock-model",
-      providerName: "mock",
-    },
+config: {
+providerType: "anthropic",
+apiKey: makeSecretStr("mock-key"),
+model: "mock-model",
+providerName: "mock",
+baseUrl: "https://api.anthropic.com",
+},
     layer: fullLayer,
     display,
     toolRegistry,
@@ -718,7 +746,7 @@ describe("CLI e2e — runGoal 端到端", () => {
     const stderr = makeCaptureStream()
     const display = createConsoleDisplay({ stdout, stderr, noColor: true })
 
-    const provider = makeMockProvider({ responses: [resp("Goal accomplished")] })
+    const provider = makeMockProvider({ responses: [resp(`Goal accomplished ${GOAL_ACHIEVED_MARKER}`)] })
     const registry = makeMockToolRegistry([])
     const app = makeMockApp(provider, registry, display)
 
@@ -735,7 +763,7 @@ describe("CLI e2e — runGoal 端到端", () => {
     const provider = makeMockProvider({
       responses: [
         resp("planning", [tc("read_file", { path: "plan.md" })]),
-        resp("executed"),
+        resp(`executed ${GOAL_ACHIEVED_MARKER}`),
       ],
     })
     const registry = makeMockToolRegistry([

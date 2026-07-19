@@ -1,5 +1,4 @@
 // Token 计数器
-// 对应 Python: codepilot/context/token_counter.py
 // 全盘 Effect-TS（ADR-024）：纯函数 + LRU 缓存，tiktoken 不可用时回退到字符估算
 import { Effect } from "effect"
 import {

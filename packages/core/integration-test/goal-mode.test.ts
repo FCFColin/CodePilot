@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Goal Mode 集成测试 (T8.3 / #53)
  *
  * 迁移自 Python tests/integration/test_goal_mode.py
@@ -22,50 +22,27 @@
  */
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
+import { AgentEvent as Ev } from "../src/agent/types"
 // 直接从 agent 子模块入口导入，绕过顶层 src/index.ts（其引用 layers/provider-layer.ts
 // 中不存在的 LLMProviderRegistry 导出，是预先存在的非 T8.3 问题）
 import { AgentLoopService, makeAgentLoopLive } from "../src/agent/loop"
-import { SessionStore, SessionStoreLive } from "../src/agent/session"
+import { SessionStore, SessionStoreTestLive } from "../src/session/store"
+import { AgentEventBusTestLive } from "../src/agent/event-bus"
 import type { ToolRegistry, ToolDefinition, Provider } from "../src/agent/loop"
 import type { AgentEvent, ProviderResponse, ToolCall, ToolResult } from "../src/agent/types"
 import { GOAL_ACHIEVED_MARKER, buildGoalSystemPromptSuffix, buildContinuationPrompt } from "../src/agent/pipeline"
-import { makeDrizzleDbLive } from "../src/db/drizzle-db-service"
+import { makeDrizzleDbLive } from "@codepilot/db"
+import { makeScriptedProvider } from "../test-utils/fixtures"
 
-// 内存版 DrizzleDbService Layer —— SessionStoreLive 依赖 DrizzleDbService。
-// 关键：必须用 Layer.provide 把 dbLayer 注入到 SessionStoreLive 内部，
-// 仅靠 Layer.merge/mergeAll 无法满足层间依赖（会报 "Service not found: DrizzleDbService"）。
-// 参考 packages/core/src/agent/__tests__/session-persistence.test.ts:40-43
-const dbLayer = makeDrizzleDbLive({ url: "file::memory:" })
-const SessionStoreLiveWithDb = Layer.provide(SessionStoreLive, dbLayer)
+// P1-19: makeAgentLoopLive 构建期需 SessionStore | AgentEventBus | DrizzleDbService。
+// Layer.mergeAll 不解析层间依赖（会报 Service not found），必须用 Layer.provide 注入。
+// 参考 integration-test/agent-loop.test.ts:163-171 的正确装配模式。
+const baseDepsLayer = Layer.mergeAll(
+  SessionStoreTestLive,
+  AgentEventBusTestLive,
+  makeDrizzleDbLive({ url: "file::memory:" }),
+)
 
-// ============================================================================
-// Mock Provider（按预设脚本返回响应，可捕获 system_prompt）
-// ============================================================================
-
-interface MockProviderOpts {
-  responses: ProviderResponse[]
-  /** 捕获 system_prompt 供测试断言 */
-  captureSystemPrompt?: boolean
-}
-
-function makeMockProvider(opts: MockProviderOpts): Provider & { capturedSystemPrompts: string[] } {
-  let idx = 0
-  const capturedSystemPrompts: string[] = []
-  const provider: Provider & { capturedSystemPrompts: string[] } = {
-    chat: (params) =>
-      Effect.gen(function* () {
-        if (opts.captureSystemPrompt) capturedSystemPrompts.push(params.systemPrompt)
-        if (idx >= opts.responses.length) {
-          return opts.responses[opts.responses.length - 1]!
-        }
-        return opts.responses[idx++]!
-      }),
-    formatAssistantMessage: (text, toolCalls) =>
-      JSON.stringify({ role: "assistant", text, toolCalls }),
-    capturedSystemPrompts,
-  }
-  return provider
-}
 
 /** 构造 ProviderResponse */
 function resp(text: string, toolCalls: ToolCall[] = [], stopReason = "stop"): ProviderResponse {
@@ -102,13 +79,10 @@ function makeMockToolRegistry(tools: MockToolOpts[]): ToolRegistry {
       idempotent: false,
       execute: () =>
         Effect.gen(function* () {
-          const result: ToolResult = {
-            toolCallId: "call-1",
-            name: t.name,
-            content: t.resultContent ?? `result of ${t.name}`,
-            success: t.success ?? true,
-            durationMs: 5,
-          }
+          const result = {
+            output: t.resultContent ?? `result of $t.name`,
+            isError: !(t.success ?? true),
+          } as unknown as ToolResult
           return result
         }),
     }
@@ -158,8 +132,8 @@ async function runGoalAgent(
   goal: string,
   opts: { readonly maxIterations?: number; readonly maxSessionTokens?: number } = {},
 ): Promise<AgentEvent[]> {
-  const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry, ...opts })
-  const fullLayer = Layer.merge(AgentLoopLive, SessionStoreLiveWithDb)
+  const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry, ...opts, modelId: "deepseek-chat" })
+  const fullLayer = Layer.mergeAll(Layer.provide(AgentLoopLive, baseDepsLayer), baseDepsLayer)
   const program = Effect.gen(function* () {
     const store = yield* SessionStore
     const sid = yield* store.create()
@@ -177,8 +151,8 @@ async function runAgent(
   userInput: string,
   opts: { readonly maxIterations?: number; readonly maxSessionTokens?: number } = {},
 ): Promise<AgentEvent[]> {
-  const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry, ...opts })
-  const fullLayer = Layer.merge(AgentLoopLive, SessionStoreLiveWithDb)
+  const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry, ...opts, modelId: "deepseek-chat" })
+  const fullLayer = Layer.mergeAll(Layer.provide(AgentLoopLive, baseDepsLayer), baseDepsLayer)
   const program = Effect.gen(function* () {
     const store = yield* SessionStore
     const sid = yield* store.create()
@@ -196,7 +170,7 @@ async function runAgent(
 describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
   describe("GOAL_ACHIEVED_MARKER 检测", () => {
     it("检测到 marker 时 emit goal_achieved 事件并结束", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [
           resp(`第一步完成`), // 第一轮：未完成
           resp(`目标完成 ${GOAL_ACHIEVED_MARKER}`), // 第二轮：完成
@@ -214,7 +188,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
     })
 
     it("首轮即包含 marker 时立即退出", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp(`已完成 ${GOAL_ACHIEVED_MARKER}`)],
       })
       const events = await runGoalAgent(provider, emptyRegistry(), "立即完成", "目标")
@@ -226,7 +200,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
 
     it("未检测到 marker 时持续循环（前 N 轮不 emit goal_achieved）", async () => {
       // 模拟：前 2 轮均未完成，第 3 轮完成（避免无限循环）
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [
           resp("第一步"),
           resp("第二步"),
@@ -255,7 +229,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
     })
 
     it("goalMode=false 时即使文本含 marker 也不 emit goal_achieved", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp(`包含 marker ${GOAL_ACHIEVED_MARKER} 但 goalMode=false`)],
       })
       const events = await runAgent(provider, emptyRegistry(), "test")
@@ -267,7 +241,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
 
   describe("System prompt 注入", () => {
     it("goalMode 启用时 system prompt 包含 goal 后缀", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp(`完成 ${GOAL_ACHIEVED_MARKER}`)],
         captureSystemPrompt: true,
       })
@@ -282,7 +256,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
     })
 
     it("goalMode 未启用时 system prompt 不含 goal 后缀", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp("ok")],
         captureSystemPrompt: true,
       })
@@ -296,15 +270,16 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
 
     it("goalMode 启用但 goal 未设置时不注入后缀", async () => {
       // 验证 loop.ts:460 `if (req.goalMode && req.goal)` 短路逻辑
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp(`完成 ${GOAL_ACHIEVED_MARKER}`)],
         captureSystemPrompt: true,
       })
       const AgentLoopLive = makeAgentLoopLive({
         provider,
         toolRegistry: emptyRegistry(),
+        modelId: "deepseek-chat",
       })
-      const fullLayer = Layer.merge(AgentLoopLive, SessionStoreLiveWithDb)
+      const fullLayer = Layer.mergeAll(Layer.provide(AgentLoopLive, baseDepsLayer), baseDepsLayer)
       const program = Effect.gen(function* () {
         const store = yield* SessionStore
         const sid = yield* store.create()
@@ -327,7 +302,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
   describe("续行循环", () => {
     it("未完成时调用 buildContinuationPrompt 续行", async () => {
       // 验证续行 prompt 已写入 session store
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [
           resp("第一步"),
           resp(`完成 ${GOAL_ACHIEVED_MARKER}`),
@@ -366,7 +341,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
 
   describe("工具调用与 goal mode 协同", () => {
     it("goalMode 下工具调用后继续推进直到完成", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [
           resp("我来读取文件", [tc("read_file", { path: "test.txt" })]),
           resp(`文件已读取，目标完成 ${GOAL_ACHIEVED_MARKER}`),
@@ -387,7 +362,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
     })
 
     it("goalMode 下多轮工具调用场景", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [
           resp("第一步读文件", [tc("read_file", { path: "a.txt" })]),
           resp("第二步写文件", [tc("write_file", { path: "b.txt" })]),
@@ -413,7 +388,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
 
   describe("maxIterations / maxSessionTokens 限制豁免", () => {
     it("goalMode 不受 maxIterations 限制（在 maxIterations=1 时仍多轮循环）", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [
           resp("第一步"),
           resp(`完成 ${GOAL_ACHIEVED_MARKER}`),
@@ -444,7 +419,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
       // 但若需续行（无工具调用且无 marker），会进入 iteration=2 > 1 触发上限
       // 注意：loop.ts:349 检查 `state.iteration > maxIter`
       // 模拟连续无工具调用响应，强制触发 maxIterations
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp("继续"), resp("继续"), resp("继续")],
       })
       const events = await runAgent(
@@ -461,7 +436,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
     })
 
     it("goalMode 不受 maxSessionTokens 限制", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [
           resp("第一步"),
           resp(`完成 ${GOAL_ACHIEVED_MARKER}`),
@@ -488,7 +463,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
 
   describe("事件流完整性", () => {
     it("goalMode 完成时事件顺序：text_delta → usage → goal_achieved → turn_end", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp(`完成 ${GOAL_ACHIEVED_MARKER}`)],
       })
       const events = await runGoalAgent(provider, emptyRegistry(), "test", "目标")
@@ -508,7 +483,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
     })
 
     it("goalMode 多轮场景事件顺序正确", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [
           resp("第一步"),
           resp("第二步"),
@@ -532,7 +507,7 @@ describe("Goal Mode 集成测试 (T8.3 / #53)", () => {
 
   describe("默认行为", () => {
     it("未设置 goalMode 时默认 false（不触发 goal 行为）", async () => {
-      const provider = makeMockProvider({
+      const provider = makeScriptedProvider({
         responses: [resp(`包含 ${GOAL_ACHIEVED_MARKER} 但 goalMode 未启用`)],
       })
       const events = await runAgent(provider, emptyRegistry(), "test")

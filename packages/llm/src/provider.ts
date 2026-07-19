@@ -1,6 +1,5 @@
-﻿// @codepilot/llm — LLM Provider 抽象接口
-// 对应 Python: providers.base.BaseProvider + ProviderProtocol
-// 全盘 Effect-TS (ADR-024): 用 Context.Tag Service + Stream 表达
+// @codepilot/llm — LLM Provider 抽象接口
+// : 用 Context.Tag Service + Stream 表达
 
 import { Context, Effect, pipe, Stream } from "effect"
 import { sseFraming, type SSEFrame } from "./sse"

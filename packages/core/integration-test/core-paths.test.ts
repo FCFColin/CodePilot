@@ -11,15 +11,14 @@ import * as nodePath from "node:path"
 import * as nodeOs from "node:os"
 import * as nodePathPosix from "node:path/posix"
 import { randomUUID } from "node:crypto"
-import { context, security, agent } from "../src"
-const { ContextService, ContextTestLive } = context
+import { ContextService, ContextTestLive, security, agent } from "../src"
 const { ApprovalService } = security
 const { SessionStore, SessionStoreTestLive } = agent
-import { SessionExportService, sanitizeArguments } from "../src/session/manager"
-import { SandboxService } from "../src/security"
+import { sanitizeArguments } from "../src/session/manager"
+import { SandboxService } from "@codepilot/security"
 // T8.4 #79: redactSensitiveValues 在 security namespace 未导出（仅在 security/redact.ts 内部）
 // 直接从 redact.ts 导入，对应 Python _redactor.redact_sensitive_values
-import { redactSensitiveValues } from "../src/security/filter"
+import { redactSensitiveValues } from "@codepilot/security"
 import { HookService, HookServiceLive } from "../src/hook"
 import { withTmpdir } from "../src/testing"
 

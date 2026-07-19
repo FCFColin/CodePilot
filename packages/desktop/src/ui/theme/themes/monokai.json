@@ -1,0 +1,30 @@
+{
+  "name": "monokai",
+  "displayName": "Monokai",
+  "mode": "dark",
+  "colors": {
+    "background": "#272822",
+    "surface": "#1e1f1c",
+    "hover": "#141411",
+    "foreground": "#f8f8f2",
+    "foregroundMuted": "#a6a696",
+    "foregroundSubtle": "#75715e",
+    "border": "#3e3d32",
+    "borderStrong": "#49483e",
+    "accent": "#66d9ef",
+    "accentForeground": "#272822",
+    "destructive": "#f92672",
+    "destructiveForeground": "#f8f8f2",
+    "success": "#a6e22e",
+    "warning": "#fd971f"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "name": "codepilot-vscode",
+  "displayName": "CodePilot",
+  "publisher": "codepilot-ai",
+  "version": "0.1.0",
+  "description": "CodePilot AI coding assistant for VSCode. Spawns the codepilot CLI as a sidecar and exposes a Chat participant.",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Chat",
+    "AI",
+    "Programming Languages"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "chatParticipants": [
+      {
+        "id": "codepilot.chat",
+        "name": "codepilot",
+        "fullName": "CodePilot",
+        "description": "CodePilot AI assistant",
+        "isSticky": true,
+        "commands": [
+          {
+            "name": "explain",
+            "description": "Explain selected code"
+          },
+          {
+            "name": "fix",
+            "description": "Fix issues in selected code"
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "codepilot.start",
+        "title": "CodePilot: Start"
+      },
+      {
+        "command": "codepilot.stop",
+        "title": "CodePilot: Stop"
+      },
+      {
+        "command": "codepilot.sendToTerminal",
+        "title": "CodePilot: Send to Terminal"
+      },
+      {
+        "command": "codepilot.openWebview",
+        "title": "CodePilot: Open Panel"
+      }
+    ],
+    "configuration": {
+      "title": "CodePilot",
+      "properties": {
+        "codepilot.binaryPath": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to the codepilot binary. When empty, the extension resolves `codepilot` from the system PATH."
+        },
+        "codepilot.autoStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically start the sidecar subprocess when the extension activates."
+        },
+        "codepilot.maxRestarts": {
+          "type": "number",
+          "default": 3,
+          "description": "Maximum number of automatic restarts after an unexpected sidecar crash."
+        },
+        "codepilot.requestTimeoutMs": {
+          "type": "number",
+          "default": 30000,
+          "description": "Timeout in milliseconds for a single JSON-RPC request to the sidecar."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "watch": "tsc -p . --watch",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "~5.6.3"
+  }
+}

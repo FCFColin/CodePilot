@@ -1,5 +1,4 @@
 // memory 模块类型定义
-// 对应 Python: codepilot/memory/store.py(MemoryEntry dataclass) + manager.py(MemoryManager) 的数据契约
 // 全盘 Effect-TS（ADR-024）：错误用 Schema.TaggedErrorClass，数据用 readonly interface
 // 全盘 Drizzle（ADR-027）：双层存储（SQLite + JSON fallback）合并为单一 Drizzle memories 表
 //

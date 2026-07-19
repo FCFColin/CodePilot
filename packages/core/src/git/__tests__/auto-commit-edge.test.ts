@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test"
 import { Effect } from "effect"
-import simpleGit from "simple-git"
+import { spawnSync } from "node:child_process"
 import * as nodeFs from "node:fs/promises"
 import * as nodePath from "node:path"
 import * as nodeOs from "node:os"
@@ -37,15 +37,11 @@ beforeEach(async () => {
   const unique = Math.random().toString(36).slice(2, 10)
   repoDir = nodePath.join(tmpBase, `repo-${unique}`)
   await nodeFs.mkdir(repoDir, { recursive: true })
-  const git = simpleGit(repoDir)
-  await git.init()
-  await git.addConfig("user.email", "test@codepilot.local")
-  await git.addConfig("user.name", "CodePilot Test")
-  await git.addConfig("commit.gpgsign", "false")
+  gitInit(repoDir)
   // 初始提交
   await nodeFs.writeFile(nodePath.join(repoDir, "README.md"), "# init\n")
-  await git.add("README.md")
-  await git.commit("initial commit")
+  gitAdd(repoDir, "README.md")
+  gitCommit(repoDir, "initial commit")
 })
 
 afterEach(async () => {
@@ -53,6 +49,68 @@ afterEach(async () => {
     await nodeFs.rm(repoDir, { recursive: true, force: true }).catch(() => undefined)
   }
 })
+
+// ============================================================================
+// Git 命令辅助函数 (替代 simple-git, 规避 Bun/Windows 下 spawned.stdout 空指针问题)
+// ============================================================================
+
+/**
+ * 同步执行 git 命令, 返回 stdout 字符串 (已 trim).
+ * 使用 spawnSync 替代 simple-git, 避免 simple-git 内部 child_process.spawn() 在
+ * Bun/Windows 下返回 stdout=undefined 的问题.
+ */
+function gitRun(repoDir: string, args: string[]): string {
+  const result = spawnSync("git", args, {
+    cwd: repoDir,
+    encoding: "utf8",
+    windowsHide: true,
+  })
+  if (result.error) {
+    throw result.error
+  }
+  if (result.status !== 0) {
+    const stderr = (result.stderr ?? "").trim()
+    throw new Error(`git ${args.join(" ")} 失败 (exit ${result.status}): ${stderr}`)
+  }
+  return (result.stdout ?? "").trim()
+}
+
+/** 初始化 git 仓库并配置 user.email/user.name/commit.gpgsign=false. */
+function gitInit(repoDir: string): void {
+  gitRun(repoDir, ["init"])
+  gitRun(repoDir, ["config", "user.email", "test@codepilot.local"])
+  gitRun(repoDir, ["config", "user.name", "CodePilot Test"])
+  gitRun(repoDir, ["config", "commit.gpgsign", "false"])
+}
+
+/** git add <file>. */
+function gitAdd(repoDir: string, file: string): void {
+  gitRun(repoDir, ["add", "--", file])
+}
+
+/** git commit -m <msg>. */
+function gitCommit(repoDir: string, msg: string): void {
+  gitRun(repoDir, ["commit", "-m", msg])
+}
+
+/** git ls-tree -r HEAD --name-only, 返回文件列表数组. */
+function gitListFiles(repoDir: string): string[] {
+  const out = gitRun(repoDir, ["ls-tree", "-r", "HEAD", "--name-only"])
+  if (out === "") return []
+  return out.split("\n")
+}
+
+/** 获取最新提交的 subject (commit message 第一行). */
+function gitLatestMessage(repoDir: string): string {
+  return gitRun(repoDir, ["log", "-1", "--format=%s"])
+}
+
+/** 获取所有提交的 subject 列表 (最新在前). */
+function gitAllMessages(repoDir: string): string[] {
+  const out = gitRun(repoDir, ["log", "--format=%s"])
+  if (out === "") return []
+  return out.split("\n")
+}
 
 /** 在仓库中写入文件. */
 async function writeFile(name: string, content: string | Buffer): Promise<void> {
@@ -117,10 +175,9 @@ describe("T6.8.1 GitService.autoCommit 边缘场景", () => {
       // 应成功提交,且消息为 CODEPILOT_PREFIX + " " + ""
       expect(hash).not.toBeNull()
       expect(hash!.length).toBe(8)
-      const git = simpleGit(repoDir)
-      const log = await git.log({ maxCount: 1 })
+      const message = gitLatestMessage(repoDir)
       // message 应以 CODEPILOT_PREFIX 开头
-      expect(log.latest!.message.startsWith(CODEPILOT_PREFIX)).toBe(true)
+      expect(message.startsWith(CODEPILOT_PREFIX)).toBe(true)
     })
 
     it("已带 CODEPILOT_PREFIX 的消息不重复添加前缀", async () => {
@@ -132,11 +189,10 @@ describe("T6.8.1 GitService.autoCommit 边缘场景", () => {
         }),
       )
       expect(hash).not.toBeNull()
-      const git = simpleGit(repoDir)
-      const log = await git.log({ maxCount: 1 })
+      const message = gitLatestMessage(repoDir)
       // 不应出现 [codepilot] [codepilot]
-      expect(log.latest!.message.startsWith(`${CODEPILOT_PREFIX} ${CODEPILOT_PREFIX}`)).toBe(false)
-      expect(log.latest!.message.startsWith(CODEPILOT_PREFIX)).toBe(true)
+      expect(message.startsWith(`${CODEPILOT_PREFIX} ${CODEPILOT_PREFIX}`)).toBe(false)
+      expect(message.startsWith(CODEPILOT_PREFIX)).toBe(true)
     })
   })
 
@@ -171,9 +227,8 @@ describe("T6.8.1 GitService.autoCommit 边缘场景", () => {
     it("已删除文件路径 autoCommit 不抛错", async () => {
       // 先创建并提交一个文件
       await writeFile("to-delete.ts", "x\n")
-      const git = simpleGit(repoDir)
-      await git.add("to-delete.ts")
-      await git.commit("setup delete test")
+      gitAdd(repoDir, "to-delete.ts")
+      gitCommit(repoDir, "setup delete test")
 
       // 删除文件后,用 autoCommit 提交删除
       await nodeFs.unlink(nodePath.join(repoDir, "to-delete.ts"))
@@ -185,8 +240,8 @@ describe("T6.8.1 GitService.autoCommit 边缘场景", () => {
       )
       // 删除文件 git add 不会失败,应正常提交
       expect(result).not.toBeNull()
-      const log = await git.log({ maxCount: 1 })
-      expect(log.latest!.message.startsWith(CODEPILOT_PREFIX)).toBe(true)
+      const message = gitLatestMessage(repoDir)
+      expect(message.startsWith(CODEPILOT_PREFIX)).toBe(true)
     })
 
     it("中文路径文件正常提交", async () => {
@@ -223,8 +278,7 @@ describe("T6.8.1 GitService.autoCommit 边缘场景", () => {
         }),
       )
       expect(result).not.toBeNull()
-      const git = simpleGit(repoDir)
-      const files = await git.raw(["ls-tree", "-r", "HEAD", "--name-only"])
+      const files = gitListFiles(repoDir)
       expect(files).toContain("module/a.ts")
       expect(files).toContain("module/b.ts")
       expect(files).toContain("module/nested/c.ts")
@@ -289,9 +343,8 @@ describe("T6.8.1 GitService.autoCommit 边缘场景", () => {
         expect(result!.length).toBe(8)
       }
       // 验证最终有 5 个 batch-* 提交
-      const git = simpleGit(repoDir)
-      const log = await git.log()
-      const batchCommits = log.all.filter((c) => c.message.includes("batch commit"))
+      const messages = gitAllMessages(repoDir)
+      const batchCommits = messages.filter((m) => m.includes("batch commit"))
       expect(batchCommits.length).toBe(5)
     })
   })
@@ -405,8 +458,7 @@ describe("T6.8.1 GitService.autoCommit 边缘场景", () => {
         }),
       )
       expect(result).not.toBeNull()
-      const git = simpleGit(repoDir)
-      const files = await git.raw(["ls-tree", "-r", "HEAD", "--name-only"])
+      const files = gitListFiles(repoDir)
       expect(files).toContain("mixed-binary.bin")
       expect(files).toContain("mixed-text.ts")
       expect(files).toContain("mixed-md.md")

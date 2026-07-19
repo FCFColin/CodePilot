@@ -1,8 +1,6 @@
 // components/ToolCallView.tsx - 工具调用展示
-// 对应 OpenCode packages/tui/src/routes/session.tsx 中 tool call 渲染
 // 设计: 显示工具名 + 参数 + 结果 (折叠/展开)
 //
-// T6.1 重构: 移除 globalThis 污染, 改为 SolidJS Context API
 // - ToolCallProvider 在外层注入 tool call controller (addCall/updateCall)
 // - useToolCallController() 通过 Context 读取 controller
 // - 向后兼容: createToolCallController() 保留供测试/外部使用

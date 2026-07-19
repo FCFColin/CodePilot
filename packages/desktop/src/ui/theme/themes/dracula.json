@@ -1,0 +1,30 @@
+{
+  "name": "dracula",
+  "displayName": "Dracula",
+  "mode": "dark",
+  "colors": {
+    "background": "#282a36",
+    "surface": "#21222c",
+    "hover": "#191a21",
+    "foreground": "#f8f8f2",
+    "foregroundMuted": "#bcbcbc",
+    "foregroundSubtle": "#6272a4",
+    "border": "#44475a",
+    "borderStrong": "#6272a4",
+    "accent": "#bd93f9",
+    "accentForeground": "#282a36",
+    "destructive": "#ff5555",
+    "destructiveForeground": "#f8f8f2",
+    "success": "#50fa7b",
+    "warning": "#f1fa8c"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

@@ -1,6 +1,5 @@
 // @codepilot/core — repomap PageRank 自实现
-// 对应 Python: codepilot/repomap/_ranking.py(rank_files + order_for_query)
-// 全盘 Effect-TS (ADR-024): 纯函数实现,无 networkx 依赖
+// : 纯函数实现,无 networkx 依赖
 //
 // 🔴 红色无等价物（自研）：
 // - Python 使用 networkx.pagerank(DiGraph)

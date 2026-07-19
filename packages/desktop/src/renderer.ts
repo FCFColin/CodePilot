@@ -82,9 +82,9 @@ function escapeHtml(s: string): string {
 }
 
 // ─── 动态加载 SolidJS 应用 (确保即时 loading 先显示) ──────────────────────
-import("./renderer/index")
+import("./renderer-entry")
   .then(() => {
-    pushLog("log", "SolidJS app mounted")
+    pushLog("log", "SolidJS app mounted (via @codepilot/app)")
   })
   .catch((err: unknown) => {
     const detail =

@@ -1,0 +1,315 @@
+﻿bun.exe : $ bun run --filter "*" build
+At C:\Users\ekdjd\AppData\Roaming\npm\bun.ps1:14 char:3
++   & "$basedir/node_modules/bun/bin/bun.exe"   $args
++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ bun run --filter "*" build:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+@codepilot/db build: [31mNo input files, try "tsup <your-file>" instead[39m
+@codepilot/db build: Exited with code 1
+@codepilot/security build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/shared build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/security build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/security build: [34mCLI[39m tsup v8.5.1
+@codepilot/security build: [34mCLI[39m Using tsup config: D:\Project\编码智能体CLI\packages\security\tsup.config.ts
+@codepilot/shared build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/server build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/shared build: [34mCLI[39m tsup v8.5.1
+@codepilot/shared build: [34mCLI[39m Using tsup config: D:\Project\编码智能体CLI\packages\shared\tsup.config.ts
+@codepilot/server build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/server build: [34mCLI[39m tsup v8.5.1
+@codepilot/server build: [34mCLI[39m Using tsup config: D:\Project\编码智能体CLI\packages\server\tsup.config.ts
+@codepilot/shared build: [34mCLI[39m Target: es2022
+@codepilot/security build: [34mCLI[39m Target: es2022
+@codepilot/server build: [34mCLI[39m Target: es2022
+@codepilot/shared build: [34mCLI[39m Cleaning output folder
+@codepilot/security build: [34mCLI[39m Cleaning output folder
+@codepilot/server build: [34mCLI[39m Cleaning output folder
+@codepilot/shared build: [34mESM[39m Build start
+@codepilot/shared build: [34mCJS[39m Build start
+@codepilot/security build: [34mESM[39m Build start
+@codepilot/server build: [34mESM[39m Build start
+@codepilot/security build: [34mCJS[39m Build start
+@codepilot/shared build: [32mESM[39m [1mdist\index.js               [22m[32m19.10 KB[39m
+@codepilot/shared build: [32mESM[39m [1mdist\validation-QTRS6X35.js [22m[32m647.00 B[39m
+@codepilot/shared build: [32mESM[39m [1mdist\resizer-HZK72PI5.js    [22m[32m323.00 B[39m
+@codepilot/shared build: [32mESM[39m [1mdist\chunk-CTGUP3X7.js      [22m[32m464.00 B[39m
+@codepilot/shared build: [32mESM[39m [1mdist\chunk-XFRV42YV.js      [22m[32m11.99 KB[39m
+@codepilot/shared build: [32mESM[39m [1mdist\chunk-JOCUP4FB.js      [22m[32m3.66 KB[39m
+@codepilot/shared build: [32mESM[39m [1mdist\types-T7SQOV6T.js      [22m[32m371.00 B[39m
+@codepilot/shared build: [32mESM[39m [1mdist\chunk-R5U7XKVJ.js      [22m[32m569.00 B[39m
+@codepilot/shared build: [32mESM[39m ⚡️ Build success in 171ms
+@codepilot/shared build: [32mCJS[39m [1mdist\index.cjs [22m[32m38.80 KB[39m
+@codepilot/shared build: [32mCJS[39m ⚡️ Build success in 181ms
+@codepilot/security build: [32mCJS[39m [1mdist\index.cjs [22m[32m58.36 KB[39m
+@codepilot/security build: [32mCJS[39m ⚡️ Build success in 206ms
+@codepilot/security build: [32mESM[39m [1mdist\index.js [22m[32m52.98 KB[39m
+@codepilot/security build: [32mESM[39m ⚡️ Build success in 212ms
+@codepilot/server build: [32mESM[39m [1mdist\index.js     [22m[32m19.79 KB[39m
+@codepilot/server build: [32mESM[39m [1mdist\index.js.map [22m[32m61.23 KB[39m
+@codepilot/server build: [32mESM[39m ⚡️ Build success in 276ms
+@codepilot/shared build: [34mDTS[39m Build start
+@codepilot/security build: [34mDTS[39m Build start
+@codepilot/server build: [34mDTS[39m Build start
+@codepilot/shared build: [32mDTS[39m ⚡️ Build success in 2320ms
+@codepilot/shared build: [32mDTS[39m [1mdist\index.d.ts  [22m[32m29.97 KB[39m
+@codepilot/shared build: [32mDTS[39m [1mdist\index.d.cts [22m[32m29.97 KB[39m
+@codepilot/shared build: Exited with code 0
+@codepilot/tui build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/tui build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/tui build: [34mCLI[39m tsup v8.5.1
+@codepilot/tui build: [34mCLI[39m Target: es2022
+@codepilot/tui build: [34mESM[39m Build start
+@codepilot/tui build: [32mESM[39m [1mdist\drain-stdin-6GTSEDIY.js      [22m[32m115.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-6LK72JZK.js            [22m[32m2.03 KB[39m
+@codepilot/tui build: [32mESM[39m [1mdist\alt-screen-FSUUG73M.js       [22m[32m127.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\fallback-GWCDOIJS.js         [22m[32m135.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-BAE443SW.js            [22m[32m3.26 KB[39m
+@codepilot/tui build: [32mESM[39m [1mdist\mouse-selection-CQVH75KE.js  [22m[32m171.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-63RPNTMV.js            [22m[32m2.71 KB[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-Q5T2DNSU.js            [22m[32m1.72 KB[39m
+@codepilot/tui build: [32mESM[39m [1mdist\osc52-ZTJZ37LA.js            [22m[32m123.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\ime-cursor-5B2TGCLH.js       [22m[32m199.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\index.js                     [22m[32m159.63 KB[39m
+@codepilot/tui build: [32mESM[39m [1mdist\kitty-keyboard-D2XI4BHM.js   [22m[32m135.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-HMNKGL5O.js            [22m[32m816.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-7OZVAG5W.js            [22m[32m2.29 KB[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-7W7ZTZZI.js            [22m[32m1.56 KB[39m
+@codepilot/tui build: [32mESM[39m [1mdist\search-highlight-SZDPTOP4.js [22m[32m125.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-3RG5ZIWI.js            [22m[32m390.00 B[39m
+@codepilot/tui build: [32mESM[39m [1mdist\chunk-HDUMNGM4.js            [22m[32m4.01 KB[39m
+@codepilot/tui build: [32mESM[39m ⚡️ Build success in 111ms
+@codepilot/tui build: Exited with code 0
+@codepilot/server build: [32mDTS[39m ⚡️ Build success in 3857ms
+@codepilot/server build: [32mDTS[39m [1mdist\index.d.ts [22m[32m11.55 KB[39m
+@codepilot/server build: Exited with code 0
+@codepilot/security build: [32mDTS[39m ⚡️ Build success in 4098ms
+@codepilot/security build: [32mDTS[39m [1mdist\index.d.ts  [22m[32m21.35 KB[39m
+@codepilot/security build: [32mDTS[39m [1mdist\index.d.cts [22m[32m21.35 KB[39m
+@codepilot/security build: Exited with code 0
+@codepilot/llm build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/llm build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/llm build: [34mCLI[39m tsup v8.5.1
+@codepilot/llm build: [34mCLI[39m Target: es2022
+@codepilot/llm build: [34mESM[39m Build start
+@codepilot/llm build: [34mCJS[39m Build start
+@codepilot/tool build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/tool build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/tool build: [34mCLI[39m tsup v8.5.1
+@codepilot/tool build: [34mCLI[39m Using tsup config: D:\Project\编码智能体CLI\packages\tool\tsup.config.ts
+@codepilot/tool build: [34mCLI[39m Target: es2022
+@codepilot/tool build: [34mCLI[39m Cleaning output folder
+@codepilot/tool build: [34mESM[39m Build start
+@codepilot/tool build: [34mCJS[39m Build start
+@codepilot/tool build: [32mESM[39m [1mdist\index.js [22m[32m42.69 KB[39m
+@codepilot/tool build: [32mESM[39m ⚡️ Build success in 41ms
+@codepilot/tool build: [32mCJS[39m [1mdist\index.cjs [22m[32m52.11 KB[39m
+@codepilot/tool build: [32mCJS[39m ⚡️ Build success in 41ms
+@codepilot/llm build: [32mCJS[39m [1mdist\index.cjs [22m[32m1.12 MB[39m
+@codepilot/llm build: [32mCJS[39m ⚡️ Build success in 694ms
+@codepilot/llm build: [32mESM[39m [1mdist\index.js [22m[32m1.11 MB[39m
+@codepilot/llm build: [32mESM[39m ⚡️ Build success in 695ms
+@codepilot/llm build: Exited with code 0
+@codepilot/tool build: [34mDTS[39m Build start
+@codepilot/tool build: [32mDTS[39m ⚡️ Build success in 4270ms
+@codepilot/tool build: [32mDTS[39m [1mdist\index.d.ts  [22m[32m42.41 KB[39m
+@codepilot/tool build: [32mDTS[39m [1mdist\index.d.cts [22m[32m42.41 KB[39m
+@codepilot/tool build: Exited with code 0
+@codepilot/mcp build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/mcp build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/mcp build: [34mCLI[39m tsup v8.5.1
+@codepilot/mcp build: [34mCLI[39m Using tsup config: D:\Project\编码智能体CLI\packages\mcp\tsup.config.ts
+@codepilot/mcp build: [34mCLI[39m Target: es2022
+@codepilot/mcp build: [34mCLI[39m Cleaning output folder
+@codepilot/mcp build: [34mESM[39m Build start
+@codepilot/mcp build: [34mCJS[39m Build start
+@codepilot/mcp build: [32mESM[39m [1mdist\index.js [22m[32m59.27 KB[39m
+@codepilot/mcp build: [32mESM[39m ⚡️ Build success in 28ms
+@codepilot/mcp build: [32mCJS[39m [1mdist\index.cjs [22m[32m68.67 KB[39m
+@codepilot/mcp build: [32mCJS[39m ⚡️ Build success in 30ms
+@codepilot/mcp build: [34mDTS[39m Build start
+@codepilot/mcp build: [32mDTS[39m ⚡️ Build success in 4026ms
+@codepilot/mcp build: [32mDTS[39m [1mdist\index.d.ts  [22m[32m25.98 KB[39m
+@codepilot/mcp build: [32mDTS[39m [1mdist\index.d.cts [22m[32m25.98 KB[39m
+@codepilot/mcp build: Exited with code 0
+@codepilot/core build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/core build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/core build: [34mCLI[39m tsup v8.5.1
+@codepilot/core build: [34mCLI[39m Using tsup config: D:\Project\编码智能体CLI\packages\core\tsup.config.ts
+@codepilot/core build: [34mCLI[39m Target: es2022
+@codepilot/core build: [34mCLI[39m Cleaning output folder
+@codepilot/core build: [34mESM[39m Build start
+@codepilot/core build: [34mCJS[39m Build start
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/verify.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:17:21:
+@codepilot/core build:       17 │ import verifyMd from "./verify.md"
+@codepilot/core build:          ╵                      ~~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/dream.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:14:20:
+@codepilot/core build:       14 │ import dreamMd from "./dream.md"
+@codepilot/core build:          ╵                     ~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/batch.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:12:20:
+@codepilot/core build:       12 │ import batchMd from "./batch.md"
+@codepilot/core build:          ╵                     ~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/simplify.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:16:23:
+@codepilot/core build:       16 │ import simplifyMd from "./simplify.md"
+@codepilot/core build:          ╵                        ~~~~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/debug.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:13:20:
+@codepilot/core build:       13 │ import debugMd from "./debug.md"
+@codepilot/core build:          ╵                     ~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/loop.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:15:19:
+@codepilot/core build:       15 │ import loopMd from "./loop.md"
+@codepilot/core build:          ╵                    ~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/verify.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:17:21:
+@codepilot/core build:       17 │ import verifyMd from "./verify.md"
+@codepilot/core build:          ╵                      ~~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/batch.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:12:20:
+@codepilot/core build:       12 │ import batchMd from "./batch.md"
+@codepilot/core build:          ╵                     ~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/debug.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:13:20:
+@codepilot/core build:       13 │ import debugMd from "./debug.md"
+@codepilot/core build:          ╵                     ~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/loop.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:15:19:
+@codepilot/core build:       15 │ import loopMd from "./loop.md"
+@codepilot/core build:          ╵                    ~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/simplify.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:16:23:
+@codepilot/core build:       16 │ import simplifyMd from "./simplify.md"
+@codepilot/core build:          ╵                        ~~~~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: X [ERROR] No loader is configured for ".md" files: src/skill/bundled/dream.md
+@codepilot/core build: 
+@codepilot/core build:     src/skill/bundled/index.ts:14:20:
+@codepilot/core build:       14 │ import dreamMd from "./dream.md"
+@codepilot/core build:          ╵                     ~~~~~~~~~~~~
+@codepilot/core build: 
+@codepilot/core build: [31mESM[39m [31mBuild failed[39m
+@codepilot/core build: [31mError: Build failed with 6 errors:
+@codepilot/core build: src/skill/bundled/index.ts:12:20: ERROR: No loader is configured for ".md" files: src/skill/bundled/batch.md
+@codepilot/core build: src/skill/bundled/index.ts:13:20: ERROR: No loader is configured for ".md" files: src/skill/bundled/debug.md
+@codepilot/core build: src/skill/bundled/index.ts:14:20: ERROR: No loader is configured for ".md" files: src/skill/bundled/dream.md
+@codepilot/core build: src/skill/bundled/index.ts:15:19: ERROR: No loader is configured for ".md" files: src/skill/bundled/loop.md
+@codepilot/core build: src/skill/bundled/index.ts:16:23: ERROR: No loader is configured for ".md" files: src/skill/bundled/simplify.md
+@codepilot/core build: ...
+@codepilot/core build:     at failureErrorWithLog (D:\Project\编码智能体CLI\node_modules\.bun\esbuild@0.27.7\node_modules\esbuild\lib\main.js:1748:15)
+@codepilot/core build:     at D:\Project\编码智能体CLI\node_modules\.bun\esbuild@0.27.7\node_modules\esbuild\lib\main.js:1207:25
+@codepilot/core build:     at runOnEndCallbacks (D:\Project\编码智能体CLI\node_modules\.bun\esbuild@0.27.7\node_modules\esbuild\lib\main.js:1588:45)
+@codepilot/core build:     at buildResponseToResult (D:\Project\编码智能体CLI\node_modules\.bun\esbuild@0.27.7\node_modules\esbuild\lib\main.js:1205:7)
+@codepilot/core build:     at D:\Project\编码智能体CLI\node_modules\.bun\esbuild@0.27.7\node_modules\esbuild\lib\main.js:1232:16
+@codepilot/core build:     at responseCallbacks.<computed> (D:\Project\编码智能体CLI\node_modules\.bun\esbuild@0.27.7\node_modules\esbuild\lib\main.js:884:9)
+@codepilot/core build:     at handleIncomingPacket (D:\Project\编码智能体CLI\node_modules\.bun\esbuild@0.27.7\node_modules\esbuild\lib\main.js:939:12)
+@codepilot/core build:     at Socket.readFromStdout (D:\Project\编码智能体CLI\node_modules\.bun\esbuild@0.27.7\node_modules\esbuild\lib\main.js:862:7)
+@codepilot/core build:     at Socket.emit (node:events:509:28)
+@codepilot/core build:     at addChunk (node:internal/streams/readable:563:12)[39m
+@codepilot/core build: [31mCJS[39m [31mBuild failed[39m
+@codepilot/core build: [34mDTS[39m Build start
+@codepilot/core build: [32mDTS[39m ⚡️ Build success in 14538ms
+@codepilot/core build: [32mDTS[39m [1mdist\index.d.ts  [22m[32m435.25 KB[39m
+@codepilot/core build: [32mDTS[39m [1mdist\index.d.cts [22m[32m435.25 KB[39m
+@codepilot/core build: Exited with code 1
+@codepilot/cli build: [34mCLI[39m Building entry: src/index.ts
+@codepilot/cli build: [34mCLI[39m Using tsconfig: tsconfig.json
+@codepilot/cli build: [34mCLI[39m tsup v8.5.1
+@codepilot/cli build: [34mCLI[39m Using tsup config: D:\Project\编码智能体CLI\packages\cli\tsup.config.ts
+@codepilot/cli build: [34mCLI[39m Target: es2022
+@codepilot/cli build: [34mCLI[39m Cleaning output folder
+@codepilot/cli build: [34mESM[39m Build start
+@codepilot/cli build: [32mESM[39m [1mdist\index.js [22m[32m545.34 KB[39m
+@codepilot/cli build: [32mESM[39m ⚡️ Build success in 210ms
+@codepilot/cli build: [34mDTS[39m Build start
+@codepilot/desktop build: [36mvite v6.4.3 [32mbuilding SSR bundle for production...[36m[39m
+@codepilot/desktop build: transforming...
+@codepilot/desktop build: [32m✓[39m 325 modules transformed.
+@codepilot/desktop build: rendering chunks...
+@codepilot/desktop build: [33m[plugin vite:reporter] 
+@codepilot/desktop build: (!) D:/Project/编码智能体CLI/packages/desktop/src/window.ts is dynamically imported by D:/Project/编码智能体CLI/packages/desktop/src/main.ts but also statically imported by D:/Project/编码智能体CLI/packages/desktop/src/main.ts, D:/Project/编码智能体CLI/packages/desktop/src/main/debug-capture.ts, D:/Project/编码智能体CLI/packages/desktop/src/main/ipc.ts, D:/Project/编码智能体CLI/packages/desktop/src/main/lifecycle.ts, D:/Project/编码智能体CLI/packages/desktop/src/main/state.ts, dynamic import will not move module into another chunk.
+@codepilot/desktop build: [39m
+@codepilot/desktop build: [2mout/main/[22m[36msidecar-entry.js          [39m[1m[2m 61.58 kB[22m[1m[22m
+@codepilot/desktop build: [2mout/main/[22m[36mindex.js                  [39m[1m[2m304.19 kB[22m[1m[22m
+@codepilot/desktop build: [2mout/main/[22m[36mchunks/index-BYvJbH0K.js  [39m[1m[2m397.50 kB[22m[1m[22m
+@codepilot/desktop build: [32m✓ built in 1.74s[39m
+@codepilot/desktop build: [36mvite v6.4.3 [32mbuilding SSR bundle for production...[36m[39m
+@codepilot/desktop build: transforming...
+@codepilot/desktop build: [32m✓[39m 1 modules transformed.
+@codepilot/desktop build: rendering chunks...
+@codepilot/desktop build: [2mout/preload/[22m[36mindex.js  [39m[1m[2m7.04 kB[22m[1m[22m
+@codepilot/desktop build: [32m✓ built in 20ms[39m
+@codepilot/desktop build: [36mvite v6.4.3 [32mbuilding for production...[36m[39m
+@codepilot/desktop build: transforming...
+@codepilot/desktop build: [33m[plugin vite:resolve] Module "node:path" has been externalized for browser compatibility, imported by "D:/Project/编码智能体CLI/packages/shared/src/image/store.ts". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+@codepilot/desktop build: [33m[plugin vite:resolve] Module "node:zlib" has been externalized for browser compatibility, imported by "D:/Project/编码智能体CLI/packages/shared/src/image/resizer.ts". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+@codepilot/desktop build: [33m[plugin vite:resolve] Module "node:child_process" has been externalized for browser compatibility, imported by "D:/Project/编码智能体CLI/packages/shared/src/image/clipboard.ts". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+@codepilot/desktop build: [33m[plugin vite:resolve] Module "node:fs/promises" has been externalized for browser compatibility, imported by "D:/Project/编码智能体CLI/packages/shared/src/image/clipboard.ts". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+@codepilot/desktop build: [33m[plugin vite:resolve] Module "node:os" has been externalized for browser compatibility, imported by "D:/Project/编码智能体CLI/packages/shared/src/image/clipboard.ts". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+@codepilot/desktop build: [33m[plugin vite:resolve] Module "node:path" has been externalized for browser compatibility, imported by "D:/Project/编码智能体CLI/packages/shared/src/image/clipboard.ts". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+@codepilot/desktop build: [33m../shared/src/image/resizer.ts (125:26): "deflateSync" is not exported by "__vite-browser-external", imported by "../shared/src/image/resizer.ts".[39m
+@codepilot/desktop build: [32m✓[39m 609 modules transformed.
+@codepilot/desktop build: [31m✗[39m Build failed in 2.68s
+@codepilot/desktop build: [31merror during build:
+@codepilot/desktop build: [31m../shared/src/image/store.ts (13:9): "join" is not exported by "__vite-browser-external", imported by "../shared/src/image/store.ts".[31m
+@codepilot/desktop build: file: [36mD:/Project/编码智能体CLI/packages/shared/src/image/store.ts:13:9[31m
+@codepilot/desktop build: [33m
+@codepilot/desktop build: 11:  */
+@codepilot/desktop build: 12: 
+@codepilot/desktop build: 13: import { join } from "node:path"
+@codepilot/desktop build:              ^
+@codepilot/desktop build: 14: import type { ImageMediaType } from "./types"
+@codepilot/desktop build: [31m
+@codepilot/desktop build:     at getRollupError (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/parseAst.js:317:41)
+@codepilot/desktop build:     at error (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/parseAst.js:313:42)
+@codepilot/desktop build:     at Module.error (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:17396:16)
+@codepilot/desktop build:     at Module.traceVariable (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:17829:29)
+@codepilot/desktop build:     at ModuleScope.findVariable (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:15419:39)
+@codepilot/desktop build:     at FunctionScope.findVariable (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:5684:38)
+@codepilot/desktop build:     at FunctionBodyScope.findVariable (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:5684:38)
+@codepilot/desktop build:     at Identifier.bind (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:5451:40)
+@codepilot/desktop build:     at CallExpression.bind (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:2833:23)
+@codepilot/desktop build:     at CallExpression.bind (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:12528:15)
+@codepilot/desktop build:     at ReturnStatement.bind (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:2833:23)
+@codepilot/desktop build:     at BlockStatement.bind (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:2829:28)
+@codepilot/desktop build:     at FunctionDeclaration.bind (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:2833:23)
+@codepilot/desktop build:     at ExportNamedDeclaration.bind (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:13051:27)
+@codepilot/desktop build:     at Program.bind (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:2829:28)
+@codepilot/desktop build:     at Module.bindReferences (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:17375:18)
+@codepilot/desktop build:     at Graph.sortAndBindModules (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:23321:20)
+@codepilot/desktop build:     at Graph.build (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:23219:14)
+@codepilot/desktop build:     at async file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:23912:13
+@codepilot/desktop build:     at async catchUnfinishedHookActions (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:23380:16)
+@codepilot/desktop build:     at async rollupInternal (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/rollup@4.62.2/node_modules/rollup/dist/es/shared/node-entry.js:23907:5)
+@codepilot/desktop build:     at async buildEnvironment (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/vite@6.4.3+28190ba3e66236be/node_modules/vite/dist/node/chunks/dep-Dm0c1Wj2.js:46365:14)
+@codepilot/desktop build:     at async build (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/electron-vite@5.0.0+d341f4879860610a/node_modules/electron-vite/dist/chunks/lib-BkLsMF4i.js:33:13)
+@codepilot/desktop build:     at async CAC.<anonymous> (file:///D:/Project/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93CLI/node_modules/.bun/electron-vite@5.0.0+d341f4879860610a/node_modules/electron-vite/dist/cli.js:83:9)[39m
+@codepilot/desktop build: Exited with code 1
+@codepilot/cli build: [32mDTS[39m ⚡️ Build success in 14191ms
+@codepilot/cli build: [32mDTS[39m [1mdist\index.d.ts [22m[32m4.45 KB[39m
+@codepilot/cli build: Exited with code 0
+error: script "build" exited with code 1

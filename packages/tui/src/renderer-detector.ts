@@ -1,6 +1,5 @@
 // OpenTUI 渲染器探测（ADR-023 FFI+Zig 全量路径 + T0.6 降级策略）
 // 三态: ffi (Node 26+ node:ffi) / bun-native (Bun bun:ffi) / fallback (基础 ANSI)
-// T0.6: 不再返回 unsupported，环境不满足时降级为 fallback 模式（功能受限但可运行）。
 // 详见 ADR-023 "降级策略" 章节。
 
 export type RendererMode = "ffi" | "bun-native" | "fallback"

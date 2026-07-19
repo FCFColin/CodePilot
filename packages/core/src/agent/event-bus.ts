@@ -1,7 +1,7 @@
 /**
- * AgentEventBus — AgentLoop ↔ Session 事件总线（T3.3 修复 #16 P1）。
+ * AgentEventBus — AgentLoop ↔ Session 事件总线（ 修复 #16 P1）。
  *
- * 设计来源：audit-v2-report.md §3 [P1] #16
+ * 设计来源：-report.md §3 [P1] #16
  * - AgentLoop 与 Session 间无事件总线，无法解耦
  * - 与 OpenCode 上游 AgentLoop/Session V2 范式不一致
  *
@@ -10,7 +10,7 @@
  * - AgentLoop 生产事件，Session 消费
  * - 补充 `Stream.takeUntil` 用于会话终止时优雅关闭事件流
  *
- * 全盘 Effect-TS（ADR-024）：
+ * 全盘 Effect-TS（）：
  * - Context.Tag + Service 模式
  * - Queue.dropping 背压控制（满则丢弃，保护生产者不阻塞）
  * - Stream.fromQueue + Stream.takeUntil 优雅关闭
@@ -25,6 +25,7 @@
  */
 import { Context, Effect, Layer, Queue, Ref, Stream } from "effect"
 import type { AgentEvent } from "./types"
+import type { SessionId } from "../session/store"
 
 // ============================================================================
 // 事件总线配置
@@ -305,7 +306,7 @@ export const AgentEventBusLive = Layer.scoped(AgentEventBus, makeAgentEventBus(t
  * Session 端消费者：订阅指定 session 的 AgentLoop 事件流。
  *
  * 用途：Session 通过此函数订阅 AgentLoop 生产的事件，
- * 实现 AgentLoop（生产者）↔ Session（消费者）解耦（T3.3 修复 #16）。
+ * 实现 AgentLoop（生产者）↔ Session（消费者）解耦（ 修复 #16）。
  *
  * 优雅关闭：
  * - `until` 谓词返回 true 时发出该元素并终止流 (如检测 turn_end 事件)
@@ -322,7 +323,7 @@ export const AgentEventBusLive = Layer.scoped(AgentEventBus, makeAgentEventBus(t
  * )
  * yield* stream.pipe(
  *   Stream.runForEach((env) =>
- *     Effect.sync(() => console.log(`[seq=${env.seq}] ${env.event.type}`)),
+ *     Effect.logInfo(`[event-bus] seq=${env.seq} type=${env.event.type}`),
  *   ),
  * )
  * ```

@@ -1,5 +1,4 @@
 # bunfig.toml for @codepilot/tui
-# ADR-023: FFI+Zig 全量路径, ADR-024: 全盘 Effect-TS
 # SolidJS JSX 需在 bun 运行前注入 babel-preset-solid (由 @opentui/solid/preload 提供)
 preload = ["@opentui/solid/preload"]
 

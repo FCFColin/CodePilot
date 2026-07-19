@@ -1,9 +1,6 @@
 import { defineConfig } from "tsup";
+import { createBaseConfig } from "../../tsup.base.config";
 
-export default defineConfig({
-  entry: ["src/index.ts"],
-  format: ["esm", "cjs"],
-  dts: true,
-  clean: true,
+export default defineConfig(createBaseConfig({
   external: ["bun:test"],
-});
+}));

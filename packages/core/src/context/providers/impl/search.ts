@@ -1,8 +1,8 @@
 // SearchContextProvider — 搜索上下文提供者
 // 提供：基于正则/glob 的文件内容搜索结果（grep 风格）
-// 全盘 Effect-TS（ADR-024）：Context.Tag Service + 工厂函数
+// 工厂函数模式（Task 2.5）：返回 SystemContextProvider，不再使用 Context.Tag 包装
 // 使用 node:fs 递归遍历 + 正则匹配（Bun/Node 兼容，无需 ripgrep）
-import { Context, Effect, Layer } from "effect"
+import { Effect } from "effect"
 import { readdir, readFile, stat } from "node:fs/promises"
 import { join, relative, extname } from "node:path"
 import { ContextError, type SystemContextProvider } from "../../types"
@@ -38,19 +38,6 @@ export interface SearchProviderOptions {
   readonly maxFileBytes?: number
 }
 
-/**
- * SearchContextProvider — Effect Context.Tag Service。
- *
- * 提供基于正则/glob 的文件内容搜索结果（grep 风格），
- * 由 SystemContext 聚合渲染。
- */
-export class SearchContextProvider extends Context.Tag("SearchContextProvider")<
-  SearchContextProvider,
-  {
-    readonly getContent: () => Effect.Effect<string, ContextError>
-    readonly shouldRefresh: () => Effect.Effect<boolean, ContextError>
-  }
->() {}
 
 // ============================================================================
 // 内部实现
@@ -193,14 +180,6 @@ const makeSearchProviderService = (options: SearchProviderOptions) => {
   }
 }
 
-// ============================================================================
-// Layer + 工厂
-// ============================================================================
-
-export const SearchProviderLive = (
-  options: SearchProviderOptions,
-): Layer.Layer<SearchContextProvider> =>
-  Layer.succeed(SearchContextProvider, makeSearchProviderService(options))
 
 export const makeSearchProvider = (
   options: SearchProviderOptions,

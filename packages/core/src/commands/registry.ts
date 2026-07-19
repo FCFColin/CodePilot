@@ -1,4 +1,4 @@
-import { Effect, Layer, Ref } from "effect"
+﻿import { Effect, Layer, Ref } from "effect"
 import { CommandService } from "./service"
 import {
   CommandDef,
@@ -8,8 +8,8 @@ import {
   exitResult,
   validateCommandName,
 } from "./types"
-import { ProviderService } from "../provider/service"
-import { MemoryService } from "../memory/service"
+import { LLMProviderRegistry } from "../provider"
+import { MemoryService } from "../memory"
 
 /**
  * CommandService Live 实现。
@@ -290,15 +290,15 @@ const placeholderCommands: ReadonlyArray<CommandDef> = [
     description: "查看或切换当前模型",
     handler: (args) =>
       Effect.gen(function* () {
-        const svc = yield* ProviderService
+        const registry = yield* LLMProviderRegistry
         const trimmed = args.trim()
         if (!trimmed) {
-          const state = yield* svc.getState()
+          const state = yield* registry.getState()
           return continueResult(
             `当前 provider: ${state.provider}\n当前模型: ${state.model}\n用法: /model <模型名>`,
           )
         }
-        yield* svc.setModel(trimmed)
+        yield* registry.setModel(trimmed)
         return continueResult(`模型已切换至: ${trimmed}`)
       }),
   },
@@ -307,13 +307,15 @@ const placeholderCommands: ReadonlyArray<CommandDef> = [
     description: "查看或切换 provider",
     handler: (args) =>
       Effect.gen(function* () {
-        const svc = yield* ProviderService
+        const registry = yield* LLMProviderRegistry
         const trimmed = args.trim()
         if (!trimmed) {
-          const state = yield* svc.getState()
+          const state = yield* registry.getState()
           return continueResult(`当前 provider: ${state.provider}\n用法: /provider <provider名>`)
         }
-        yield* svc.setProvider(trimmed)
+        yield* registry.setActive(trimmed).pipe(
+          Effect.mapError((err) => CommandError.execution("provider", err.reason)),
+        )
         return continueResult(`provider 已切换至: ${trimmed}`)
       }),
   },
@@ -321,7 +323,11 @@ const placeholderCommands: ReadonlyArray<CommandDef> = [
     name: "providers",
     description: "列出所有已配置的 provider",
     handler: () =>
-      Effect.succeed(continueResult("（/providers 待 ProviderService 迁移后启用）")),
+      Effect.gen(function* () {
+        const registry = yield* LLMProviderRegistry
+        const names = yield* registry.list()
+        return continueResult(`已配置的 provider (${names.length} 个):\n${names.map((n) => `  - ${n}`).join("\n")}`)
+      }),
   },
   {
     name: "approve",
@@ -346,12 +352,6 @@ const placeholderCommands: ReadonlyArray<CommandDef> = [
     description: "回退到指定轮次",
     handler: () =>
       Effect.succeed(continueResult("（/rollback 待 UndoTracker 迁移后启用）")),
-  },
-  {
-    name: "compact",
-    description: "压缩上下文",
-    handler: () =>
-      Effect.succeed(continueResult("（/compact 待 ContextService 迁移后启用）")),
   },
   {
     name: "worktree",

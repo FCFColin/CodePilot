@@ -1,11 +1,10 @@
 // ModelRegistryService Effect Service
-// 对应 Python: codepilot/models/registry.py 的 ModelRegistry + get_default_registry
-// 全盘 Effect-TS (ADR-024): ModelRegistry → ModelRegistryService (Context.Tag)
+// : ModelRegistry → ModelRegistryService (Context.Tag)
 //
 // 设计要点:
 // - 内置模型目录 (BUILTIN_MODELS) 与 Python _BUILTIN_MODELS 一致
 // - 别名解析 (aliases → canonical name)
-// - ModelRegistryPricingLive 适配 ModelRegistryService → cost.PricingProvider
+// - createModelRegistryPricing 适配 ModelRegistryService → PricingFn (Task 2.4: PricingProvider 已合并入 CostService)
 // - getBuiltinRegistry 工厂函数 (与 Python get_default_registry 单例对齐)
 
 import { Context, Effect, Layer } from "effect"
@@ -16,8 +15,7 @@ import {
   type ModelInfoSnapshot,
   type ModelPricingSnapshot,
 } from "./types"
-import { CostError } from "../telemetry/cost-types"
-import { PricingProvider } from "../telemetry/cost-service"
+import { CostError, type PricingFn } from "../telemetry"
 
 const m = (input: number, output: number, cache_read = 0, cache_write = 0) =>
   new ModelPricing({ input, output, cache_read, cache_write })
@@ -25,7 +23,7 @@ const c = (opts: { tool_call: boolean; vision?: boolean; reasoning?: boolean; st
   new ModelCapabilities({ tool_call: opts.tool_call, vision: opts.vision ?? false, reasoning: opts.reasoning ?? false, streaming: opts.streaming ?? true, prompt_cache: opts.prompt_cache ?? false })
 
 // ---------------------------------------------------------------------------
-// 内置模型目录 (对应 Python _BUILTIN_MODELS, 与源码完全一致)
+// 内置模型目录
 // ---------------------------------------------------------------------------
 
 type ModelInit = ConstructorParameters<typeof ModelInfo>[0]
@@ -154,7 +152,7 @@ const BUILTIN_MODELS: ReadonlyArray<ModelInit> = [
 ]
 
 // ---------------------------------------------------------------------------
-// ModelRegistryService Effect Service (对应 Python ModelRegistry)
+// ModelRegistryService Effect Service
 // ---------------------------------------------------------------------------
 
 export class ModelRegistryService extends Context.Tag("ModelRegistryService")<
@@ -164,7 +162,7 @@ export class ModelRegistryService extends Context.Tag("ModelRegistryService")<
     readonly register: (model: ModelInfo) => Effect.Effect<void, ModelRegistryError>
     /** 按名称或别名获取模型信息; 未找到返回 null */
     readonly getModel: (name: string) => Effect.Effect<ModelInfo | null, ModelRegistryError>
-    /** 获取模型定价; 未找到返回默认定价 (对应 Python get_pricing) */
+    /** 获取模型定价; 未找到返回默认定价 */
     readonly getPricing: (name: string) => Effect.Effect<ModelPricing, ModelRegistryError>
     /** 列出所有已注册模型 */
     readonly listModels: () => Effect.Effect<ReadonlyArray<ModelInfo>, ModelRegistryError>
@@ -215,7 +213,7 @@ function toPricingSnapshot(p: ModelPricing): ModelPricingSnapshot {
 }
 
 // ---------------------------------------------------------------------------
-// ModelRegistryLive Layer (对应 Python get_default_registry 单例)
+// ModelRegistryLive Layer
 // ---------------------------------------------------------------------------
 
 /**
@@ -285,28 +283,31 @@ export const ModelRegistryLive = Layer.effect(
 )
 
 // ---------------------------------------------------------------------------
-// ModelRegistryPricingLive: 适配 ModelRegistryService → cost.PricingProvider
+// createModelRegistryPricing: 适配 ModelRegistryService → PricingFn
 // ---------------------------------------------------------------------------
 
 /**
- * 将 ModelRegistryService 适配为 PricingProvider。
- * 使用此 Layer 时, CostService 可通过 ModelRegistry 取价 (替代 FallbackPricingLive)。
+ * 创建基于 ModelRegistryService 的 PricingFn (Task 2.4: 替代原 ModelRegistryPricingLive Layer)。
+ *
+ * 使用方式:
+ * ```ts
+ * const pricingFn = yield* createModelRegistryPricing()
+ * const costLayer = CostLive(pricingFn)
+ * ```
+ *
+ * @returns Effect<PricingFn, never, ModelRegistryService>
  */
-export const ModelRegistryPricingLive = Layer.effect(
-  PricingProvider,
+export const createModelRegistryPricing = (): Effect.Effect<PricingFn, never, ModelRegistryService> =>
   Effect.gen(function* () {
     const registry = yield* ModelRegistryService
-    return PricingProvider.of({
-      getPricing: (model) =>
-        Effect.gen(function* () {
-          const p = yield* registry.getPricing(model).pipe(
-            Effect.mapError(() => new CostError({ message: `pricing lookup failed for ${model}` })),
-          )
-          return toPricingSnapshot(p)
-        }),
-    })
-  }),
-)
+    return (model: string) =>
+      Effect.gen(function* () {
+        const p = yield* registry.getPricing(model).pipe(
+          Effect.mapError(() => new CostError({ message: `pricing lookup failed for ${model}` })),
+        )
+        return toPricingSnapshot(p)
+      })
+  })
 
 // ---------------------------------------------------------------------------
 // 工厂: 直接构造一个加载内置目录的 ModelRegistry (与 Python get_default_registry 对齐)

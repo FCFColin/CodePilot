@@ -1,6 +1,5 @@
 // CheckpointService — 基于 Git stash/commit 的检查点管理
-// 对应 Python: codepilot/session/checkpoint.py (CheckpointManager, 260 LoC)
-// 全盘 Effect-TS (ADR-024): Context.Tag Service + Layer.effect + Ref 状态
+// : Context.Tag Service + Layer.effect + Ref 状态
 //
 // 设计要点 (参考 Python CheckpointManager + cline CheckpointEntry):
 // - 每轮 Agent 执行前 create() 检查点 (Git stash 或 commit)
@@ -9,7 +8,7 @@
 // - 检查点历史存储在内存 (Ref<ReadonlyArray<Checkpoint>>, 随会话生命周期)
 // - 与 GitService 集成: 复用 isGitRepo / getDirtyFiles / currentWorkspaceRoot
 // - stash/checkout 等原生 git 命令通过 simple-git 直接调用 (与 GitService 内部模式一致)
-import simpleGit from "simple-git"
+import { spawnSync } from "node:child_process"
 import { Context, Effect, Layer, Ref } from "effect"
 import { GitService } from "../git/service"
 import {
@@ -35,11 +34,11 @@ import {
 export class CheckpointService extends Context.Tag("CheckpointService")<
   CheckpointService,
   {
-    /** 创建检查点 (对应 Python create_checkpoint)。 */
+    /** 创建检查点。 */
     readonly create: (label?: string) => Effect.Effect<Checkpoint, SessionError, GitService>
-    /** 恢复到指定检查点 (对应 Python restore_checkpoint, 通过 id 而非对象)。 */
+    /** 恢复到指定检查点。 */
     readonly restore: (id: string) => Effect.Effect<void, SessionError, GitService>
-    /** 列出所有检查点 (对应 Python list_checkpoints)。 */
+    /** 列出所有检查点。 */
     readonly list: () => Effect.Effect<ReadonlyArray<Checkpoint>, SessionError, GitService>
   }
 >() {}
@@ -60,13 +59,17 @@ function runGit(
   args: ReadonlyArray<string>,
   cwd: string,
 ): Effect.Effect<string | null, never, never> {
-  return Effect.tryPromise(async () => {
-    const git = simpleGit(cwd)
-    const out = await git.raw(Array.from(args))
-    return out.trim()
-  }).pipe(
-    Effect.catchAll(() => Effect.succeed<string | null>(null)),
-  )
+  // 使用 spawnSync 替代 simple-git，规避 Bun/Windows 下 spawned.stdout 为 undefined 的问题。
+  return Effect.sync(() => {
+    const result = spawnSync("git", Array.from(args), {
+      cwd,
+      windowsHide: true,
+      encoding: "utf8",
+      maxBuffer: 10 * 1024 * 1024,
+    })
+    if (result.error || result.status !== 0) return null
+    return (result.stdout ?? "").trim()
+  })
 }
 
 // ============================================================================
@@ -106,7 +109,7 @@ export const CheckpointLive = Layer.effect(
     })
 
     // ------------------------------------------------------------------
-    // create: 创建检查点 (对应 Python create_checkpoint)
+    // create: 创建检查点
     // ------------------------------------------------------------------
     const create = (label?: string): Effect.Effect<Checkpoint, SessionError, GitService> =>
       Effect.gen(function* () {
@@ -121,7 +124,7 @@ export const CheckpointLive = Layer.effect(
         const workspaceRoot = git.currentWorkspaceRoot()
         const dirtyFiles = yield* git.getDirtyFiles().pipe(Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<string>)))
 
-        // 自增计数器与 runCount (对应 Python self._run_count += 1)
+        // 自增计数器与 runCount
         const { idCounter, runCount } = yield* Ref.modify(
           stateRef,
           (s) => {
@@ -142,14 +145,14 @@ export const CheckpointLive = Layer.effect(
         let ref: string
 
         if (dirtyFiles.length === 0) {
-          // 工作区无变更 → INITIAL (对应 Python INITIAL 分支)
+          // 工作区无变更 → INITIAL
           kind = "INITIAL"
           ref = "HEAD"
         } else {
-          // 工作区有变更 → 尝试 git stash create (对应 Python STASH 分支)
+          // 工作区有变更 → 尝试 git stash create
           const stashHash = yield* runGit(["stash", "create"], workspaceRoot)
           if (!stashHash) {
-            // stash create 失败 (已暂存 / 冲突等) → fallback 到 HEAD commit (对应 Python COMMIT 分支)
+            // stash create 失败 (已暂存 / 冲突等) → fallback 到 HEAD commit
             const head = yield* runGit(["rev-parse", "HEAD"], workspaceRoot)
             kind = "COMMIT"
             ref = head ?? "HEAD"
@@ -177,7 +180,7 @@ export const CheckpointLive = Layer.effect(
       })
 
     // ------------------------------------------------------------------
-    // restore: 恢复到指定检查点 (对应 Python restore_checkpoint)
+    // restore: 恢复到指定检查点
     // ------------------------------------------------------------------
     const restore = (id: string): Effect.Effect<void, SessionError, GitService> =>
       Effect.gen(function* () {
@@ -213,7 +216,7 @@ export const CheckpointLive = Layer.effect(
       })
 
     // ------------------------------------------------------------------
-    // list: 列出所有检查点 (对应 Python list_checkpoints)
+    // list: 列出所有检查点
     // ------------------------------------------------------------------
     const list = (): Effect.Effect<ReadonlyArray<Checkpoint>, SessionError, GitService> =>
       Effect.gen(function* () {
@@ -305,7 +308,7 @@ export const InMemoryCheckpointLive = Layer.effect(
 // ============================================================================
 
 /**
- * 按 run_count 查找检查点 (对应 Python find_checkpoint_for_run)。
+ * 按 run_count 查找检查点。
  *
  * 查找 runCount 最接近且不超过指定值的检查点。
  *

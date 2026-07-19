@@ -430,8 +430,8 @@ describe("TUI e2e — KeymapState 基础", () => {
 // ============================================================================
 
 describe("TUI e2e — PALETTE_COMMANDS / INPUT_COMMANDS 常量", () => {
-  it("PALETTE_COMMANDS 包含 30 个命令", () => {
-    expect(PALETTE_COMMANDS.length).toBe(30)
+  it("PALETTE_COMMANDS 包含 33 个命令", () => {
+    expect(PALETTE_COMMANDS.length).toBe(33)
   })
 
   it("PALETTE_COMMANDS 全部含 name/title/category/run", () => {
@@ -698,7 +698,7 @@ describe("TUI e2e — 命令工具函数", () => {
     expect(counts.palette).toBe(PALETTE_COMMANDS.length)
     expect(counts.input).toBe(INPUT_COMMANDS.length)
     expect(counts.total).toBe(PALETTE_COMMANDS.length + INPUT_COMMANDS.length)
-    expect(counts.total).toBe(30 + 11)
+    expect(counts.total).toBe(33 + 11)
   })
 })
 

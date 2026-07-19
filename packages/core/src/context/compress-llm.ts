@@ -1,14 +1,10 @@
 // CompressLLM — 上下文压缩专用 LLM 摘要接口
-// 对应 Python: codepilot/context/_strategy_summary.py 的 LLM 调用部分
 //
-// 设计目的（修复 P1-D06）:
 // summary/hybrid/L2 压缩策略需要 LLM 进行真正的摘要（非降级 truncate）。
 // 本 Tag 抽象 LLM 摘要能力，由调用方注入具体实现：
-//   - 生产环境: 由 T1.D.1 完成 12 Provider 后接入（调用 ProviderService.complete）
+//   - 生产环境: 通过 LLMProviderRegistry.getActive() 获取 LLMProviderService
 //   - 测试环境: 使用 mock 实现（返回预设摘要）
 //   - LLM 不可用时: 使用 CompressLLMFallbackLive（返回失败，触发 extractive 降级）
-//
-// 全盘 Effect-TS（ADR-024）: Context.Tag Service + Effect 错误传播
 import { Context, Effect, Layer } from "effect"
 import type { Message } from "./types"
 import { ContextError } from "./types"

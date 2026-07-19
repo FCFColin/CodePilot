@@ -1,13 +1,11 @@
-// commit-gen.test.ts — T2.2: CommitMessageGenerator 单测
-// 覆盖 generateCommitMessage 纯函数 + CommitGenLive + CommitGenTestLive
+// commit-gen.test.ts — T2.2 + Task 2.4: commit-gen 函数式单测
+// 覆盖 generateCommitMessage 纯函数 + generateCommitMessageFromLlm
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
 import { LLMProvider, type LLMProviderService } from "@codepilot/llm"
 import {
-  CommitMessageGenerator,
-  CommitGenLive,
-  CommitGenTestLive,
   generateCommitMessage,
+  generateCommitMessageFromLlm,
 } from "../commit-gen"
 import { CODEPILOT_PREFIX, DEFAULT_COMMIT_MAX_LENGTH, CommitGenError } from "../types"
 
@@ -142,62 +140,27 @@ describe("generateCommitMessage (纯函数)", () => {
     const msg = generateCommitMessage("Add src/index.ts")
     expect(msg).toMatch(/^\[codepilot\] add: src\/index\.ts$/)
   })
-})
 
-// ============================================================================
-// CommitGenLive.generate
-// ============================================================================
-
-describe("CommitGenLive.generate", () => {
-  const runGenerate = (diffSummary: string, maxLength?: number) =>
-    Effect.runPromise(
-      Effect.provide(
-        Effect.gen(function* () {
-          const gen = yield* CommitMessageGenerator
-          return yield* gen.generate(diffSummary, maxLength)
-        }),
-        CommitGenLive(),
-      ),
-    )
-
-  it("调用规则生成", async () => {
-    const msg = await runGenerate("Fix bug in main.ts")
-    expect(msg).toContain("fix")
-    expect(msg).toContain("main.ts")
-  })
-
-  it("使用 config.maxLength", async () => {
-    const program = Effect.gen(function* () {
-      const gen = yield* CommitMessageGenerator
-      return yield* gen.generate("Add " + "x".repeat(100) + ".ts")
-    })
-    const msg = await Effect.runPromise(
-      Effect.provide(program, CommitGenLive({ maxLength: 20 })),
-    )
+  it("使用 maxLength 参数", () => {
+    const msg = generateCommitMessage("Add " + "x".repeat(100) + ".ts", 20)
     expect(msg.length).toBeLessThanOrEqual(20)
   })
 })
 
 // ============================================================================
-// CommitGenLive.generateFromLlm
+// generateCommitMessageFromLlm
 // ============================================================================
 
-describe("CommitGenLive.generateFromLlm", () => {
-  // CommitGenLive 是 Layer.succeed (不声明 LLMProvider 为 Layer 依赖),
-  // 但 generateFromLlm 内部 yield* LLMProvider 在运行时访问 LLMProvider。
-  // 因此需要 Layer.mergeAll 将 CommitMessageGenerator + LLMProvider 同时保留在环境中。
+describe("generateCommitMessageFromLlm", () => {
   const runWithLlm = (
     diffSummary: string,
     llmLayer: Layer.Layer<LLMProvider>,
-    config?: Parameters<typeof CommitGenLive>[0],
+    config?: Parameters<typeof generateCommitMessageFromLlm>[1],
   ) =>
     Effect.runPromise(
       Effect.provide(
-        Effect.gen(function* () {
-          const gen = yield* CommitMessageGenerator
-          return yield* gen.generateFromLlm(diffSummary)
-        }),
-        Layer.mergeAll(CommitGenLive(config), llmLayer),
+        generateCommitMessageFromLlm(diffSummary, config),
+        llmLayer,
       ) as Effect.Effect<string, CommitGenError, never>,
     )
 
@@ -255,45 +218,13 @@ describe("CommitGenLive.generateFromLlm", () => {
     )
     expect(result).toContain("add: feature")
   })
-})
 
-// ============================================================================
-// CommitGenTestLive
-// ============================================================================
-
-describe("CommitGenTestLive", () => {
-  it("generate 调用规则生成", async () => {
-    const program = Effect.gen(function* () {
-      const gen = yield* CommitMessageGenerator
-      return yield* gen.generate("Fix bug in main.ts")
-    })
-    const result = await Effect.runPromise(
-      Effect.provide(program, CommitGenTestLive()),
-    )
-    expect(result).toContain("fix")
-    expect(result).toContain("main.ts")
-  })
-
-  it("generateFromLlm 在测试模式下返回规则生成结果 (不调用 LLM)", async () => {
-    const program = Effect.gen(function* () {
-      const gen = yield* CommitMessageGenerator
-      return yield* gen.generateFromLlm("Add src/index.ts")
-    })
-    // 不提供 LLMProvider, 验证 TestLive 不依赖 LLM
-    const result = await Effect.runPromise(
-      Effect.provide(program, CommitGenTestLive()) as unknown as Effect.Effect<string, CommitGenError, never>,
-    )
-    expect(result).toContain("add")
-    expect(result).toContain("index.ts")
-  })
-
-  it("使用 config.maxLength", async () => {
-    const program = Effect.gen(function* () {
-      const gen = yield* CommitMessageGenerator
-      return yield* gen.generate("Add " + "x".repeat(100) + ".ts")
-    })
-    const result = await Effect.runPromise(
-      Effect.provide(program, CommitGenTestLive({ maxLength: 20 })),
+  it("使用 config.maxLength 在降级时生效", async () => {
+    // LLM 失败 → 降级到规则生成，config.maxLength 应用于规则生成
+    const result = await runWithLlm(
+      "Add " + "x".repeat(100) + ".ts",
+      makeFailingLlm(),
+      { maxLength: 20 },
     )
     expect(result.length).toBeLessThanOrEqual(20)
   })

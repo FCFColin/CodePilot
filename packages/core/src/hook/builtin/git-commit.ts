@@ -1,6 +1,4 @@
 // @codepilot/core — GitCommitHook plugin transform
-// 对应 Python: src/codepilot/hooks/commit.py(GitCommitHook)
-// ADR-024 (全盘 Effect-TS): 重写为 HookDef plugin transform
 //
 // 设计要点:
 // - Python GitCommitHook 监听 TOOL_CALL_AFTER，对 write_file/edit_file 操作调用 GitManager.auto_commit

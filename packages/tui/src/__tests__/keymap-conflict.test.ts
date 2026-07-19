@@ -82,9 +82,9 @@ describe("T5.7 G.5-P1-02: DEFAULT_KEYBINDINGS 按键绑定", () => {
     expect(result.ok).toBe(true)
   })
 
-  it("KNOWN_COMMAND_NAMES 包含 41 个命令 (palette 30 + input 11)", () => {
-    expect(KNOWN_COMMAND_NAMES.size).toBe(PALETTE_COMMANDS.length + INPUT_COMMANDS.length)
-    expect(KNOWN_COMMAND_NAMES.size).toBe(41)
+  it("KNOWN_COMMAND_NAMES 包含 palette + input + reserved 个命令", () => {
+    expect(KNOWN_COMMAND_NAMES.size).toBe(PALETTE_COMMANDS.length + INPUT_COMMANDS.length + 6)
+    expect(KNOWN_COMMAND_NAMES.size).toBe(50)
   })
 })
 

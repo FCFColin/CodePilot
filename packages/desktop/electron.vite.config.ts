@@ -23,7 +23,7 @@ export default defineConfig({
     plugins: [
       externalizeDepsPlugin({
         // ESM 依赖 (electron-context-menu → electron-dl) 使用
-        // `import { BrowserWindow } from 'electron'` 命名导入,
+        // import { BrowserWindow } from 'electron' 命名导入,
         // 在 Node.js ESM 加载器中不兼容 CJS 的 electron 模块。
         // 将其打包进 bundle, 由 Vite 在构建时处理 CJS 互操作。
         exclude: ["electron-context-menu", "electron-dl", "electron-store"],
@@ -56,6 +56,16 @@ export default defineConfig({
     ],
     build: {
       rollupOptions: {
+        // P5-2: shared/image/* 导入 node: 内置模块, 在 renderer (browser) 上下文中
+        // 会被 Vite 替换为空的 __vite-browser-external, 导致命名导入 (join/deflateSync 等) 失败。
+        // 将这些模块标记为 external, 保留为 import 语句, 由 Electron renderer (nodeIntegration) 解析。
+        external: [
+          "node:path",
+          "node:zlib",
+          "node:child_process",
+          "node:fs/promises",
+          "node:os",
+        ],
         input: { index: resolve(__dirname, "src/index.html") },
       },
     },

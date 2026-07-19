@@ -36,7 +36,7 @@ describe("legacy-ui types", () => {
     expect(DEFAULT_REFRESH_PER_SECOND).toBe(15)
     expect(DEFAULT_BANNER_ASCII).toContain("██████╗")
     expect(DEFAULT_SLASH_COMMANDS).toBe(
-      "/help  /config  /clear  /compact  /stats  /undo  /history  /quit",
+      "/help  /config  /clear  /stats  /undo  /history  /quit",
     )
   })
 

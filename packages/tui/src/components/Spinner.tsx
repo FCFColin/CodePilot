@@ -1,5 +1,4 @@
 // components/Spinner.tsx - 加载指示器
-// 对应 OpenCode packages/tui/src/component/spinner.tsx
 // 设计:
 // - 8 帧动画 (⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ braille 字符)
 // - 帧间隔 80ms (与 OpenCode SPINNER_INTERVAL_MS 一致)

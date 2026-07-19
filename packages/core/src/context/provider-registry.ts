@@ -1,4 +1,4 @@
-/**
+﻿﻿/**
  * ContextProviderRegistry — ContextProvider 注册表 Service（T1.D.9）。
  *
  * 独立于 ContextService 的 provider 管理器，提供：
@@ -18,6 +18,7 @@
  */
 import { Context, Effect, Layer, Ref } from "effect"
 import { ContextError, type SystemContextProvider } from "./types"
+import type { PinnedDnsService } from "@codepilot/security"
 
 // ============================================================================
 // ContextProviderRegistry Context.Tag
@@ -40,9 +41,9 @@ export class ContextProviderRegistry extends Context.Tag("ContextProviderRegistr
     /** 列出所有已注册 provider name */
     readonly list: () => Effect.Effect<ReadonlyArray<string>, ContextError>
     /** 渲染所有 provider 内容（合并为单个字符串） */
-    readonly renderAll: () => Effect.Effect<string, ContextError>
+    readonly renderAll: () => Effect.Effect<string, ContextError, PinnedDnsService>
     /** 刷新所有 provider 缓存（调用 shouldRefresh 判断） */
-    readonly refreshAll: () => Effect.Effect<void, ContextError>
+    readonly refreshAll: () => Effect.Effect<void, ContextError, PinnedDnsService>
     /** 获取 provider 数量 */
     readonly count: () => Effect.Effect<number, ContextError>
   }

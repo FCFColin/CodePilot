@@ -1,185 +1,101 @@
-// @codepilot/llm — OpenAI 兼容 Provider 具体实现
-// 对应 Python: providers._impl.openai_compat.OpenAICompatProvider
-// 支持 OpenAI / DeepSeek / Moonshot / Zhipu 等 OpenAI 兼容 API
-
-import { Effect, Layer, Stream } from "effect"
-import {
-  collectStream,
-  handleStreamError,
-  LLMProvider,
-  makeProviderDescription,
-  OPENAI_TOOL_RESULT_ROLE,
-  streamFromResponse,
-  type LLMProviderService,
-} from "./provider"
-import { parseOpenAIStream } from "./stream"
-import {
-  AuthError,
-  type LLMError,
-  type LLMEvent,
-  type LLMRequest,
-  ProviderError,
-  RateLimitError,
-  type ToolCall,
-} from "./types"
+// @codepilot/llm — OpenAI 兼容 Provider 预设配置表
+//
+// Task P2-1：合并 9 个薄 wrapper（deepseek / openai / groq / lmstudio / mistral /
+// together / grok / openrouter / azure）为单一 config-driven provider。
+// 各 provider 的差异通过 OPENAI_COMPAT_PRESETS 配置表描述。
+//
+// Task P2-4：删除 V1 makeOpenAICompatLive / convertMessagesForOpenAI / OpenAICompatConfig。
+// 所有 provider 现走 V2 Route 路径（v2-adapter.ts configToRoute）。
+// 此文件仅保留预设配置数据，供 v2-adapter.ts 构造 Route 时查表使用。
 
 // ============================================================================
-// OpenAI 兼容配置
+// OpenAI 兼容 Provider 预设配置表
 // ============================================================================
 
-export interface OpenAICompatConfig {
-  readonly apiKey: string
+/** Azure OpenAI API 默认版本（迁移自原 azure.ts）。 */
+export const AZURE_API_VERSION = "2024-10-21"
+
+/**
+ * OpenAI 兼容 Provider 预设。
+ *
+ * 描述每个薄 wrapper 与默认 OpenAI-compat 实现的差异：
+ * - `baseUrl`：API 默认 base URL
+ * - `id`：Provider 标识
+ * - `displayName?`：人类可读名称
+ * - `apiVersion?`：API 版本（Azure 必填，其他可选）
+ * - `defaultApiKey?`：apiKey 缺省值（LM Studio 使用占位 "lm-studio"）
+ */
+export interface OpenAICompatPreset {
   readonly baseUrl: string
+  readonly id: string
+  readonly displayName?: string
+  readonly apiVersion?: string
+  readonly defaultApiKey?: string
 }
-
-// ============================================================================
-// 消息格式转换（对应 Python convert_messages_openai）
-// ============================================================================
 
 /**
- * 将 LLMRequest.messages 转换为 OpenAI 兼容 API 格式。
- * - system 消息保留在 messages 数组中（与 Anthropic 不同）
- * - content 字符串透传
+ * 9 个 OpenAI 兼容 Provider 的预设配置表。
+ *
+ * v2-adapter.ts 的 configToRoute 在运行时查表构造 Route（endpoint + auth）。
  */
-export function convertMessagesForOpenAI(
-  messages: ReadonlyArray<{ role: string; content: string | unknown }>,
-): ReadonlyArray<Record<string, unknown>> {
-  const result: Record<string, unknown>[] = []
-  for (const msg of messages) {
-    const content = msg.content
-    if (content !== null && typeof content === "object" && "role" in content) {
-      result.push(content as Record<string, unknown>)
-    } else {
-      result.push({ role: msg.role, content })
-    }
-  }
-  return result
+export const OPENAI_COMPAT_PRESETS: Readonly<Record<string, OpenAICompatPreset>> = {
+  openai: {
+    baseUrl: "https://api.openai.com",
+    id: "openai",
+    displayName: "OpenAI",
+  },
+  groq: {
+    baseUrl: "https://api.groq.com/openai",
+    id: "groq",
+    displayName: "Groq",
+  },
+  deepseek: {
+    baseUrl: "https://api.deepseek.com/v1",
+    id: "deepseek",
+    displayName: "DeepSeek",
+  },
+  lmstudio: {
+    baseUrl: "http://localhost:1234/v1",
+    id: "lmstudio",
+    displayName: "LM Studio",
+    defaultApiKey: "lm-studio",
+  },
+  mistral: {
+    baseUrl: "https://api.mistral.ai/v1",
+    id: "mistral",
+    displayName: "Mistral",
+  },
+  together: {
+    baseUrl: "https://api.together.xyz/v1",
+    id: "together",
+    displayName: "Together AI",
+  },
+  grok: {
+    baseUrl: "https://api.x.ai",
+    id: "grok",
+    displayName: "Grok (xAI)",
+  },
+  openrouter: {
+    baseUrl: "https://openrouter.ai/api",
+    id: "openrouter",
+    displayName: "OpenRouter",
+  },
+  azure: {
+    baseUrl: "https://your-resource.openai.azure.com",
+    id: "azure",
+    displayName: "Azure OpenAI",
+    apiVersion: AZURE_API_VERSION,
+  },
 }
-
-// ============================================================================
-// makeOpenAICompatLive — 创建 OpenAI 兼容 Provider Layer
-// ============================================================================
 
 /**
- * 创建 OpenAICompatLive Layer。
+ * 根据预设类型与用户配置构造预设信息。
  *
- * HTTP 调用流程:
- * 1. POST {baseUrl}/v1/chat/completions (stream=true)
- * 2. headers: Authorization: Bearer {apiKey}, content-type: application/json
- * 3. body: { model, messages, tools, stream, max_tokens, temperature }
- *    system 消息在 messages 数组中
- * 4. 响应 body → sseFraming → parseOpenAIStream → LLMEvent Stream
- *
- * 错误映射:
- * - 401 → AuthError
- * - 429 → RateLimitError
- * - 其他 → ProviderError
+ * - 若 preset 在 OPENAI_COMPAT_PRESETS 中找到，返回该预设
+ * - 若 preset 未找到，返回 null
  */
-export function makeOpenAICompatLive(config: OpenAICompatConfig): Layer.Layer<LLMProvider> {
-  const url = `${config.baseUrl}/v1/chat/completions`
-
-  const streamFn = (request: LLMRequest): Stream.Stream<LLMEvent, LLMError> =>
-    Stream.unwrap(
-      Effect.tryPromise({
-        try: async () => {
-          // OpenAI 格式: system 消息在 messages 数组头部
-          const messages: Record<string, unknown>[] = []
-          if (request.systemPrompt) {
-            messages.push({ role: "system", content: request.systemPrompt })
-          }
-          messages.push(...convertMessagesForOpenAI(request.messages))
-
-          const body: Record<string, unknown> = {
-            model: request.model.model,
-            messages,
-            stream: true,
-            max_tokens: request.maxTokens,
-            temperature: request.temperature,
-          }
-          if (request.tools.length > 0) {
-            body.tools = request.tools
-          }
-
-          // Task 5.2 (P2-D9.5.2): LLM endpoint 为配置驱动可信 URL，非 user-input URL，无需 SSRF 校验。
-          const response = await fetch(url, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: `Bearer ${config.apiKey}`,
-            },
-            body: JSON.stringify(body),
-          })
-
-          if (!response.ok) {
-            const errorText = await response.text().catch(() => "")
-            if (response.status === 401) {
-              throw new AuthError({ message: `OpenAI 兼容 API 认证失败: ${errorText}` })
-            }
-            if (response.status === 429) {
-              throw new RateLimitError({
-                message: `OpenAI 兼容 API 请求被限流: ${errorText}`,
-                retryAfterMs: 5000,
-              })
-            }
-            throw new ProviderError({
-              message: `OpenAI 兼容 API 错误 (${response.status}): ${errorText}`,
-            })
-          }
-
-          if (!response.body) {
-            throw new ProviderError({ message: "OpenAI 兼容 API 响应无 body stream" })
-          }
-
-          return streamFromResponse(response, parseOpenAIStream, "OpenAI 兼容 API")
-        },
-        catch: (e) => handleStreamError(e, "OpenAI 兼容 API"),
-      }),
-    )
-
-  const generateFn = collectStream(streamFn)
-
-  const service: LLMProviderService = makeProviderDescription({
-    id: "openai-compat",
-    apiVersion: "v1",
-    toolResultRole: OPENAI_TOOL_RESULT_ROLE,
-    stream: streamFn,
-    generate: generateFn,
-    nativeTools: (registry?: unknown) => {
-      const r = registry as { toOpenAIFormat?: () => ReadonlyArray<unknown> } | undefined
-      if (r && typeof r.toOpenAIFormat === "function") {
-        return r.toOpenAIFormat()
-      }
-      return Array.isArray(registry) ? registry : []
-    },
-    formatToolResult: (role: string, toolCallId: string, content: string) => ({
-      role,
-      tool_call_id: toolCallId,
-      content,
-    }),
-    formatAssistantMessage: (text: string, toolCalls: ReadonlyArray<ToolCall>) => {
-      if (toolCalls.length === 0) {
-        return { role: "assistant", content: text || "" }
-      }
-      return {
-        role: "assistant",
-        content: text || "",
-        tool_calls: toolCalls.map((tc) => ({
-          id: tc.id,
-          type: "function",
-          function: {
-            name: tc.name,
-            arguments: JSON.stringify(tc.arguments),
-          },
-        })),
-      }
-    },
-  })
-
-  return Layer.succeed(LLMProvider, service)
+export function getPreset(
+  presetType: string,
+): OpenAICompatPreset | null {
+  return OPENAI_COMPAT_PRESETS[presetType] ?? null
 }
-
-/** 默认 OpenAICompatLive Layer（从环境变量读取配置）。 */
-export const OpenAICompatLive: Layer.Layer<LLMProvider> = makeOpenAICompatLive({
-  apiKey: process.env["OPENAI_API_KEY"] ?? "",
-  baseUrl: process.env["OPENAI_BASE_URL"] ?? "https://api.openai.com",
-})

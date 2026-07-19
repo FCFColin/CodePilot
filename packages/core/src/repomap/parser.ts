@@ -1,6 +1,5 @@
 // @codepilot/core — repomap tree-sitter 解析器
-// 对应 Python: codepilot/repomap/_parsers.py(parse_python + _walk + _extract_signature)
-// 全盘 Effect-TS (ADR-024): web-tree-sitter npm 包 + 异步初始化
+// : web-tree-sitter npm 包 + 异步初始化
 //
 // 🔴 红色无等价物（自研）：
 // - Python 使用 tree-sitter-language-pack（同步 API）

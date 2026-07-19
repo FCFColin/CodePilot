@@ -6,6 +6,8 @@ import { parseArgs, showHelp, showVersion } from "./args"
 import { configFromArgs, createApp, type AppConfig, type AppRuntime } from "./app"
 import { runSingle, runGoal, runRepl } from "./repl"
 import { runTui } from "./tui"
+import { runHeadless, readStdin, isStdinPiped, type OutputFormat } from "./headless"
+import { runServer } from "./commands/server"
 
 // ============================================================================
 // main — CLI 主入口
@@ -29,18 +31,33 @@ async function main(): Promise<void> {
   // 构造配置
   const config = configFromArgs(args)
 
+  // Server 模式：启动 HTTP Server
+  if (args.server) {
+    await runServer({
+      host: args.host,
+      port: args.port,
+      password: args.password,
+      provider: args.provider,
+      model: args.model,
+      apiKey: config.apiKey,
+      baseUrl: config.baseUrl,
+      workspace: config.workspace,
+    })
+    return
+  }
+
   // dry-run 模式：显示系统提示词和可用工具，不执行
   if (args.dryRun) {
     process.stdout.write("=== Dry Run ===\n")
     process.stdout.write(`Provider: ${config.providerName}\n`)
     process.stdout.write(`Model: ${config.model}\n`)
     process.stdout.write(`Workspace: ${config.workspace}\n`)
-    process.stdout.write(`API Key: ${config.apiKey.getSecret() ? "***" : "(未设置)"}\n`)
+    process.stdout.write(`API Key: ${config.apiKey ? "***" : "(未设置)"}\n`)
     process.exit(0)
   }
 
   // 检查 API Key
-  if (!config.apiKey.getSecret()) {
+  if (!config.apiKey) {
     process.stderr.write(
       "错误: 未设置 API Key。请通过 --api-key 或 ANTHROPIC_API_KEY 环境变量提供。\n",
     )
@@ -60,7 +77,23 @@ async function main(): Promise<void> {
 
   // 根据参数选择执行模式
   try {
-    if (args.goal) {
+    if (args.print) {
+      // Headless / Print 模式
+      let prompt = args.prompt ?? ""
+      if (!prompt && isStdinPiped()) {
+        prompt = await readStdin()
+      }
+      if (!prompt) {
+        process.stderr.write("错误: --print 模式需要提供 prompt（参数或管道输入）\n")
+        process.exit(2)
+      }
+      const outputFormat: OutputFormat = args.outputFormat ?? (args.json ? "json" : "text")
+      await runHeadless(app, {
+        prompt,
+        outputFormat,
+        sessionId: args.session,
+      })
+    } else if (args.goal) {
       // goal 模式
       await runGoal(app, args.goal)
     } else if (args.prompt) {
@@ -86,11 +119,14 @@ async function main(): Promise<void> {
 }
 
 // 入口
-main().catch((e) => {
-  process.stderr.write(`致命错误: ${e instanceof Error ? e.message : String(e)}\n`)
-  process.exit(1)
-})
+if (import.meta.main) {
+  main().catch((e) => {
+    process.stderr.write(`致命错误: ${e instanceof Error ? e.message : String(e)}\n`)
+    process.exit(1)
+  })
+}
 
-export { parseArgs, createApp, configFromArgs, runSingle, runGoal, runRepl, runTui }
+export { parseArgs, createApp, configFromArgs, runSingle, runGoal, runRepl, runTui, runHeadless }
 export type { CliArgs } from "./args"
 export type { AppConfig, AppRuntime } from "./app"
+export type { OutputFormat } from "./headless"

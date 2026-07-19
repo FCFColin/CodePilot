@@ -14,16 +14,15 @@ import { Effect, Layer } from "effect"
 import { agent } from "../src"
 import * as session from "../src/session"
 const { SessionStore, SessionStoreTestLive, makeSessionId } = agent
-import type { SessionMessage } from "../src/agent/session"
+import type { SessionMessage } from "../src/session/store"
 const {
   CheckpointService,
   CheckpointLive,
   InMemoryCheckpointLive,
   findCheckpointForRun,
-  SessionExportService,
-  SessionExportLive,
   renderMarkdown,
   renderJSON,
+  exportSession,
   sanitizeArguments,
   redactMessageContent,
   SessionError,
@@ -46,11 +45,6 @@ function withCheckpointLayer<R, A>(
   return Effect.runPromise(Effect.provide(program, InMemoryCheckpointLive))
 }
 
-function withExportLayer<R, A>(
-  program: Effect.Effect<A, never, R | SessionExportService>,
-): Promise<A> {
-  return Effect.runPromise(Effect.provide(program, SessionExportLive))
-}
 
 // ============================================================================
 // 测试用例
@@ -463,8 +457,8 @@ describe("会话 / 检查点集成测试 (T1.H.1)", () => {
     })
   })
 
-  describe("SessionExportService Live", () => {
-    it("toMarkdown 调用 renderMarkdown", async () => {
+  describe("SessionExport 纯函数 (P1-3 SubTask 3.1 降级后)", () => {
+    it("renderMarkdown 生成 Markdown", () => {
       const record = {
         sessionId: "sess-x",
         startTime: "",
@@ -477,15 +471,11 @@ describe("会话 / 检查点集成测试 (T1.H.1)", () => {
         model: "",
         schemaVersion: 1,
       }
-      const program = Effect.gen(function* () {
-        const svc = yield* SessionExportService
-        return yield* svc.toMarkdown(record as never)
-      })
-      const md = await withExportLayer(program)
+      const md = renderMarkdown(record as never)
       expect(md).toContain("test")
     })
 
-    it("toJSON 调用 renderJSON", async () => {
+    it("renderJSON 返回 JSON 字符串", () => {
       const record = {
         sessionId: "sess-json",
         startTime: "",
@@ -498,15 +488,11 @@ describe("会话 / 检查点集成测试 (T1.H.1)", () => {
         model: "",
         schemaVersion: 1,
       }
-      const program = Effect.gen(function* () {
-        const svc = yield* SessionExportService
-        return yield* svc.toJSON(record as never)
-      })
-      const json = await withExportLayer(program)
+      const json = renderJSON(record as never)
       expect(JSON.parse(json).sessionId).toBe("sess-json")
     })
 
-    it("export 按 format 选择 markdown 或 json", async () => {
+    it("exportSession 按 format 选择 markdown 或 json", () => {
       const record = {
         sessionId: "sess-fmt",
         startTime: "",
@@ -519,13 +505,8 @@ describe("会话 / 检查点集成测试 (T1.H.1)", () => {
         model: "",
         schemaVersion: 1,
       }
-      const program = Effect.gen(function* () {
-        const svc = yield* SessionExportService
-        const md = yield* svc.export(record as never, "markdown")
-        const json = yield* svc.export(record as never, "json")
-        return { md, json }
-      })
-      const { md, json } = await withExportLayer(program)
+      const md = exportSession(record as never, "markdown")
+      const json = exportSession(record as never, "json")
       expect(md).toContain("CodePilot 会话记录")
       expect(JSON.parse(json).sessionId).toBe("sess-fmt")
     })
@@ -533,7 +514,7 @@ describe("会话 / 检查点集成测试 (T1.H.1)", () => {
 
   describe("Session + Checkpoint 完整管道", () => {
     it("session 创建 → 消息追加 → checkpoint 创建 → 列出", async () => {
-      const layer = Layer.merge(SessionStoreTestLive, InMemoryCheckpointLive)
+      const layer = Layer.mergeAll(SessionStoreTestLive, InMemoryCheckpointLive)
       const program = Effect.gen(function* () {
         const store = yield* SessionStore
         const cpSvc = yield* CheckpointService

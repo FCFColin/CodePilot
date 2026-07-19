@@ -58,6 +58,9 @@ export const PALETTE_COMMANDS: ReadonlyArray<Omit<Command, "run"> & { run: () =>
   { name: "app.exit", title: "Exit the app", category: "System", slashName: "exit", slashAliases: ["quit", "q"], run: () => {} },
   { name: "permission.mode", title: "Toggle auto-approve", category: "System", run: () => {} },
   { name: "docs.open", title: "Open docs", category: "System", run: () => {} },
+  { name: "session.archive", title: "Archive session", category: "Session", slashName: "archive", run: () => {} },
+  { name: "context.show", title: "Show context", category: "Session", slashName: "context", run: () => {} },
+  { name: "tools.list", title: "List tools", category: "Agent", slashName: "tools", run: () => {} },
 ]
 
 export const INPUT_COMMANDS = [

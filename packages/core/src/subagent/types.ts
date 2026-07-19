@@ -1,6 +1,5 @@
 // SubAgent 模块类型定义。
 //
-// 对应 Python: codepilot/subagent/{base,orchestrator,tracker}.py 中的类型
 // - base.py: Subagent Protocol → SubAgentProtocol interface
 // - orchestrator.py: SubAgentTask / SubAgentResult dataclass → readonly interface
 // - tracker.py: RunInfo dataclass → readonly interface
@@ -9,7 +8,9 @@
 // - 所有数据类型为 readonly interface（对应 Python @dataclass）
 // - 错误用 Schema.TaggedErrorClass（带 _tag 判别字段，支持 Effect.catchTag）
 // - SubAgentProtocol 替代 Python Protocol（structural typing）
-import { Data, Schema, type Effect } from "effect"
+import { Data, Schema, type Effect, type Scope } from "effect"
+import type { ToolRequirements } from "@codepilot/tool"
+import type { CacheSafeParams } from "@codepilot/llm"
 
 // ============================================================================
 // 限额常量（对应 Python SubAgentTask 的 Field 默认值）
@@ -83,6 +84,14 @@ export interface SubAgentTask {
   readonly maxIterations?: number
   /** 子代理上下文窗口 token 数（默认 DEFAULT_MAX_CONTEXT_TOKENS=32000）。 */
   readonly maxContextTokens?: number
+  /**
+   * 父 agent 的 prompt cache 安全参数（Task P1-5）。
+   *
+   * fork agent 时由父 agent 提取并注入，子 agent 用其构造 LLMRequest，
+   * 确保 Anthropic 5min/1h ephemeral prompt cache 命中父的前缀。
+   * 未提供时子 agent 用自身配置（无 cache 共享）。
+   */
+  readonly cacheSafeParams?: CacheSafeParams
 }
 
 /**
@@ -118,7 +127,7 @@ export interface SubAgentProtocol {
   /** 子代理描述。 */
   readonly description: string
   /** 执行任务并返回结果文本（可能失败 SubAgentError）。 */
-  readonly run: (task: string) => Effect.Effect<string, SubAgentError>
+  readonly run: (task: string) => Effect.Effect<string, SubAgentError, ToolRequirements | Scope.Scope>
 }
 
 // ============================================================================
@@ -146,8 +155,13 @@ export interface RunInfo {
  *
  * 注意：spawn 内部会捕获 agent loop 的错误并转为 SubAgentResult(success=false)，
  * 此错误类型用于配置错误或服务装配失败等不可恢复场景。
+ *
+ * Task 22 扩展：新增 teamId / agentId 可选字段，用于团队生命周期 + 消息传递
+ * 场景下的错误定位（对应 langcli Team/SendMessage 错误上下文）。
  */
 export class SubAgentError extends Schema.TaggedError<SubAgentError>()("SubAgentError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
+  teamId: Schema.optional(Schema.String),
+  agentId: Schema.optional(Schema.String),
 }) {}

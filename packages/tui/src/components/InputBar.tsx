@@ -1,8 +1,18 @@
 // components/InputBar.tsx - 输入栏
-// 对应 OpenCode packages/tui/src/routes/session.tsx 中 prompt 部分
 // 设计: <textarea> + slash 命令自动完成 + 历史导航 (PromptHistory)
 // 输入历史: PromptHistoryProvider (上/下导航) + PromptStashProvider (暂存)
 // FrecencyProvider 用于文件路径补全
+
+export {
+  MAX_VISIBLE_LINES,
+  MULTILINE_TEXTAREA_KEY_BINDINGS,
+  splitIntoLines,
+  joinLines,
+  computeTextareaHeight,
+  createMultilineInputController,
+  type MultilineInputController,
+  type TextareaKeyBinding,
+} from "./multiline-input"
 
 import { createSignal, Show, For, createMemo, type Accessor } from "solid-js"
 import { usePromptHistory, usePromptStash, useOpencodeKeymap } from "./context"

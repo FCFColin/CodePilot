@@ -40,7 +40,7 @@ export interface CommandDef {
    * 命令处理器。接收原始 args 字符串（slash 后的全部参数），返回
    * Effect<CommandResult, CommandError>。所需依赖通过 Effect context 注入。
    *
-   * 环境类型为 any，因不同命令依赖不同 Service（ProviderService / MemoryService 等），
+   * 环境类型为 any，因不同命令依赖不同 Service（LLMProviderRegistry / MemoryService 等），
    * 由调用方在 Effect.provide 时提供所需 Layer。
    */
   readonly handler: (args: string) => Effect.Effect<CommandResult, CommandError, any>

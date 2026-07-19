@@ -17,7 +17,8 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { agent, makeDrizzleDbLive } from "@codepilot/core"
+import { agent } from "@codepilot/core"
+import { makeDrizzleDbLive } from "@codepilot/db"
 
 const { SessionStore, SessionStoreLive, SessionStoreTestLive } = agent
 
@@ -226,26 +227,31 @@ describe("CLI 生产入口净化检查 (Task 1.1.5 对抗性)", () => {
     expect(src).not.toContain("SessionStoreTestLive")
   })
 
-  it("app.ts 导入并使用 SessionStoreLive 装配 fullLayer", () => {
+  it("app.ts 通过 createAppBase 装配 SessionStoreLive (统一入口层)", () => {
     const src = readFileSync(appTsPath, "utf-8")
-    // 1. 导入存在
-    expect(src).toMatch(/SessionStoreLive\b/)
-    // 2. fullLayer 装配使用 SessionStoreLive (Layer.merge(agentLayer, ...SessionStoreLive...))
-    expect(src).toMatch(/Layer\.merge\(\s*agentLayer[\s\S]*?SessionStoreLive/)
+    // unify-entry-layer-v1: app.ts 改用 createAppBase 统一装配层，
+    // SessionStoreLive 由 createAppBase 内部通过 Layer.provideMerge(SessionStoreLive, dbLayer) 装配
+    // (见 packages/core/src/runtime.ts:206)。app.ts 不再直接引用 SessionStoreLive。
+    // 1. createAppBase 导入存在
+    expect(src).toMatch(/\bcreateAppBase\b/)
+    // 2. fullLayer 通过 Layer.mergeAll(baseLayer, agentLayer, AgentEventBusLive) 装配
+    expect(src).toMatch(/Layer\.mergeAll\(\s*baseLayer[\s\S]*?agentLayer[\s\S]*?AgentEventBusLive/)
   })
 
-  it("app.ts 通过 Layer.provide 注入 DrizzleDbLive 给 SessionStoreLive", () => {
+  it("app.ts 通过 createAppBase 注入 DrizzleDbLive (dbUrl 参数)", () => {
     const src = readFileSync(appTsPath, "utf-8")
-    // SessionStoreLive 依赖 DrizzleDbService，必须通过 Layer.provide 注入
-    // 实际结构: drizzleDbLayer = makeDrizzleDbLive(...); Layer.provide(SessionStoreLive, drizzleDbLayer)
-    expect(src).toMatch(/makeDrizzleDbLive\(\s*\{\s*url:\s*resolveCliDbUrl\(\)\s*\}\s*\)/)
-    expect(src).toMatch(/Layer\.provide\(\s*SessionStoreLive,\s*drizzleDbLayer\s*\)/)
+    // SessionStoreLive 依赖 DrizzleDbService，由 createAppBase 内部装配:
+    // dbLayer = makeDrizzleDbLive({ url: options.dbUrl, ... })
+    // sessionLayer = Layer.provideMerge(SessionStoreLive, dbLayer)
+    // app.ts 负责传入 dbUrl: resolveDbUrl("codepilot.db")
+    expect(src).toMatch(/createAppBase\(\s*\{[\s\S]*?dbUrl:\s*resolveDbUrl\(/)
   })
 
-  it("app.ts 使用 file-backed SQLite (resolveCliDbUrl)，非默认内存库", () => {
+  it("app.ts 使用 file-backed SQLite (resolveDbUrl)，非默认内存库", () => {
     const src = readFileSync(appTsPath, "utf-8")
-    // 确保使用 resolveCliDbUrl() 而非默认 DrizzleDbLive (内存库)
-    expect(src).toContain("resolveCliDbUrl")
-    expect(src).toMatch(/makeDrizzleDbLive\(\s*\{\s*url:\s*resolveCliDbUrl\(\)/)
+    // unify-entry-layer-v1: resolveCliDbUrl 已合并为 resolveDbUrl (来自 @codepilot/core)
+    // 确保使用 resolveDbUrl("codepilot.db") 而非默认 DrizzleDbLive (内存库)
+    expect(src).toContain("resolveDbUrl")
+    expect(src).toMatch(/resolveDbUrl\(\s*["']codepilot\.db["']\s*\)/)
   })
 })

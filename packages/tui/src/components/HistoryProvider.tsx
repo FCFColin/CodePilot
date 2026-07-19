@@ -1,5 +1,4 @@
 // components/HistoryProvider.tsx - 输入历史 Provider (PromptHistory + Frecency + PromptStash)
-// 对应 OpenCode packages/tui/src/prompt/{history,frecency,stash}.tsx
 // 设计:
 // - PromptHistory: 上/下箭头导航历史输入 (jsonl 持久化)
 // - Frecency: 文件路径访问频次 (用于补全排序)

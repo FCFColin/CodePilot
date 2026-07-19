@@ -1,6 +1,4 @@
 // @codepilot/core — LintHook plugin transform
-// 对应 Python: src/codepilot/hooks/lint.py(LintHook)
-// ADR-024 (全盘 Effect-TS): 重写为 HookDef plugin transform
 //
 // 设计要点:
 // - Python LintHook 监听 TOOL_CALL_AFTER，对 write_file/edit_file 写入的文件运行 lint
@@ -89,8 +87,7 @@ async function shouldLint(input: HookInput): Promise<boolean> {
   if (toolName === undefined || !LINT_TOOL_NAMES.has(toolName)) return false
   const path = input.path
   if (path === undefined) return false
-  // 对应 Python: result.startswith("Error") 时跳过
-  if (typeof input.result === "string" && input.result.startsWith("Error")) return false
+    if (typeof input.result === "string" && input.result.startsWith("Error")) return false
   try {
     const stat = await nodeFs.stat(path)
     if (!stat.isFile()) return false

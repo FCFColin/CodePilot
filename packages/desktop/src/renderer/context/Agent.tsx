@@ -1,6 +1,6 @@
-// context/Agent.tsx — Agent Provider (流式状态管理, P1-6)
+// context/agent.tsx — Agent Provider (流式状态管理, P1-4 迁移自 desktop)
 //
-// 职责:
+// 职责 (与 desktop 原版一致):
 //   - 维护消息列表 (user + assistant) 的响应式 store
 //   - 流式状态 (idle / streaming / error)
 //   - 事件分发: 订阅 onAgentStreamDelta / onAgentStreamEnd / onAgentStreamError
@@ -12,6 +12,12 @@
 //       usage       → 记录 token 用量
 //       turn_end    → 标记当前消息完成
 //       error       → 设置错误并结束当前消息
+//
+// 与 desktop 原版差异:
+//   - 类型从 ElectronAPI 改为 PlatformAPI (平台无关)
+//   - Message / ToolCallInfo / AgentContextValue 在 app 包本地定义
+//     (后续 P1-7 可与 @codepilot/shared 的 ChatMessage 桥接)
+//   - 其余逻辑 1:1 迁移
 //
 // 注意: AgentEvent.tool_call 不含 id (见 packages/core/src/agent/types.ts),
 //       故在客户端生成 id, 并通过 name 匹配 tool_result (取最近一个 running 同名调用)。
@@ -26,13 +32,20 @@ import {
   type ParentProps,
 } from "solid-js"
 import { createStore } from "solid-js/store"
-import type { AgentEvent } from "@codepilot/core"
+// @codepilot/core 将 agent 模块作为命名空间导出 (export * as agent)。
+// 其 dts 仅在命名空间内导出 AgentEvent 的值 (构造器对象), 未导出类型联合,
+// 故从构造器返回类型派生 AgentEvent 类型。
+import { agent } from "@codepilot/core"
 import { usePlatform } from "./Platform"
 import { useSession } from "./Session"
+import type { AgentStatus } from "@codepilot/shared"
+// Re-export AgentStatus from shared (canonical source)
+export type { AgentStatus } from "@codepilot/shared"
+
+/** Agent 流式事件类型 (从 core 的 AgentEvent 构造器返回类型派生)。 */
+type AgentEvent = ReturnType<typeof agent.AgentEvent.textDelta>
 
 // ─── 类型定义 ───────────────────────────────────────────────────────────
-
-export type AgentStatus = "idle" | "streaming" | "error"
 
 export interface ToolCallInfo {
   readonly id: string
@@ -43,25 +56,25 @@ export interface ToolCallInfo {
 }
 
 export interface Message {
-  readonly id: string
-  readonly role: "user" | "assistant"
-  readonly text: string
-  readonly toolCalls: ToolCallInfo[]
-  readonly isStreaming?: boolean
-  readonly usage?: { inputTokens: number; outputTokens: number }
-  readonly error?: string
+  id: string
+  role: "user" | "assistant"
+  text: string
+  toolCalls: ToolCallInfo[]
+  isStreaming?: boolean
+  usage?: { inputTokens: number; outputTokens: number }
+  error?: string
 }
 
 export interface AgentContextValue {
-  /** 所有消息 (user + assistant) */
+  /** 所有消息 (user + assistant)。 */
   readonly messages: () => Message[]
-  /** Agent 状态 */
+  /** Agent 状态。 */
   readonly status: () => AgentStatus
-  /** 是否正在流式输出 */
+  /** 是否正在流式输出。 */
   readonly isStreaming: () => boolean
-  /** 错误信息 (无错误时为 null) */
+  /** 错误信息 (无错误时为 null)。 */
   readonly error: () => string | null
-  /** 发送消息: 追加 user 消息并触发流式 AI 回复 */
+  /** 发送消息: 追加 user 消息并触发流式 AI 回复。 */
   readonly send: (prompt: string) => Promise<void>
 }
 
@@ -82,7 +95,8 @@ export function useAgent(): AgentContextValue {
 // ─── id 生成 (客户端, 单调递增) ─────────────────────────────────────────
 
 let idCounter = 0
-const genId = (prefix: string): string => `${prefix}-${Date.now().toString(36)}-${idCounter++}`
+const genId = (prefix: string): string =>
+  `${prefix}-${Date.now().toString(36)}-${idCounter++}`
 
 // ─── Agent Provider ─────────────────────────────────────────────────────
 
@@ -108,7 +122,7 @@ export function AgentProvider(props: ParentProps) {
     return created.id
   }
 
-  /** 标记当前 assistant 消息为完成 (可选附带错误信息) */
+  /** 标记当前 assistant 消息为完成 (可选附带错误信息)。 */
   const finalizeCurrent = (errMsg?: string) => {
     if (!currentAssistantId) return
     const id = currentAssistantId
@@ -120,13 +134,13 @@ export function AgentProvider(props: ParentProps) {
     }
   }
 
-  /** 查找当前 assistant 消息在 store 中的索引 */
+  /** 查找当前 assistant 消息在 store 中的索引。 */
   const currentIndex = (): number => {
     if (!currentAssistantId) return -1
     return messages.findIndex((m) => m.id === currentAssistantId)
   }
 
-  /** 处理流式 delta 事件 (按类型更新当前 assistant 消息) */
+  /** 处理流式 delta 事件 (按类型更新当前 assistant 消息)。 */
   const handleDelta = (event: AgentEvent) => {
     const idx = currentIndex()
     if (idx < 0) return
@@ -204,7 +218,7 @@ export function AgentProvider(props: ParentProps) {
    * 发送消息:
    * 1. 追加 user 消息
    * 2. 创建空 assistant 消息 (isStreaming=true)
-   * 3. 调用 window.api.agentStreamStart({ prompt, sessionId })
+   * 3. 调用 platform.api.agentStreamStart({ prompt, sessionId })
    */
   const send = async (prompt: string) => {
     const trimmed = prompt.trim()
@@ -264,5 +278,7 @@ export function AgentProvider(props: ParentProps) {
     send,
   }
 
-  return <AgentContext.Provider value={value}>{props.children}</AgentContext.Provider>
+  return (
+    <AgentContext.Provider value={value}>{props.children}</AgentContext.Provider>
+  )
 }

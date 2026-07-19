@@ -1,6 +1,5 @@
 // models 模块类型定义
-// 对应 Python: codepilot/models/registry.py 中的 dataclass / Pydantic 模型
-// 全盘 Effect-TS (ADR-024): Pydantic → Effect Schema, ModelRegistry → ModelRegistryService
+// : Pydantic → Effect Schema, ModelRegistry → ModelRegistryService
 import { Schema } from "effect"
 
 // ---------------------------------------------------------------------------
@@ -27,7 +26,7 @@ export interface ModelPricingSnapshot {
 }
 
 // ---------------------------------------------------------------------------
-// 模型能力 (对应 Python ModelCapabilities)
+// 模型能力
 // ---------------------------------------------------------------------------
 
 export interface ModelCapabilitiesSnapshot {
@@ -39,7 +38,7 @@ export interface ModelCapabilitiesSnapshot {
 }
 
 // ---------------------------------------------------------------------------
-// 模型元信息 (对应 Python ModelInfo)
+// 模型元信息
 // ---------------------------------------------------------------------------
 
 export interface ModelInfoSnapshot {

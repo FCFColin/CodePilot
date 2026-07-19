@@ -1,4 +1,4 @@
-﻿{
+{
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -16,5 +16,6 @@
     "isolatedModules": true,
     "allowSyntheticDefaultImports": true,
     "types": ["@types/bun"]
-  }
+  },
+  "exclude": [".reference/**"]
 }

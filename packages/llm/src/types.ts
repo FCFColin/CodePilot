@@ -1,8 +1,67 @@
 // @codepilot/llm — 协议中性数据模型
-// 对应 Python: codepilot_foundation.protocols._core + providers.base 的 TypedDict
-// 全盘 Effect-TS (ADR-024): 用 Schema.TaggedError / tagged union 表达
+// : 用 Schema.TaggedError / tagged union 表达
 
 import { Schema } from "effect"
+
+// ============================================================================
+// Provider 配置类型（统一，供 providers/ 子目录与 index.ts 共享）
+// ============================================================================
+
+/**
+ * Provider 类型标识 — 统一定义，涵盖 LLM 适配器类型 + Provider 工厂类型。
+ *
+ * - LLM 适配器层（makeAnthropicLive / makeOpenAICompatLive / ...）使用前 7 种
+ * - Provider 工厂层（openaiFactory / groqFactory / ...）使用后 12 种
+ * - "openai-compat" 是抽象类型，"openai"/"groq"/"deepseek" 等是具体 OpenAI 兼容 provider
+ */
+export type ProviderType =
+  // ── LLM 适配器类型（makeXxxLive）──
+  | "anthropic"
+  | "openai-compat"
+  | "google-ai"
+  | "grok"
+  | "openrouter"
+  // ── Provider 工厂类型（xxxFactory）──
+  | "openai"
+  | "google"
+  | "groq"
+  | "mistral"
+  | "azure"
+  | "together"
+  | "deepseek"
+  | "ollama"
+  | "lmstudio"
+  | "mock"
+
+/**
+ * Provider 统一配置 — 扩展字段覆盖所有 provider 需求。
+ *
+ * 必填字段：type + apiKey
+ * 可选字段：baseUrl / region / projectId / location（provider 专用）
+ * 高级字段：model / maxTokens / temperature / topP / stream / thinking / timeouts
+ */
+export interface ProviderConfig {
+  readonly type: ProviderType
+  /** apiKey 明文（SecretStr 解包后的值，由调用方在安全边界处处理） */
+  readonly apiKey: string
+  readonly baseUrl?: string
+  // ── 高级字段（Provider 工厂使用，LLM 适配器可忽略）──
+  readonly model?: string
+  readonly maxTokens?: number
+  readonly temperature?: number
+  readonly topP?: number
+  readonly stream?: boolean
+  readonly thinking?: ThinkingConfig
+  readonly connectTimeoutMs?: number
+  readonly requestTimeoutMs?: number
+}
+
+/** 推理/思考模式配置 */
+export interface ThinkingConfig {
+  readonly enabled: boolean
+  readonly reasoningEffort: "low" | "medium" | "high"
+  readonly budgetTokens?: number
+}
 
 // ============================================================================
 // 基础标量类型
@@ -114,8 +173,56 @@ export const LLMRequest = Schema.Struct({
   stream: Schema.Boolean,
   maxTokens: Schema.Number,
   temperature: Schema.Number,
+  /**
+   * Thinking/推理配置（Task P1-10）。
+   *
+   * 仅当模型支持 thinking（见 thinking.ts `modelSupportsThinking`）且用户输入含
+   * ultrathink 关键词时，由 adaptLLMProvider 注入。Provider 读取此字段决定是否
+   * 在 HTTP body 中注入 `thinking: { type: "enabled", budget_tokens }`（Anthropic）
+   * 或忽略（OpenAI 等用 reasoning_effort）。
+   */
+  thinking: Schema.optional(Schema.Struct({
+    enabled: Schema.Boolean,
+    reasoningEffort: Schema.Literal("low", "medium", "high"),
+    budgetTokens: Schema.Number.pipe(Schema.optional),
+  })),
+  /**
+   * Vision 图像附件（Task P1-9）。
+   *
+   * 由 usePasteHandler 收集后通过 AgentRequest.images 传入，
+   * adaptLLMProvider 在构造 LLMRequest 时透传至此。Protocol.formatRequest
+   * 把 images 合并到最后一条 user 消息的 content blocks 中（按 provider
+   * 原生格式：Anthropic 用 image block + base64 source；OpenAI 用 image_url
+   * + data URL；Gemini 用 inlineData）。
+   *
+   * 字段：data = base64 字符串（不含 data: 前缀），mediaType = "image/png" 等。
+   *
+   * Provider 不支持 vision 时（如某些 ollama 模型），应忽略此字段并按文本路径走。
+   */
+  images: Schema.optional(Schema.Array(Schema.Struct({
+    data: Schema.String,
+    mediaType: Schema.String,
+  }))),
 })
 export type LLMRequest = typeof LLMRequest.Type
+
+// ============================================================================
+// ProviderResponse — LLM 调用结果（供 AgentLoop 消费）
+// 单一来源定义，core/agent/types.ts re-export
+// ============================================================================
+
+/** Provider 返回的累积响应。 */
+export interface ProviderResponse {
+  readonly text: string
+  readonly thinking: string
+  readonly toolCalls: ReadonlyArray<{
+    readonly id: string
+    readonly name: string
+    readonly arguments: Readonly<Record<string, unknown>>
+  }>
+  readonly stopReason: string
+  readonly usage: { readonly inputTokens: number; readonly outputTokens: number }
+}
 
 // ============================================================================
 // LLMError — TaggedError（对应 Python ProviderError 子类）

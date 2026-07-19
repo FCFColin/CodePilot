@@ -1,6 +1,4 @@
 // @codepilot/core — Hook Effect Service
-// 对应 Python: src/codepilot/hooks/registry.py(HookRegistry)
-// ADR-024 (全盘 Effect-TS): 通过 Context.Tag 暴露服务接口，Live 实现在 registry.ts
 //
 // 设计要点:
 // - HookService 作为统一入口（替代 Python HookRegistry 多入口 trigger/trigger_tool_before/trigger_tool_after）
@@ -32,6 +30,11 @@ import type { HookDef, HookError, HookEvent, HookResult } from "./types"
  * 异常语义（与 Python 一致）:
  * - 单个 hook Effect.fail 会被捕获，记 warning，转为 { action: pass } 继续
  *   （对应 Python "禁止抛异常，异常情况返回 success=False"）
+ *
+ * P1-8 增强:
+ * - when 条件过滤: hook.when 不满足时跳过该 hook（不影响后续）
+ * - once 语义: hook.once=true 时仅执行一次，后续触发跳过
+ * - async 语义: hook.async=true 时 fire-and-forget，不阻塞主流程，不参与短路
  */
 export interface HookServiceInterface {
   /** 注册 hook（追加到注册表，重名覆盖）。对应 Python HookRegistry.register。 */
@@ -56,6 +59,13 @@ export interface HookServiceInterface {
     event: HookEvent,
     input: unknown,
   ) => Effect.Effect<ReadonlyArray<HookResult>, HookError>
+  /**
+   * P1-8: 重置 once 语义记录。
+   *
+   * 清空 onceFiredRef，使所有 once hook 下次触发时重新执行。
+   * 用于测试隔离与运行时重置场景。
+   */
+  readonly resetOnce: () => Effect.Effect<void, HookError>
 }
 
 export class HookService extends Context.Tag("HookService")<

@@ -1,8 +1,6 @@
 // components/StartupLoading.tsx - 启动加载指示器
-// 对应 OpenCode packages/tui/src/component/startup-loading.tsx
 // 设计: 启动期间显示 Logo + Spinner + 加载提示 (SDK 连接 / 配置加载 / Session 恢复)
 //
-// T6.1 (audit-v2 #44/#91): 新增组件, 逐步补齐 65+ SolidJS 组件缺口
 
 import { Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { Spinner, SPINNER_FRAMES, SPINNER_INTERVAL_MS } from "./Spinner"

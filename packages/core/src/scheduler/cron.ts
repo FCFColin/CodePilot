@@ -1,5 +1,4 @@
 // node-cron 封装
-// 对应 Python: APScheduler CronTrigger.from_crontab + IntervalTrigger
 // 全盘 Effect-TS（ADR-024）：封装为纯函数接口
 //
 // API 来源: node-cron@4.6.0 type definitions (@types/node-cron/index.d.ts)

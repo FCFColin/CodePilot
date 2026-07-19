@@ -1,5 +1,4 @@
 // components/ConfirmDialog.tsx - 确认对话框 (yes/no)
-// 对应 OpenCode packages/tui/src/ui/dialog.tsx confirm 子组件
 // 设计: 渲染问题文本 + 选项, 接收键盘 y/n/esc; controller 维护确认状态
 
 import { createSignal, Show } from "solid-js"

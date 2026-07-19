@@ -1,8 +1,8 @@
 // DiffContextProvider — 差异上下文提供者
 // 基于 Git diff 输出解析（staged/unstaged/commit 范围）
-// 全盘 Effect-TS（ADR-024）：Context.Tag Service + 工厂函数
+// 工厂函数模式（Task 2.5）：返回 SystemContextProvider，不再使用 Context.Tag 包装
 // 使用 simple-git diff API
-import { Context, Effect, Layer } from "effect"
+import { Effect } from "effect"
 import simpleGit from "simple-git"
 import { ContextError, type SystemContextProvider } from "../../types"
 import { truncateLines, tryPromise } from "../helpers"
@@ -27,19 +27,6 @@ export interface DiffProviderOptions {
   readonly includeStat?: boolean
 }
 
-/**
- * DiffContextProvider — Effect Context.Tag Service。
- *
- * 提供工作区差异摘要（staged/unstaged/commit 范围），
- * 由 SystemContext 聚合渲染。
- */
-export class DiffContextProvider extends Context.Tag("DiffContextProvider")<
-  DiffContextProvider,
-  {
-    readonly getContent: () => Effect.Effect<string, ContextError>
-    readonly shouldRefresh: () => Effect.Effect<boolean, ContextError>
-  }
->() {}
 
 // ============================================================================
 // 内部实现
@@ -127,14 +114,6 @@ const makeDiffProviderService = (options: DiffProviderOptions) => {
   }
 }
 
-// ============================================================================
-// Layer + 工厂
-// ============================================================================
-
-export const DiffProviderLive = (
-  options: DiffProviderOptions,
-): Layer.Layer<DiffContextProvider> =>
-  Layer.succeed(DiffContextProvider, makeDiffProviderService(options))
 
 export const makeDiffProvider = (
   options: DiffProviderOptions,

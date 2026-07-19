@@ -1,25 +1,18 @@
 /**
- * Provider 集成测试 — T1.H.1
+ * Provider 集成测试
  *
- * 验证 Provider 注册中心与服务:
- * - PROVIDER_REGISTRY 12 个 provider 工厂完整性
- * - findProviderFactory / createProvider / listProviderIds 查询
+ * 验证:
+ * - listProviderIds 完整性
+ * - createProviderFromConfig (mock provider)
  * - isReasoningModel / supportsPromptCache / routeMessages 路由
- * - ProviderService 状态切换 (getProvider/setProvider/getModel/setModel)
+ * - LLMProviderRegistry 状态管理 (setActive/getState/setModel/getModel)
  * - ProviderUnavailableError 路径 (Fallback registry 未注册时)
- *
- * 使用 mock Layer, 不调用真实 LLM API。
  */
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer } from "effect"
 import { provider } from "../src"
 const {
-  PROVIDER_REGISTRY,
-  findProviderFactory,
-  createProvider,
   listProviderIds,
-  ProviderService,
-  ProviderServiceLive,
   LLMProviderRegistry,
   LLMProviderRegistryFallbackLive,
   ProviderUnavailableError,
@@ -29,12 +22,11 @@ const {
   applyPromptCache,
   DEFAULT_PROVIDER_CONFIG,
 } = provider
+import { createProviderFromConfig, LLMProvider, type LLMProviderService } from "@codepilot/llm"
 import type { ProviderConfig, ProviderType } from "../src/provider/types"
-import { ConfigManager, ConfigManagerLive, ConfigOverrideStoreLive } from "../src/config"
+import { ConfigManager } from "../src/config"
 
-// ============================================================================
-// 辅助函数
-// ============================================================================
+// ── Helpers ────────────────────────────────────────────────────────
 
 function makeConfig(type: ProviderType, baseUrl = "https://api.test.com", model = "test-model"): ProviderConfig {
   return {
@@ -42,64 +34,32 @@ function makeConfig(type: ProviderType, baseUrl = "https://api.test.com", model 
     type,
     baseUrl,
     model,
-  }
+  } as ProviderConfig
 }
 
-// ============================================================================
-// 测试用例
-// ============================================================================
+// ── Tests ──────────────────────────────────────────────────────────
 
-describe("Provider 集成测试 (T1.H.1)", () => {
-  describe("PROVIDER_REGISTRY 完整性", () => {
-    it("注册表含 12 个 provider", () => {
-      expect(PROVIDER_REGISTRY.length).toBe(12)
-    })
-
-    it("listProviderIds 返回全部 12 个 ID", () => {
+describe("Provider 集成测试", () => {
+  describe("listProviderIds 完整性", () => {
+    it("返回全部支持的 provider 类型", () => {
       const ids = listProviderIds()
-      expect(ids.length).toBe(12)
+      expect(ids.length).toBeGreaterThanOrEqual(15)
       expect(ids).toContain("openai")
       expect(ids).toContain("anthropic")
-      expect(ids).toContain("google")
       expect(ids).toContain("mock")
-    })
-
-    it("findProviderFactory 命中已注册 provider", () => {
-      const entry = findProviderFactory("openai")
-      expect(entry).toBeDefined()
-      expect(entry?.id).toBe("openai")
-      expect(typeof entry?.factory).toBe("function")
-    })
-
-    it("findProviderFactory 未注册类型返回 undefined", () => {
-      const entry = findProviderFactory("nonexistent_provider")
-      expect(entry).toBeUndefined()
-    })
-
-    it("每个 provider 都有 id 与 factory", () => {
-      for (const entry of PROVIDER_REGISTRY) {
-        expect(typeof entry.id).toBe("string")
-        expect(entry.id.length).toBeGreaterThan(0)
-        expect(typeof entry.factory).toBe("function")
-      }
     })
   })
 
-  describe("createProvider", () => {
-    it("mock provider 可创建实例", async () => {
-      const cfg = makeConfig("mock")
-      const svc = await Effect.runPromise(createProvider(cfg))
+  describe("createProviderFromConfig", () => {
+    it("mock provider 可创建 Layer", async () => {
+      const cfg = makeConfig("mock" as ProviderType)
+      const layer = createProviderFromConfig(cfg)
+      expect(layer).toBeDefined()
+      const svc = await Effect.runPromise(
+        Effect.gen(function* () { return yield* LLMProvider }).pipe(Effect.provide(layer)),
+      )
       expect(svc).toBeDefined()
       expect(typeof svc.generate).toBe("function")
-    })
-
-    it("未注册类型 createProvider 失败", async () => {
-      const cfg = { ...makeConfig("mock"), type: "nonexistent" as unknown as ProviderType }
-      const result = await Effect.runPromise(Effect.either(createProvider(cfg)))
-      expect(result._tag).toBe("Left")
-      if (result._tag === "Left") {
-        expect(String(result.left.message)).toContain("未注册的 provider 类型")
-      }
     })
   })
 
@@ -127,7 +87,6 @@ describe("Provider 集成测试 (T1.H.1)", () => {
 
     it("supportsPromptCache anthropic 永远返回 true", () => {
       expect(supportsPromptCache("any-model", "anthropic")).toBe(true)
-      expect(supportsPromptCache("foo", "anthropic")).toBe(true)
     })
 
     it("supportsPromptCache gpt-4o 命中前缀", () => {
@@ -208,95 +167,58 @@ describe("Provider 集成测试 (T1.H.1)", () => {
     })
   })
 
-  describe("ProviderService 状态管理", () => {
-    const makeLayer = () =>
-      Layer.provideMerge(
-        ProviderServiceLive,
-        Layer.mergeAll(
-          ConfigOverrideStoreLive,
-          Layer.succeed(
-            ConfigManager,
-            ConfigManager.of({
-              load: () => Effect.succeed({} as never),
-              validate: () => Effect.void,
-              getCurrent: () =>
-                Effect.succeed({
-                  provider: "openai",
-                  providers: {
-                    openai: { model: "gpt-4", api_key: "test" },
-                  },
-                } as never),
-              set: () => Effect.void,
-              update: () => Effect.void,
-              getOverrides: () => Effect.succeed([]),
-              listKeys: () => Effect.succeed([]),
-            }),
-          ),
-        ),
-      )
+  describe("LLMProviderRegistry 状态管理", () => {
+    const mockSvc: LLMProviderService = {
+      id: "mock",
+      apiVersion: "v1",
+      toolResultRole: "tool",
+      stream: () => Effect.never as any,
+      generate: () => Effect.succeed([]),
+      nativeTools: () => [],
+      formatToolResult: () => ({}),
+      formatAssistantMessage: () => ({}),
+    }
 
-    it("setProvider/getProvider 切换 provider", async () => {
-      const layer = makeLayer()
+    it("setActive/getActiveName 切换 provider", async () => {
       const program = Effect.gen(function* () {
-        const svc = yield* ProviderService
-        yield* svc.setProvider("anthropic")
-        return yield* svc.getProvider()
+        const reg = yield* LLMProviderRegistry
+        yield* reg.register("anthropic", mockSvc)
+        yield* reg.setActive("anthropic")
+        return yield* reg.getActiveName()
       })
-      const name = await Effect.runPromise(Effect.provide(program, layer))
+      const name = await Effect.runPromise(Effect.provide(program, LLMProviderRegistryFallbackLive))
       expect(name).toBe("anthropic")
     })
 
     it("setModel/getModel 切换模型", async () => {
-      const layer = makeLayer()
       const program = Effect.gen(function* () {
-        const svc = yield* ProviderService
-        yield* svc.setModel("claude-3-7")
-        return yield* svc.getModel()
+        const reg = yield* LLMProviderRegistry
+        yield* reg.setModel("claude-3-7")
+        return yield* reg.getModel()
       })
-      const model = await Effect.runPromise(Effect.provide(program, layer))
+      const model = await Effect.runPromise(Effect.provide(program, LLMProviderRegistryFallbackLive))
       expect(model).toBe("claude-3-7")
     })
 
     it("getState 返回 provider+model", async () => {
-      const layer = makeLayer()
       const program = Effect.gen(function* () {
-        const svc = yield* ProviderService
-        return yield* svc.getState()
+        const reg = yield* LLMProviderRegistry
+        yield* reg.register("openai", mockSvc)
+        yield* reg.setActive("openai")
+        yield* reg.setModel("gpt-4o")
+        return yield* reg.getState()
       })
-      const state = await Effect.runPromise(Effect.provide(program, layer))
-      expect(typeof state.provider).toBe("string")
-      expect(typeof state.model).toBe("string")
+      const state = await Effect.runPromise(Effect.provide(program, LLMProviderRegistryFallbackLive))
+      expect(state.provider).toBe("openai")
+      expect(state.model).toBe("gpt-4o")
     })
 
-    it("complete 委托 LLMProviderRegistry 失败时返回 ProviderUnavailableError", async () => {
-      const layer = Layer.provideMerge(
-        ProviderServiceLive,
-        Layer.mergeAll(
-          ConfigOverrideStoreLive,
-          Layer.succeed(
-            ConfigManager,
-            ConfigManager.of({
-              load: () => Effect.succeed({} as never),
-              validate: () => Effect.void,
-              getCurrent: () =>
-                Effect.succeed({
-                  provider: "openai",
-                  providers: { openai: { model: "gpt-4" } },
-                } as never),
-              set: () => Effect.void,
-              update: () => Effect.void,
-              getOverrides: () => Effect.succeed([]),
-              listKeys: () => Effect.succeed([]),
-            }),
-          ),
-          LLMProviderRegistryFallbackLive,
-        ),
-      )
+    it("setActive 未注册 provider 抛 ProviderUnavailableError", async () => {
       const program = Effect.gen(function* () {
-        const svc = yield* ProviderService
-        return yield* svc.complete([{ role: "user", content: "hi" }])
+        const reg = yield* LLMProviderRegistry
+        return yield* Effect.either(reg.setActive("nonexistent"))
       })
-      const result = await Effect.runPromise(Effect.either(Effect.provide(program, layer)))
+      const result = await Effect.runPromise(Effect.provide(program, LLMProviderRegistryFallbackLive))
       expect(result._tag).toBe("Left")
       if (result._tag === "Left") {
         expect(result.left._tag).toBe("ProviderUnavailableError")

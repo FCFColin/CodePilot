@@ -1,45 +1,20 @@
 // @codepilot/core — provider 子模块类型定义
-// 对应 Python: providers._config.ProviderConfig + routing 的模型能力路由
+//
+// ProviderType / ProviderConfig / ThinkingConfig 统一从 @codepilot/llm re-export，
+// 消除两套不兼容的类型定义。本文件仅保留 core 特有的路由函数。
 
-/** Provider 类型联合（12 个真实 Provider） */
-export type ProviderType =
-  | "openai"
-  | "anthropic"
-  | "google"
-  | "groq"
-  | "mistral"
-  | "azure"
-  | "openrouter"
-  | "together"
-  | "deepseek"
-  | "ollama"
-  | "lmstudio"
-  | "mock"
+// ── 统一类型（从 @codepilot/llm re-export）──
+export type {
+  ProviderType,
+  ProviderConfig,
+  ThinkingConfig,
+} from "@codepilot/llm"
 
-/** Provider 配置（对应 Python ProviderConfig Pydantic 模型） */
-export interface ProviderConfig {
-  readonly type: ProviderType
-  readonly apiKey?: string
-  readonly baseUrl: string
-  readonly model: string
-  readonly maxTokens: number
-  readonly temperature: number
-  readonly topP: number
-  readonly stream: boolean
-  readonly thinking: ThinkingConfig
-  readonly connectTimeoutMs: number
-  readonly requestTimeoutMs: number
-}
+import type { ThinkingConfig, ProviderConfig } from "@codepilot/llm"
 
-export interface ThinkingConfig {
-  readonly enabled: boolean
-  readonly reasoningEffort: "low" | "medium" | "high"
-  readonly budgetTokens?: number
-}
-
-/** 默认配置（对应 Python ProviderConfig 的 Field 默认值） */
-export const DEFAULT_PROVIDER_CONFIG: Omit<ProviderConfig, "type" | "baseUrl" | "model"> = {
-  apiKey: undefined,
+/** 默认配置 */
+export const DEFAULT_PROVIDER_CONFIG: Partial<Omit<ProviderConfig, "type">> = {
+  apiKey: "",
   maxTokens: 8192,
   temperature: 0.7,
   topP: 1.0,
@@ -64,20 +39,20 @@ const PROMPT_CACHE_MODEL_PREFIXES = [
   "gpt-4o", "gpt-4-turbo",
 ] as const
 
-/** 检查模型是否支持推理/思考模式（对应 Python is_reasoning_model） */
+/** 检查模型是否支持推理/思考模式 */
 export function isReasoningModel(model: string): boolean {
   const m = model.toLowerCase()
   return REASONING_MODEL_PREFIXES.some((p) => m.startsWith(p))
 }
 
-/** 检查模型是否支持 prompt cache（对应 Python supports_prompt_cache） */
+/** 检查模型是否支持 prompt cache */
 export function supportsPromptCache(model: string, provider = ""): boolean {
   if (provider.toLowerCase() === "anthropic") return true
   const m = model.toLowerCase()
   return PROMPT_CACHE_MODEL_PREFIXES.some((p) => m.startsWith(p))
 }
 
-/** 路由推理内容配置（对应 Python route_reasoning_content） */
+/** 路由推理内容配置 */
 export function routeReasoningContent(
   thinking: ThinkingConfig | undefined,
   model: string,
@@ -103,7 +78,7 @@ export function routeReasoningContent(
   return config
 }
 
-/** 统一消息路由入口（对应 Python route_messages） */
+/** 统一消息路由入口 */
 export function routeMessages(
   messages: ReadonlyArray<Record<string, unknown>>,
   provider = "",
@@ -115,7 +90,7 @@ export function routeMessages(
   return { messages: routed, extraParams }
 }
 
-/** Anthropic prompt cache 路由（对应 Python apply_prompt_cache_to_last_text_part） */
+/** Anthropic prompt cache 路由 */
 export function applyPromptCache(
   messages: ReadonlyArray<Record<string, unknown>>,
   provider = "",
@@ -137,7 +112,6 @@ export function applyPromptCache(
         const block = content[j] as Record<string, unknown>
         if (block && typeof block === "object" && block.type === "text") {
           if (!("cache_control" in block)) {
-            // 深克隆 block 避免修改原始引用
             routed[i] = {
               ...msg,
               content: (content as Record<string, unknown>[]).map((b, idx) =>

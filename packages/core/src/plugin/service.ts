@@ -1,6 +1,4 @@
 // @codepilot/core — Plugin Effect Services
-// 对应 Python: src/codepilot/plugin/{host,registry}.py
-// ADR-024 (全盘 Effect-TS): 通过 Context.Tag 暴露服务接口，Live 实现在 registry.ts
 //
 // 三层服务:
 // 1. PluginRegistryService — 注册表（register/unregister/get/list/findByCapability/findMatching）
@@ -12,6 +10,13 @@
 
 import { Context, Effect } from "effect"
 import type {
+  AgentHookHandler,
+  AgentHookInput,
+  AgentHookOutput,
+  CommandHookHandler,
+  CommandHookInput,
+  CommandHookOutput,
+  HookInvocation,
   PluginHookContext,
   PluginHookName,
   PluginHookResult,
@@ -19,6 +24,12 @@ import type {
   PluginManifest,
   PluginModule,
   PluginError,
+  ReferenceHookHandler,
+  ReferenceHookInput,
+  ReferenceHookOutput,
+  SkillHookHandler,
+  SkillHookInput,
+  SkillHookOutput,
 } from "./types"
 
 // ============================================================================
@@ -82,6 +93,57 @@ export interface PluginHostInterface {
     provider?: string,
     model?: string,
   ) => Effect.Effect<string, PluginError>
+
+  // --- P1-9: Plugin SDK v2 — 4 种 hook 域注册/注销/调用 ---
+
+  /** 注册 agent 生命周期 hook（启动/停止/切换模式）。同名覆盖。 */
+  readonly registerAgentHook: (
+    name: string,
+    handler: AgentHookHandler,
+  ) => Effect.Effect<void, PluginError>
+  /** 注销 agent hook。返回是否成功移除。 */
+  readonly unregisterAgentHook: (name: string) => Effect.Effect<boolean, PluginError>
+  /** 按注册顺序调用所有 agent hook, 单个 handler 失败不短路。 */
+  readonly invokeAgentHooks: (
+    input: AgentHookInput,
+  ) => Effect.Effect<ReadonlyArray<HookInvocation<AgentHookOutput>>, PluginError>
+
+  /** 注册命令执行 hook（before/after）。同名覆盖。 */
+  readonly registerCommandHook: (
+    name: string,
+    handler: CommandHookHandler,
+  ) => Effect.Effect<void, PluginError>
+  /** 注销 command hook。返回是否成功移除。 */
+  readonly unregisterCommandHook: (name: string) => Effect.Effect<boolean, PluginError>
+  /** 按注册顺序调用所有 command hook, 单个 handler 失败不短路。 */
+  readonly invokeCommandHooks: (
+    input: CommandHookInput,
+  ) => Effect.Effect<ReadonlyArray<HookInvocation<CommandHookOutput>>, PluginError>
+
+  /** 注册引用解析 hook（文件/符号/URL）。同名覆盖。 */
+  readonly registerReferenceHook: (
+    name: string,
+    handler: ReferenceHookHandler,
+  ) => Effect.Effect<void, PluginError>
+  /** 注销 reference hook。返回是否成功移除。 */
+  readonly unregisterReferenceHook: (name: string) => Effect.Effect<boolean, PluginError>
+  /** 按注册顺序调用所有 reference hook, 单个 handler 失败不短路。 */
+  readonly invokeReferenceHooks: (
+    input: ReferenceHookInput,
+  ) => Effect.Effect<ReadonlyArray<HookInvocation<ReferenceHookOutput>>, PluginError>
+
+  /** 注册 skill 调用 hook（加载/执行）。同名覆盖。 */
+  readonly registerSkillHook: (
+    name: string,
+    handler: SkillHookHandler,
+  ) => Effect.Effect<void, PluginError>
+  /** 注销 skill hook。返回是否成功移除。 */
+  readonly unregisterSkillHook: (name: string) => Effect.Effect<boolean, PluginError>
+  /** 按注册顺序调用所有 skill hook, 单个 handler 失败不短路。 */
+  readonly invokeSkillHooks: (
+    input: SkillHookInput,
+  ) => Effect.Effect<ReadonlyArray<HookInvocation<SkillHookOutput>>, PluginError>
+
   /** 清理所有已初始化插件（对应 teardown）。 */
   readonly teardown: () => Effect.Effect<void, PluginError>
 }

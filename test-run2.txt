@@ -1,0 +1,17 @@
+﻿
+(pass) GitContextProvider > makeGitProvider 返回正确 name/description [0.16ms]
+(pass) GitContextProvider > 非 git 仓库返回空字符串 [9.16ms]
+(fail) GitContextProvider > 项目根目录（git 仓库）返回 Git Status [1.74ms]
+(pass) GitContextProvider > shouldRefresh 返回 true [0.33ms]
+(pass) DiffContextProvider > makeDiffProvider 返回正确 name/description [0.21ms]
+(pass) DiffContextProvider > 非 git 仓库返回空字符串 [2.08ms]
+(fail) DiffContextProvider > 项目根目录返回 diff 内容（可能无变更但含 header） [1.17ms]
+(pass) DiffContextProvider > shouldRefresh 返回 true [0.30ms]
+2 tests failed:
+(fail) GitContextProvider > 项目根目录（git 仓库）返回 Git Status [1.74ms]
+(fail) DiffContextProvider > 项目根目录返回 diff 内容（可能无变更但含 header） [1.17ms]
+ 4624 pass
+ 2 fail
+Ran 4653 tests across 189 files. [142.33s]
+
+

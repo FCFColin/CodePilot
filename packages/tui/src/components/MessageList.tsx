@@ -1,9 +1,7 @@
 // components/MessageList.tsx - 消息列表
-// 对应 OpenCode packages/tui/src/routes/session.tsx 消息渲染部分
 // 设计: 流式接收 messages 数组, 每条消息渲染为 <box> + <text>
 // SSE 16ms 节流 + batch() 由 ChatPanel 调度, 此处仅接收 onStreamThrottle 回调
 //
-// T6.1 重构 (audit-v2 #44/#91): 移除 globalThis[Symbol] 污染, 改为 SolidJS Context API
 // - StreamProvider 在外层注入 stream controller (appendText/appendThinking/finalize)
 // - MessageList 通过 useStreamController() 读取 controller, 不再挂载到 globalThis
 // - 向后兼容: 未注入 Provider 时, MessageList 内部创建本地 signal (单组件场景)
@@ -19,9 +17,9 @@ import {
   type Accessor,
   type ParentProps,
 } from "solid-js"
-
-// 消息角色 (与 OpenCode schema/llm.ts 对齐)
-export type MessageRole = "user" | "assistant" | "system" | "tool"
+import type { MessageRole } from "@codepilot/shared"
+// Re-export MessageRole from shared (canonical source)
+export type { MessageRole } from "@codepilot/shared"
 
 export interface ChatMessage {
   readonly id: string

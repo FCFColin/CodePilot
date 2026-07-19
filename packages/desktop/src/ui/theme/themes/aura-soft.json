@@ -1,0 +1,30 @@
+{
+  "name": "aura-soft",
+  "displayName": "Aura Soft",
+  "mode": "dark",
+  "colors": {
+    "background": "#1d1c24",
+    "surface": "#24232c",
+    "hover": "#2c2a35",
+    "foreground": "#edecee",
+    "foregroundMuted": "#a6a3ab",
+    "foregroundSubtle": "#7c7886",
+    "border": "#2a2832",
+    "borderStrong": "#3b3846",
+    "accent": "#a277ff",
+    "accentForeground": "#1d1c24",
+    "destructive": "#ff6767",
+    "destructiveForeground": "#edecee",
+    "success": "#61ffca",
+    "warning": "#ffca85"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

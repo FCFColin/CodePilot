@@ -12,10 +12,11 @@
 // - parser.ts 仅支持 .py 解析 (与 Python 一致); .ts/.tsx/.js/.jsx 扩展名会被发现但返回空符号
 // - 测试通过临时目录模拟真实项目结构
 import { describe, it, expect, beforeAll, afterAll } from "bun:test"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import * as nodeFs from "node:fs/promises"
 import * as nodePath from "node:path"
 import * as nodeOs from "node:os"
+import { makeDrizzleDbLive } from "@codepilot/db"
 import { RepoMapService, RepoMapTestLive } from "../service"
 
 // ============================================================================
@@ -60,11 +61,14 @@ const runWith = <A, E>(
   Effect.runPromise(
     effect.pipe(
       Effect.provide(
-        RepoMapTestLive({
-          workspaceRoot,
-          maxTokens: options?.maxTokens,
-          dbUrl: `file::memory:`,
-        }),
+        Layer.provide(
+          RepoMapTestLive({
+            workspaceRoot,
+            maxTokens: options?.maxTokens,
+            dbUrl: `file::memory:`,
+          }),
+          makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true }),
+        ),
       ),
     ),
   )

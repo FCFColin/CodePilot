@@ -1,8 +1,6 @@
 // components/PromptAutocomplete.tsx - 输入自动补全
-// 对应 OpenCode packages/tui/src/prompt/autocomplete.tsx
 // 设计: 在 InputBar 输入 / 触发时, 显示候选命令/路径列表, 模糊匹配排序
 //
-// T6.1 (audit-v2 #44/#91): 新增组件, 逐步补齐 65+ SolidJS 组件缺口
 
 import { For, Show, createMemo, createSignal } from "solid-js"
 

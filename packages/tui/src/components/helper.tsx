@@ -1,5 +1,4 @@
 // components/helper.tsx - createSimpleContext 工具
-// 对应 OpenCode packages/tui/src/context/helper.tsx
 // 用途: 简化 SolidJS Context Provider 创建 (28 层 Provider 嵌套基础)
 // 设计: 与 OpenCode 1:1 对齐,保证未来迁移可对接
 

@@ -1,15 +1,15 @@
 // @codepilot/core — repomap Effect Service + RepoMapLive Layer
-// 对应 Python: codepilot/repomap/mapper.py(RepoMapper) + _cache.py(RepoCache SQLite)
-// 全盘 Effect-TS (ADR-024): Layer.scoped + acquireRelease/serviceOption + 闭包状态
+// : Layer.scoped + 强依赖 DrizzleDbService + 闭包状态
 // 全盘 Drizzle (ADR-027): repomap_cache 表持久化符号与 PageRank 分数
-import { Context, Effect, Layer, Option } from "effect"
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core"
-import { createClient, type Client } from "@libsql/client"
+import { Context, Effect, Layer } from "effect"
+import { drizzle } from "drizzle-orm/libsql"
+import type { Client } from "@libsql/client"
+import { schema, runMigrations } from "@codepilot/db"
 import * as nodePath from "node:path"
 import * as nodeFs from "node:fs/promises"
 import type { Dirent } from "node:fs"
 import * as nodeCrypto from "node:crypto"
-import { DrizzleDbService } from "../db/drizzle-db-service"
+import { DrizzleDbService } from "@codepilot/db"
 import {
   DEFAULT_REPOMAP_CONFIG,
   IGNORED_DIRS,
@@ -24,17 +24,8 @@ import { parsePython } from "./parser"
 import { rankFiles, orderForQuery, uniformScores } from "./pagerank"
 
 // ============================================================================
-// Drizzle Schema
+// Drizzle Schema — 已集中到 db/schema.ts（Task 2.1），repomapCache 表定义不再本地维护
 // ============================================================================
-
-const repomapCache = sqliteTable("repomap_cache", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  path: text("path").notNull(),
-  mtime: text("mtime").notNull(),
-  hash: text("hash").notNull(),
-  symbols: text("symbols").notNull(),
-  pagerank_scores: text("pagerank_scores"),
-})
 
 // ============================================================================
 // 内部辅助
@@ -154,7 +145,7 @@ export class RepoMapService extends Context.Tag("RepoMapService")<
 
 export interface RepoMapLiveOptions extends Partial<RepoMapServiceConfig> {}
 
-export const RepoMapLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoMapService, never> =>
+export const RepoMapLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoMapService, never, DrizzleDbService> =>
   Layer.scoped(
     RepoMapService,
     Effect.gen(function* () {
@@ -164,33 +155,19 @@ export const RepoMapLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoM
         dbUrl: options.dbUrl ?? DEFAULT_REPOMAP_CONFIG.dbUrl,
       }
 
-      const drizzleOpt = yield* Effect.serviceOption(DrizzleDbService)
-      let client: Client
-      if (Option.isSome(drizzleOpt)) {
-        client = (
-          drizzleOpt.value.db as unknown as {
-            readonly session: { readonly client: Client }
-          }
-        ).session.client
-      } else {
-        client = yield* Effect.acquireRelease(
-          Effect.sync(() => createClient({ url: config.dbUrl })),
-          (c) => Effect.sync(() => c.close()),
-        )
-      }
+      // Phase 2 Task 2.5: DrizzleDbService 为强依赖 (移除独立 client fallback)
+      const drizzleDb = yield* DrizzleDbService
+      const client: Client = (
+        drizzleDb.db as unknown as {
+          readonly session: { readonly client: Client }
+        }
+      ).session.client
 
       yield* Effect.tryPromise({
         try: async () => {
-          await client.execute(
-            `CREATE TABLE IF NOT EXISTS repomap_cache (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              path TEXT NOT NULL,
-              mtime TEXT NOT NULL,
-              hash TEXT NOT NULL,
-              symbols TEXT NOT NULL,
-              pagerank_scores TEXT
-            )`,
-          )
+          // 表结构由 drizzle migrations 创建（0001_add_scheduler_memories_repomap_context.sql）
+          const db = drizzle(client, { schema })
+          await runMigrations(db)
         },
         catch: (e) =>
           new RepoMapError({
@@ -473,5 +450,5 @@ export const RepoMapLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoM
     }),
   )
 
-export const RepoMapTestLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoMapService, never> =>
+export const RepoMapTestLive = (options: RepoMapLiveOptions = {}): Layer.Layer<RepoMapService, never, DrizzleDbService> =>
   RepoMapLive({ ...options, dbUrl: options.dbUrl ?? "file::memory:" })

@@ -1,5 +1,4 @@
 // @codepilot/llm — OpenAI / Anthropic 流式解析
-// 对应 Python: providers._impl._sse_parser（Anthropic / OpenAI 兼容流式解析）
 //
 // 注：LLMEvent 是 tagged union，运行时用 plain object 构造（Schema 用于边界校验，
 //     非运行时构造器）。TaggedError 子类（ProviderError/FailoverError）才是类。
@@ -71,6 +70,10 @@ interface PendingToolCall {
  * - delta.tool_calls → 累积，finish_reason="tool_calls" 时发出 ToolCall
  * - chunk.usage → Usage
  * - finish_reason → Done
+ *
+ * @deprecated V1 流式解析路径。新代码应使用 V2 `route/protocols/openai-chat.ts`
+ *   的 `parseStreamChunk`（结合 `client/client.ts` 的内联 SSE 解析）。本函数
+ *   仍被 V1 openai-compat / ollama 等 provider 使用，删除需先完成 V1→V2 迁移。
  */
 export function parseOpenAIStream(
   frames: Stream.Stream<SSEFrame>,
@@ -155,7 +158,7 @@ function parseOpenAIFrame(
     } else if (choice.finish_reason === "length") {
       events.push(
         textDelta(
-          "\n[Response truncated due to max_tokens limit. Consider using /compact or increasing max_tokens.]",
+          "\n[Response truncated due to max_tokens limit. Consider increasing max_tokens.]",
         ),
       )
     }
@@ -192,6 +195,10 @@ interface AnthropicPending {
 /**
  * 解析 Anthropic SSE 帧为 LLMEvent。
  * 事件类型：message_start / content_block_start / content_block_delta / content_block_stop / message_delta / message_stop
+ *
+ * @deprecated V1 流式解析路径。新代码应使用 V2 `route/protocols/anthropic-messages.ts`
+ *   的 `parseStreamChunk`（结合 `client/client.ts` 的内联 SSE 解析）。本函数
+ *   仍被 V1 anthropic provider 使用，删除需先完成 V1→V2 迁移。
  */
 export function parseAnthropicStream(
   frames: Stream.Stream<SSEFrame>,

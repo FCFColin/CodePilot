@@ -1,30 +1,38 @@
 import { Context, Schema, Effect, Either, Layer, Ref } from "effect"
 import { ConfigManager } from "../config/service"
 import { getSecretValue } from "../config/schema"
-import type { LLMProviderService, LLMRequest, LLMEvent } from "@codepilot/llm"
-import { createProvider } from "./registry"
+import {
+  LLMProvider,
+  createProviderFromConfig,
+  type LLMProviderService,
+  type LLMRequest,
+  type LLMEvent,
+  type ProviderConfig,
+} from "@codepilot/llm"
 import type { ProviderConfig as RuntimeProviderConfig, ProviderType } from "./types"
 
-const DEFAULT_PROVIDER = "sensenova"
-const DEFAULT_MODEL = "sensenova-6.7-flash-lite"
+// ============================================================================
+// ProviderUnavailableError
+// ============================================================================
+
+export class ProviderUnavailableError extends Schema.TaggedError<ProviderUnavailableError>()("ProviderUnavailableError", {
+  providerName: Schema.String,
+  reason: Schema.String,
+}) {}
+
+// ============================================================================
+// ProviderState
+// ============================================================================
 
 export interface ProviderState {
   readonly provider: string
   readonly model: string
 }
 
-/**
- * LLMProviderRegistry — LLM Provider 实例注册表（T1.D.9）。
- *
- * 管理 LLMProviderService 实例（每个 provider type 一个实例），
- * 供 ProviderService.complete() 调用。
- *
- * T1.D.1 已完成 12 Provider 真实逻辑实现（见 ./providers/*.ts）。
- * - LLMProviderRegistryLive: 生产实现，初始化时从 Config 装配 12 Provider
- *   并按需 register/get/getActive，本文件下方导出。
- * - LLMProviderRegistryFallbackLive: map-based 简单实现，初始化为空 map，
- *   供测试与兜底场景使用（不自动从 Config 装配）。
- */
+// ============================================================================
+// LLMProviderRegistry — LLM Provider 实例注册表 + 模型管理
+// ============================================================================
+
 export class LLMProviderRegistry extends Context.Tag("LLMProviderRegistry")<
   LLMProviderRegistry,
   {
@@ -34,32 +42,38 @@ export class LLMProviderRegistry extends Context.Tag("LLMProviderRegistry")<
     readonly register: (providerName: string, service: LLMProviderService) => Effect.Effect<void>
     /** 列出已注册的 provider name */
     readonly list: () => Effect.Effect<ReadonlyArray<string>>
-    /** 当前激活的 provider 实例（由 ProviderService.setProvider 切换） */
+    /** 当前激活的 provider 实例 */
     readonly getActive: () => Effect.Effect<LLMProviderService, ProviderUnavailableError>
+    /** 设置激活的 provider */
+    readonly setActive: (providerName: string) => Effect.Effect<void, ProviderUnavailableError>
+    /** 获取当前激活的 provider name */
+    readonly getActiveName: () => Effect.Effect<string>
+    /** 获取当前模型 */
+    readonly getModel: () => Effect.Effect<string>
+    /** 设置当前模型 */
+    readonly setModel: (model: string) => Effect.Effect<void>
+    /** 获取 { provider, model } 状态 */
+    readonly getState: () => Effect.Effect<ProviderState>
   }
 >() {}
 
-/** Provider 不可用错误（provider 未注册或未激活时抛出） */
-export class ProviderUnavailableError extends Schema.TaggedError<ProviderUnavailableError>()("ProviderUnavailableError", {
-  providerName: Schema.String,
-  reason: Schema.String,
-}) {}
+// ============================================================================
+// Map-based Registry 工厂（消除 Live 与 Fallback 之间的重复）
+// ============================================================================
 
-/**
- * Factory: 创建基于 Map 的 LLMProviderRegistry，
- * 消除 LLMProviderRegistryFallbackLive 与 LLMProviderRegistryLive 之间的重复。
- * 返回 registry 实例以及内部的 ref / activeRef，供 Live 实现在初始化时填充注册表。
- */
 function makeMapBasedProviderRegistry(
   errorLabel: string,
 ): Effect.Effect<{
   readonly registry: LLMProviderRegistry["Type"]
   readonly ref: Ref.Ref<Map<string, LLMProviderService>>
   readonly activeRef: Ref.Ref<string>
+  readonly modelRef: Ref.Ref<string>
 }, never> {
   return Effect.gen(function* () {
     const ref = yield* Ref.make<Map<string, LLMProviderService>>(new Map())
     const activeRef = yield* Ref.make<string>("")
+    const modelRef = yield* Ref.make<string>("")
+
     const registry = LLMProviderRegistry.of({
       get: (providerName) =>
         Effect.gen(function* () {
@@ -105,18 +119,34 @@ function makeMapBasedProviderRegistry(
           }
           return svc
         }),
+      setActive: (providerName) =>
+        Effect.gen(function* () {
+          const map = yield* Ref.get(ref)
+          if (!map.has(providerName)) {
+            return yield* Effect.fail<ProviderUnavailableError>(
+              new ProviderUnavailableError({ providerName, reason: `Provider '${providerName}' 未注册` }),
+            )
+          }
+          yield* Ref.set(activeRef, providerName)
+        }),
+      getActiveName: () => Ref.get(activeRef),
+      getModel: () => Ref.get(modelRef),
+      setModel: (model) => Ref.set(modelRef, model),
+      getState: () =>
+        Effect.gen(function* () {
+          const provider = yield* Ref.get(activeRef)
+          const model = yield* Ref.get(modelRef)
+          return { provider, model }
+        }),
     })
-    return { registry, ref, activeRef }
+    return { registry, ref, activeRef, modelRef }
   })
 }
 
-/**
- * LLMProviderRegistryFallbackLive — map-based 简单实现（测试与兜底用）。
- *
- * T1.D.1 已完成 12 Provider 真实逻辑实现；此 Fallback 仅维护空 map，
- * 不自动从 Config 装配，依赖外部 register()。供单元测试和兜底场景使用。
- * 生产装配请使用 LLMProviderRegistryLive（从 Config 自动装配 12 Provider）。
- */
+// ============================================================================
+// LLMProviderRegistryFallbackLive — 测试/兜底用
+// ============================================================================
+
 export const LLMProviderRegistryFallbackLive = Layer.effect(
   LLMProviderRegistry,
   makeMapBasedProviderRegistry("FallbackLive").pipe(
@@ -125,68 +155,47 @@ export const LLMProviderRegistryFallbackLive = Layer.effect(
 )
 
 // ============================================================================
-// LLMProviderRegistryLive — 生产实现（T2.D.2: 完善 Service 骨架）
+// LLMProviderRegistryLive — 生产实现
 // ============================================================================
 
-/**
- * LLMProviderRegistryLive — 生产实现（T2.D.2）。
- *
- * T1.D.1 已完成 12 Provider 真实逻辑实现。本 Layer 在初始化时从 ConfigManager
- * 加载 Config，遍历 `Config.providers`（key=provider name, value=ProviderConfig），
- * 调用 `createProvider()`（来自 ./registry.ts）创建 LLMProviderService 实例并注册。
- * 默认激活 provider 为 `Config.provider`。
- *
- * Config schema 的 ProviderConfig.type 当前限制为 "openai"|"anthropic"（Python
- * 版本继承），其他 10 种 provider（google/groq/mistral/azure/openrouter/together/
- * deepseek/ollama/lmstudio/mock）可通过 register() 在运行时注册。
- *
- * Config 未加载或 createProvider 失败时，map 保持空，Layer 仍可装配（get/getActive
- * 会返回 ProviderUnavailableError，调用方降级处理）。
- *
- * 依赖：ConfigManager（必须），T1.D.1 已完成的 12 Provider 工厂（./providers/*.ts）。
- */
+const DEFAULT_PROVIDER = "anthropic"
+const DEFAULT_MODEL = "claude-3-5-sonnet-20241022"
+
+function toReasoningEffort(value: string): "low" | "medium" | "high" {
+  if (value === "low" || value === "medium" || value === "high") return value
+  return "high"
+}
+
 export const LLMProviderRegistryLive = Layer.effect(
   LLMProviderRegistry,
   Effect.gen(function* () {
     const config = yield* ConfigManager
-    const { registry, ref, activeRef } = yield* makeMapBasedProviderRegistry("LLMProviderRegistryLive")
+    const { registry, ref, activeRef, modelRef } = yield* makeMapBasedProviderRegistry("LLMProviderRegistryLive")
 
-    // 初始化：尝试从 Config 加载并注册所有 provider（T1.D.1 已完成）
     const cfgResult = yield* config.getCurrent().pipe(Effect.either)
     if (Either.isRight(cfgResult)) {
       const cfg = cfgResult.right
-      const providers = (cfg as { providers?: Record<string, unknown> }).providers ?? {}
-      for (const [name, pcfgRaw] of Object.entries(providers)) {
-        const pcfg = pcfgRaw as {
-          type?: string
-          api_key?: unknown
-          base_url?: string
-          model?: string
-          max_tokens?: number
-          temperature?: number
-          top_p?: number
-          stream?: boolean
-          thinking?: { enabled?: boolean; reasoning_effort?: string }
-          connect_timeout?: number
-          request_timeout?: number
-        }
+      for (const [name, pcfg] of Object.entries(cfg.providers)) {
         const providerConfig: RuntimeProviderConfig = {
-          type: (pcfg.type ?? "openai") as ProviderType,
-          apiKey: getSecretValue(pcfg.api_key as never),
-          baseUrl: pcfg.base_url ?? "",
-          model: pcfg.model ?? "",
-          maxTokens: pcfg.max_tokens ?? 8192,
-          temperature: pcfg.temperature ?? 0.7,
-          topP: pcfg.top_p ?? 1.0,
-          stream: pcfg.stream ?? true,
+          type: pcfg.type as ProviderType,
+          apiKey: getSecretValue(pcfg.api_key),
+          baseUrl: pcfg.base_url,
+          model: pcfg.model,
+          maxTokens: pcfg.max_tokens,
+          temperature: pcfg.temperature,
+          topP: pcfg.top_p,
+          stream: pcfg.stream,
           thinking: {
-            enabled: pcfg.thinking?.enabled ?? false,
-            reasoningEffort: (pcfg.thinking?.reasoning_effort as "low" | "medium" | "high") ?? "high",
+            enabled: pcfg.thinking.enabled,
+            reasoningEffort: toReasoningEffort(pcfg.thinking.reasoning_effort),
           },
-          connectTimeoutMs: Math.round((pcfg.connect_timeout ?? 10) * 1000),
-          requestTimeoutMs: Math.round((pcfg.request_timeout ?? 60) * 1000),
+          connectTimeoutMs: Math.round(pcfg.connect_timeout * 1000),
+          requestTimeoutMs: Math.round(pcfg.request_timeout * 1000),
         }
-        const svcResult = yield* createProvider(providerConfig).pipe(Effect.either)
+        const layer = createProviderFromConfig(providerConfig as ProviderConfig)
+        const svcResult = yield* Effect.gen(function* () {
+          return yield* LLMProvider
+        }).pipe(Effect.provide(layer), Effect.either)
         if (Either.isRight(svcResult)) {
           yield* Ref.update(ref, (map) => {
             const next = new Map(map)
@@ -195,9 +204,12 @@ export const LLMProviderRegistryLive = Layer.effect(
           })
         }
       }
-      const activeProvider = (cfg as { provider?: string }).provider ?? ""
-      if (activeProvider) {
-        yield* Ref.set(activeRef, activeProvider)
+      if (cfg.provider) {
+        yield* Ref.set(activeRef, cfg.provider)
+      }
+      const activeProvider = cfg.providers[cfg.provider]
+      if (activeProvider?.model) {
+        yield* Ref.set(modelRef, activeProvider.model)
       }
     }
 
@@ -205,73 +217,14 @@ export const LLMProviderRegistryLive = Layer.effect(
   }),
 )
 
-export class ProviderService extends Context.Tag("ProviderService")<
-  ProviderService,
-  {
-    readonly getProvider: () => Effect.Effect<string>
-    readonly setProvider: (name: string) => Effect.Effect<void>
-    readonly getModel: () => Effect.Effect<string>
-    readonly setModel: (model: string) => Effect.Effect<void>
-    readonly getState: () => Effect.Effect<ProviderState>
-    /**
-     * 调用 LLM 生成回复（T1.D.9）。
-     *
-     * T1.D.1 已完成 12 Provider 真实逻辑实现；complete() 委托给
-     * LLMProviderRegistry（生产用 LLMProviderRegistryLive，测试用 FallbackLive）。
-     *
-     * @param messages 消息列表
-     * @param options 生成选项（temperature/maxTokens 等）
-     * @returns LLM 生成的回复
-     */
-    readonly complete: (
-      messages: ReadonlyArray<{ readonly role: string; readonly content: string }>,
-      options?: { readonly systemPrompt?: string; readonly temperature?: number; readonly maxTokens?: number },
-    ) => Effect.Effect<ReadonlyArray<LLMEvent>, ProviderUnavailableError, LLMProviderRegistry>
-  }
->() {}
+// ============================================================================
+// listProviderIds — 静态 Provider 类型列表
+// ============================================================================
 
-export const ProviderServiceLive = Layer.effect(
-  ProviderService,
-  Effect.gen(function* () {
-    const config = yield* ConfigManager
-    const initial: ProviderState = yield* config.getCurrent().pipe(
-      Effect.map((cfg) => {
-        const p = cfg.providers[cfg.provider]
-        return { provider: cfg.provider, model: p?.model ?? "" }
-      }),
-      Effect.catchTag("ConfigValidationError", () =>
-        Effect.succeed({ provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL }),
-      ),
-    )
-    const ref = yield* Ref.make<ProviderState>({
-      provider: initial.provider,
-      model: initial.model,
-    })
-    return ProviderService.of({
-      getProvider: () => Ref.get(ref).pipe(Effect.map((s) => s.provider)),
-      setProvider: (name: string) =>
-        Ref.update(ref, (s) => ({ ...s, provider: name })),
-      getModel: () => Ref.get(ref).pipe(Effect.map((s) => s.model)),
-      setModel: (model: string) =>
-        Ref.update(ref, (s) => ({ ...s, model })),
-      getState: () => Ref.get(ref),
-      // T1.D.9: complete() 委托给 LLMProviderRegistry（T1.D.1 已完成 12 Provider）
-      complete: (messages, options) =>
-          Effect.gen(function* () {
-            const registry = yield* LLMProviderRegistry
-            const state = yield* Ref.get(ref)
-            const llmSvc = yield* registry.get(state.provider)
-            const request = {
-              model: { provider: state.provider, model: state.model },
-              messages: messages.map((m) => ({ role: m.role as "user" | "assistant" | "system", content: m.content })),
-              systemPrompt: options?.systemPrompt ?? "",
-              temperature: options?.temperature ?? 0.7,
-              maxTokens: options?.maxTokens ?? 4096,
-              stream: false,
-              tools: [],
-            } satisfies LLMRequest
-            return yield* llmSvc.generate(request)
-          }) as Effect.Effect<ReadonlyArray<LLMEvent>, ProviderUnavailableError, never>,
-    })
-  }),
-)
+export function listProviderIds(): ReadonlyArray<ProviderType> {
+  return [
+    "anthropic", "openai-compat", "openai", "groq", "deepseek", "mistral",
+    "together", "lmstudio", "azure", "ollama",
+    "google-ai", "google", "grok", "openrouter", "mock",
+  ]
+}

@@ -1,8 +1,8 @@
 // DirectoryContextProvider — 目录上下文提供者
 // 对应 Python: codepilot/context/providers/impl/repo_map_provider.py（目录结构概览）
 // 提供：目录树 + 文件列表（带忽略规则）
-// 全盘 Effect-TS（ADR-024）：Context.Tag Service + 工厂函数
-import { Context, Effect, Layer } from "effect"
+// 工厂函数模式（Task 2.5）：返回 SystemContextProvider，不再使用 Context.Tag 包装
+import { Effect } from "effect"
 import { readdir, stat } from "node:fs/promises"
 import { join, relative, basename } from "node:path"
 import { ContextError, type SystemContextProvider } from "../../types"
@@ -23,19 +23,6 @@ export interface DirectoryProviderOptions {
   readonly maxLines?: number
 }
 
-/**
- * DirectoryContextProvider — Effect Context.Tag Service。
- *
- * 提供工作区目录树概览，由 SystemContext 聚合渲染。
- * 使用 node:fs/promises 递归遍历（Bun/Node 兼容）。
- */
-export class DirectoryContextProvider extends Context.Tag("DirectoryContextProvider")<
-  DirectoryContextProvider,
-  {
-    readonly getContent: () => Effect.Effect<string, ContextError>
-    readonly shouldRefresh: () => Effect.Effect<boolean, ContextError>
-  }
->() {}
 
 // ============================================================================
 // 内部实现
@@ -153,14 +140,6 @@ const makeDirectoryProviderService = (options: DirectoryProviderOptions) => {
   }
 }
 
-// ============================================================================
-// Layer + 工厂
-// ============================================================================
-
-export const DirectoryProviderLive = (
-  options: DirectoryProviderOptions,
-): Layer.Layer<DirectoryContextProvider> =>
-  Layer.succeed(DirectoryContextProvider, makeDirectoryProviderService(options))
 
 export const makeDirectoryProvider = (
   options: DirectoryProviderOptions,

@@ -1,0 +1,30 @@
+{
+  "name": "nord",
+  "displayName": "Nord",
+  "mode": "dark",
+  "colors": {
+    "background": "#2e3440",
+    "surface": "#3b4252",
+    "hover": "#434c5e",
+    "foreground": "#d8dee9",
+    "foregroundMuted": "#aeb4c2",
+    "foregroundSubtle": "#7b8390",
+    "border": "#434c5e",
+    "borderStrong": "#4c566a",
+    "accent": "#88c0d0",
+    "accentForeground": "#2e3440",
+    "destructive": "#bf616a",
+    "destructiveForeground": "#eceff4",
+    "success": "#a3be8c",
+    "warning": "#ebcb8b"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

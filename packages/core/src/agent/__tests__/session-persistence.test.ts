@@ -1,4 +1,4 @@
-// SessionStoreLive Drizzle 持久化测试 — T1.D.4 (P1-D04 / P1-K05)
+// SessionStoreLive Drizzle 持久化测试 —  (P1-D04 / P1-K05)
 //
 // 验证:
 // 1. save() 非 no-op(实际写入数据库)
@@ -13,8 +13,8 @@ import { Effect, Layer } from "effect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { SessionStore, SessionStoreLive, makeSessionId, type SessionId } from "../session"
-import { DrizzleDbService, makeDrizzleDbLive } from "../../db/drizzle-db-service"
+import { SessionStore, SessionStoreLive, makeSessionId, type SessionId } from "../../session"
+import { DrizzleDbService, makeDrizzleDbLive } from "@codepilot/db"
 
 // ============================================================================
 // 测试夹具:临时 SQLite 文件

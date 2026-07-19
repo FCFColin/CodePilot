@@ -1,5 +1,4 @@
 // scheduler 模块类型定义
-// 对应 Python: codepilot/scheduler/manager.py (ScheduledTask dataclass + SchedulerManager 数据契约)
 // 全盘 Effect-TS（ADR-024）：错误用 Schema.TaggedErrorClass，数据用 readonly interface
 // 全盘 Drizzle（ADR-027）：scheduled_task 表持久化
 //
@@ -41,7 +40,7 @@ export const SCHEDULER_SCHEMA_VERSION = 1 as const
  * `export * from "./scheduler"` 与 `export * from "./memory"` 重复导出
  * 同名符号导致 TS2308 冲突（audit-v2 #12 / T9.1 修复）。
  */
-export { SQLITE_BUSY_TIMEOUT_MS } from "../memory/types"
+export { SQLITE_BUSY_TIMEOUT_MS } from "../memory"
 
 // ---------------------------------------------------------------------------
 // 触发器类型（对应 Python CronTrigger / IntervalTrigger）
@@ -128,7 +127,7 @@ export interface ScheduledTask {
 /**
  * 任务执行器接口（对应 Python task_runner 回调）。
  * 接收 task prompt，返回执行结果文本。
- * 通过 TaskRunnerTag (Context.Tag) 注入，允许调用方提供实际 Agent 执行器或 mock。
+ * 通过 SchedulerLive(options, taskRunner) 参数注入 (Task 2.4: 原 TaskRunner Tag 已合并入 SchedulerService)，允许调用方提供实际 Agent 执行器或 mock。
  */
 export interface TaskRunner {
   readonly run: (prompt: string) => Effect.Effect<string, SchedulerError>

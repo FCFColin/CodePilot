@@ -1,51 +1,64 @@
 # CodePilot 架构设计文档
 
-> **文档关系**：本文档是 CodePilot 的**设计规范（What & Why）**，定义核心设计原则与架构决策理由。
-> [docs/architecture.md](docs/architecture.md) 是**实现指南（How & Where）**，描述包结构、模块细节与数据流。
-> [docs/adr/](docs/adr/) 是**详细决策记录**，每条 ADR 展开一个具体技术决策的上下文、方案对比与后果。
-> [docs/capacity-budget.md](docs/capacity-budget.md) 是**容量硬约束**，定义量化指标与降解策略。
-> [docs/roadmap.md](docs/roadmap.md) 是**产品边界**，定义"做什么"和"明确不做"。
->
-> 当本文档与 `docs/architecture.md` 出现重叠时，以本文档为准。
+> **文档定位**: CodePilot 设计规范（What & Why）。
+> **真相源**: 本文档与 docs/CURRENT-STATE.md 共同维护项目架构真相。当前状态以 docs/CURRENT-STATE.md 为准，本文档描述设计原则与决策理由。
+> **ADR 索引**: 实际 ADR 文件见 docs/adr/（001-005）。
 
 ---
 
 ## 技术栈总览
 
-CodePilot 已完成从 Python 到 TypeScript 的全栈迁移，当前技术栈：
+CodePilot 是纯 TypeScript 项目（已完成从早期 Python 原型的全栈迁移），当前技术栈：
 
 | 层 | 技术选型 | 关键 ADR |
 |----|---------|---------|
-| 语言 | TypeScript 5.6 + ESM | ADR-022 / ADR-028 |
-| 运行时 | Bun ≥ 1.3（主） + Node.js ≥ 26（含 Electron 内嵌）双栈 | ADR-022 |
-| 函数式核心 | Effect-TS 3.21（Layer / Effect / Context / Schema / FiberRef） | ADR-024 |
-| 数据库 | Drizzle ORM + libsql/SQLite（19 表） | ADR-027 |
-| TUI 渲染器 | OpenTUI（@opentui/core + @opentui/solid）+ SolidJS 组件 | ADR-023 |
-| 桌面外壳 | Electron 42+ | ADR-026 |
-| 测试 | bun:test + 自实现 http-recorder（替代 VCR） | ADR-028 |
+| 语言 | TypeScript 5.6 + ESM（strict mode，ES2022 target） | ADR-004 |
+| 运行时 | Bun ≥ 1.3（主） + Node.js ≥ 26（Electron sidecar）双栈 | ADR-003 / ADR-005 |
+| 函数式核心 | Effect-TS 3.21（Layer / Effect / Context / Schema / Stream / Ref / Queue） | ADR-004 |
+| 数据库 | Drizzle ORM 0.45 + libsql/SQLite（25 表） | — |
+| TUI 渲染器 | OpenTUI 0.4（@opentui/core + @opentui/solid）+ SolidJS 1.9 | ADR-003 |
+| 桌面外壳 | Electron 42+（utilityProcess.fork 内嵌 sidecar） | ADR-005 |
+| 测试 | bun:test + tsup 构建 | — |
+| 可观测性 | 本地结构化日志 + SQLite audit_log；CLI/TUI Noop，desktop/server 可选 OTLP（默认关闭） | ADR-001 |
 
-> **历史说明**：ADR-001 至 ADR-021 大多诞生于 Python 时代（Pydantic / structlog / Rich / prompt_toolkit / tenacity / httpx / tiktoken 等）。项目已完成 TS 迁移，其中 ADR-005 / ADR-011 已被 ADR-014 废弃，ADR-021 被 ADR-023 取代；其余早期 ADR 描述的决策**意图**仍有效（如自研 Agent、安全三层模型、上下文压缩），但**具体技术载体**已替换为 Effect-TS 等价物（见各 ADR 文件顶部"TS 迁移映射"备注，或本文档下方章节）。
+> CodePilot 遥测采用分层策略（详见 ADR-001）：CLI/TUI 始终 Noop；desktop/server 允许用户 opt-in 启用 OTLP 导出到自建后端；Sentry / Langfuse / GrowthBook 等 SaaS 后端永久禁止。
 
 ---
 
 ## 包结构（Monorepo）
 
-CodePilot 采用 Bun workspace monorepo，`packages/*` 下 10 个包：
+CodePilot 采用 Bun workspace monorepo，`packages/*` 下 10 个 TypeScript 包 + 1 个独立 Python SDK 叶节点：
 
-| 包 | npm 名 | 职责 |
-|----|--------|------|
-| `packages/core` | `@codepilot/core` | 核心域：Agent Loop、工具、安全、上下文、会话、记忆、调度、Provider、Drizzle DB、遥测、插件 |
-| `packages/llm` | `@codepilot/llm` | LLM 适配层：OpenAI 兼容 / Anthropic 原生 + 熔断 / 限流 / 故障切换 / SSE |
-| `packages/cli` | `@codepilot/cli` | CLI 入口：`app.ts` 组合根、REPL、参数解析、控制台显示 |
-| `packages/tui` | `@codepilot/tui` | TUI 层：SolidJS 组件树（22 个 .tsx）+ OpenTUI 渲染器 + legacy-ui 降级 |
-| `packages/desktop` | `@codepilot/desktop` | Electron 桌面外壳：main/preload/renderer + sidecar + 自动更新 |
-| `packages/schema` | `@codepilot/schema` | 跨包共享 Effect Schema（IPC / 持久化解码器） |
-| `packages/sdk` | `@codepilot/sdk` | 对外 SDK 入口（程序化嵌入） |
-| `packages/server` | `@codepilot/server` | 服务端入口（ADR-024 Deferred，骨架已就位） |
-| `packages/plugin` | `@codepilot/plugin` | 插件运行时入口（manifest 加载 / sandbox） |
-| `packages/codepilot` | `codepilot` | 终端用户发布包（`codepilot` 可执行二进制，单文件 bun build） |
+| 包 | npm 名 | 职责 | @codepilot 依赖 |
+|----|--------|------|----------------|
+| `packages/security` | `@codepilot/security` | 安全：sandbox / command filter / approval / SSRF / secret | 0 |
+| `packages/llm` | `@codepilot/llm` | LLM 适配层：15+ Provider 适配 + CircuitBreaker / RateLimiter + 统一类型（含 ProviderResponse） | security |
+| `packages/tool` | `@codepilot/tool` | 工具框架：types / registry / executor / service / schema / question / truncate | security |
+| `packages/db` | `@codepilot/db` | 数据库层：Drizzle ORM schema（25 表）/ migrations / DrizzleDbService | 0（仅外部：drizzle-orm、libsql） |
+| `packages/core` | `@codepilot/core` | 核心域：AgentLoop / session / provider / config / commands / git / hooks / subagent / context / memory / repomap / scheduler / skill / plugin / telemetry / protocol / **全部工具实现**（builtin + advanced + extended） | tool + llm + security + mcp + db |
+| `packages/mcp` | `@codepilot/mcp` | MCP 客户端 + MCP 工具实现 | tool + security |
+| `packages/cli` | `@codepilot/cli` | CLI 入口：`app.ts` 组合根 + REPL + 参数解析 + 控制台显示 | core + llm + tui + server |
+| `packages/tui` | `@codepilot/tui` | TUI 层：SolidJS 组件树 + OpenTUI 渲染器 + fallback 降级渲染器 | — |
+| `packages/desktop` | `@codepilot/desktop` | Electron 桌面外壳：main / preload + sidecar + renderer | core + llm + tui + server |
+| `packages/server` | `@codepilot/server` | HTTP 服务器框架（纯 HTTP，无业务依赖；通过 `createServer(layer)` 接收 Layer） | 0（Layer 作为参数注入） |
+| `packages/sdk-python` | — | Python SDK（独立，不在 TS 构建图内） | 0 |
 
-依赖方向：`cli` / `desktop` / `codepilot` → `core` + `llm` + `tui`；`core` → `llm`；`schema` / `sdk` / `server` / `plugin` 为叶节点或薄封装。
+依赖方向（无循环依赖）：
+
+```
+cli / desktop → core + llm + tui + server
+core → tool + llm + security + mcp + db
+tool → security
+mcp → tool + security
+llm → security
+db → (external only: drizzle-orm, libsql)
+server → (no @codepilot deps; receives Layer as parameter)
+```
+
+**关键边界**：
+- 工具框架在 `@codepilot/tool`，**全部工具实现**在 `@codepilot/core/src/tools/`（builtin/ + advanced + extended）。`BuiltinToolsLayer` 定义在 `@codepilot/core/src/tools/`，**不在** `@codepilot/tool`。
+- `ProviderResponse` 单一真相源在 `@codepilot/llm/src/types.ts`。
+- 无向后兼容 shim — 直接导入（用 `@codepilot/db`，不是 `core/db`）。
 
 ---
 
@@ -74,13 +87,11 @@ CodePilot 的核心竞争力在于：
 
 LangChain 和 AutoGPT 都假设你可以"插拔"安全组件，但它们的安全层是在框架之上叠加的，不是框架内建的。结果是：任何 Agent 框架的 tool-use 循环都无处安放"执行前先过沙箱→审批→执行→结果回传"这个流程。
 
-**详见** [ADR-012: Agent 核心自研 vs 复用开源框架](docs/adr/012-build-vs-reuse.md)
-
 ---
 
 ## 为什么用 Effect-TS Layer 而非依赖注入框架
 
-CodePilot 采用 **Effect-TS Layer** 模式在 `packages/cli/src/app.ts` 的 `createApp` 中显式装配所有依赖（AgentLoop / ToolRegistry / SessionStore / Telemetry 等），通过 `Layer.merge` / `Layer.provide` / `Layer.provideMerge` 组装运行时 Layer 图。
+CodePilot 采用 **Effect-TS Layer** 模式在 `packages/cli/src/app.ts` 的 `createApp` 中显式装配所有依赖（AgentLoop / ToolRegistry / SessionStore / Telemetry 等），通过 `Layer.merge` / `Layer.provide` / `Layer.provideMerge` / `Layer.mergeAll` 组装运行时 Layer 图（详见 ADR-004）。
 
 | 替代方案 | 排除理由 |
 |---------|----------|
@@ -90,26 +101,26 @@ CodePilot 采用 **Effect-TS Layer** 模式在 `packages/cli/src/app.ts` 的 `cr
 
 Effect-TS Layer 的核心范式：
 
-- **`Layer.scoped` + `Effect.acquireRelease`** — 资源生命周期管理。`DrizzleDbLive`（`packages/core/src/db/drizzle-db-service.ts:82`）用此模式包裹 `createClient({url})`，scope 关闭时自动 `client.close()`，避免连接泄漏（Task 1.2 P0 修复）。`MemoryLive` / `SchedulerLive` / `RepoMapLive` 同样采用。
-- **`Context.Tag`** — Service 标识。每个 Service（如 `SessionStore`、`ToolRegistryService`、`TelemetryService`、`PluginRegistryService`）用 `Context.Tag("Name")<Self, Interface>()` 声明，通过 `Effect.gen` + `yield*` 获取。
-- **`makeGlobalNode` + `buildLayer`** — 依赖图自动装配（`packages/core/src/layers/layer-node.ts`，对齐 OpenCode 上游范式）。`AppBaseNode` / `AppWithFailoverNode` 显式声明 deps，`buildLayer(node)` DFS 收集传递依赖并合并。
+- **`Layer.scoped` + `Effect.acquireRelease`** — 资源生命周期管理。`makeDrizzleDbLive`（`packages/db/src/drizzle-db-service.ts:149`）用此模式包裹 `createClient({url})`，scope 关闭时自动 `client.close()`，避免连接泄漏。`MemoryLive` / `SchedulerLive` / `RepoMapLive` 同样采用。
+- **`Context.Tag`** — Service 标识。每个 Service（如 `SessionStore`、`ToolRegistryService`、`TelemetryService`、`PluginRegistryService`）用 `Context.Tag("Name")<Self, Interface>()` 声明，通过 `Effect.gen` + `yield*` 获取。`Context.Tag` 标识符在全项目内必须唯一。
+- **`buildAppBaseLayer`** — 基础 Layer 合并（Logger + Config + Db + Telemetry），定义在 `packages/core/src/layers/index.ts`，通过 `Layer.mergeAll` 一次性组装。`DbLive`（`packages/core/src/layers/db-layer.ts`）依赖 `DrizzleDbService`，组合根在 `cli/src/app.ts`。
 - **`FiberRef`** — 跨 fiber 传播的上下文。`requestId` FiberRef（`packages/core/src/telemetry/trace-context.ts`）在 Agent Loop 每次迭代生成并传播，供 `audit_log` / 遥测关联。
+- **`Queue.dropping` + `Stream.takeUntilEffect`** — 异步协调与背压。FailoverProvider 用此实现 inflight 上限与背压拒绝。
 
 组合根的好处：
 - 所有依赖在启动时一次性组装，配置验证在此之前已完成
-- 测试时用 `*TestLive`（如 `SessionStoreTestLive`）替换任意 Service，无需框架支持
+- 测试时用 `*TestLive`（如 `SessionStoreTestLive`、`SandboxTestLive`、`SecurityServiceTestLive`）替换任意 Service，无需框架支持
 - 新增依赖时只需修改一个位置（`createApp`），变更影响范围明确
 
-**装配实例**（`packages/cli/src/app.ts:405-414`，Task 1.1 + 1.3 修复后）：
+**装配实例**（`packages/cli/src/app.ts:262-282`）：
 
 ```
-const drizzleDbLayer = makeDrizzleDbLive({ url: resolveCliDbUrl() })
-const fullLayer = Layer.merge(
-  agentLayer,
-  Layer.merge(
-    Layer.provide(SessionStoreLive, drizzleDbLayer),  // file-backed SQLite 持久化
-    TelemetryNoopLive,                                  // CLI 无 OTLP 后端, no-op 降级
-  ),
+const drizzleDbLayer = makeDrizzleDbLive({ url: resolveDbUrl("codepilot.db") })
+const servicesLayerWithDb = Layer.provide(servicesLayer, drizzleDbLayer)
+const advancedRegistration = Layer.provide(AdvancedToolsLayer, servicesLayerWithDb)
+const fullRegistrationLayer = Layer.provideMerge(
+  Layer.mergeAll(BuiltinToolsLayer, advancedRegistration, ExtendedToolsLayer),
+  ToolRegistryLive,
 )
 ```
 
@@ -129,20 +140,18 @@ CommandFilter（黑/白名单）→ ApprovalManager（用户审批）→ 工具�
 2. 无法区分"误触敏感路径"和"意图攻击"
 3. 用户对危险操作无感知
 
-三层嵌套的设计哲学：
-- **Sandbox**（`packages/core/src/security/sandbox.ts`）兜底"能不能做"（技术可行性）
-- **CommandFilter**（`packages/core/src/security/filter.ts`）过滤"显然不该做"（比如 `rm -rf /`）
-- **ApprovalManager**（`packages/core/src/security/approval.ts`）让用户决定"该不该做"（业务合理性）
+三层嵌套的设计哲学（实现均在 `@codepilot/security` 包内）：
+- **Sandbox**（`packages/security/src/sandbox.ts`）兜底"能不能做"（技术可行性）
+- **CommandFilter**（`packages/security/src/filter.ts`）过滤"显然不该做"（比如 `rm -rf /`）
+- **ApprovalManager**（`packages/security/src/approval.ts`）让用户决定"该不该做"（业务合理性）
 
-三层各自独立，一层失守还有下一层兜底。另加 `PinnedDnsService`（`packages/core/src/security/ssrf.ts`）防 SSRF，`Ruleset`/`Evaluator` 做声明式策略。
-
-**详见** [docs/architecture.md 第 3 节](docs/architecture.md#3-安全校验流程)
+三层各自独立，一层失守还有下一层兜底。另加 `PinnedDnsService`（`packages/security/src/ssrf.ts`）防 SSRF，`Ruleset` / `Evaluator`（`packages/security/src/ruleset.ts` / `evaluator.ts`）做声明式策略。所有 HTTP 请求必须经 SSRF 校验，所有路径必须经 `sandbox.validatePath`。
 
 ---
 
 ## Provider 接口：为什么用 Effect Stream + typed events
 
-Provider 的 `generate` / `stream` 返回 `Effect.Stream<AgentEvent>`，通过 `Stream.runForEach` 消费。
+Provider 的 `generate` / `stream` 返回 `Effect.Stream<AgentEvent>`，通过 `Stream.runForEach` 消费（详见 ADR-002）。
 
 选择这个方案的理由：
 
@@ -153,9 +162,9 @@ Provider 的 `generate` / `stream` 返回 `Effect.Stream<AgentEvent>`，通过 `
 | **直接返回完整响应** | 无法流式显示，用户体验差 |
 | **透传 SDK Stream 对象** | 泄露 Provider 实现细节，与 Anthropic 不兼容 |
 
-12 个 Provider 工厂（`packages/core/src/provider/providers/index.ts`）：OpenAI、Anthropic、Google、Groq、Mistral、Azure、OpenRouter、Together、DeepSeek、Ollama、LMStudio、Mock。底层由 `@codepilot/llm`（`packages/llm/src`）提供 OpenAI 兼容基类与 Anthropic 原生实现，配 `FailoverProvider`（健康轮询 60s + 顺序故障切换 + retry + rateLimit + Queue.dropping 背压）。
+事件类型为类型化联合体：`text_delta` / `thinking_delta` / `tool_call` / `tool_result` / `usage` / `error` / `turn_end` / `goal_achieved`。
 
-**详见** [ADR-016: Provider 流式接口采用 async generator + typed events](docs/adr/016-event-based-provider-streaming.md)（TS 迁移后等价物为 Effect Stream）
+Provider 适配器实现在 `@codepilot/llm`（`packages/llm/src/`）：OpenAI、Anthropic、Azure、OpenRouter、Groq、Mistral、DeepSeek、Ollama、LMStudio、Together、Google AI、Grok、Bedrock、Vertex、Mock 等 15+ Provider，底层由 `openai-compat.ts` 提供 OpenAI 兼容基类、`anthropic.ts` 提供 Anthropic 原生实现。`@codepilot/core` 的 `makeFailoverProvider`（`packages/core/src/provider/failover.ts`）提供故障切换：健康轮询 + 顺序故障切换 + retry + rateLimit + `Queue.dropping` 背压。
 
 ---
 
@@ -174,54 +183,56 @@ CodePilot 提供四层压缩策略，默认使用 **summary**（语义摘要）�
 - 摘要提示词明确要求保留：文件路径、函数/类名、错误信息及解决方案、设计决策及理由
 - 压缩后显示可视化通知：`📦 Context compressed: 85,234 → 32,100 tokens (62% reduction)`
 
-实现见 `packages/core/src/context/`（`service.ts` / `strategies.ts` / `compress-llm.ts` / `tokenizer.ts`），token 计数由 web-tree-sitter + 估算组合提供（替代 Python 时代的 tiktoken，见 ADR-007）。
-
-**详见** [docs/architecture.md 第 4 节](docs/architecture.md#4-工具与上下文系统) 和 `packages/core/src/context/strategies.ts`
+实现见 `packages/core/src/context/`（`service.ts` / `strategies.ts` / `compress-llm.ts` / `tokenizer.ts`）。`CompressLLM` Service（`compress-llm.ts:48`）通过 `Context.Tag` 声明，LLM 不可用时降级为 `CompressLLMFallbackLive` 触发 extractive 摘要。token 计数由 web-tree-sitter + 估算组合提供。
 
 ---
 
 ## UI 架构：OpenTUI + SolidJS + Electron
 
-CodePilot 当前 UI 分两路：
+CodePilot 当前 UI 分两路（详见 ADR-003 与 ADR-005）：
 
-- **TUI（终端）**：`@codepilot/tui` 基于 OpenTUI（`@opentui/core` + `@opentui/solid`）+ SolidJS 组件树（22 个 `.tsx`：App / ChatPanel / MessageList / InputBar / StatusBar / DiffViewer / CommandPalette / MarkdownRenderer / ToolCallView 等），原生 FFI 调用 Zig 编译的 dylib 实现 60fps 渲染。`packages/tui/src/renderer-detector.ts` 三态自适应：`ffi`（Node ≥ 26）/ `bun-native`（Bun）/ `fallback`（基础 ANSI 降级，永不阻断启动）。
-- **桌面**：`@codepilot/desktop` Electron 42+ 外壳，main 进程通过 sidecar RPC 调用 `@codepilot/core`，renderer 复用 TUI SolidJS 组件或独立 Web 渲染。
+- **TUI（终端）**：`@codepilot/tui` 基于 OpenTUI（`@opentui/core` + `@opentui/solid`）+ SolidJS 组件树（27 个 `.tsx`：App / ChatPanel / MessageList / InputBar / StatusBar / DiffViewer / CommandPalette / MarkdownRenderer / ToolCallView / SessionList / ConfirmDialog 等），原生 FFI 调用 Zig 编译的 dylib 实现 60fps 渲染。`packages/tui/src/renderer-detector.ts` 三态自适应：`ffi`（Node ≥ 26，需 `--experimental-ffi`）/ `bun-native`（Bun，内置 `bun:ffi`）/ `fallback`（基础 ANSI 降级，永不阻断启动）。
+- **桌面**：`@codepilot/desktop` Electron 42+ 外壳，main 进程通过 `utilityProcess.fork` 内嵌 sidecar（非外部子进程）调用 `@codepilot/core`，renderer 复用 SolidJS 但走 DOM 渲染（非 TUI）。通信路径：renderer ↔ sidecar 走 HTTP fetch（localhost），renderer ↔ main 走 IPC。
 
-历史路径：Python 时代用 Rich + prompt_toolkit（ADR-008），后评估"渐进增强式 TUI"（ADR-021），最终在 TS 迁移中转向 OpenTUI/SolidJS（ADR-023 取代 ADR-021）。`packages/tui/src/legacy-ui/` 保留 Rich-style 降级渲染产物（`display.ts` / `panels.ts` / `live-panel.ts`）供 fallback 模式使用。
-
-**详见** [ADR-023: OpenTUI 原生渲染器依赖策略](docs/adr/023-opentui-native-renderer.md) 和 [ADR-026: 桌面端策略选型](docs/adr/026-desktop-strategy.md)
+`packages/tui/src/renderers/fallback.ts` 提供 fallback 降级渲染器（基础 ANSI），当 ffi/bun-native 不可用时由 `renderer-detector.ts` 选中，永不阻断启动。
 
 ---
 
-## 数据持久化：Drizzle ORM + SQLite 19 表
+## 数据持久化：Drizzle ORM + SQLite 25 表
 
-CodePilot 已从 Python 时代的 JSONL 文件存储迁移到 Drizzle ORM + libsql/SQLite（ADR-027）。`packages/core/src/db/schema.ts` 定义 19 张表：
+CodePilot 使用 Drizzle ORM + libsql/SQLite 作为本地嵌入式存储。Schema 定义在 `@codepilot/db`（`packages/db/src/schema.ts`），按业务域拆分为 4 个子模块，共 25 张表：
 
-| # | 表 | 用途 |
-|---|----|------|
-| 1 | `session` | 会话元信息 |
-| 2 | `session_message` | 会话消息（user/assistant/system/tool） |
-| 3 | `session_file` | 会话文件附件 |
-| 4 | `session_permission` | 会话权限（三层安全审批） |
-| 5 | `provider` | LLM Provider 配置 |
-| 6 | `provider_model` | Provider 模型配置（token 上限/价格） |
-| 7 | `tool` | 工具注册表（builtin + MCP + plugin） |
-| 8 | `tool_call` | 工具调用记录（输入/输出/状态） |
-| 9 | `auth_token` | 认证令牌（API key / OAuth） |
-| 10 | `auth_permission` | 认证权限（令牌 → 工具/资源授权） |
-| 11 | `config` | 配置项（key-value，全局默认） |
-| 12 | `config_override` | 配置覆盖（workspace/project/session 级） |
-| 13 | `memory` | 记忆元信息（scope=project/general） |
-| 14 | `memory_chunk` | 记忆分块（向量检索用，存 embedding） |
-| 15 | `knowledge_base` | 知识库（文档集合） |
-| 16 | `knowledge_doc` | 知识文档（属于某个知识库） |
-| 17 | `audit_log` | 审计日志（三层安全事件 / 工具执行 / LLM 调用） |
-| 18 | `telemetry` | 遥测数据（性能指标 / 使用统计） |
-| 19 | `workspace` | 工作区（项目根目录 / 名称 / 元数据） |
+| # | 表 | 模块 | 用途 |
+|---|----|------|------|
+| 1 | `session` | tables-session | 会话元信息 |
+| 2 | `sessionMessage` | tables-session | 会话消息（user/assistant/system/tool） |
+| 3 | `sessionFile` | tables-session | 会话文件附件 |
+| 4 | `sessionPermission` | tables-session | 会话权限（三层安全审批） |
+| 5 | `provider` | tables-provider | LLM Provider 配置 |
+| 6 | `providerModel` | tables-provider | Provider 模型配置（token 上限/价格） |
+| 7 | `tool` | tables-tool | 工具注册表（builtin + MCP + plugin） |
+| 8 | `toolCall` | tables-tool | 工具调用记录（输入/输出/状态） |
+| 9 | `authToken` | tables-misc | 认证令牌（API key / OAuth） |
+| 10 | `authPermission` | tables-misc | 认证权限（令牌 → 工具/资源授权） |
+| 11 | `config` | tables-misc | 配置项（key-value，全局默认） |
+| 12 | `configOverride` | tables-misc | 配置覆盖（workspace/project/session 级） |
+| 13 | `memory` | tables-misc | 记忆元信息（scope=project/general） |
+| 14 | `memoryChunk` | tables-misc | 记忆分块（向量检索用，存 embedding） |
+| 15 | `knowledgeBase` | tables-misc | 知识库（文档集合） |
+| 16 | `knowledgeDoc` | tables-misc | 知识文档（属于某个知识库） |
+| 17 | `auditLog` | tables-misc | 审计日志（三层安全事件 / 工具执行 / LLM 调用） |
+| 18 | `telemetry` | tables-misc | 遥测数据（性能指标 / 使用统计） |
+| 19 | `workspace` | tables-misc | 工作区（项目根目录 / 名称 / 元数据） |
+| 20 | `scheduledTasks` | tables-misc | 定时任务（cron 调度） |
+| 21 | `repomapCache` | tables-misc | RepoMap 符号提取缓存 |
+| 22 | `contextHistory` | tables-misc | 上下文历史（压缩前快照） |
+| 23 | `contextSnapshot` | tables-misc | 上下文快照（压缩后状态） |
+| 24 | `event` | tables-misc | 通用事件流 |
+| 25 | `savedPermission` | tables-misc | 已保存的审批决策（会话级自动批准） |
 
-`DrizzleDbLive`（`packages/core/src/db/drizzle-db-service.ts`）通过 `Layer.scoped` + `Effect.acquireRelease` 管理 libsql client 生命周期；`SessionStoreLive`（`packages/core/src/agent/session.ts:188`）依赖 `DrizzleDbService` 提供会话持久化（Task 1.1 修复后 CLI 入口已用 file-backed `DrizzleDbLive` 替代 in-memory `SessionStoreTestLive`）。
+`DrizzleDbLive` / `makeDrizzleDbLive`（`packages/db/src/drizzle-db-service.ts:149`）通过 `Layer.scoped` + `Effect.acquireRelease` 管理 libsql client 生命周期；`SessionStoreLive`（`packages/core/src/session/store.ts:224`）依赖 `DrizzleDbService` 提供会话持久化（7 方法 via Drizzle ORM）。CLI 入口用 file-backed `DrizzleDbLive` 替代 in-memory `SessionStoreTestLive`（后者仅用于测试）。
 
-**详见** [ADR-027: 存储迁移策略](docs/adr/027-storage-migration.md)
+约束：无裸 SQL 字符串 — 一律使用 Drizzle ORM；修改数据库 schema 前需确认。
 
 ---
 
@@ -233,9 +244,9 @@ CodePilot 已具备插件系统（`packages/core/src/plugin/`）：
 - `manifest.ts` — 插件清单 Schema（name / version / hooks / tools）
 - `validation.ts` — 清单校验
 - `registry.ts` — 注册表实现
-- `packages/plugin/` — 插件运行时入口（manifest 加载 / sandbox）
+- `scoped-runtime.ts` — 插件作用域运行时
 
-插件可注册工具（`source: "plugin"` 写入 `tool` 表）与 Hook，通过 `PluginService.load(manifest)` + `execute(id, input)` 消费。MCP 工具（`source: "mcp"`）走单独的 `McpClientLive` 路径。
+插件可注册工具（`source: "plugin"` 写入 `tool` 表）与 Hook，通过 `PluginService.load(manifest)` + `execute(id, input)` 消费。MCP 工具（`source: "mcp"`）走单独的 `McpClientLive` 路径（`@codepilot/mcp` 包）。
 
 ---
 
@@ -244,44 +255,19 @@ CodePilot 已具备插件系统（`packages/core/src/plugin/`）：
 - **多用户 / 认证授权 / RBAC** — CodePilot 是单用户本地 CLI / 桌面
 - **远程 / 分布式数据库** — 使用本地嵌入式 SQLite（libsql），不引入 PostgreSQL 等远程数据库
 - **Kubernetes / 分布式部署** — 单进程架构（桌面为 Electron 单实例）
-- **托管 SaaS 服务** — 服务端（`@codepilot/server`）当前 Deferred（ADR-024），仅保留骨架
-- **企业级合规审计** — `audit_log` 为本地 SQLite 留痕，无远程链路（详见 ADR-014）
+- **托管 SaaS 服务** — `@codepilot/server` 是纯 HTTP 框架，业务 Layer 由调用方注入，项目自身不运营托管服务
+- **企业级合规审计 / SaaS 遥测后端** — `audit_log` 为本地 SQLite 留痕，无远程链路；Sentry / Langfuse / GrowthBook 等 SaaS 后端永久禁止（详见 ADR-001）；OTLP 仅 desktop/server 路径用户 opt-in 启用，CLI/TUI 永远 Noop
 
 ---
 
-## 关键 ADR 索引（ADR-001 ~ ADR-028）
+## 关键 ADR 索引（ADR-001 ~ ADR-005）
 
-> 状态以各 ADR 文件"状态/Status"字段为准。ADR-001~014 多为 Python 时代决策，TS 迁移后决策意图保留、技术载体已替换；ADR-015~021 为 Python 末期至 TS 迁移过渡期；ADR-022~028 为 TS+Effect+OpenTUI 架构定型期。
+> 实际 ADR 文件清单见 [docs/adr/](docs/adr/)。状态以各 ADR 文件"状态/Status"字段为准。
 
 | 编号 | 决策 | 状态 |
 |------|------|------|
-| ADR-001 | Pydantic v2 替代 dataclasses | 已采纳（TS 等价：Effect Schema） |
-| ADR-002 | structlog 替代 stdlib logging | 已采纳（TS 等价：Effect Logger） |
-| ADR-003 | Protocol 替代 ABC 做依赖注入 | 已采纳（TS 等价：Context.Tag Interface） |
-| ADR-004 | tenacity 做异步重试 | 已采纳（TS 等价：Effect Schedule） |
-| ADR-005 | OpenTelemetry 做可观测性 | Superseded by ADR-014 |
-| ADR-006 | httpx 作为 HTTP 客户端 | 已采纳（TS 等价：@effect/platform HttpClient） |
-| ADR-007 | tiktoken 进行 Token 计数 | 已采纳（TS 等价：web-tree-sitter + 估算） |
-| ADR-008 | Rich + Prompt Toolkit 构建 CLI 界面 | 已采纳（Python 时代历史决策） |
-| ADR-009 | Tree-sitter 进行代码解析 | 已采纳（TS 等价：web-tree-sitter） |
-| ADR-010 | JSONL 格式存储审计日志 | 已采纳（TS 迁移：audit_log 表，ADR-027） |
-| ADR-011 | prometheus_client 进行指标采集 | Superseded by ADR-014 |
-| ADR-012 | Agent 核心自研 vs 复用成熟开源框架 | 已采纳 |
-| ADR-013 | AgentLoop 迁移到成熟框架的可行性评估 | Accepted（决策：暂不迁移，保持自研） |
-| ADR-014 | 精简为本地 CLI，移除企业级设施 | 已采纳 |
-| ADR-015 | 通过 subprocess 调用 git 命令而非 GitPython | Accepted（TS 等价：simple-git） |
-| ADR-016 | Provider 流式接口采用 async generator + typed events | Accepted（TS 等价：Effect Stream） |
-| ADR-017 | 双格式记忆存储（JSON + SQLite） | Accepted |
-| ADR-018 | RepoMap 使用 SQLite 缓存符号提取结果 | Accepted |
-| ADR-019 | filelock 跨进程文件锁同步 | Accepted |
-| ADR-020 | 工具系统保留 ABC 尽管项目优先选择 Protocol | Accepted（TS 等价：ToolDefinition interface） |
-| ADR-021 | TUI 演进方向——渐进增强而非引入 textual | Superseded by ADR-023 |
-| ADR-022 | 运行时选型（Bun vs Node.js vs 双栈） | Accepted |
-| ADR-023 | OpenTUI 原生渲染器依赖策略 | Accepted |
-| ADR-024 | 服务端架构选型（Effect-TS 全栈 vs 精简 TS） | Deferred（推迟实现） |
-| ADR-025 | 客户端协议选型 | Accepted |
-| ADR-026 | 桌面端策略选型（Electron vs Tauri vs 仅 TUI） | Accepted |
-| ADR-027 | 存储迁移策略（文件存储 → Drizzle SQLite 19 表） | Accepted |
-| ADR-028 | 测试基础设施迁移策略（pytest → bun:test，VCR 迁移） | Accepted |
-
-完整清单见 [docs/adr/](docs/adr/)。
+| ADR-001 | 遥测后端分层：CLI/TUI Noop；desktop/server opt-in OTLP；SaaS 永禁 | Accepted（2026-07-17 修订） |
+| ADR-002 | Provider 流式接口使用 Effect.Stream + typed events | Accepted |
+| ADR-003 | TUI 架构——OpenTUI + SolidJS | Accepted |
+| ADR-004 | Effect-TS 全栈架构 | Accepted |
+| ADR-005 | 桌面端策略——Electron | Accepted |

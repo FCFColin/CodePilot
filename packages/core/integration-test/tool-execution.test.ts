@@ -7,13 +7,15 @@
  * - 未知工具返回 ToolNotFoundError
  * - 工具执行失败返回 ToolExecutionError
  * - validateToolName 校验
- * - BuiltinToolsLayer 与 allBuiltins 注册
+ * - BuiltinToolsV2Layer 注册（Task 1.7: V1 Layer 已删除）
  *
  * 使用 mock 工具, 不执行真实 bash/read/write 副作用。
  */
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer } from "effect"
-import * as tool from "../src/tool"
+import * as tool from "@codepilot/tool"
+// BuiltinToolsV2Layer 实现位于 @codepilot/core（AGENTS.md: Tool 实现归 core，@codepilot/tool 仅框架）
+import * as coreTools from "@codepilot/core"
 const {
   ToolRegistryService,
   ToolRegistryLive,
@@ -23,7 +25,7 @@ const {
   validateToolName,
   TOOL_NAME_PATTERN,
 } = tool
-import type { ToolDefinition, ToolResult, ToolContext } from "../src/tool/types"
+import type { ToolDefinition, ToolResult, ToolContext } from "@codepilot/tool"
 
 // ============================================================================
 // Mock 工具构造
@@ -248,14 +250,9 @@ describe("Tool 执行集成测试 (T1.H.1)", () => {
   })
 
   describe("BuiltinTools 模块", () => {
-    it("BuiltinTools 命名空间导出存在", () => {
-      expect(tool.BuiltinTools).toBeDefined()
-      expect(tool.allBuiltins).toBeDefined()
-      expect(tool.BuiltinToolsLayer).toBeDefined()
-    })
-
-    it("allBuiltins 为数组", () => {
-      expect(Array.isArray(tool.allBuiltins)).toBe(true)
+    it("BuiltinToolsV2Layer 命名空间导出存在", () => {
+      // Task 1.7 (codebase-deep-slim-v2): V1 allBuiltins/BuiltinToolsLayer 已删除，改用 V2 Layer。
+      expect(coreTools.BuiltinToolsV2Layer).toBeDefined()
     })
   })
 })

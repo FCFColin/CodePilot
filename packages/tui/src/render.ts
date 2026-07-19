@@ -1,5 +1,4 @@
 // render.ts - OpenTUI Renderable 配置 (ADR-023 FFI+Zig 全量路径 + T0.6 降级策略)
-// 对应 OpenCode packages/tui/src/app.tsx 中 createCliRenderer + render 部分
 // 设计原则:
 // - ADR-023: FFI+Zig 全量路径为首选 (mode === "ffi" | "bun-native")
 // - T0.6 降级策略: mode === "fallback" 时使用基础 ANSI 渲染器 (功能受限但可启动)
@@ -13,6 +12,7 @@ import { render as renderSolid } from "@opentui/solid"
 import { Effect, Deferred, Schema } from "effect"
 import { Scope } from "effect"
 import { detectRenderer, getRenderer, type RendererInfo } from "./renderer-detector"
+import { makeTerminalManager, type TerminalManager } from "./terminal/index"
 
 // renderSolid(tree, renderer) 返回 Promise<void> (不返回 unmount)
 // 卸载通过 renderer.destroy() 完成 (触发 'destroy' 事件)
@@ -38,6 +38,16 @@ export interface TuiRenderConfig {
   readonly openConsoleOnError?: boolean
   /** 外部输出模式 (默认 "passthrough", 与 OpenCode 一致) */
   readonly externalOutputMode?: "passthrough" | "capture-stdout"
+  /** Task 20: 屏幕模式 (默认 "alternate-screen", 进入 alt-screen 全屏模式; "primary-screen" 保持主屏) */
+  readonly screenMode?: "alternate-screen" | "primary-screen"
+  /** Task 20: 是否启用鼠标文本选择 (默认 false; TerminalManager 仍创建, 由组件树按需调用) */
+  readonly enableMouseSelection?: boolean
+  /** Task 20: 是否启用 OSC 52 剪贴板 (默认 false; TerminalManager 仍创建, 由组件树按需调用) */
+  readonly enableOsc52?: boolean
+  /** Task 20: 是否启用 IME 光标定位 (默认 false; 需要 renderable, 由组件树创建后注入) */
+  readonly enableImeCursor?: boolean
+  /** Task 20: 是否启用 bracketed paste (默认 false; 由 kitty-keyboard 模块管理) */
+  readonly enableBracketedPaste?: boolean
 }
 
 export const DEFAULT_RENDER_CONFIG: Required<TuiRenderConfig> = {
@@ -49,6 +59,11 @@ export const DEFAULT_RENDER_CONFIG: Required<TuiRenderConfig> = {
   autoFocus: false,
   openConsoleOnError: false,
   externalOutputMode: "passthrough",
+  screenMode: "alternate-screen",
+  enableMouseSelection: false,
+  enableOsc52: false,
+  enableImeCursor: false,
+  enableBracketedPaste: false,
 }
 
 // ---------------------------------------------------------------------------
@@ -180,19 +195,33 @@ export async function renderRoot(tree: () => unknown, renderer: CliRenderer): Pr
 
 export interface TuiRuntime {
   readonly renderer: CliRenderer
+  /**
+   * Task 20: TerminalManager 聚合 (alt-screen / kitty / osc52 / ime / drain-stdin 等 7 模块)。
+   * - ffi / bun-native 模式: 由 makeTerminalManager 创建, finalizer 由 Scope 管理
+   * - fallback 模式: null (无 OpenTUI renderer, terminal/ 模块不激活)
+   */
+  readonly terminalManager: TerminalManager | null
   readonly dispose: () => void
 }
 
 /**
- * 启动 TUI: 创建 renderer + 渲染 SolidJS 树。
+ * 启动 TUI: 创建 renderer + TerminalManager + 渲染 SolidJS 树。
  * 返回 TuiRuntime (调用方持有, dispose 时清理)。
  *
  * T0.6: 支持三态（ffi / bun-native / fallback）。fallback 模式下渲染降级横幅。
+ * Task 20:
+ *   - ffi / bun-native 模式: 创建 TerminalManager, 进入 alt-screen (若 screenMode 配置)
+ *   - fallback 模式: 跳过 terminal/ 模块 (无 OpenTUI renderer)
+ *   - 生命周期由 Scope 管理: altScreen.exit / drainStdin.drain 等 finalizer 自动执行
+ *
+ * 注意: 需要 Scope (调用方需用 Effect.scoped 包裹, 或在外层 Effect 中提供 Scope)。
+ * finalizer 注册顺序: dispose (最先注册 → 最后执行) → TerminalManager finalizers (后注册 → 先执行)
+ * 这样确保 altScreen.exit / drainStdin.drain 在 renderer.destroy 之前执行。
  */
 export function startTui(
   treeFactory: () => unknown,
   config: TuiRenderConfig = {},
-): Effect.Effect<TuiRuntime, FfiRendererUnavailable> {
+): Effect.Effect<TuiRuntime, FfiRendererUnavailable, Scope.Scope> {
   return Effect.gen(function* () {
     const renderer = yield* Effect.tryPromise({
       try: () => createTuiRenderer(config),
@@ -204,6 +233,45 @@ export function startTui(
             }),
     })
 
+    // 先注册 dispose finalizer (reverse-order 执行: 最后才 destroy renderer,
+    // 确保 altScreen.exit / drainStdin.drain 在 renderer 仍存活时执行)
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        const r = renderer as unknown as { destroy?: () => void }
+        r.destroy?.()
+      }),
+    )
+
+    // 三态自适应: 检测渲染器模式
+    const info = yield* Effect.tryPromise({
+      try: () => getRenderer(),
+      catch: (error) =>
+        new FfiRendererUnavailable({
+          reason: `Renderer detection failed: ${error instanceof Error ? error.message : String(error)}`,
+        }),
+    })
+
+    let terminalManager: TerminalManager | null = null
+
+    // terminal/ 模块仅在 ffi / bun-native 模式下激活 (fallback 模式无 OpenTUI renderer)
+    if (info.mode === "ffi" || info.mode === "bun-native") {
+      // Task 20.3: 创建 TerminalManager (聚合 7 个终端能力模块)
+      // finalizer (altScreen.exit / kittyKeyboard.disable / drainStdin.drain) 由 Scope 管理
+      terminalManager = yield* makeTerminalManager({
+        renderer,
+        stdin: process.stdin,
+      })
+
+      // Task 20.2: alt-screen 生命周期管理
+      // 默认 screenMode = "alternate-screen" → 进入 alt-screen 全屏模式
+      // finalizer (altScreen.exit) 在 scope 退出时自动恢复主屏
+      const merged = { ...DEFAULT_RENDER_CONFIG, ...config }
+      if (merged.screenMode === "alternate-screen") {
+        yield* terminalManager.altScreen.enter()
+      }
+      // SIGCONT / SIGTSTP 信号绑定由 altScreen.enter() 内部完成 (见 alt-screen.ts)
+    }
+
     yield* Effect.tryPromise({
       try: () => renderRoot(treeFactory, renderer),
       catch: (error) =>
@@ -214,8 +282,10 @@ export function startTui(
 
     return {
       renderer,
+      terminalManager,
       dispose: () => {
         // 销毁 renderer (native 触发 'destroy' 事件; fallback 恢复终端状态)
+        // 注意: Scope 退出时 finalizer 也会调用 destroy; 此方法供手动 dispose 使用
         const r = renderer as unknown as { destroy?: () => void }
         r.destroy?.()
       },
@@ -226,6 +296,9 @@ export function startTui(
 /**
  * 运行 TUI 直到 shutdown signal 触发。
  * 对应 OpenCode app.tsx 中 Deferred.await(shutdown)。
+ *
+ * Task 20: dispose finalizer 已由 startTui 注册 (确保 altScreen.exit 先于 renderer.destroy 执行),
+ * 此处不再重复注册。
  */
 export function runTui(
   treeFactory: () => unknown,
@@ -242,7 +315,6 @@ export function runTui(
       Effect.runSync(Deferred.succeed(shutdown, undefined))
     })
 
-    yield* Effect.addFinalizer(() => Effect.sync(runtime.dispose))
     yield* Deferred.await(shutdown)
     return { reason: undefined }
   })

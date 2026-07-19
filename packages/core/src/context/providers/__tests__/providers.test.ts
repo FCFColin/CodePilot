@@ -1,6 +1,7 @@
 // ContextProvider impl 单元测试
 // 对应 T1.D.7: 6 个 ContextProvider impl（File/Directory/Git/Diff/Search/Web）
-import { describe, it, expect, beforeAll, afterAll } from "bun:test"
+// Task 2.5: 降级为工厂函数模式，移除 Context.Tag / Layer 相关测试
+import { describe, it, expect, beforeAll, afterAll, beforeEach, mock } from "bun:test"
 import { Effect } from "effect"
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -14,18 +15,6 @@ import {
   makeDiffProvider,
   makeSearchProvider,
   makeWebProvider,
-  FileContextProvider,
-  DirectoryContextProvider,
-  GitContextProvider,
-  DiffContextProvider,
-  SearchContextProvider,
-  WebContextProvider,
-  FileProviderLive,
-  DirectoryProviderLive,
-  GitProviderLive,
-  DiffProviderLive,
-  SearchProviderLive,
-  WebProviderLive,
 } from "../impl"
 import { truncateLines, truncateChars, isIgnored, DEFAULT_IGNORE_NAMES } from "../helpers"
 
@@ -34,6 +23,47 @@ import { truncateLines, truncateChars, isIgnored, DEFAULT_IGNORE_NAMES } from ".
 // ============================================================================
 
 let tempRoot: string
+
+// ============================================================================
+// simple-git mock：避免全量套件并发下 git 子进程间歇失败导致的 flaky 测试。
+// 测试 provider 的格式化逻辑，不依赖真实 git 子进程。
+// ============================================================================
+const gitState = {
+  isRepo: true,
+  branch: "main",
+  shortHash: "abc1234",
+  statusFiles: [] as Array<{ index: string; working_dir: string; path: string }>,
+  commits: [{ hash: "abc1234567", date: "2026-01-01", message: "initial commit", author_name: "Test" }],
+  diffFiles: [] as Array<{ file: string; insertions: number; deletions: number }>,
+  diffInsertions: 0,
+  diffDeletions: 0,
+  diff: "",
+}
+
+const resetGitState = () => {
+  gitState.isRepo = true
+  gitState.branch = "main"
+  gitState.shortHash = "abc1234"
+  gitState.statusFiles = []
+  gitState.commits = [{ hash: "abc1234567", date: "2026-01-01", message: "initial commit", author_name: "Test" }]
+  gitState.diffFiles = []
+  gitState.diffInsertions = 0
+  gitState.diffDeletions = 0
+  gitState.diff = ""
+}
+
+const mockGitClient = {
+  checkIsRepo: () => Promise.resolve(gitState.isRepo),
+  revparse: (args: string[]) =>
+    Promise.resolve(args.includes("--short") ? gitState.shortHash : gitState.branch),
+  status: () => Promise.resolve({ files: gitState.statusFiles }),
+  log: () => Promise.resolve({ all: gitState.commits }),
+  diffSummary: () =>
+    Promise.resolve({ files: gitState.diffFiles, insertions: gitState.diffInsertions, deletions: gitState.diffDeletions }),
+  diff: () => Promise.resolve(gitState.diff),
+}
+
+mock.module("simple-git", () => ({ default: () => mockGitClient }))
 
 beforeAll(async () => {
   tempRoot = await mkdtemp(join(tmpdir(), "codepilot-ctx-prov-"))
@@ -113,11 +143,6 @@ describe("providers/helpers", () => {
 // ============================================================================
 
 describe("FileContextProvider", () => {
-  it("Context.Tag 已定义", () => {
-    expect(FileContextProvider).toBeDefined()
-    expect(typeof FileContextProvider).toBe("function")
-  })
-
   it("makeFileProvider 返回 SystemContextProvider", () => {
     const provider = makeFileProvider({ workspaceRoot: tempRoot, filePaths: [] })
     expect(provider.name).toBe("file")
@@ -193,17 +218,6 @@ describe("FileContextProvider", () => {
     expect(refresh).toBe(true)
   })
 
-  it("FileProviderLive Layer 可构建", async () => {
-    const layer = FileProviderLive({ workspaceRoot: tempRoot, filePaths: ["README.md"] })
-    expect(layer).toBeDefined()
-    await runEffect(
-      Effect.gen(function* () {
-        const svc = yield* FileContextProvider
-        const content = yield* svc.getContent()
-        expect(content).toContain("Test Project")
-      }).pipe(Effect.provide(layer)),
-    )
-  })
 })
 
 // ============================================================================
@@ -211,10 +225,6 @@ describe("FileContextProvider", () => {
 // ============================================================================
 
 describe("DirectoryContextProvider", () => {
-  it("Context.Tag 已定义", () => {
-    expect(DirectoryContextProvider).toBeDefined()
-  })
-
   it("makeDirectoryProvider 返回正确 name/description", () => {
     const provider = makeDirectoryProvider({ workspaceRoot: tempRoot })
     expect(provider.name).toBe("directory")
@@ -268,16 +278,6 @@ describe("DirectoryContextProvider", () => {
     expect(refresh).toBe(true)
   })
 
-  it("DirectoryProviderLive Layer 可构建", async () => {
-    const layer = DirectoryProviderLive({ workspaceRoot: tempRoot, maxDepth: 2 })
-    await runEffect(
-      Effect.gen(function* () {
-        const svc = yield* DirectoryContextProvider
-        const content = yield* svc.getContent()
-        expect(content).toContain("Directory Tree")
-      }).pipe(Effect.provide(layer)),
-    )
-  })
 })
 
 // ============================================================================
@@ -285,9 +285,7 @@ describe("DirectoryContextProvider", () => {
 // ============================================================================
 
 describe("GitContextProvider", () => {
-  it("Context.Tag 已定义", () => {
-    expect(GitContextProvider).toBeDefined()
-  })
+  beforeEach(resetGitState)
 
   it("makeGitProvider 返回正确 name/description", () => {
     const provider = makeGitProvider({ workspaceRoot: tempRoot })
@@ -296,21 +294,22 @@ describe("GitContextProvider", () => {
   })
 
   it("非 git 仓库返回空字符串", async () => {
-    const provider = makeGitProvider({ workspaceRoot: tempRoot })
+    gitState.isRepo = false
+    const provider = makeGitProvider({ workspaceRoot: "/nonexistent" })
     const content = await runEffect(provider.getContent!())
-    // tempRoot 不是 git 仓库
     expect(content).toBe("")
   })
 
-  it("项目根目录（git 仓库）返回 Git Status", async () => {
+  it("git 仓库返回 Git Status", async () => {
     const provider = makeGitProvider({
-      workspaceRoot: process.cwd(),
+      workspaceRoot: "/repo",
       recentCommits: 3,
     })
     const content = await runEffect(provider.getContent!())
-    // 当前项目是 git 仓库
     expect(content).toContain("## Git Status")
     expect(content).toContain("Branch:")
+    expect(content).toContain("main")
+    expect(content).toContain("Working tree clean")
   })
 
   it("shouldRefresh 返回 true", async () => {
@@ -319,16 +318,6 @@ describe("GitContextProvider", () => {
     expect(refresh).toBe(true)
   })
 
-  it("GitProviderLive Layer 可构建", async () => {
-    const layer = GitProviderLive({ workspaceRoot: process.cwd(), recentCommits: 1 })
-    await runEffect(
-      Effect.gen(function* () {
-        const svc = yield* GitContextProvider
-        const content = yield* svc.getContent()
-        expect(content).toContain("Git Status")
-      }).pipe(Effect.provide(layer)),
-    )
-  })
 })
 
 // ============================================================================
@@ -336,9 +325,7 @@ describe("GitContextProvider", () => {
 // ============================================================================
 
 describe("DiffContextProvider", () => {
-  it("Context.Tag 已定义", () => {
-    expect(DiffContextProvider).toBeDefined()
-  })
+  beforeEach(resetGitState)
 
   it("makeDiffProvider 返回正确 name/description", () => {
     const provider = makeDiffProvider({ workspaceRoot: tempRoot })
@@ -347,18 +334,18 @@ describe("DiffContextProvider", () => {
   })
 
   it("非 git 仓库返回空字符串", async () => {
-    const provider = makeDiffProvider({ workspaceRoot: tempRoot })
+    gitState.isRepo = false
+    const provider = makeDiffProvider({ workspaceRoot: "/nonexistent" })
     const content = await runEffect(provider.getContent!())
     expect(content).toBe("")
   })
 
-  it("项目根目录返回 diff 内容（可能无变更但含 header）", async () => {
+  it("git 仓库返回 diff 内容（可能无变更但含 header）", async () => {
     const provider = makeDiffProvider({
-      workspaceRoot: process.cwd(),
+      workspaceRoot: "/repo",
       diffType: "unstaged",
     })
     const content = await runEffect(provider.getContent!())
-    // 是 git 仓库，至少有 header
     expect(content).toContain("## Git Diff")
   })
 
@@ -368,16 +355,6 @@ describe("DiffContextProvider", () => {
     expect(refresh).toBe(true)
   })
 
-  it("DiffProviderLive Layer 可构建", async () => {
-    const layer = DiffProviderLive({ workspaceRoot: process.cwd(), diffType: "unstaged" })
-    await runEffect(
-      Effect.gen(function* () {
-        const svc = yield* DiffContextProvider
-        const content = yield* svc.getContent()
-        expect(content).toContain("Git Diff")
-      }).pipe(Effect.provide(layer)),
-    )
-  })
 })
 
 // ============================================================================
@@ -385,10 +362,6 @@ describe("DiffContextProvider", () => {
 // ============================================================================
 
 describe("SearchContextProvider", () => {
-  it("Context.Tag 已定义", () => {
-    expect(SearchContextProvider).toBeDefined()
-  })
-
   it("makeSearchProvider 返回正确 name/description", () => {
     const provider = makeSearchProvider({
       workspaceRoot: tempRoot,
@@ -471,19 +444,6 @@ describe("SearchContextProvider", () => {
     expect(refresh).toBe(true)
   })
 
-  it("SearchProviderLive Layer 可构建", async () => {
-    const layer = SearchProviderLive({
-      workspaceRoot: tempRoot,
-      queries: [{ pattern: "hello" }],
-    })
-    await runEffect(
-      Effect.gen(function* () {
-        const svc = yield* SearchContextProvider
-        const content = yield* svc.getContent()
-        expect(content).toContain("Search Results")
-      }).pipe(Effect.provide(layer)),
-    )
-  })
 })
 
 // ============================================================================
@@ -491,10 +451,6 @@ describe("SearchContextProvider", () => {
 // ============================================================================
 
 describe("WebContextProvider", () => {
-  it("Context.Tag 已定义", () => {
-    expect(WebContextProvider).toBeDefined()
-  })
-
   it("makeWebProvider 返回正确 name/description", () => {
     const provider = makeWebProvider({ urls: [] })
     expect(provider.name).toBe("web")
@@ -523,16 +479,6 @@ describe("WebContextProvider", () => {
     expect(refresh).toBe(false)
   })
 
-  it("WebProviderLive Layer 可构建", async () => {
-    const layer = WebProviderLive({ urls: [] })
-    await runEffect(
-      Effect.gen(function* () {
-        const svc = yield* WebContextProvider
-        const content = yield* svc.getContent()
-        expect(content).toBe("")
-      }).pipe(Effect.provide(layer)),
-    )
-  })
 })
 
 // ============================================================================

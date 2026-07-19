@@ -1,16 +1,15 @@
-import { describe, it, expect } from "bun:test"
+﻿import { describe, it, expect } from "bun:test"
 import { Effect, Layer } from "effect"
 import { Schema } from "effect"
 import {
   ModelRegistryService,
   ModelRegistryLive,
-  ModelRegistryPricingLive,
+  createModelRegistryPricing,
   listBuiltinModels,
   listBuiltinModelSnapshots,
 } from "../registry"
 import { ModelInfo, ModelPricing, ModelCapabilities } from "../schema"
-import { PricingProvider } from "../../telemetry/cost-service"
-import { CostService, CostLive } from "../../telemetry/cost-service"
+import { CostService, CostLive } from "../../telemetry"
 
 const runWithRegistry = <A, E>(
   eff: Effect.Effect<A, E, ModelRegistryService>,
@@ -203,15 +202,13 @@ describe("listBuiltinModels / listBuiltinModelSnapshots", () => {
   })
 })
 
-describe("ModelRegistryPricingLive (适配为 PricingProvider)", () => {
+describe("createModelRegistryPricing (Task 2.4: 替代 ModelRegistryPricingLive)", () => {
   it("通过 ModelRegistry 取价注入 CostService", async () => {
-    // 层依赖关系:
-    //   ModelRegistryLive provides ModelRegistryService
-    //   ModelRegistryPricingLive requires ModelRegistryService, provides PricingProvider
-    //   CostLive requires PricingProvider, provides CostService
-    // 使用 Layer.provideMerge 链式注入, 保留所有服务在输出中
-    const pricingLayer = Layer.provideMerge(ModelRegistryPricingLive, ModelRegistryLive)
-    const fullLayer = Layer.provideMerge(CostLive, pricingLayer)
+    // Task 2.4: PricingProvider 已合并入 CostService.getPricing
+    // 装配: createModelRegistryPricing() → PricingFn → CostLive(pricingFn) → CostService
+    const pricingFn = await Effect.runPromise(
+      Effect.provide(createModelRegistryPricing(), ModelRegistryLive),
+    )
     const cost = await Effect.runPromise(
       Effect.provide(
         Effect.gen(function* () {
@@ -222,24 +219,18 @@ describe("ModelRegistryPricingLive (适配为 PricingProvider)", () => {
             outputTokens: 0,
           })
         }),
-        fullLayer,
+        CostLive(pricingFn),
       ),
     )
     // gpt-4o input = $2.5/1M → 1M tokens = $2.5
     expect(cost).toBeCloseTo(2.5, 5)
   })
 
-  it("PricingProvider 经 ModelRegistry 返回默认定价 (未知模型)", async () => {
-    const pricingLayer = Layer.provideMerge(ModelRegistryPricingLive, ModelRegistryLive)
-    const p = await Effect.runPromise(
-      Effect.provide(
-        Effect.gen(function* () {
-          const pp = yield* PricingProvider
-          return yield* pp.getPricing("totally-unknown")
-        }),
-        pricingLayer,
-      ),
+  it("PricingFn 经 ModelRegistry 返回默认定价 (未知模型)", async () => {
+    const pricingFn = await Effect.runPromise(
+      Effect.provide(createModelRegistryPricing(), ModelRegistryLive),
     )
+    const p = await Effect.runPromise(pricingFn("totally-unknown"))
     expect(p.input).toBe(0.5)
     expect(p.output).toBe(2.0)
   })

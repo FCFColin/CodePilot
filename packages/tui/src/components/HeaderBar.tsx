@@ -1,5 +1,4 @@
 // components/HeaderBar.tsx - 顶部标题栏
-// 对应 OpenCode packages/tui/src/routes/session.tsx 顶部 header
 // 设计: 显示应用名称 / 版本 / 当前工作区 / agent, 简洁单行布局
 
 import { createMemo } from "solid-js"
@@ -31,7 +30,11 @@ export function HeaderBar(props: HeaderBarProps = {}) {
     const r = route.data()
     if (r.type === "home") return ""
     if (r.type === "session") return ` #${r.sessionID.slice(0, 6)}`
-    return ` ${r.id}`
+    if (r.type === "plugin") return ` ${r.id}`
+    if (r.type === "settings") return " Settings"
+    if (r.type === "sessions") return " Sessions"
+    if (r.type === "help") return " Help"
+    return ""
   })
 
   return (

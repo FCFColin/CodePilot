@@ -1,4 +1,4 @@
-// T8.3: /memory list 命令集成测试
+﻿﻿// T8.3: /memory list 命令集成测试
 // 验证 /memory 命令调用 renderMarkdown 输出 Markdown 格式
 //
 // 覆盖:
@@ -9,8 +9,8 @@ import { describe, it, expect } from "bun:test"
 import { Effect, Layer } from "effect"
 import { CommandService } from "../service"
 import { CommandRegistryWithBuiltins } from "../registry"
-import { MemoryService } from "../../memory/service"
-import { MemoryTestLive } from "../../memory/layer"
+import { MemoryService } from "../../memory"
+import { MemoryTestLive } from "../../memory"
 
 // ============================================================================
 // 辅助：装配 CommandRegistry + MemoryService Layer

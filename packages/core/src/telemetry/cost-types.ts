@@ -1,6 +1,5 @@
 // Cost 模块类型定义
-// 对应 Python: codepilot/cost/tracker.py 中的 dataclass
-// 全盘 Effect-TS (ADR-024): 错误用 Schema.TaggedErrorClass, 数据用 readonly interface
+// : 错误用 Schema.TaggedErrorClass, 数据用 readonly interface
 import { Schema } from "effect"
 
 // ---------------------------------------------------------------------------
@@ -12,10 +11,10 @@ export class CostError extends Schema.TaggedError<CostError>()("CostError", {
 }) {}
 
 // ---------------------------------------------------------------------------
-// Token 用量与成本数据结构 (对应 Python UsageRecord + get_session_totals)
+// Token 用量与成本数据结构
 // ---------------------------------------------------------------------------
 
-/** 单次 LLM 调用的 token 用量记录 (对应 Python UsageRecord dataclass) */
+/** 单次 LLM 调用的 token 用量记录 */
 export interface UsageRecord {
   readonly model: string
   readonly inputTokens: number
@@ -39,7 +38,7 @@ export interface ModelUsageSummary {
   readonly cost: number
 }
 
-/** 会话级累计统计 (对应 Python get_session_totals 返回值) */
+/** 会话级累计统计 */
 export interface CostInfo {
   readonly totalInput: number
   readonly totalOutput: number

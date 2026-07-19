@@ -10,6 +10,7 @@
 // 对应自检 V1 P0-D10.4.1 + P0-D10.5.1 修复验证。
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
+import { makeDrizzleDbLive } from "@codepilot/db"
 import {
   AgentLoopService,
   makeAgentLoopLive,
@@ -17,8 +18,10 @@ import {
   type ToolRegistry,
   type ToolDefinition,
 } from "../../agent/loop"
-import { SessionStore, SessionStoreTestLive } from "../../agent/session"
+import { AgentEventBusTestLive } from "../../agent/event-bus"
+import { SessionStore, SessionStoreTestLive } from "../../session"
 import type { AgentEvent, ProviderResponse, ToolCall, ToolResult } from "../../agent/types"
+import { AgentEvent as Ev } from "../../agent/types"
 import { TelemetryService } from "../service"
 import { noopSpan } from "../types"
 import { getRequestId, withRequestId } from "../trace-context"
@@ -30,10 +33,16 @@ import { getRequestId, withRequestId } from "../trace-context"
 function makeMockProvider(responses: ProviderResponse[]): Provider {
   let idx = 0
   return {
-    chat: () =>
+    stream: () =>
       Effect.gen(function* () {
-        if (idx >= responses.length) return responses[responses.length - 1]
-        return responses[idx++]
+        if (idx >= responses.length) idx = responses.length - 1
+        const response = responses[idx++] ?? responses[responses.length - 1]
+        const events: AgentEvent[] = []
+        if (response.text) events.push(Ev.textDelta(response.text))
+        if (response.thinking) events.push(Ev.thinkingDelta(response.thinking))
+        for (const tc of response.toolCalls) events.push(Ev.toolCall(tc.name, tc.arguments))
+        events.push(Ev.usage(response.usage.inputTokens, response.usage.outputTokens))
+        return Stream.fromIterable(events)
       }),
     formatAssistantMessage: (text, toolCalls) =>
       JSON.stringify({ role: "assistant", text, toolCalls }),
@@ -59,13 +68,11 @@ function makeMockToolRegistry(tools: Array<{ name: string; success?: boolean }>)
       idempotent: false,
       execute: () =>
         Effect.gen(function* () {
-          const result: ToolResult = {
-            toolCallId: "call-1",
-            name: t.name,
-            content: `result of ${t.name}`,
-            success: t.success ?? true,
-            durationMs: 5,
-          }
+          // ToolResult 运行时为 @codepilot/tool.ToolResult (output/isError)，非 agent/types (content/success)
+          const result = {
+            output: `result of ${t.name}`,
+            isError: !(t.success ?? true),
+          } as unknown as ToolResult
           return result
         }),
     }
@@ -162,6 +169,22 @@ function makeTestTelemetryLive(): {
 }
 
 // ============================================================================
+// P1-18: makeAgentLoopLive 构建期需 SessionStore | AgentEventBus | DrizzleDbService
+// 辅助函数：装配 AgentLoop + 三个 baseDeps，返回完整 Layer
+// ============================================================================
+
+function makeAgentLoopWithDeps(provider: Provider, toolRegistry: ToolRegistry) {
+  const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry, modelId: "deepseek-chat" })
+  const baseDepsLayer = Layer.mergeAll(
+    SessionStoreTestLive,
+    AgentEventBusTestLive,
+    makeDrizzleDbLive({ url: "file::memory:" }),
+  )
+  const agentLoopLayer = Layer.provide(AgentLoopLive, baseDepsLayer)
+  return Layer.mergeAll(baseDepsLayer, agentLoopLayer)
+}
+
+// ============================================================================
 // Tests
 // ============================================================================
 
@@ -172,9 +195,8 @@ describe("TelemetryService × AgentLoop 集成 (Task 1.3.7)", () => {
   it("recordLlmCall 在 LLM 调用后被触发, 携带 token/latency 且 requestId 非空", async () => {
     const provider = makeMockProvider([resp("你好，我是 CodePilot")])
     const toolRegistry = makeMockToolRegistry([])
-    const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry })
     const tel = makeTestTelemetryLive()
-    const fullLayer = Layer.mergeAll(AgentLoopLive, SessionStoreTestLive, tel.layer)
+    const fullLayer = Layer.mergeAll(makeAgentLoopWithDeps(provider, toolRegistry), tel.layer)
 
     const program = Effect.gen(function* () {
       const store = yield* SessionStore
@@ -211,9 +233,8 @@ describe("TelemetryService × AgentLoop 集成 (Task 1.3.7)", () => {
       resp("文件已读取完毕"),
     ])
     const toolRegistry = makeMockToolRegistry([{ name: "read_file" }])
-    const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry })
     const tel = makeTestTelemetryLive()
-    const fullLayer = Layer.mergeAll(AgentLoopLive, SessionStoreTestLive, tel.layer)
+    const fullLayer = Layer.mergeAll(makeAgentLoopWithDeps(provider, toolRegistry), tel.layer)
 
     const program = Effect.gen(function* () {
       const store = yield* SessionStore
@@ -248,9 +269,8 @@ describe("TelemetryService × AgentLoop 集成 (Task 1.3.7)", () => {
       resp("抱歉"),
     ])
     const toolRegistry = makeMockToolRegistry([])
-    const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry })
     const tel = makeTestTelemetryLive()
-    const fullLayer = Layer.mergeAll(AgentLoopLive, SessionStoreTestLive, tel.layer)
+    const fullLayer = Layer.mergeAll(makeAgentLoopWithDeps(provider, toolRegistry), tel.layer)
 
     const program = Effect.gen(function* () {
       const store = yield* SessionStore
@@ -273,9 +293,8 @@ describe("TelemetryService × AgentLoop 集成 (Task 1.3.7)", () => {
   it("TelemetryService 未装配时 loop 正常工作 (Effect.serviceOption 返回 None)", async () => {
     const provider = makeMockProvider([resp("你好")])
     const toolRegistry = makeMockToolRegistry([])
-    const AgentLoopLive = makeAgentLoopLive({ provider, toolRegistry })
     // 不合并 TelemetryLive — TelemetryService 缺失, serviceOption 应返回 None
-    const fullLayer = Layer.merge(AgentLoopLive, SessionStoreTestLive)
+    const fullLayer = makeAgentLoopWithDeps(provider, toolRegistry)
 
     const program = Effect.gen(function* () {
       const store = yield* SessionStore

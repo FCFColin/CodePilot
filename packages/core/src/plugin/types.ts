@@ -1,6 +1,4 @@
 // @codepilot/core — Plugin 模块类型定义
-// 对应 Python: src/codepilot/plugin/{manifest,host,registry}.py
-// ADR-024 (全盘 Effect-TS): 所有 plugin I/O 通过 Effect 表达
 //
 // 设计要点:
 // - PluginManifest 描述插件元信息（name/version/capabilities/provider_ids/model_ids/timeouts）
@@ -291,4 +289,116 @@ export function runtimeToManifest(runtime: PluginRuntime): PluginManifest {
       transform_system_prompt: true,
     },
   }
+}
+
+// ============================================================================
+// P1-9: Plugin SDK v2 — 4 种 hook 域（agent / command / reference / skill）
+// ============================================================================
+//
+// 设计要点:
+// - PluginHookKind: 4 种 hook 域字面量（区别于 PluginHookName 的 9 个旧 hook）
+// - 每种 hook 域有独立的 Input/Output Schema + Handler 类型
+// - 全部返回 Effect（effect 单版本, 不做 promise 双版本, spec P1-9 范围）
+// - 不追求 aisdk / catalog / integration hooks（P2 范围）
+
+/** P1-9: Plugin SDK v2 新增的 4 种 hook 域字面量。 */
+export const PluginHookKind = Schema.Literal("agent", "command", "reference", "skill")
+export type PluginHookKind = Schema.Schema.Type<typeof PluginHookKind>
+
+// --- Agent Hook（agent 生命周期: 启动/停止/切换模式）---
+
+export const AgentHookEvent = Schema.Literal("start", "stop", "mode_change")
+export type AgentHookEvent = Schema.Schema.Type<typeof AgentHookEvent>
+
+export const AgentHookInputSchema = Schema.Struct({
+  event: AgentHookEvent,
+  agentId: Schema.optional(Schema.String),
+  mode: Schema.optional(Schema.String),
+}).annotations({ identifier: "AgentHookInput" })
+
+export const AgentHookOutputSchema = Schema.Struct({
+  handled: Schema.Boolean,
+  result: Schema.optional(Schema.Unknown),
+}).annotations({ identifier: "AgentHookOutput" })
+
+export type AgentHookInput = Schema.Schema.Type<typeof AgentHookInputSchema>
+export type AgentHookOutput = Schema.Schema.Type<typeof AgentHookOutputSchema>
+export type AgentHookHandler = (
+  input: AgentHookInput,
+) => Effect.Effect<AgentHookOutput, PluginError>
+
+// --- Command Hook（命令执行: before/after）---
+
+export const CommandHookPhase = Schema.Literal("before", "after")
+export type CommandHookPhase = Schema.Schema.Type<typeof CommandHookPhase>
+
+export const CommandHookInputSchema = Schema.Struct({
+  phase: CommandHookPhase,
+  command: Schema.String,
+  args: Schema.Array(Schema.String),
+}).annotations({ identifier: "CommandHookInput" })
+
+export const CommandHookOutputSchema = Schema.Struct({
+  handled: Schema.Boolean,
+  result: Schema.optional(Schema.Unknown),
+  modifiedArgs: Schema.optional(Schema.Array(Schema.String)),
+}).annotations({ identifier: "CommandHookOutput" })
+
+export type CommandHookInput = Schema.Schema.Type<typeof CommandHookInputSchema>
+export type CommandHookOutput = Schema.Schema.Type<typeof CommandHookOutputSchema>
+export type CommandHookHandler = (
+  input: CommandHookInput,
+) => Effect.Effect<CommandHookOutput, PluginError>
+
+// --- Reference Hook（引用解析: 文件/符号/URL）---
+
+export const ReferenceTargetKind = Schema.Literal("file", "symbol", "url")
+export type ReferenceTargetKind = Schema.Schema.Type<typeof ReferenceTargetKind>
+
+export const ReferenceHookInputSchema = Schema.Struct({
+  kind: ReferenceTargetKind,
+  target: Schema.String,
+}).annotations({ identifier: "ReferenceHookInput" })
+
+export const ReferenceHookOutputSchema = Schema.Struct({
+  resolved: Schema.Boolean,
+  content: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
+}).annotations({ identifier: "ReferenceHookOutput" })
+
+export type ReferenceHookInput = Schema.Schema.Type<typeof ReferenceHookInputSchema>
+export type ReferenceHookOutput = Schema.Schema.Type<typeof ReferenceHookOutputSchema>
+export type ReferenceHookHandler = (
+  input: ReferenceHookInput,
+) => Effect.Effect<ReferenceHookOutput, PluginError>
+
+// --- Skill Hook（skill 调用: 加载/执行）---
+
+export const SkillHookPhase = Schema.Literal("load", "execute")
+export type SkillHookPhase = Schema.Schema.Type<typeof SkillHookPhase>
+
+export const SkillHookInputSchema = Schema.Struct({
+  phase: SkillHookPhase,
+  skillId: Schema.String,
+  args: Schema.optional(Schema.Array(Schema.Unknown)),
+}).annotations({ identifier: "SkillHookInput" })
+
+export const SkillHookOutputSchema = Schema.Struct({
+  handled: Schema.Boolean,
+  result: Schema.optional(Schema.Unknown),
+}).annotations({ identifier: "SkillHookOutput" })
+
+export type SkillHookInput = Schema.Schema.Type<typeof SkillHookInputSchema>
+export type SkillHookOutput = Schema.Schema.Type<typeof SkillHookOutputSchema>
+export type SkillHookHandler = (
+  input: SkillHookInput,
+) => Effect.Effect<SkillHookOutput, PluginError>
+
+// --- 通用 invoke 结果类型（handler 调用记录, 失败不短路）---
+
+/** 单次 hook handler 调用结果（成功时 output 有值, 失败时 output 为 null 且 error 有值）。 */
+export interface HookInvocation<O> {
+  readonly handlerName: string
+  readonly output: O | null
+  readonly error?: string
 }

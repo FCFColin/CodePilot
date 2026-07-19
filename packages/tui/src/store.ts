@@ -1,5 +1,4 @@
 // store.ts - SolidJS signal 状态管理 (ADR-024 全盘 Effect-TS, UI 层用 solid-js)
-// 对应 OpenCode packages/tui/src/context/*.tsx 的分散状态集中化骨架
 // 设计原则:
 // - 全局 signal/store 用 createStore + createSignal
 // - Provider 内部状态由各自 Provider 持有 (避免全局耦合)
@@ -68,6 +67,9 @@ export type Route =
   | { type: "home" }
   | { type: "session"; sessionID: string }
   | { type: "plugin"; id: string; data?: Record<string, unknown> }
+  | { type: "settings" }
+  | { type: "sessions" }
+  | { type: "help" }
 
 export interface RouteState {
   readonly data: () => Route

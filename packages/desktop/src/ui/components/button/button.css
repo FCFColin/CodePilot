@@ -1,0 +1,90 @@
+/*
+ * Button 组件基础样式（使用主题 CSS 变量，兼容主题引擎）。
+ *
+ * 命名约定：cp-button 前缀避免与消费者样式冲突。
+ * 所有颜色/圆角/字体通过 CSS 变量注入，fallback 值对齐 DARK_THEME。
+ */
+
+.cp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: none;
+  border-radius: var(--radius-md, 8px);
+  font-family: var(--font-family-sans, sans-serif);
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+  user-select: none;
+  outline: none;
+}
+
+.cp-button:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-base, #0a0a0a),
+              0 0 0 4px var(--accent-base, #3b82f6);
+}
+
+/* ---- variants ---- */
+
+.cp-button--primary {
+  background-color: var(--accent-base, #3b82f6);
+  color: var(--accent-foreground, #ffffff);
+}
+.cp-button--primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.cp-button--secondary {
+  background-color: var(--background-surface, #141414);
+  color: var(--foreground-base, #ededed);
+  border: 1px solid var(--border-base, #2a2a2a);
+}
+.cp-button--secondary:hover:not(:disabled) {
+  background-color: var(--background-hover, #1e1e1e);
+}
+
+.cp-button--ghost {
+  background-color: transparent;
+  color: var(--foreground-base, #ededed);
+}
+.cp-button--ghost:hover:not(:disabled) {
+  background-color: var(--background-hover, #1e1e1e);
+}
+
+.cp-button--danger {
+  background-color: var(--destructive-base, #ef4444);
+  color: var(--destructive-foreground, #ffffff);
+}
+.cp-button--danger:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+/* ---- sizes ---- */
+
+.cp-button--sm {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  min-height: 1.75rem;
+}
+
+.cp-button--md {
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
+  min-height: 2.25rem;
+}
+
+.cp-button--lg {
+  padding: 0.5rem 1rem;
+  font-size: 1rem;
+  min-height: 2.75rem;
+}
+
+/* ---- disabled ---- */
+
+.cp-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

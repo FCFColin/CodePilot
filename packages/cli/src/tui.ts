@@ -1,9 +1,7 @@
 // packages/cli/src/tui.ts
-// P2-2.1 / P2-2.2 / P2-2.3 — CLI 默认进入全屏 TUI
 //
 // 将 AppRuntime (已装配 AgentLoopService Layer) 与 @codepilot/tui 的 App 组件连接。
 //
-// P2-2.2 完整接入:
 // - 启动完整 28 层 Provider 的 App 组件, 用户看到完整 TUI (ChatPanel + StatusBar)
 // - 首次启动通过 SessionStore.create() 创建 session, 路由到 session 视图
 // - InputBar.onSubmit → ChatPanel.onSendMessage → App.onSendMessage → tui.ts 回调
@@ -100,7 +98,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
         ),
       )
     })
-    Effect.runPromise(Effect.provide(program, app.layer)).catch((e: unknown) => {
+    Effect.runPromise(Effect.provide(program as unknown as Effect.Effect<void, never, never>, app.layer)).catch((e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e)
       streamController.pushUserMessage(`[fatal] ${msg}`)
     })
@@ -140,7 +138,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
         ),
       )
     })
-    Effect.runPromise(Effect.provide(program, app.layer))
+    Effect.runPromise(Effect.provide(program as unknown as Effect.Effect<void, never, never>, app.layer))
       .then(() => {
         goalState.setActive(false)
         goalState.setDescription("")

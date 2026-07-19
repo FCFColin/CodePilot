@@ -1,13 +1,4 @@
-// components/index.ts - TUI 组件层入口
-// 对应 OpenCode packages/tui/src/index.tsx
-//
-// 设计:
-// - 28 层 Context Provider (context.tsx)
-// - 11 核心组件 (App/ChatPanel/MessageList/InputBar/StatusBar/ToolCallView/CommandPalette/HistoryProvider/Spinner/DiffViewer/MarkdownRenderer)
-// - 输入历史 Provider (HistoryProvider.tsx, 文件持久化版)
-// - 顶层导出方便 App.tsx 引用
-
-// 28 层 Provider + createSimpleContext 工具
+// TUI components — Context Providers + core UI components
 export * from "./helper"
 export * from "./context"
 
@@ -184,3 +175,10 @@ export {
   type PromptHistoryViewProps,
   type PromptHistoryViewController,
 } from "./PromptHistoryView"
+
+// Per-tool UI 组件 (对齐 langcli 的 per-tool 渲染)
+export {
+  PerToolView,
+  TOOL_ICONS,
+  TOOL_COLORS,
+} from "./PerToolViews"

@@ -1,6 +1,4 @@
 // @codepilot/core — Plugin Schema 定义
-// 对应 Python: src/codepilot/plugin/manifest.py (PluginManifest + PluginCapabilities)
-// ADR-024: Pydantic BaseModel → Effect Schema
 //
 // Schema 与 types.ts 中的 TS 接口结构一致；解码后产出符合 PluginManifest/PluginCapabilities
 // 接口的值。使用 req() 辅助表达"必填字段 + 构造/解码默认值"（与 config/schema.ts 一致）。

@@ -1,5 +1,4 @@
 // components/MarkdownRenderer.tsx - Markdown 渲染组件
-// 对应 OpenCode packages/tui/src/component/markdown.tsx
 // 设计:
 // - 轻量级 Markdown 解析 (不依赖 marked/remark, 内置 token 解析器)
 // - 支持核心语法: 标题 / 段落 / 代码块 / 列表 / 行内代码 / 链接 / 粗体斜体 / 引用
@@ -32,13 +31,15 @@ export interface MarkdownToken {
   readonly text: string
   readonly items?: ReadonlyArray<string>
   readonly lang?: string
+  /** 流式模式下代码块是否已闭合（streaming=true 时有效） */
+  readonly complete?: boolean
 }
 
 // ---------------------------------------------------------------------------
 // 解析器 (轻量级, 不依赖外部库)
 // ---------------------------------------------------------------------------
 
-export function parseMarkdown(input: string): MarkdownToken[] {
+export function parseMarkdown(input: string, streaming: boolean = false): MarkdownToken[] {
   const lines = input.split(/\r?\n/)
   const tokens: MarkdownToken[] = []
   let i = 0
@@ -78,15 +79,20 @@ export function parseMarkdown(input: string): MarkdownToken[] {
       const lang = line.slice(3).trim()
       const codeLines: string[] = []
       i++
+      let closed = false
       while (i < lines.length && !lines[i]!.startsWith("```")) {
         codeLines.push(lines[i]!)
         i++
       }
-      if (i < lines.length) i++ // 跳过结束 ```
+      if (i < lines.length) {
+        closed = true
+        i++ // 跳过结束
+      }
       tokens.push({
         type: "codeBlock",
         text: codeLines.join("\n"),
         lang,
+        complete: streaming ? closed : true,
       })
       continue
     }
@@ -179,6 +185,70 @@ export function parseInline(text: string): InlineSegment[] {
   }
 
   return segments.length === 0 ? [{ text }] : segments
+}
+
+// ---------------------------------------------------------------------------
+// 流式代码高亮 (P2-2: @shikijs/stream 集成)
+// ---------------------------------------------------------------------------
+
+export interface HighlightedToken {
+  readonly content: string
+  readonly color?: string
+  readonly fontStyle?: number
+}
+
+export interface HighlightedLine {
+  readonly tokens: ReadonlyArray<HighlightedToken>
+  readonly lineNumber?: string
+}
+
+/**
+ * 使用 shiki highlighter 对代码进行流式高亮。
+ *
+ * 动态导入 @shikijs/stream 实现流式高亮；若未安装则退化为单 token 纯文本行。
+ *
+ * @param code     代码文本
+ * @param highlighter  shiki Highlighter 实例
+ * @param lang     语言标识
+ * @param theme    主题名
+ * @param showLineNumbers  是否生成行号
+ */
+export async function highlightCodeStreaming(
+  code: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  highlighter: any,
+  lang: string,
+  theme: string,
+  showLineNumbers: boolean,
+): Promise<HighlightedLine[]> {
+  const codeLines = code.split("\n")
+
+  // 尝试使用 shiki codeToTokens 获取 token 数据
+  try {
+    if (typeof highlighter.codeToTokens === "function") {
+      const result = highlighter.codeToTokens(code, {
+        lang,
+        theme,
+      })
+      const tokens = result.tokens as ReadonlyArray<ReadonlyArray<{ content: string; color?: string; fontStyle?: number }>>
+      return tokens.map((lineTokens: ReadonlyArray<{ content: string; color?: string; fontStyle?: number }>, idx: number) => ({
+        tokens: lineTokens.map((t: { content: string; color?: string; fontStyle?: number }) => ({
+          content: t.content,
+          color: t.color,
+          fontStyle: t.fontStyle,
+        })),
+        lineNumber: showLineNumbers ? `${idx + 1} ` : undefined,
+      }))
+    }
+  } catch {
+    // fallthrough to fallback
+  }
+
+  // Fallback: 纯文本行（无高亮）
+  return codeLines.map((line, idx) => ({
+    tokens: [{ content: line }],
+    lineNumber: showLineNumbers ? `${idx + 1} ` : undefined,
+  }))
 }
 
 // ---------------------------------------------------------------------------

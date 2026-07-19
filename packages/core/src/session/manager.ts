@@ -1,30 +1,30 @@
-// SessionExportService — 会话导出与脱敏工具
-// 对应 Python: codepilot/session/export.py (SessionExporter) + manager.py (sanitize 工具)
-// 全盘 Effect-TS (ADR-024): Context.Tag Service + Layer.succeed + 纯函数
+// 会话导出与脱敏工具 — 纯函数模块
+// (原 SessionExportService Context.Tag 已降级为普通函数; P1-3 SubTask 3.1)
 //
 // 设计要点:
 // - agent/session.ts 已实现 Session V2 (SessionStore); 本模块不重复会话生命周期管理
 // - 本模块聚焦: V1 SessionRecord → Markdown / JSON 导出 + 敏感值脱敏 + 自动日志归档
 // - V2 → V1 转换由 v2ToV1Record 辅助函数完成 (复用 SessionStore 的 context/get/stats)
 // - 脱敏函数复用 security/filter.ts 的 redactSensitiveValues (与 Python _redactor 一致)
-import { Context, Effect, Layer } from "effect"
+import { Effect } from "effect"
 import * as nodeFs from "node:fs/promises"
 import * as nodePath from "node:path"
 import * as nodeOs from "node:os"
-import { SessionStore } from "../agent/session"
-import { redactSensitiveValues, REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS } from "../security"
+import { SessionStore } from "../agent"
+import { redactSensitiveValues, REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS } from "@codepilot/security"
+import type { DrizzleDbError } from "@codepilot/db"
 import {
   type ExportFormat,
   type MessageRecord,
   type SessionRecord,
   type ToolCallRecord,
-  type TokenUsage,
+  type SessionTokenUsage,
   SESSION_SCHEMA_VERSION,
   SessionError,
 } from "./types"
 
 // ============================================================================
-// 脱敏辅助函数 (对应 Python manager._redact_message_content / _sanitize_arguments)
+// 脱敏辅助函数
 // ============================================================================
 
 /**
@@ -36,7 +36,7 @@ function redactText(text: string): string {
 }
 
 /**
- * 对 message content 中的敏感 value 做 redact (对应 Python _redact_message_content)。
+ * 对 message content 中的敏感 value 做 redact。
  *
  * - str: 扫描并 redact 敏感模式
  * - list: 递归处理每个 block 的 text/content/thinking 字段
@@ -67,7 +67,7 @@ export function redactMessageContent(content: unknown): unknown {
 }
 
 /**
- * 对工具参数中的敏感字段进行脱敏 (对应 Python _sanitize_arguments)。
+ * 对工具参数中的敏感字段进行脱敏。
  *
  * - 顶层 key 名命中 SENSITIVE_KEY_PATTERNS → 整值替换为 REDACTED_PLACEHOLDER
  * - 嵌套 dict → 递归处理
@@ -90,37 +90,11 @@ export function sanitizeArguments(arguments_: Record<string, unknown>): Record<s
 }
 
 // ============================================================================
-// SessionExportService — Context.Tag Effect Service
+// 导出函数 (P1-3 SubTask 3.1: 由原 Context.Tag Service 降级而来)
 // ============================================================================
 
 /**
- * SessionExportService — 会话导出服务 (对应 Python SessionExporter)。
- *
- * API:
- * - toMarkdown(record): 生成 Markdown (元数据表 + 工具调用汇总 + 对话历史)
- * - toJSON(record): 导出 JSON (带缩进, ensure_ascii=false 等价)
- * - export(record, format): 按 format 选择导出
- *
- * 注意: 导出方法接收 V1 SessionRecord (已脱敏); 调用方负责脱敏 (sanitizeArguments / redactMessageContent)
- */
-export class SessionExportService extends Context.Tag("SessionExportService")<
-  SessionExportService,
-  {
-    /** 生成 Markdown 格式 (对应 Python SessionExporter.to_markdown)。 */
-    readonly toMarkdown: (record: SessionRecord) => Effect.Effect<string, SessionError>
-    /** 导出 JSON 格式 (对应 Python SessionExporter.to_json)。 */
-    readonly toJSON: (record: SessionRecord) => Effect.Effect<string, SessionError>
-    /** 按格式选择导出 (markdown 或 json)。 */
-    readonly export: (record: SessionRecord, format: ExportFormat) => Effect.Effect<string, SessionError>
-  }
->() {}
-
-// ============================================================================
-// 纯函数实现 (对应 Python SessionExporter.to_markdown / to_json 的逻辑)
-// ============================================================================
-
-/**
- * 生成 Markdown 格式 (对应 Python SessionExporter.to_markdown)。
+ * 生成 Markdown 格式。
  *
  * 包含: 标题 + 元数据表格 + 工具调用汇总 + 对话历史。
  */
@@ -238,7 +212,7 @@ export function renderMarkdown(record: SessionRecord): string {
 }
 
 /**
- * 导出 JSON 格式 (对应 Python SessionExporter.to_json)。
+ * 导出 JSON 格式。
  *
  * 使用 2 空格缩进, ensure_ascii=false (保留 Unicode 字符)。
  */
@@ -247,28 +221,23 @@ export function renderJSON(record: SessionRecord): string {
 }
 
 // ============================================================================
-// SessionExportLive — 默认 Layer
+// exportSession — 按格式选择导出 (替代原 SessionExportLive.export)
 // ============================================================================
 
 /**
- * SessionExportLive — 默认 Layer, 调用纯函数实现。
+ * 按格式选择导出 (markdown 或 json)。
  *
- * 无内部状态, 所有方法为同步 Effect.sync 包装。
+ * 替代原 SessionExportService.export 方法 (P1-3 SubTask 3.1 降级后保留的纯函数入口)。
  */
-export const SessionExportLive = Layer.succeed(SessionExportService, {
-  toMarkdown: (record) => Effect.sync(() => renderMarkdown(record)),
-  toJSON: (record) => Effect.sync(() => renderJSON(record)),
-  export: (record, format) =>
-    Effect.sync(() =>
-      format === "json" ? renderJSON(record) : renderMarkdown(record),
-    ),
-})
+export function exportSession(record: SessionRecord, format: ExportFormat): string {
+  return format === "json" ? renderJSON(record) : renderMarkdown(record)
+}
 
 // ============================================================================
-// 自动日志归档 (对应 Python SessionManager._auto_export_log)
+// 自动日志归档
 // ============================================================================
 
-/** 自动导出日志的默认目录名 (对应 Python ~/.codepilot/logs/)。 */
+/** 自动导出日志的默认目录名。 */
 export const DEFAULT_LOG_DIR_NAME = ".codepilot"
 export const DEFAULT_LOG_SUBDIR = "logs"
 
@@ -327,7 +296,7 @@ export function exportToLogFile(
  * V2 SessionStore → V1 SessionRecord 转换 (集成 SessionStore, 不重复实现)。
  *
  * 用于将 V2 SessionStore 中的会话数据转换为 V1 SessionRecord 格式,
- * 便于通过 SessionExportService 导出为 Markdown / JSON。
+ * 便于通过 renderMarkdown / renderJSON / exportSession 导出为 Markdown / JSON。
  *
  * @param sessionId V2 SessionId (branded string)
  * @param options provider / model / workspaceRoot 元数据 (V2 SessionInfo 不存储这些, 由调用方提供)
@@ -343,7 +312,7 @@ export function v2ToV1Record(
   } = {},
 ): Effect.Effect<
   SessionRecord,
-  SessionError,
+  SessionError | DrizzleDbError,
   SessionStore
 > {
   return Effect.gen(function* () {
@@ -367,8 +336,8 @@ export function v2ToV1Record(
       seq: m.seq,
     }))
 
-    // V2 SessionInfo.tokens → V1 TokenUsage
-    const tokenUsage: TokenUsage = {
+// V2 SessionInfo.tokens → V1 SessionTokenUsage
+const tokenUsage: SessionTokenUsage = {
       inputTokens: info.tokens.input,
       outputTokens: info.tokens.output,
       total: info.tokens.input + info.tokens.output + info.tokens.reasoning,

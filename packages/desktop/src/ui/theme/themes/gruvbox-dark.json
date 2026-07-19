@@ -1,0 +1,30 @@
+{
+  "name": "gruvbox-dark",
+  "displayName": "Gruvbox Dark",
+  "mode": "dark",
+  "colors": {
+    "background": "#282828",
+    "surface": "#1d2021",
+    "hover": "#141617",
+    "foreground": "#ebdbb2",
+    "foregroundMuted": "#bdae93",
+    "foregroundSubtle": "#928374",
+    "border": "#3c3836",
+    "borderStrong": "#504945",
+    "accent": "#fabd2f",
+    "accentForeground": "#282828",
+    "destructive": "#fb4934",
+    "destructiveForeground": "#ebdbb2",
+    "success": "#b8bb26",
+    "warning": "#fe8019"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "dracula-soft",
+  "displayName": "Dracula Soft",
+  "mode": "dark",
+  "colors": {
+    "background": "#21222c",
+    "surface": "#1a1b22",
+    "hover": "#14151c",
+    "foreground": "#f8f8f2",
+    "foregroundMuted": "#bcbcbc",
+    "foregroundSubtle": "#6272a4",
+    "border": "#44475a",
+    "borderStrong": "#565762",
+    "accent": "#bd93f9",
+    "accentForeground": "#21222c",
+    "destructive": "#ff6e6e",
+    "destructiveForeground": "#f8f8f2",
+    "success": "#50fa7b",
+    "warning": "#f1fa8c"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

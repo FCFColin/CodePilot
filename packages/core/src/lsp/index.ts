@@ -1,21 +1,14 @@
-// @codepilot/core — lsp 子模块入口
-// 对应 Python: src/codepilot/lsp/__init__.py
+// @codepilot/core/lsp — LSP server 管理与 JSON-RPC 通信（Task P0-3）
 //
-// 模块结构:
-// - types.ts — LSPDiagnostic / LSPLocation / LSPSymbol / LSPHover / LspError
-//              + LspBackend 接口 + LANGUAGE_MAP / DEFAULT_LSP_REQUEST_TIMEOUT_MS
-// - service.ts — LspService (Context.Tag) + LspLive + LspDegradedLive + MockLspBackendLive
-//                + getLanguage() 工具函数
+// 模块组织：
+// - types.ts: LSP 协议类型（手写最小子集，对齐 vscode-languageserver-types）+ LspError
+// - manager.ts: LspManagerService (Context.Tag) + LspManagerLive (Layer) +
+//               默认 server 配置（typescript-language-server / pylsp / gopls / rust-analyzer）
 //
-// ADR-024 (全盘 Effect-TS): 所有 LSP I/O 通过 Effect 表达。
-// 设计要点：
-// - LSP 集成范式转换（🟡 重新设计）：Python multilspy → 抽象 LspBackend（Context.Tag）
-// - 默认 LspDegradedLive 始终降级（与 Python multilspy 不可用时的行为一致）
-// - 实际 LSP 集成由调用方注入自定义 LspBackendLive（vscode-languageclient 等）
-//
-// ⚠️ 永久降级声明（audit-v2 #35 / Phase 7 T7.1）：
-// 本模块默认 `LspDegradedLive` 永远降级，不注入真实 LSP 后端。
-// 详见 `docs/degradation-notice.md` §一。
-
+// 设计决策：
+// - 不引入 vscode-languageserver-protocol 运行时依赖（仅类型，手写最小子集）
+// - Service 通过 Effect.serviceOption 在工具侧优雅降级
+// - server 进程通过 spawn + stdio + Content-Length JSON-RPC 分帧通信
+// - 30s 请求超时 / 60s initialize 握手超时
 export * from "./types"
-export * from "./service"
+export * from "./manager/index"

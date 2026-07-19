@@ -1,9 +1,15 @@
 [install]
 linker = "isolated"
 
+# .md 文件作为纯文本导入（而非默认的 HTML 转换）
+# 用于 bundled skills（packages/core/src/skill/bundled/*.md）
+# 与 types.d.ts 中 declare module "*.md" { const content: string } 声明一致
+[loader]
+".md" = "text"
+
 [test]
 # ============================================================================
-# 覆盖率配置（ADR-028: 测试基础设施迁移 pytest→bun:test）
+# 覆盖率配置
 # ============================================================================
 # 对照 CodePilot pyproject.toml fail_under=80（全局门禁）。
 # 默认不启用覆盖率（保持测试速度），使用 `bun test --coverage` 启用。
@@ -13,13 +19,6 @@ linker = "isolated"
 coverageThreshold = { lines = 0.8 }
 # 排除测试文件自身（*.test.ts / *.spec.ts 等）
 coverageSkipTestFiles = true
-# 排除测试基础设施、基准、遗留代码（不计入覆盖率统计）
-coveragePathIgnorePatterns = [
-  "packages/core/src/testing/**",
-  "packages/core/src/benchmarks/**",
-  "legacy/**",
-  "opencode-temp/**",
-]
 # 覆盖率报告：text（控制台）+ lcov（CI 集成 / codecov 等）
 coverageReporter = ["text", "lcov"]
 coverageDir = "coverage"

@@ -41,6 +41,24 @@ export interface CliArgs {
   readonly noTui?: boolean
   /** 显示帮助 */
   readonly help?: boolean
+  /** Print 模式（非交互，对应 Claude Code -p） */
+  readonly print?: boolean
+  /** 输出格式：text | json | stream-json */
+  readonly outputFormat?: "text" | "json" | "stream-json"
+  /** 自动模式：跳过所有权限检查 */
+  readonly auto?: boolean
+  /** 禁用自动压缩 */
+  readonly noCompaction?: boolean
+  /** 会话 ID（用于 --print 模式继续会话） */
+  readonly session?: string
+  /** Server 模式：启动 HTTP Server */
+  readonly server?: boolean
+  /** Server 绑定主机 */
+  readonly host?: string
+  /** Server 绑定端口 */
+  readonly port?: number
+  /** Server 认证密码 */
+  readonly password?: string
 }
 
 // ============================================================================
@@ -51,12 +69,19 @@ const HELP_TEXT = `CodePilot - 终端 AI 编码智能体
 
 用法:
   codepilot [prompt] [options]
-  codepilot -g "目标描述"
+  codepilot -p "prompt"                # 非交互模式（headless）
+  echo "prompt" | codepilot -p         # 管道输入
+  codepilot -g "目标描述"              # 目标模式
   codepilot -c                          # 继续最近会话
   codepilot -r <session-id>             # 恢复指定会话
 
 选项:
   prompt                 单次执行模式的提示词
+  -p, --print            非交互模式（headless），输出到 stdout 后退出
+  --output-format <fmt>  输出格式: text | json | stream-json (默认 text)
+  --auto                 自动模式（跳过所有权限检查）
+  --no-compaction        禁用自动上下文压缩
+  --session <id>         指定会话 ID（用于 --print 继续会话）
   --provider <name>      LLM provider 名称 (anthropic / openai-compat)
   --model <name>         模型名
   --api-key <key>        API Key
@@ -66,11 +91,15 @@ const HELP_TEXT = `CodePilot - 终端 AI 编码智能体
   --config <path>        配置文件路径
   --verbose              详细日志
   --dry-run              预览模式
-  --json                 JSON 格式输出
+  --json                 JSON 格式输出（等价于 --output-format json）
   --no-tui               禁用 TUI，降级到 readline REPL
   -c, --continue         继续最近一次会话
   -r, --resume <id>      恢复指定会话
   -g, --goal <desc>      目标模式
+  --server               启动 HTTP Server 模式
+  --host <host>          Server 绑定主机 (默认 127.0.0.1)
+  --port <port>          Server 绑定端口 (默认 0=随机)
+  --password <pwd>       Server 认证密码
   --version              显示版本
   -h, --help             显示帮助`
 
@@ -104,6 +133,19 @@ export function parseArgs(argv: ReadonlyArray<string> = process.argv.slice(2)): 
         args.version = true
         i++
         break
+      case "-p":
+      case "--print":
+        args.print = true
+        i++
+        break
+      case "--auto":
+        args.auto = true
+        i++
+        break
+      case "--no-compaction":
+        args.noCompaction = true
+        i++
+        break
       case "--verbose":
         args.verbose = true
         i++
@@ -128,11 +170,20 @@ export function parseArgs(argv: ReadonlyArray<string> = process.argv.slice(2)): 
         args.noTui = true
         i++
         break
+      case "--server":
+        args.server = true
+        i++
+        break
       case "-c":
       case "--continue":
         args.continueLast = true
         i++
         break
+      case "--output-format":
+      case "--session":
+      case "--host":
+      case "--port":
+      case "--password":
       case "--provider":
       case "--model":
       case "--api-key":
@@ -147,6 +198,11 @@ export function parseArgs(argv: ReadonlyArray<string> = process.argv.slice(2)): 
           throw new Error(`选项 ${arg} 需要一个值`)
         }
         switch (arg) {
+          case "--output-format": args.outputFormat = value as "text" | "json" | "stream-json"; break
+          case "--session": args.session = value; break
+          case "--host": args.host = value; break
+          case "--port": args.port = parseInt(value, 10); break
+          case "--password": args.password = value; break
           case "--provider": args.provider = value; break
           case "--model": args.model = value; break
           case "--api-key": args.apiKey = value; break

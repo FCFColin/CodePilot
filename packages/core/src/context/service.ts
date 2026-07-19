@@ -1,7 +1,7 @@
 // ContextService Effect Service
-// 对应 Python: codepilot/context/manager.py(ContextManager) + _protocols.py(ContextManagerProtocol)
 // 全盘 Effect-TS（ADR-024）：Context.Tag Service，方法返回 Effect
 import { Context, Effect, Schema } from "effect"
+import type { PinnedDnsService } from "@codepilot/security"
 import type {
   BuildContext,
   CompressionStats,
@@ -33,7 +33,7 @@ export class ContextService extends Context.Tag("ContextService")<
      */
     readonly build: (
       messages: ReadonlyArray<Message>,
-    ) => Effect.Effect<BuildContext, ContextError>
+    ) => Effect.Effect<BuildContext, ContextError, PinnedDnsService>
 
     /**
      * 压缩上下文（对应 Python force_compress）。
@@ -41,13 +41,13 @@ export class ContextService extends Context.Tag("ContextService")<
      */
     readonly compress: (
       context: BuildContext,
-    ) => Effect.Effect<BuildContext, ContextError>
+    ) => Effect.Effect<BuildContext, ContextError, PinnedDnsService>
 
     /** 检查是否需要压缩，需要则触发（对应 Python maybe_compress）。 */
-    readonly maybeCompress: () => Effect.Effect<CompressionStats | null, ContextError>
+    readonly maybeCompress: () => Effect.Effect<CompressionStats | null, ContextError, PinnedDnsService>
 
     /** 强制触发压缩（对应 Python force_compress）。 */
-    readonly forceCompress: () => Effect.Effect<CompressionStats | null, ContextError>
+    readonly forceCompress: () => Effect.Effect<CompressionStats | null, ContextError, PinnedDnsService>
 
     /** 添加消息到上下文（对应 Python add_message）。 */
     readonly addMessage: (
@@ -78,7 +78,7 @@ export class ContextService extends Context.Tag("ContextService")<
     readonly clear: () => Effect.Effect<void, ContextError>
 
     /** 刷新 SystemContext 提供者缓存（对应 Python refresh_system_context）。 */
-    readonly refreshSystemContext: () => Effect.Effect<void, ContextError>
+    readonly refreshSystemContext: () => Effect.Effect<void, ContextError, PinnedDnsService>
 
     /** 注册上下文提供者（对应 SystemContext.register）。 */
     readonly registerProvider: (

@@ -1,5 +1,4 @@
 // ContextProvider 共享辅助函数
-// 对应 Python: codepilot/context/providers/impl/ 各 provider 中重复的缓存/截断/错误处理逻辑
 // 全盘 Effect-TS（ADR-024）
 import { Effect } from "effect"
 import { ContextError } from "../types"

@@ -40,7 +40,12 @@ export { SchedulerLiveFull } from "./scheduler"
 export { SkillError, SkillRegistryLive } from "./skill"
 
 // ./plugin (cli/commands/mcp.ts: PluginRegistryService)
-export { PluginRegistryService } from "./plugin"
+export {
+  PluginLive,
+  PluginService,
+  PluginRegistryService,
+  PluginHostService,
+} from "./plugin"
 
 // ./telemetry (cli/commands/server.ts: TelemetryNoopLive, AuditLogServiceLive)
 export { TelemetryNoopLive, AuditLogServiceLive } from "./telemetry"

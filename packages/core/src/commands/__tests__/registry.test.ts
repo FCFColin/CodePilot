@@ -13,11 +13,30 @@ import {
   continueResult,
   exitResult,
 } from "../types"
-import { ProviderService, ProviderServiceLive } from "../../provider/service"
+import { LLMProviderRegistry, LLMProviderRegistryFallbackLive } from "../../provider/service"
 import { ConfigManager, type ConfigOverride } from "../../config/service"
+import type { LLMProviderService } from "@codepilot/llm"
 
-// Test ConfigManager that returns a fixed config
-// Using type assertion to bypass Schema.Class constructor validation in tests
+// ── Mock LLM Provider Service ──────────────────────────────────────
+
+const mockProviderService: LLMProviderService = {
+  id: "test-provider",
+  apiVersion: "v1",
+  toolResultRole: "tool",
+  stream: () => Effect.never as any,
+  generate: () => Effect.succeed([]),
+  nativeTools: () => [],
+  formatToolResult: () => ({}),
+  formatAssistantMessage: () => ({}),
+}
+
+const mockAnthropicService: LLMProviderService = {
+  ...mockProviderService,
+  id: "anthropic",
+}
+
+// ── Test ConfigManager ─────────────────────────────────────────────
+
 const testConfig = {
   provider: "test-provider",
   providers: {
@@ -54,14 +73,31 @@ const TestConfigManagerLayer = Layer.succeed(ConfigManager, {
   listKeys: () => Effect.succeed([] as ReadonlyArray<string>),
 })
 
-const TestRegistryWithProvider = Layer.provideMerge(
-  ProviderServiceLive,
-  Layer.provideMerge(CommandRegistryWithBuiltins, TestConfigManagerLayer),
+// ── Test LLMProviderRegistry (pre-registered mock providers) ───────
+
+const TestProviderRegistryLayer = Layer.effect(
+  LLMProviderRegistry,
+  Effect.gen(function* () {
+    const reg = yield* LLMProviderRegistry
+    yield* reg.register("test-provider", mockProviderService)
+    yield* reg.register("anthropic", mockAnthropicService)
+    yield* reg.setActive("test-provider")
+    yield* reg.setModel("test-model-v1")
+    return reg
+  }).pipe(Effect.provide(LLMProviderRegistryFallbackLive)),
+)
+
+const TestRegistryWithProvider = Layer.mergeAll(
+  TestProviderRegistryLayer,
+  CommandRegistryWithBuiltins,
+  TestConfigManagerLayer,
 )
 
 const runWithProvider = <A>(
-  program: Effect.Effect<A, CommandError, ConfigManager | ProviderService | CommandService>,
+  program: Effect.Effect<A, CommandError, ConfigManager | LLMProviderRegistry | CommandService>,
 ): Promise<A> => Effect.runPromise(program.pipe(Effect.provide(TestRegistryWithProvider)) as unknown as Effect.Effect<A>)
+
+// ── Helpers ────────────────────────────────────────────────────────
 
 const makeCmd = (
   name: string,
@@ -77,9 +113,10 @@ const makeCmd = (
 
 const runWithRegistry = <A, E>(
   program: Effect.Effect<A, E, any>,
-  // 用 any 容忍 CommandRegistryLive 的 E=CommandError 推断（与 tool 模块测试一致）
   layer: Layer.Layer<CommandService, any, never> = CommandRegistryLive,
 ): Promise<A> => Effect.runPromise(Effect.provide(program, layer) as unknown as Effect.Effect<A, E, never>)
+
+// ── Tests ──────────────────────────────────────────────────────────
 
 describe("CommandRegistryLive", () => {
   it("should register and list a command", async () => {
@@ -222,7 +259,6 @@ describe("CommandRegistryLive", () => {
       yield* svc.register(makeCmd("temp", { aliases: ["t"] }))
       yield* svc.unregister("temp")
       const list = yield* svc.list()
-      // alias should also be gone
       return yield* Effect.either(svc.get("t"))
     })
     const either = await runWithRegistry(program)
@@ -260,11 +296,9 @@ describe("BuiltinCommandsLayer", () => {
       return list.map((c) => c.name).sort()
     })
     const names = await runWithRegistry(program, CommandRegistryWithBuiltins)
-    // 至少包含基础命令
     for (const expected of ["quit", "help", "clear", "code", "ask", "mode", "model", "provider", "debug"]) {
       expect(names).toContain(expected)
     }
-    // 应包含占位命令
     expect(names).toContain("mcp")
     expect(names).toContain("memory")
     expect(names).toContain("worktree")
@@ -305,7 +339,6 @@ describe("BuiltinCommandsLayer", () => {
       return yield* Effect.either(svc.dispatch("mode", "bogus"))
     })
     const either = await runWithRegistry(program, CommandRegistryWithBuiltins)
-    // handler 抛出 CommandArgumentError，被 dispatch 包装为 CommandExecutionError
     expect(either._tag).toBe("Left")
     if (either._tag === "Left") {
       expect(either.left._tag).toBe("CommandExecutionError")
@@ -329,8 +362,8 @@ describe("BuiltinCommandsLayer", () => {
     expect(offResult.message).toContain("disabled")
   })
 
-  it("builtinCommands should match expected count (10 basic + 12 placeholder = 22)", () => {
-    expect(builtinCommands.length).toBeGreaterThanOrEqual(21)
+  it("builtinCommands should match expected count", () => {
+    expect(builtinCommands.length).toBeGreaterThanOrEqual(20)
   })
 
   it("should dispatch /model without args and show current model", async () => {

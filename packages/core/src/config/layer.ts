@@ -1,5 +1,4 @@
 // ConfigManagerLive Layer 实现
-// 对应 Python: _loader.py + _overrides.py + _env_loader.py + _yaml_loader.py
 // 全盘 Effect-TS（ADR-024）：Layer.succeed + Effect.tryPromise 包裹 Node fs
 import { Effect, Layer, Ref, Schema } from "effect"
 import * as nodeFs from "node:fs/promises"
@@ -253,7 +252,6 @@ const validateConfig = (config: Config): Effect.Effect<void, ConfigValidationErr
   })
 
 // ============================================================================
-// T1.D.9: 运行时覆盖应用（点路径 set 到嵌套对象）
 // ============================================================================
 
 /** 将点路径（如 "providers.openai.model"）应用到配置对象，返回新对象 */

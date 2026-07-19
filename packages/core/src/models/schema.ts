@@ -1,6 +1,5 @@
 // models Schema 定义 (Pydantic → Effect Schema)
-// 对应 Python: codepilot/models/registry.py 中的 Pydantic 模型
-// 全盘 Effect-TS (ADR-024): BaseModel → Schema.Class
+// : BaseModel → Schema.Class
 import { Schema } from "effect"
 
 // 默认值辅助: required 字段 + 构造与解码默认值 (对应 Pydantic Field(default=...))
@@ -11,7 +10,7 @@ const req = <A, I, R>(schema: Schema.Schema<A, I, R>, def: () => A) =>
   ) as unknown as Schema.Schema<A, I, R>
 
 // ---------------------------------------------------------------------------
-// ModelPricingSchema (对应 Python ModelPricing)
+// ModelPricingSchema
 // 单位: $/1M tokens
 // ---------------------------------------------------------------------------
 
@@ -23,7 +22,7 @@ export class ModelPricing extends Schema.Class<ModelPricing>("ModelPricing")({
 }) {}
 
 // ---------------------------------------------------------------------------
-// ModelCapabilitiesSchema (对应 Python ModelCapabilities)
+// ModelCapabilitiesSchema
 // ---------------------------------------------------------------------------
 
 export class ModelCapabilities extends Schema.Class<ModelCapabilities>("ModelCapabilities")({
@@ -35,7 +34,7 @@ export class ModelCapabilities extends Schema.Class<ModelCapabilities>("ModelCap
 }) {}
 
 // ---------------------------------------------------------------------------
-// ModelInfoSchema (对应 Python ModelInfo)
+// ModelInfoSchema
 // 参考 cline GatewayModelDefinition: id / name / providerId / capabilities / pricing
 // ---------------------------------------------------------------------------
 

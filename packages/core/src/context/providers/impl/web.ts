@@ -1,11 +1,11 @@
 // WebContextProvider — Web 上下文提供者
 // 提供：URL 内容抓取与网页摘要
-// 全盘 Effect-TS（ADR-024）：Context.Tag Service + 工厂函数
+// 工厂函数模式（Task 2.5）：返回 SystemContextProvider，不再使用 Context.Tag 包装
 // 使用 fetch API（Bun/Node 18+ 内置）
-import { Context, Effect, Layer } from "effect"
+import { Effect } from "effect"
 import { ContextError, type SystemContextProvider } from "../../types"
 import { truncateChars, truncateLines, tryPromise } from "../helpers"
-import { PinnedDnsService } from "../../../security/ssrf"
+import { PinnedDnsService } from "@codepilot/security"
 
 // ============================================================================
 // 选项与服务接口
@@ -33,19 +33,6 @@ export interface WebProviderOptions {
   readonly maxLines?: number
 }
 
-/**
- * WebContextProvider — Effect Context.Tag Service。
- *
- * 抓取指定 URL 的网页内容，由 SystemContext 聚合渲染。
- * 使用 fetch API（Bun/Node 18+ 内置）。
- */
-export class WebContextProvider extends Context.Tag("WebContextProvider")<
-  WebContextProvider,
-  {
-    readonly getContent: () => Effect.Effect<string, ContextError>
-    readonly shouldRefresh: () => Effect.Effect<boolean, ContextError>
-  }
->() {}
 
 // ============================================================================
 // 内部实现
@@ -111,7 +98,7 @@ const makeWebProviderService = (options: WebProviderOptions) => {
   const normalized = normalizeUrls(urls)
 
   return {
-    getContent: (): Effect.Effect<string, ContextError> =>
+    getContent: (): Effect.Effect<string, ContextError, PinnedDnsService> =>
       Effect.gen(function* () {
         if (normalized.length === 0) return ""
         const sections: string[] = ["## Web Content"]
@@ -161,14 +148,6 @@ const makeWebProviderService = (options: WebProviderOptions) => {
   }
 }
 
-// ============================================================================
-// Layer + 工厂
-// ============================================================================
-
-export const WebProviderLive = (
-  options: WebProviderOptions,
-): Layer.Layer<WebContextProvider> =>
-  Layer.succeed(WebContextProvider, makeWebProviderService(options))
 
 export const makeWebProvider = (
   options: WebProviderOptions,

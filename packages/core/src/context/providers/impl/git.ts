@@ -1,9 +1,9 @@
 // GitContextProvider — Git 上下文提供者
 // 对应 Python: codepilot/context/providers/impl/git_status_provider.py
 // 提供：当前分支、短哈希、工作区状态、最近提交
-// 全盘 Effect-TS（ADR-024）：Context.Tag Service + 工厂函数
+// 工厂函数模式（Task 2.5）：返回 SystemContextProvider，不再使用 Context.Tag 包装
 // 使用 simple-git（已声明依赖 ^3.36.0）
-import { Context, Effect, Layer } from "effect"
+import { Effect } from "effect"
 import simpleGit from "simple-git"
 import { ContextError, type SystemContextProvider } from "../../types"
 import { truncateLines, tryPromise } from "../helpers"
@@ -21,19 +21,6 @@ export interface GitProviderOptions {
   readonly maxLines?: number
 }
 
-/**
- * GitContextProvider — Effect Context.Tag Service。
- *
- * 提供当前 Git 状态摘要（分支/短哈希/工作区状态/最近提交），
- * 由 SystemContext 聚合渲染。
- */
-export class GitContextProvider extends Context.Tag("GitContextProvider")<
-  GitContextProvider,
-  {
-    readonly getContent: () => Effect.Effect<string, ContextError>
-    readonly shouldRefresh: () => Effect.Effect<boolean, ContextError>
-  }
->() {}
 
 // ============================================================================
 // 内部实现
@@ -122,14 +109,6 @@ const makeGitProviderService = (options: GitProviderOptions) => {
   }
 }
 
-// ============================================================================
-// Layer + 工厂
-// ============================================================================
-
-export const GitProviderLive = (
-  options: GitProviderOptions,
-): Layer.Layer<GitContextProvider> =>
-  Layer.succeed(GitContextProvider, makeGitProviderService(options))
 
 export const makeGitProvider = (
   options: GitProviderOptions,

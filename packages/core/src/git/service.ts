@@ -1,14 +1,13 @@
 // GitService Effect Service
-// 对应 Python: codepilot/git/manager.py(GitManager) + _protocols.py(GitManagerProtocol)
-// 全盘 Effect-TS (ADR-024): Context.Tag Service + Layer.effect + simple-git
+// : Context.Tag Service + Layer.effect + simple-git
 //
-// 迁移要点：
 // - Python 通过 asyncio.create_subprocess_exec 调用真实 git 命令
 // - TS 通过 simple-git 包装的 git subprocess 调用（等价语义）
 // - Python 静默失败（返回 None/False/[]），TS 保留为 GitError 标签化失败
 //   非仓库场景以 `isGitRepo()` 显式判定，操作失败时返回失败结果（不抛异常）
 // - Worktree 内容寻址快照对接：保留 createWorktree / listWorktrees / deleteWorktree
 import simpleGit, { type SimpleGit } from "simple-git"
+import { spawnSync } from "node:child_process"
 import { Context, Effect, Layer } from "effect"
 import * as nodePath from "node:path"
 import * as nodeFs from "node:fs/promises"
@@ -47,18 +46,54 @@ export interface GitConfig {
  * 注意：空字符串（""）是合法的成功输出（git add / git commit 无 stdout），
  * 不可转为 null，否则会被误判为失败。
  */
+/**
+ * 直接通过 child_process.spawn 执行 git 命令。
+ * 替代 simple-git 的 .raw()，规避其在 Bun/Windows 下 spawned.stdout 空指针问题。
+ * 返回 stdout 原始字符串；失败时 reject Error。
+ */
+function execGitSpawn(
+  args: ReadonlyArray<string>,
+  cwd: string,
+  timeoutMs: number,
+): Promise<string> {
+  // 使用 spawnSync 替代 spawn，规避 Bun/Windows 下 spawned.stdout 为 undefined 的问题。
+  // 同步调用在 Effect.tryPromise 中被 await，保持对外 Promise 接口不变。
+  return new Promise((resolve, reject) => {
+    const result = spawnSync("git", Array.from(args), {
+      cwd,
+      windowsHide: true,
+      encoding: "utf8",
+      maxBuffer: 10 * 1024 * 1024,
+      timeout: timeoutMs > 0 ? timeoutMs : undefined,
+    })
+    if (result.error) {
+      reject(result.error)
+      return
+    }
+    if (result.status !== 0) {
+      const stderr = (result.stderr ?? "").trim()
+      reject(new Error(stderr || `git 退出码 ${result.status}`))
+      return
+    }
+    resolve(result.stdout ?? "")
+  })
+}
+
 function runGit(
   git: SimpleGit,
   args: ReadonlyArray<string>,
   cwd?: string,
 ): Effect.Effect<string | null, never, never> {
-  return Effect.tryPromise(async () => {
-    const target = cwd ? simpleGit(cwd) : git
-    const result = await target.raw(Array.from(args))
-    return result.trim()
+  return Effect.tryPromise({
+    try: async () => {
+      const targetCwd = cwd ?? process.cwd()
+      const result = await execGitSpawn(args, targetCwd, DEFAULT_GIT_TIMEOUT_MS)
+      return result.trim()
+    },
+    catch: (e) => (e instanceof Error ? e : new Error(String(e))),
   }).pipe(
     Effect.catchAll((e) =>
-      Effect.logWarning(`Git command failed: ${String(e)}`).pipe(
+      Effect.logWarning(`Git command failed: ${e.message}`).pipe(
         Effect.andThen(Effect.succeed<string | null>(null)),
       ),
     ),
@@ -73,12 +108,15 @@ function runGitRaw(
   args: ReadonlyArray<string>,
   cwd?: string,
 ): Effect.Effect<string | null, never, never> {
-  return Effect.tryPromise(async () => {
-    const target = cwd ? simpleGit(cwd) : git
-    return target.raw(Array.from(args) as string[])
+  return Effect.tryPromise({
+    try: async () => {
+      const targetCwd = cwd ?? process.cwd()
+      return await execGitSpawn(args, targetCwd, DEFAULT_GIT_TIMEOUT_MS)
+    },
+    catch: (e) => (e instanceof Error ? e : new Error(String(e))),
   }).pipe(
     Effect.catchAll((e) =>
-      Effect.logWarning(`Git raw command failed: ${String(e)}`).pipe(
+      Effect.logWarning(`Git raw command failed: ${e.message}`).pipe(
         Effect.andThen(Effect.succeed<string | null>(null)),
       ),
     ),
@@ -100,7 +138,6 @@ function detectRepo(
 
 // ============================================================================
 // GitService — Effect Context Service
-// 对应 Python GitManager（不含 commit-gen，commit-gen 在 commit-gen.ts）
 // ============================================================================
 
 export class GitService extends Context.Tag("GitService")<

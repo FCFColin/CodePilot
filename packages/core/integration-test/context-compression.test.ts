@@ -11,8 +11,7 @@
  */
 import { describe, it, expect } from "bun:test"
 import { Effect, Layer } from "effect"
-import { context } from "../src"
-const {
+import {
   ContextService,
   ContextTestLive,
   CompressLLM,
@@ -20,7 +19,7 @@ const {
   makeMockCompressLLMLive,
   COMPRESSION_STRATEGIES,
   DEFAULT_CONTEXT_CONFIG,
-} = context
+} from "../src"
 import type { CompressionStrategy, Message, ContextStats, ContextRuntimeConfig } from "../src/context/types"
 import { Tokenizer, countTextTokens, countMessagesTokens } from "../src/context/tokenizer"
 

@@ -368,7 +368,7 @@ describe("callSidecar - HTTP path → RPC method 转换", () => {
       },
     })
     setSidecarClient(client)
-    const result = await callSidecar<Array<{ id: string }>>("/sessions")
+    const result = await callSidecar<Array<{ id: string; title: string }>>("/sessions")
     expect(result).toEqual([{ id: "s1", title: "Session 1" }])
   })
 

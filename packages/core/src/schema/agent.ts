@@ -1,6 +1,6 @@
 // agent 模块 Schema 定义 (T3.5 #86)
 // 对应 agent/types.ts 中的 interface，提供 Effect Schema 可解码版本
-// 全盘 Effect-TS (ADR-024): Schema.Class 同时生成运行时解码器与类型
+// : Schema.Class 同时生成运行时解码器与类型
 //
 // 设计要点:
 // - 与 agent/types.ts 并存: types.ts 提供 readonly interface (Snapshot),

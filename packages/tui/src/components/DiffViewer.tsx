@@ -1,5 +1,4 @@
 // components/DiffViewer.tsx - Diff 展示组件
-// 对应 OpenCode packages/tui/src/component/diff-viewer.tsx
 // 设计:
 // - 集成 ui-data/diff-view.ts 的纯函数 (generateUnifiedDiff + colorizeDiffLine)
 // - SolidJS <text> 渲染着色 diff (绿增 / 红删 / 青 hunk / 黄文件头)

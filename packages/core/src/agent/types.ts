@@ -11,6 +11,7 @@
  */
 
 import { Schema } from "effect"
+import type { ProviderResponse } from "@codepilot/llm"
 
 // ============================================================================
 // Agent 标识与角色
@@ -56,17 +57,8 @@ export interface ToolResult {
   readonly durationMs: number
 }
 
-/** Provider 返回的累积响应。 */
-export interface ProviderResponse {
-  readonly text: string
-  readonly thinking: string
-  readonly toolCalls: ReadonlyArray<ToolCall>
-  readonly stopReason: string
-  readonly usage: {
-    readonly inputTokens: number
-    readonly outputTokens: number
-  }
-}
+// ProviderResponse 统一定义在 @codepilot/llm/types.ts（单一来源）
+export type { ProviderResponse } from "@codepilot/llm"
 
 /** Provider 调用结果（含可能的错误）。 */
 export type ProviderCallResult =
@@ -90,6 +82,15 @@ export interface AgentRequest {
   readonly goalMode?: boolean
   /** Goal 描述（goalMode=true 时必填）。 */
   readonly goal?: string
+  /**
+   * Vision 图像附件（Task P1-9）。
+   *
+   * 由 usePasteHandler 收集，经 adaptLLMProviderToRunner 透传至 V1 LLMRequest.images
+ * （注：V2 LLMRequest 无 images 字段，当前 V2 路径暂不支持 vision，后续扩展）。
+   * data = base64 字符串（不含 data: 前缀），mediaType = "image/png" 等。
+   * Provider 不支持 vision 时自动忽略。
+   */
+  readonly images?: ReadonlyArray<{ readonly data: string; readonly mediaType: string }>
 }
 
 /** Agent 流式事件标签。 */

@@ -1,6 +1,5 @@
 // @codepilot/core — telemetry 子模块类型定义
-// 对应 Python: src/codepilot/telemetry/__init__.py + spans.py + metrics.py + health.py + plugin.py
-// 全盘 Effect-TS (ADR-024): Schema.TaggedErrorClass + readonly interface + 常量
+// : Schema.TaggedErrorClass + readonly interface + 常量
 //
 // 设计要点：
 // - OpenCode Honeycomb/Sentry 集成 → TelemetryService (Effect)

@@ -66,3 +66,6 @@ packages/desktop/desktop-debug-*
 
 # Drizzle
 drizzle/meta/
+
+# Third-party reference (physically kept, ignored by git/tsconfig/ripgrep)
+.reference/

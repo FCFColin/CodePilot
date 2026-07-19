@@ -1,5 +1,4 @@
 // Markdown → JSON 迁移函数（T8.4）
-// 对应 Python: codepilot/memory/manager.py _migrate_legacy_markdown()
 //
 // 设计要点:
 // - 检测旧 .md 文件（# Project Memories 头 + 每行一条 "- memory text"）

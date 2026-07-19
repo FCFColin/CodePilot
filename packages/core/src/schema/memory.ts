@@ -2,7 +2,6 @@
 // 对应 memory/types.ts 中的 interface，提供 Effect Schema 可解码版本
 // 供 memories 表持久化 + IPC 传输使用
 //
-// T8.1: 增强 MemoryJsonEntry / MemoryJsonFile Schema，作为 memories.json 格式的
 // 规范化定义（scope / content / created_at / tags 四字段统一）。
 import { Schema } from "effect"
 

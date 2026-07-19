@@ -1,18 +1,21 @@
 // @codepilot/core — Plugin Registry / Host / Service Live 实现
-// 对应 Python: src/codepilot/plugin/{registry,host}.py
-// ADR-024: 状态持有在 Ref<Map>，通过 Layer.effect 暴露
 //
 // 注意：进程内加载（不采用子进程沙箱），与 Python 一致——单用户本地 CLI 无需隔离。
 
 import { Effect, Layer, Ref } from "effect"
 import { PluginHostService, PluginRegistryService, PluginService } from "./service"
 import {
+  type AgentHookHandler,
+  type CommandHookHandler,
+  type HookInvocation,
   type PluginHookContext,
   type PluginHookName,
   type PluginHookResult,
   type PluginInstance,
   type PluginManifest,
   type PluginModule,
+  type ReferenceHookHandler,
+  type SkillHookHandler,
   PluginError,
   PLUGIN_HOOK_NAMES,
 } from "./types"
@@ -172,6 +175,69 @@ export const PluginHostLive = Layer.effect(
       return (fn as (c: PluginHookContext) => Effect.Effect<unknown, PluginError>)(ctx)
     }
 
+    // --- P1-9: Plugin SDK v2 — 4 种 hook 域注册表 ---
+
+    const agentHooksRef = yield* Ref.make<Map<string, AgentHookHandler>>(new Map())
+    const commandHooksRef = yield* Ref.make<Map<string, CommandHookHandler>>(new Map())
+    const referenceHooksRef = yield* Ref.make<Map<string, ReferenceHookHandler>>(new Map())
+    const skillHooksRef = yield* Ref.make<Map<string, SkillHookHandler>>(new Map())
+
+    /**
+     * 按注册顺序遍历 ref 中所有 handler, 单个失败不短路, 收集 HookInvocation 结果。
+     * 与 executeHook 的 either 模式一致（失败记录 error, 继续下一个 handler）。
+     */
+    const invokeAll = <I, O>(
+      ref: Ref.Ref<Map<string, (input: I) => Effect.Effect<O, PluginError>>>,
+      input: I,
+    ): Effect.Effect<ReadonlyArray<HookInvocation<O>>, PluginError> =>
+      Effect.gen(function* () {
+        const map = yield* Ref.get(ref)
+        const results: Array<HookInvocation<O>> = []
+        for (const [name, handler] of map) {
+          const either = yield* Effect.either(handler(input))
+          if (either._tag === "Right") {
+            results.push({ handlerName: name, output: either.right })
+          } else {
+            const left = either.left
+            results.push({
+              handlerName: name,
+              output: null,
+              error: left instanceof Error ? left.message : String(left),
+            })
+          }
+        }
+        return results
+      })
+
+    /** 注册 handler 到 ref（同名覆盖, 与 PluginRegistry.register 一致）。 */
+    const registerHook = <H>(
+      ref: Ref.Ref<Map<string, H>>,
+      name: string,
+      handler: H,
+    ): Effect.Effect<void, PluginError> =>
+      Ref.update(ref, (m) => {
+        const next = new Map(m)
+        next.set(name, handler)
+        return next
+      })
+
+    /** 从 ref 注销 handler, 返回是否成功移除。 */
+    const unregisterHook = <H>(
+      ref: Ref.Ref<Map<string, H>>,
+      name: string,
+    ): Effect.Effect<boolean, PluginError> =>
+      Effect.gen(function* () {
+        let removed = false
+        yield* Ref.update(ref, (m) => {
+          if (!m.has(name)) return m
+          removed = true
+          const next = new Map(m)
+          next.delete(name)
+          return next
+        })
+        return removed
+      })
+
     return PluginHostService.of({
       initialize: (provider?: string, model?: string) =>
         Effect.gen(function* () {
@@ -284,6 +350,24 @@ export const PluginHostLive = Layer.effect(
           }
           return current
         }),
+
+      // --- P1-9: Plugin SDK v2 — 4 种 hook 域实现 ---
+
+      registerAgentHook: (name, handler) => registerHook(agentHooksRef, name, handler),
+      unregisterAgentHook: (name) => unregisterHook(agentHooksRef, name),
+      invokeAgentHooks: (input) => invokeAll(agentHooksRef, input),
+
+      registerCommandHook: (name, handler) => registerHook(commandHooksRef, name, handler),
+      unregisterCommandHook: (name) => unregisterHook(commandHooksRef, name),
+      invokeCommandHooks: (input) => invokeAll(commandHooksRef, input),
+
+      registerReferenceHook: (name, handler) => registerHook(referenceHooksRef, name, handler),
+      unregisterReferenceHook: (name) => unregisterHook(referenceHooksRef, name),
+      invokeReferenceHooks: (input) => invokeAll(referenceHooksRef, input),
+
+      registerSkillHook: (name, handler) => registerHook(skillHooksRef, name, handler),
+      unregisterSkillHook: (name) => unregisterHook(skillHooksRef, name),
+      invokeSkillHooks: (input) => invokeAll(skillHooksRef, input),
 
       teardown: () =>
         Effect.gen(function* () {

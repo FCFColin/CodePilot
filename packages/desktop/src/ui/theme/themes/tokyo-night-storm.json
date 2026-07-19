@@ -1,0 +1,30 @@
+{
+  "name": "tokyo-night-storm",
+  "displayName": "Tokyo Night Storm",
+  "mode": "dark",
+  "colors": {
+    "background": "#24283b",
+    "surface": "#1f2335",
+    "hover": "#1b1f2e",
+    "foreground": "#c0caf5",
+    "foregroundMuted": "#a9b1d6",
+    "foregroundSubtle": "#737aa2",
+    "border": "#292e42",
+    "borderStrong": "#3b4261",
+    "accent": "#7aa2f7",
+    "accentForeground": "#24283b",
+    "destructive": "#f7768e",
+    "destructiveForeground": "#24283b",
+    "success": "#9ece6a",
+    "warning": "#e0af68"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

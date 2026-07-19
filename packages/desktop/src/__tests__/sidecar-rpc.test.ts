@@ -1,17 +1,23 @@
-// sidecar-rpc.test.ts - T4.3 (P1-D5.3.1): sidecar RPC handler 集成测试
+// sidecar-rpc.test.ts - T4.3 → P0-5: sidecar RPC handler 集成测试
 //
 // 测试范围:
 // - 4 个核心 RPC 接入验证: session:create / config:get / provider:list / tool:list
-// - TODO RPC 降级验证: 返回 { ok: false, error, tracker } 而非 throw
+// - P0-5: 7 个 RPC 真实功能验证（移除 TODO 降级）:
+//   session:list / session:delete / session:update / config:reset /
+//   provider:test / provider:set-default / llm:complete
 // - ping 健康检查
 // - memoizeSidecarLayer 跨 handler 状态共享 (session:create 写入 → tool:list 独立读取)
 //
 // 装配: buildTestSidecarLayer() (in-memory, 无 SQLite 文件依赖) +
 //       memoizeSidecarLayer() (确保 handler 间共享同一份服务状态)
 //
-// 关联: audit-v2 #24 (P1 严重, HTTP+Basic Auth 未接入) + self-inspection v1 D5.3.1
+// 关联: P0-5 (Desktop Sidecar 7 RPC 实装) + audit-v2 #24 + self-inspection v1 D5.3.1
 
 import { describe, it, expect, beforeAll } from "bun:test"
+import { Effect } from "effect"
+import { agent, provider } from "@codepilot/core"
+import type { LLMProviderService, LLMEvent, LLMRequest, LLMError } from "@codepilot/llm"
+import { Stream } from "effect"
 import {
   buildTestSidecarLayer,
   memoizeSidecarLayer,
@@ -25,11 +31,44 @@ import {
 
 let handlers: ReturnType<typeof createSidecarHandlers>
 
+/** Mock LLMProvider：generate 返回固定 TextDelta 序列，用于 provider:test/llm:complete 验证。 */
+function makeMockProvider(): LLMProviderService {
+  const evText = (text: string): LLMEvent => ({ _tag: "TextDelta", text }) as unknown as LLMEvent
+  const evDone = (): LLMEvent => ({ _tag: "Done", stopReason: "stop" }) as unknown as LLMEvent
+  return {
+    id: "mock",
+    apiVersion: "v1",
+    toolResultRole: "tool",
+    stream: (_req: LLMRequest): Stream.Stream<LLMEvent, LLMError> =>
+      Stream.fromIterable([evText("pong"), evDone()]),
+    generate: (_req: LLMRequest): Effect.Effect<ReadonlyArray<LLMEvent>, LLMError> =>
+      Effect.succeed([evText("pong"), evDone()]),
+    nativeTools: () => [],
+    formatToolResult: (role, toolCallId, content) => ({ role, tool_call_id: toolCallId, content }),
+    formatAssistantMessage: (text, toolCalls) => ({ role: "assistant", text, toolCalls }),
+  }
+}
+
 beforeAll(async () => {
-  const layer = memoizeSidecarLayer(buildTestSidecarLayer())
+  // P0-5: ConfigManager.load 调用 validateConfig，要求 config.provider 在 providers 中
+  // 且对应 API Key 非空。测试环境无真实 key，设置占位值使校验通过，
+  // 否则 loadSidecarConfig 静默降级 → currentConfigRef 保持 null → config:set/reset 失败。
+  if (!process.env.CODEPILOT_API_KEY) {
+    process.env.CODEPILOT_API_KEY = "sk-test"
+  }
+  const ctx = await memoizeSidecarLayer(buildTestSidecarLayer())
   // 加载配置 (失败时静默降级, 不阻断测试)
-  await loadSidecarConfig(layer)
-  handlers = createSidecarHandlers(layer)
+  await loadSidecarConfig(ctx)
+  // P0-5: 注册 mock provider（FallbackLive 初始空 map，注册后才能测 provider:test / llm:complete）
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const registry = yield* provider.LLMProviderRegistry
+      yield* registry.register("mock", makeMockProvider())
+      // 设置 mock 为 active，使 provider:test/llm:complete 能取到 active provider
+      yield* registry.setActive("mock")
+    }).pipe(Effect.provide(ctx)),
+  )
+  handlers = createSidecarHandlers(ctx)
 })
 
 // ============================================================================
@@ -93,23 +132,23 @@ describe("sidecar RPC: config:get", () => {
 // ============================================================================
 
 describe("sidecar RPC: provider:list", () => {
-  it("返回 provider name 数组 (FallbackLive 为空数组)", async () => {
+  it("返回 provider name 数组 (含 beforeAll 注册的 mock)", async () => {
     const result = (await handlers["provider:list"](undefined)) as unknown[]
     expect(Array.isArray(result)).toBe(true)
-    // FallbackLive 初始化为空 map, list() 返回 []
-    expect(result.length).toBe(0)
+    // beforeAll 注册 mock → 列表至少包含 "mock"
+    expect(result).toContain("mock")
   })
 })
 
 // ============================================================================
-// Tests: tool:list (接入 ToolRegistryService.list)
+// Tests: tool:list (接入 LocationRegistry.list，Task 1.7 V2)
 // ============================================================================
 
 describe("sidecar RPC: tool:list", () => {
-  it("返回工具名数组 (BuiltinToolsLayer 注册 7 内置工具)", async () => {
+  it("返回工具名数组 (BuiltinToolsV2Layer 注册 8 内置工具)", async () => {
     const result = (await handlers["tool:list"](undefined)) as string[]
     expect(Array.isArray(result)).toBe(true)
-    // BuiltinToolsLayer 注册 7 内置工具: bash/edit/fetch/glob/grep/read/write
+    // BuiltinToolsV2Layer 注册 8 内置工具: bash/edit/fetch/glob/grep/read/write/lsp
     expect(result.length).toBeGreaterThanOrEqual(7)
   })
 
@@ -123,82 +162,131 @@ describe("sidecar RPC: tool:list", () => {
 })
 
 // ============================================================================
-// Tests: TODO RPC 降级 (不再 throw Not implemented)
+// Tests: P0-5 — 7 个 RPC 真实功能验证（移除 TODO 降级）
 // ============================================================================
 
-describe("sidecar RPC: TODO RPC 降级为 { ok: false, error, tracker }", () => {
-  it("session:list 返回 TODO 响应 (SessionStore 无 list 方法)", async () => {
-    const result = (await handlers["session:list"](undefined)) as {
-      ok: false
-      error: string
-      tracker: string
-    }
+describe("sidecar RPC: P0-5 真实功能验证", () => {
+  // ─── session:list / session:delete / session:update ───────────────
+
+  it("session:list 返回 SessionInfo 数组（含已创建的 session）", async () => {
+    // 先 create 一个，确保 list 非空
+    const created = (await handlers["session:create"](undefined)) as { id: string }
+    const result = (await handlers["session:list"](undefined)) as Array<{
+      id: string
+      title: string
+      createdAt: number
+      updatedAt: number
+    }>
+    expect(Array.isArray(result)).toBe(true)
+    expect(result.length).toBeGreaterThan(0)
+    const found = result.find((s) => s.id === created.id)
+    expect(found).toBeDefined()
+    expect(typeof found!.title).toBe("string")
+    expect(typeof found!.updatedAt).toBe("number")
+  })
+
+  it("session:update 调用 SessionStore.updateTitle，返回 { ok: true }", async () => {
+    const created = (await handlers["session:create"](undefined)) as { id: string }
+    const result = (await handlers["session:update"]({ id: created.id, title: "Updated Title" })) as { ok: boolean }
+    expect(result.ok).toBe(true)
+    // 验证标题已持久化（通过 session:list 查回）
+    const list = (await handlers["session:list"](undefined)) as Array<{ id: string; title: string }>
+    const updated = list.find((s) => s.id === created.id)
+    expect(updated?.title).toBe("Updated Title")
+  })
+
+  it("session:update 缺参返回 { ok: false, error }", async () => {
+    const result = (await handlers["session:update"]({ id: "x" })) as { ok: boolean; error: string }
     expect(result.ok).toBe(false)
     expect(typeof result.error).toBe("string")
-    expect(result.error).toContain("session:list")
-    expect(result.tracker).toBe("deferred-items-tracker.md")
   })
 
-  it("session:delete 返回 TODO 响应 (SessionStore 无 delete 方法)", async () => {
-    const result = (await handlers["session:delete"]({ id: "x" })) as {
-      ok: false
-      error: string
-      tracker: string
-    }
-    expect(result.ok).toBe(false)
-    expect(result.error).toContain("session:delete")
-    expect(result.tracker).toBe("deferred-items-tracker.md")
+  it("session:delete 调用 SessionStore.archive，返回 { ok: true }", async () => {
+    const created = (await handlers["session:create"](undefined)) as { id: string }
+    const result = (await handlers["session:delete"]({ id: created.id })) as { ok: boolean }
+    expect(result.ok).toBe(true)
+    // archive 后 listSessions 不应再返回此 session（archive 过滤 archivedAt 非空）
+    const list = (await handlers["session:list"](undefined)) as Array<{ id: string }>
+    expect(list.find((s) => s.id === created.id)).toBeUndefined()
   })
 
-  it("session:update 返回 TODO 响应", async () => {
-    const result = (await handlers["session:update"]({ id: "x" })) as {
-      ok: false
-      error: string
-    }
+  it("session:delete 缺参返回 { ok: false, error }", async () => {
+    const result = (await handlers["session:delete"]({})) as { ok: boolean; error: string }
     expect(result.ok).toBe(false)
-    expect(result.error).toContain("session:update")
+    expect(typeof result.error).toBe("string")
   })
 
-  it("config:reset 返回 TODO 响应 (ConfigManager 无 reset 方法)", async () => {
-    const result = (await handlers["config:reset"](undefined)) as {
-      ok: false
-      error: string
-      tracker: string
-    }
-    expect(result.ok).toBe(false)
-    expect(result.error).toContain("config:reset")
-    expect(result.tracker).toBe("deferred-items-tracker.md")
+  // ─── config:reset ────────────────────────────────────────────────
+
+  it("config:reset 清除覆盖并重新加载，返回 { ok: true }", async () => {
+    // 先 set 一个运行时覆盖
+    await handlers["config:set"]({ key: "test.p0_5.reset", value: "before" })
+    // 重置
+    const result = (await handlers["config:reset"](undefined)) as { ok: boolean }
+    expect(result.ok).toBe(true)
+    // 重置后该覆盖应已清除（config:get 取不到值，返回 null）
+    const after = await handlers["config:get"]("test.p0_5.reset")
+    expect(after).toBeNull()
   })
 
-  it("provider:test 返回 TODO 响应 (LLMProviderRegistry 无 test 方法)", async () => {
-    const result = (await handlers["provider:test"]({ name: "openai" })) as {
-      ok: false
-      error: string
-      tracker: string
-    }
+  // ─── provider:test ───────────────────────────────────────────────
+
+  it("provider:test 未传 provider 用 active mock，返回 { ok: true, provider }", async () => {
+    const result = (await handlers["provider:test"](undefined)) as { ok: boolean; provider: string }
+    expect(result.ok).toBe(true)
+    expect(result.provider).toBe("mock")
+  })
+
+  it("provider:test 指定已注册 provider 返回 { ok: true }", async () => {
+    const result = (await handlers["provider:test"]({ provider: "mock" })) as { ok: boolean; provider: string }
+    expect(result.ok).toBe(true)
+    expect(result.provider).toBe("mock")
+  })
+
+  it("provider:test 指定未注册 provider 返回 { ok: false, error }", async () => {
+    const result = (await handlers["provider:test"]({ provider: "nonexistent" })) as { ok: boolean; error: string }
     expect(result.ok).toBe(false)
+    expect(typeof result.error).toBe("string")
     expect(result.error).toContain("provider:test")
-    expect(result.tracker).toBe("deferred-items-tracker.md")
   })
 
-  it("provider:set-default 返回 TODO 响应", async () => {
-    const result = (await handlers["provider:set-default"]({ name: "openai" })) as {
-      ok: false
-      error: string
-    }
-    expect(result.ok).toBe(false)
-    expect(result.error).toContain("provider:set-default")
+  // ─── provider:set-default ────────────────────────────────────────
+
+  it("provider:set-default 设置 active provider，返回 { ok: true, provider }", async () => {
+    const result = (await handlers["provider:set-default"]({ provider: "mock" })) as { ok: boolean; provider: string }
+    expect(result.ok).toBe(true)
+    expect(result.provider).toBe("mock")
   })
 
-  it("llm:complete 返回 TODO 响应 (需 ProviderService + 已注册 provider)", async () => {
-    const result = (await handlers["llm:complete"]({ prompt: "hi" })) as {
-      ok: false
-      error: string
-      tracker: string
-    }
+  it("provider:set-default 未注册 provider 返回 { ok: false, error }", async () => {
+    const result = (await handlers["provider:set-default"]({ provider: "ghost" })) as { ok: boolean; error: string }
     expect(result.ok).toBe(false)
+    expect(typeof result.error).toBe("string")
+  })
+
+  it("provider:set-default 缺参返回 { ok: false, error }", async () => {
+    const result = (await handlers["provider:set-default"]({})) as { ok: boolean; error: string }
+    expect(result.ok).toBe(false)
+    expect(typeof result.error).toBe("string")
+  })
+
+  // ─── llm:complete ────────────────────────────────────────────────
+
+  it("llm:complete 调用 active provider.generate，返回 { ok: true, text, events }", async () => {
+    const result = (await handlers["llm:complete"]({
+      messages: [{ role: "user", content: "ping" }],
+    })) as { ok: boolean; text: string; events: number }
+    expect(result.ok).toBe(true)
+    // mock provider 返回 "pong" TextDelta → 累积为 text
+    expect(result.text).toBe("pong")
+    expect(result.events).toBeGreaterThan(0)
+  })
+
+  it("llm:complete 缺 messages 参数返回 { ok: false, error }", async () => {
+    const result = (await handlers["llm:complete"]({ prompt: "hi" })) as { ok: boolean; error: string }
+    expect(result.ok).toBe(false)
+    expect(typeof result.error).toBe("string")
     expect(result.error).toContain("llm:complete")
-    expect(result.tracker).toBe("deferred-items-tracker.md")
   })
 })
 
@@ -207,7 +295,7 @@ describe("sidecar RPC: TODO RPC 降级为 { ok: false, error, tracker }", () => 
 // ============================================================================
 
 describe("memoizeSidecarLayer 状态共享", () => {
-  it("同一 memoized layer 的 handler 共享 ToolRegistryService 状态", async () => {
+  it("同一 memoized layer 的 handler 共享 LocationRegistry 状态", async () => {
     // tool:list 多次调用应返回相同的工具集 (同一 registry 实例)
     const r1 = (await handlers["tool:list"](undefined)) as string[]
     const r2 = (await handlers["tool:list"](undefined)) as string[]

@@ -22,7 +22,7 @@ export function createMenu(deps: MenuDeps): void {
       submenu: [
         { role: "about" },
         { type: "separator" },
-        { role: "settings" },
+        { label: "Settings...", accelerator: "Cmd+,", click: () => deps.trigger("settings") },
         { type: "separator" },
         { role: "services" },
         { type: "separator" },

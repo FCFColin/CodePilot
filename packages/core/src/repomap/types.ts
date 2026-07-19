@@ -1,9 +1,7 @@
 // @codepilot/core — repomap 子模块类型定义
-// 对应 Python: codepilot/repomap/symbols.py(Symbol)
 //          + codepilot/repomap/mapper.py(RepoMapper 配置/输出)
-// 全盘 Effect-TS (ADR-024): Schema.Class / Schema.TaggedErrorClass / interface
+// : Schema.Class / Schema.TaggedErrorClass / interface
 //
-// 迁移要点：
 // - Python Symbol dataclass → TS readonly interface + Schema 校验
 // - Python RepoMapper.build() 返回 str → TS RepoMap 结构（含 text + entries + scores + hash）
 // - Python SQLite 缓存（key/value） → TS Drizzle repomap_cache 表（path/hash/symbols/pagerank_scores）

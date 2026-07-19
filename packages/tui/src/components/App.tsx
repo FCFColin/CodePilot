@@ -1,5 +1,4 @@
 // components/App.tsx - 根组件 (28 层 Provider 嵌套)
-// 对应 OpenCode packages/tui/src/app.tsx 中 render(() => <ExitProvider>...</ExitProvider>)
 //
 // 28 层 Provider 嵌套顺序 (从外到内, 与 OpenCode app.tsx 1:1 对齐):
 //  1 ExitProvider                  2 EpilogueProvider           3 TuiPathsProvider
@@ -20,12 +19,14 @@
 //   内存态为 TUI 客户端默认 (与 OpenCode fallback 一致), 文件持久化可通过 useHistoryFile 选项启用
 //   (见 HistoryProvider.tsx; 后端 Effect Layer 由 main entry 装配)
 //
-// T6.1 (audit-v2 #44/#91): 移除 "骨架" 标签 — 28 层 Provider 嵌套为完整实现
-// 内存态 Provider 是 TUI 客户端架构本意 (与 OpenCode 一致), 非 "骨架占位"
+// Provider 嵌套顺序对齐 OpenCode，Service 架构部分对齐（13/28 接入 Effect Layer，其余 SolidJS context 内存态）
 
 import { ErrorBoundary, Show, Switch, Match, type ParentProps } from "solid-js"
+import { ChatPanel } from "./ChatPanel"
+import { SessionList } from "./SessionList"
 import {
   ExitProvider,
+  useRoute,
   EpilogueProvider,
   TuiPathsProvider,
   TuiTerminalEnvironmentProvider,
@@ -64,10 +65,10 @@ import {
 import type { Route, ThemeMode, TuiState, GoalState } from "../store"
 import { createGoalState } from "../store"
 import type { KeymapState } from "../keymap"
-import { ChatPanel } from "./ChatPanel"
 import { StatusBar } from "./StatusBar"
 import { HistoryFileProvider } from "./HistoryProvider"
 import { StreamProvider, type StreamController } from "./MessageList"
+import { ImeCursorContext, type ImeCursorManager } from "../terminal/ime-cursor"
 
 // ---------------------------------------------------------------------------
 // AppProps (对应 OpenCode TuiInput + App props)
@@ -123,6 +124,14 @@ export interface AppProps {
    * 若未提供, App 内部创建 (向后兼容, 但 tui.ts 无法驱动状态).
    */
   readonly goalState?: GoalState
+  /**
+   * Task 20: IME 光标管理器 (由 TerminalManager.imeCursor 提供)。
+   * - ffi / bun-native 模式: 由 render.ts startTui → makeTerminalManager 创建,
+   *   通过 TuiRuntime.terminalManager.imeCursor 传递到此处
+   * - fallback 模式 / 未提供 renderable: 为 null, ImeCursorContext.Provider value 为 undefined
+   * 组件树内 InputBar 等可通过 useImeCursor() 获取 (Task 31 完成完整接入)。
+   */
+  readonly imeCursorManager?: ImeCursorManager | null
 }
 
 // ---------------------------------------------------------------------------
@@ -187,13 +196,28 @@ function AppErrorBoundary(props: ParentProps) {
 
 // ---------------------------------------------------------------------------
 // AppContent (居于 28 层 Provider 内部, 渲染主 UI)
-// P2-2.2: 接收 onSendMessage 并透传给 ChatPanel → InputBar.onSubmit
 // ---------------------------------------------------------------------------
 
 function AppContent(props: { onSendMessage?: (text: string) => void }) {
+  const route = useRoute()
   return (
     <box flexGrow={1} minHeight={0} flexDirection="column">
-      <ChatPanel onSendMessage={props.onSendMessage} />
+      <Show when={route.data().type === "settings"}>
+        <box flexGrow={1}>
+          <text>⚙️ Settings (P2-2: 路由扩展占位)</text>
+        </box>
+      </Show>
+      <Show when={route.data().type === "sessions"}>
+        <SessionList />
+      </Show>
+      <Show when={route.data().type === "help"}>
+        <box flexGrow={1}>
+          <text>❓ Help (P2-2: 路由扩展占位)</text>
+        </box>
+      </Show>
+      <Show when={route.data().type === "home" || route.data().type === "session" || route.data().type === "plugin"}>
+        <ChatPanel onSendMessage={props.onSendMessage} />
+      </Show>
       <StatusBar />
     </box>
   )
@@ -246,8 +270,9 @@ export function App(props: AppProps) {
   const goalState = props.goalState ?? createGoalState()
 
   return (
-    <ExitProvider exit={(reason) => props.state.exit.exit(reason)}>
-      <EpilogueProvider>
+    <ImeCursorContext.Provider value={props.imeCursorManager ?? undefined}>
+      <ExitProvider exit={(reason) => props.state.exit.exit(reason)}>
+        <EpilogueProvider>
         <AppErrorBoundary>
           <TuiPathsProvider value={paths()}>
             <TuiTerminalEnvironmentProvider value={terminalEnv()}>
@@ -311,8 +336,9 @@ export function App(props: AppProps) {
             </TuiTerminalEnvironmentProvider>
           </TuiPathsProvider>
         </AppErrorBoundary>
-      </EpilogueProvider>
-    </ExitProvider>
+        </EpilogueProvider>
+      </ExitProvider>
+    </ImeCursorContext.Provider>
   )
 }
 

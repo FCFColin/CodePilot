@@ -1,8 +1,6 @@
 // components/MessageDialog.tsx - 消息对话框 (信息/警告/错误)
-// 对应 OpenCode packages/tui/src/ui/dialog.tsx (message dialog 变体)
 // 设计: 显示标题 + 消息 + 确认按钮, 支持 info/warn/error 三种变体
 //
-// T6.1 (audit-v2 #44/#91): 新增组件, 逐步补齐 65+ SolidJS 组件缺口
 
 import { Show, createSignal } from "solid-js"
 

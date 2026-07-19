@@ -1,134 +1,235 @@
-// @codepilot/core — lsp 子模块类型定义
-// 对应 Python: src/codepilot/lsp/manager.py(LSPDiagnostic / LSPLocation / _LANGUAGE_MAP / _REQUEST_TIMEOUT)
-// 全盘 Effect-TS (ADR-024): Schema.TaggedErrorClass + readonly interface + 常量
-//
-// 设计要点：
-// - LSP 集成范式转换（🟡 重新设计）：Python 通过 multilspy 同步阻塞调用 +
-//   run_in_executor 转异步；TS 改为 Effect Effect.async + 动态注入的
-//   LspBackend（Context.Tag），默认 LspDegradedLive 始终降级。
-// - 语言→扩展名映射保留为常量 LANGUAGE_MAP，方向为 ext→language（与 Python 一致）。
-// - 诊断管理（update / getNew）保留 Python 增量 diff 语义（line + column + message 三元组）。
-
-import { Schema, Effect } from "effect"
-
-// ============================================================================
-// 常量（对应 Python _LANGUAGE_MAP / _REQUEST_TIMEOUT）
-// ============================================================================
-
-/** LSP 请求默认超时（毫秒，对应 Python _REQUEST_TIMEOUT=30s）。 */
-export const DEFAULT_LSP_REQUEST_TIMEOUT_MS = 30_000
-
-/** 文件扩展名 → multilspy 语言名映射（对应 Python _LANGUAGE_MAP）。 */
-export const LANGUAGE_MAP: Readonly<Record<string, string>> = {
-  ".py": "python",
-  ".js": "javascript",
-  ".ts": "typescript",
-  ".jsx": "javascript",
-  ".tsx": "typescript",
-  ".go": "go",
-  ".rs": "rust",
-  ".java": "java",
-  ".c": "c",
-  ".cpp": "cpp",
-  ".cs": "csharp",
-  ".rb": "ruby",
-} as const
+/**
+ * LSP 模块类型定义（Task P0-3）。
+ *
+ * 设计决策：
+ * - 不引入 `vscode-languageserver-protocol` 运行时依赖（避免 bundle size 增加 +
+ *   拉入 vscode-jsonrpc 等传递依赖）。仅手写 LSP 协议必需的最小 interface 集合，
+ *   与 LSP Specification 3.17 对齐。所有类型仅用于静态检查，无运行时逻辑。
+ * - LspError 用 Schema.TaggedError（AGENTS.md 约束）。
+ *
+ * 引用规范：https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/
+ */
+import { Schema } from "effect"
 
 // ============================================================================
-// 数据模型（对应 Python LSPDiagnostic / LSPLocation）
+// LSP 协议基础类型（与 vscode-languageserver-types 对齐的最小子集）
 // ============================================================================
 
-/** LSP 诊断严重级别（对应 LSP 1=Error / 2=Warning / 3=Information / 4=Hint）。 */
-export type DiagnosticSeverity = "error" | "warning" | "information" | "hint"
-
-/** LSP 诊断信息（对应 Python LSPDiagnostic）。 */
-export interface LSPDiagnostic {
-  readonly filePath: string
+/** 0-based 行/字符位置（LSP 协议规定）。 */
+export interface Position {
   readonly line: number
-  readonly column: number
-  readonly severity: DiagnosticSeverity
-  readonly source: string
-  readonly message: string
+  readonly character: number
 }
 
-/** LSP 位置信息（对应 Python LSPLocation，用于 goto_definition / references 结果）。 */
-export interface LSPLocation {
-  readonly filePath: string
-  readonly line: number
-  readonly column: number
-  readonly endLine: number
-  readonly endColumn: number
+/** 半开区间范围 [start, end)。 */
+export interface Range {
+  readonly start: Position
+  readonly end: Position
 }
 
-/** LSP 工作区符号信息（对应 Python workspace_symbols 返回的字典结构）。 */
-export interface LSPSymbol {
+/** 文档 URI（通常为 file:// URL）。 */
+export interface TextDocumentIdentifier {
+  readonly uri: string
+}
+
+/** 文档 + 版本（didOpen/didChange 用）。 */
+export interface VersionedTextDocumentIdentifier {
+  readonly uri: string
+  readonly version: number
+}
+
+/** didOpen 文本文档参数。 */
+export interface TextDocumentItem {
+  readonly uri: string
+  readonly languageId: string
+  readonly version: number
+  readonly text: string
+}
+
+/** 文档位置参数（definition/hover/references 等共用）。 */
+export interface TextDocumentPositionParams {
+  readonly textDocument: TextDocumentIdentifier
+  readonly position: Position
+}
+
+/** findReferences 上下文。 */
+export interface ReferenceContext {
+  readonly includeDeclaration: boolean
+}
+
+// ============================================================================
+// LSP 结果类型
+// ============================================================================
+
+/** 位置：URI + 范围。 */
+export interface Location {
+  readonly uri: string
+  readonly range: Range
+}
+
+/** 定义跳转备选格式（LocationLink），server capabilities declaration 后用。 */
+export interface LocationLink {
+  readonly originSelectionRange?: Range
+  readonly targetUri: string
+  readonly targetRange: Range
+  readonly targetSelectionRange: Range
+}
+
+/** MarkupContent（hover/documentation 通用）。 */
+export interface MarkupContent {
+  readonly kind: "plaintext" | "markdown"
+  readonly value: string
+}
+
+/** MarkedString（旧版 hover 格式，仍兼容）。 */
+export type MarkedString = string | { readonly language: string; readonly value: string }
+
+/** Hover 结果。 */
+export interface Hover {
+  readonly contents: MarkupContent | MarkedString | MarkedString[]
+  readonly range?: Range
+}
+
+/** SymbolKind 枚举（LSP 3.17）。 */
+export enum SymbolKind {
+  File = 1,
+  Module = 2,
+  Namespace = 3,
+  Package = 4,
+  Class = 5,
+  Method = 6,
+  Property = 7,
+  Field = 8,
+  Constructor = 9,
+  Enum = 10,
+  Interface = 11,
+  Function = 12,
+  Variable = 13,
+  Constant = 14,
+  String = 15,
+  Number = 16,
+  Boolean = 17,
+  Array = 18,
+  Object = 19,
+  Key = 20,
+  Null = 21,
+  EnumMember = 22,
+  Struct = 23,
+  Event = 24,
+  Operator = 25,
+  TypeParameter = 26,
+}
+
+/** 层级化文档符号（textDocument/documentSymbol 主格式）。 */
+export interface DocumentSymbol {
   readonly name: string
-  readonly kind: number
-  readonly filePath: string
-  readonly line: number
-  readonly column: number
+  readonly detail?: string
+  readonly kind: SymbolKind
+  readonly range: Range
+  readonly selectionRange: Range
+  readonly children?: DocumentSymbol[]
 }
 
-/** LSP Hover 内容（对应 Python hover 返回值，规范化为 markdown 字符串）。 */
-export interface LSPHover {
-  readonly content: string
-  readonly format: "markdown" | "plaintext"
+/** 扁平化符号信息（workspace/symbol 格式，documentSymbol 备选格式）。 */
+export interface SymbolInformation {
+  readonly name: string
+  readonly kind: SymbolKind
+  readonly tags?: number[]
+  readonly deprecated?: boolean
+  readonly location: Location
+  readonly containerName?: string
+}
+
+/** CallHierarchyItem（prepareCallHierarchy 结果）。 */
+export interface CallHierarchyItem {
+  readonly name: string
+  readonly kind: SymbolKind
+  readonly tags?: number[]
+  readonly detail?: string
+  readonly uri: string
+  readonly range: Range
+  readonly selectionRange: Range
+  readonly data?: unknown
+}
+
+/** incomingCalls 结果项。 */
+export interface CallHierarchyIncomingCall {
+  readonly from: CallHierarchyItem
+  readonly fromRanges: Range[]
+}
+
+/** outgoingCalls 结果项。 */
+export interface CallHierarchyOutgoingCall {
+  readonly to: CallHierarchyItem
+  readonly fromRanges: Range[]
 }
 
 // ============================================================================
-// 错误类型
+// JSON-RPC 2.0 消息类型（LSP 传输层）
 // ============================================================================
 
-export class LspError extends Schema.TaggedError<LspError>()("LspError", {
-  message: Schema.String,
-  operation: Schema.optional(Schema.String),
-  cause: Schema.optional(Schema.Unknown),
-}) {}
+/** JSON-RPC 请求/通知公共字段。 */
+export interface JsonRpcRequest {
+  readonly jsonrpc: "2.0"
+  readonly id?: number | string
+  readonly method: string
+  readonly params?: unknown
+}
 
-/** LSP 功能未启用时的降级错误（可用 `_tag === "LspUnavailableError"` 区分）。 */
-export class LspUnavailableError extends Schema.TaggedError<LspUnavailableError>()("LspUnavailableError", {
-  message: Schema.String,
-  operation: Schema.optional(Schema.String),
-}) {}
+/** JSON-RPC 响应。 */
+export interface JsonRpcResponse {
+  readonly jsonrpc: "2.0"
+  readonly id: number | string
+  readonly result?: unknown
+  readonly error?: JsonRpcError
+}
+
+/** JSON-RPC 错误。 */
+export interface JsonRpcError {
+  readonly code: number
+  readonly message: string
+  readonly data?: unknown
+}
+
+/** JSON-RPC 通知（无 id）。 */
+export interface JsonRpcNotification {
+  readonly jsonrpc: "2.0"
+  readonly method: string
+  readonly params?: unknown
+}
 
 // ============================================================================
-// 后端接口：LspBackend（抽象 LSP 客户端，便于注入测试 Mock / 实际实现）
+// Server 配置
+// ============================================================================
+
+/** 单个 LSP server 配置（按语言映射）。 */
+export interface LspServerConfig {
+  /** 语言 ID（typescript/javascript/python/go 等）。 */
+  readonly languageId: string
+  /** server 启动命令（如 "typescript-language-server"）。 */
+  readonly command: string
+  /** 启动参数（如 ["--stdio"]）。 */
+  readonly args?: ReadonlyArray<string>
+  /** 该 server 处理的文件扩展名（如 [".ts", ".tsx", ".js", ".jsx"]）。 */
+  readonly extensions?: ReadonlyArray<string>
+}
+
+// ============================================================================
+// LspError — Schema.TaggedError
 // ============================================================================
 
 /**
- * LSP 后端契约（抽象 multilspy 的 SyncLanguageServer 调用）。
+ * LSP 模块统一错误。
  *
- * 实现方需将文件路径解析为绝对路径并执行实际 LSP 请求。
- * 任一方法抛错视为该操作失败，由 service 层 catch 并转 LspError。
- *
- * 注意：与 Python 不同，TS 不内置 multilspy 集成；调用方需通过 provide
- * 自定义 LspBackendLive（如 vscode-languageclient / ts-mcp-lsp 等适配）。
+ * variants:
+ * - `ServerNotInstalled` — LSP server 二进制未安装
+ * - `ServerStartFailed` — 启动 LSP server 进程失败
+ * - `RequestFailed` — JSON-RPC 请求失败（超时/错误响应/连接断开）
+ * - `NotInitialized` — server 未初始化就发请求
+ * - `UnsupportedLanguage` — 不支持的语言 ID
  */
-export interface LspBackend {
-  /** 后端可用性（对应 Python LSPManager.available）。 */
-  readonly available: boolean
-  /** 跳转到定义（对应 server.request_definition）。 */
-  readonly gotoDefinition: (
-    absPath: string,
-    line: number,
-    column: number,
-  ) => Effect.Effect<ReadonlyArray<LSPLocation>, LspError>
-  /** 悬停信息（对应 server.request_hover）。 */
-  readonly hover: (
-    absPath: string,
-    line: number,
-    column: number,
-  ) => Effect.Effect<LSPHover | null, LspError>
-  /** 查找引用（对应 server.request_references）。 */
-  readonly findReferences: (
-    absPath: string,
-    line: number,
-    column: number,
-  ) => Effect.Effect<ReadonlyArray<LSPLocation>, LspError>
-  /** 工作区符号搜索（对应 server.request_workspace_symbol）。 */
-  readonly workspaceSymbols: (
-    query: string,
-  ) => Effect.Effect<ReadonlyArray<LSPSymbol>, LspError>
-  /** 关闭后端（对应 server.stop）。 */
-  readonly shutdown: () => Effect.Effect<void, LspError>
-}
+export class LspError extends Schema.TaggedError<LspError>()("LspError", {
+  message: Schema.String,
+  languageId: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {}

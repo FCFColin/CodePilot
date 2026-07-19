@@ -1,6 +1,5 @@
 // packages/cli/src/console-display.ts
 // 控制台 DisplayManager — UICallback 的终端实现
-// 对应 Python: codepilot.ui.display.DisplayManager
 
 import { agent } from "@codepilot/core"
 type UICallback = agent.UICallback

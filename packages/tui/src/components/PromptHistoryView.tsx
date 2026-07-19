@@ -1,8 +1,6 @@
 // components/PromptHistoryView.tsx - 输入历史查看器
-// 对应 OpenCode packages/tui/src/prompt/history.tsx (history view 变体)
 // 设计: 显示 PromptHistory Provider 中的历史输入列表, 支持模糊搜索 + 选择回填
 //
-// T6.1 (audit-v2 #44/#91): 新增组件, 逐步补齐 65+ SolidJS 组件缺口
 
 import { For, Show, createMemo, createSignal } from "solid-js"
 

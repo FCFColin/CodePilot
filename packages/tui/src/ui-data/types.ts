@@ -281,7 +281,7 @@ export const DEFAULT_BANNER_ASCII = `
 `
 
 /** 默认 slash 命令列表 (与 Python banner.py _SLASH_COMMANDS 一致) */
-export const DEFAULT_SLASH_COMMANDS = "/help  /config  /clear  /compact  /stats  /undo  /history  /quit"
+export const DEFAULT_SLASH_COMMANDS = "/help  /config  /clear  /stats  /undo  /history  /quit"
 
 // ---------------------------------------------------------------------------
 // Token 用量显示 (对应 Python display.py _print_usage_panel)

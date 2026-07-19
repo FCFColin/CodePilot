@@ -26,6 +26,7 @@ import {
   RepoMapService,
 } from "../index"
 import type { Symbol } from "../index"
+import { makeDrizzleDbLive } from "@codepilot/db"
 
 // ============================================================================
 // PageRank 自实现算法单元测试（核心,必须覆盖）
@@ -337,7 +338,10 @@ describe("RepoMapLive Layer 集成", () => {
         Effect.gen(function* () {
           const svc = yield* RepoMapService
           return yield* svc.build(emptyDir)
-        }).pipe(Effect.provide(RepoMapLive({ workspaceRoot: emptyDir }))),
+        }).pipe(
+          Effect.provide(RepoMapLive({ workspaceRoot: emptyDir })),
+          Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
+        ),
       )
       expect(result.text).toBe("")
       expect(result.entries.length).toBe(0)
@@ -351,7 +355,10 @@ describe("RepoMapLive Layer 集成", () => {
       Effect.gen(function* () {
         const svc = yield* RepoMapService
         return yield* svc.build("/nonexistent/path/xyz")
-      }).pipe(Effect.provide(RepoMapLive({}))),
+      }).pipe(
+        Effect.provide(RepoMapLive({})),
+        Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
+      ),
     )
     expect(result.text).toBe("")
     expect(result.entries.length).toBe(0)
@@ -380,6 +387,7 @@ describe("RepoMapLive Layer 集成", () => {
         Effect.provide(
           RepoMapLive({ workspaceRoot: tmpDir, dbUrl: "file::memory:" }),
         ),
+        Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
       ),
     )
     // 应包含 sample.py 的符号
@@ -425,6 +433,7 @@ describe("RepoMapLive Layer 集成", () => {
         Effect.provide(
           RepoMapLive({ workspaceRoot: tmpDir, dbUrl: "file::memory:" }),
         ),
+        Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
       ),
     )
     expect(result.text).toContain("main")
@@ -452,6 +461,7 @@ describe("RepoMapLive Layer 集成", () => {
           Effect.provide(
             RepoMapLive({ workspaceRoot: cacheDir, dbUrl: "file::memory:" }),
           ),
+          Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
         ),
       )
       expect(first.text).toContain("hello")
@@ -464,6 +474,7 @@ describe("RepoMapLive Layer 集成", () => {
           Effect.provide(
             RepoMapLive({ workspaceRoot: cacheDir, dbUrl: "file::memory:" }),
           ),
+          Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
         ),
       )
       expect(second.text).toBe(first.text)
@@ -491,6 +502,7 @@ describe("RepoMapLive Layer 集成", () => {
         Effect.provide(
           RepoMapLive({ workspaceRoot: tmpDir, dbUrl: "file::memory:" }),
         ),
+        Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
       ),
     )
     expect(built.cached).not.toBeNull()
@@ -504,6 +516,7 @@ describe("RepoMapLive Layer 集成", () => {
         return yield* svc.getCached("nonexistent-hash-12345")
       }).pipe(
         Effect.provide(RepoMapLive({ workspaceRoot: tmpDir, dbUrl: "file::memory:" })),
+        Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
       ),
     )
     expect(result).toBeNull()
@@ -529,6 +542,7 @@ describe("RepoMapLive Layer 集成", () => {
         Effect.provide(
           RepoMapLive({ workspaceRoot: tmpDir, dbUrl: "file::memory:" }),
         ),
+        Effect.provide(makeDrizzleDbLive({ url: "file::memory:", skipMigrations: true })),
       ),
     )
     // auth.py 应该排在 database.py 之前

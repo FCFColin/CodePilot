@@ -8,8 +8,14 @@
 
 import { contextBridge, ipcRenderer, webUtils } from "electron"
 
-// P1-2.3: AgentEvent 类型 (type-only import, 编译时擦除, 不影响 preload 沙箱运行时)
-import type { AgentEvent } from "@codepilot/core"
+import type { agent } from "@codepilot/core"
+
+/**
+ * AgentEvent 类型 (从 core 的 agent.AgentEvent 构造器返回类型派生)。
+ * core 未直接导出 AgentEvent 类型联合，故用 ReturnType 派生。
+ * 与 renderer/context/Platform.tsx 的 AgentEvent 定义一致 (用 type 字段, 非 _tag)。
+ */
+type AgentEvent = ReturnType<typeof agent.AgentEvent.textDelta>
 
 // ─── 类型定义 (与 OpenCode preload/types.ts 对齐) ──────────────────────────
 export type ServerReadyData = {
@@ -89,7 +95,7 @@ export type ElectronAPI = {
   createSession: (title?: string) => Promise<{ id: string }>
   deleteSession: (id: string) => Promise<void>
   updateSession: (id: string, updates: { title?: string }) => Promise<void>
-  getConfig: (key?: string) => Promise<unknown>
+  getConfig: (key?: string) => Promise<string | null | undefined>
   setConfig: (key: string, value: unknown) => Promise<void>
   resetConfig: () => Promise<void>
   listProviders: () => Promise<Array<{ id: string; name: string; enabled: boolean }>>
@@ -99,8 +105,8 @@ export type ElectronAPI = {
   llmComplete: (prompt: string, opts?: { model?: string; provider?: string }) => Promise<string>
 
   // ─── Auto Updater (T3.8) ────────────────────────────────────────────
-  updaterCheck: () => Promise<unknown>
-  updaterDownload: () => Promise<unknown>
+  updaterCheck: () => Promise<void>
+  updaterDownload: () => Promise<void>
   updaterInstall: () => Promise<void>
   updaterGetStatus: () => Promise<unknown>
   onUpdaterStatus: (cb: (status: unknown) => void) => () => void
