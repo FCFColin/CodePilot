@@ -98,7 +98,6 @@ export function shellHook(options: ShellHookOptions): HookDef {
     events: options.events ?? [HookEvent.ToolCallAfter],
     priority: options.priority,
     timeoutMs,
-    kind: "shell",
     when: options.when,
     once: options.once,
     async: options.async,
@@ -155,7 +154,6 @@ export interface PromptHookOptions {
  * 强制:
  * - domain = "prompt"
  * - events = [UserPromptSubmit]
- * - kind = "prompt"
  *
  * 用户输入提交前触发（如消毒 / 注入 / 拦截）。
  *
@@ -177,7 +175,6 @@ export function promptHook(options: PromptHookOptions): HookDef {
     events: [HookEvent.UserPromptSubmit],
     priority: options.priority,
     timeoutMs: options.timeoutMs,
-    kind: "prompt",
     when: options.when,
     once: options.once,
     async: options.async,
@@ -231,7 +228,6 @@ export interface AgentHookOptions {
  * 强制:
  * - domain = "agent"
  * - events = options.events ?? ALL_AGENT_EVENTS
- * - kind = "agent"
  *
  * 在 agent 启动 / 停止 / 错误 / 中止时触发。
  *
@@ -254,7 +250,6 @@ export function agentHook(options: AgentHookOptions): HookDef {
     events: options.events ?? ALL_AGENT_EVENTS,
     priority: options.priority,
     timeoutMs: options.timeoutMs,
-    kind: "agent",
     when: options.when,
     once: options.once,
     async: options.async,

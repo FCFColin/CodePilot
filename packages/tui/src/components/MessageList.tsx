@@ -17,18 +17,8 @@ import {
   type Accessor,
   type ParentProps,
 } from "solid-js"
-import type { MessageRole } from "@codepilot/shared"
-// Re-export MessageRole from shared (canonical source)
-export type { MessageRole } from "@codepilot/shared"
-
-export interface ChatMessage {
-  readonly id: string
-  readonly role: MessageRole
-  readonly content: string
-  readonly thinking?: string
-  readonly toolCalls?: ReadonlyArray<{ name: string; args: unknown }>
-  readonly timestamp: number
-}
+import type { ChatMessage, MessageRole } from "@codepilot/shared"
+export type { ChatMessage, MessageRole }
 
 export interface MessageListProps {
   readonly sessionID: string

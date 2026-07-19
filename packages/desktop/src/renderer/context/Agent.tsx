@@ -15,7 +15,8 @@
 //
 // 与 desktop 原版差异:
 //   - 类型从 ElectronAPI 改为 PlatformAPI (平台无关)
-//   - Message / ToolCallInfo / AgentContextValue 在 app 包本地定义
+//   - ToolCallInfo 来自 @codepilot/shared (P3-3 统一)
+//   - Message / AgentContextValue 在 app 包本地定义
 //     (后续 P1-7 可与 @codepilot/shared 的 ChatMessage 桥接)
 //   - 其余逻辑 1:1 迁移
 //
@@ -38,7 +39,7 @@ import { createStore } from "solid-js/store"
 import { agent } from "@codepilot/core"
 import { usePlatform } from "./Platform"
 import { useSession } from "./Session"
-import type { AgentStatus } from "@codepilot/shared"
+import type { AgentStatus, ToolCallInfo } from "@codepilot/shared"
 // Re-export AgentStatus from shared (canonical source)
 export type { AgentStatus } from "@codepilot/shared"
 
@@ -46,14 +47,6 @@ export type { AgentStatus } from "@codepilot/shared"
 type AgentEvent = ReturnType<typeof agent.AgentEvent.textDelta>
 
 // ─── 类型定义 ───────────────────────────────────────────────────────────
-
-export interface ToolCallInfo {
-  readonly id: string
-  readonly name: string
-  readonly args: Record<string, unknown>
-  readonly status: "running" | "completed" | "failed"
-  readonly output?: string
-}
 
 export interface Message {
   id: string
