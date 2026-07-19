@@ -1,0 +1,252 @@
+// sidecar-layer.ts — Sidecar Layer 构建 + ToolRegistry 桥接
+
+import { Context, Effect, Layer, Scope } from "effect"
+import { makeDrizzleDbLive } from "@codepilot/db"
+import { SecurityLive } from "@codepilot/security"
+import {
+  agent,
+  provider,
+  BuiltinToolsV2Layer,
+  MultiAgentToolsLayer,
+  LocationRegistry,
+  LocationRegistryLive,
+  makeToolRegistryFromV2,
+  ToolExecutorServiceLive,
+  ToolRegistryLive,
+  ConfigManager,
+  ConfigManagerLive,
+  ConfigOverrideStoreLive,
+  ServerAdapterLive,
+  SessionStatusLive,
+  createAppBase,
+  resolveDbUrl,
+  type ToolContext,
+} from "@codepilot/core"
+
+import { makeChatAdapter } from "./llm-adapter"
+
+// ─── ToolRegistry 桥接 (Effect → 同步) ──────────────────────────
+
+const EMPTY_TOOL_CONTEXT: ToolContext = {
+  sessionID: "",
+  agentID: "",
+  messageID: "",
+  toolCallID: "",
+}
+
+function makeSidecarToolRegistry(): {
+  readonly registry: agent.ToolRegistry
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly init: (ctx: Context.Context<any>) => Effect.Effect<void, never, never>
+} {
+  let cache: ReadonlyArray<agent.ToolDefinition> = []
+
+  const registry: agent.ToolRegistry = {
+    list: () => cache,
+    get: (name) => cache.find((t) => t.name === name),
+    filterByPolicy: (opts) =>
+      opts.readonly
+        ? cache.filter((t) => t.isReadOnly?.({}) ?? false)
+        : Array.from(cache),
+    formatToolsForLLM: () =>
+      cache.map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.inputSchema ?? { type: "object", properties: {} },
+      })),
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const init = (ctx: Context.Context<any>): Effect.Effect<void, never, never> =>
+    Effect.gen(function* () {
+      // Task 1.7 (codebase-deep-slim-v2): 从 LocationRegistry 获取 V2 ToolV2[],
+      // 通过 makeToolRegistryFromV2 桥接为 V1 ToolDefinition stub 数组填充 cache。
+      // baseLayer (createAppBase) 已装配 V2 Layer 到 LocationRegistry。
+      const locationRegistry = yield* LocationRegistry
+      const v2Tools = yield* locationRegistry.list()
+      const v1Registry = makeToolRegistryFromV2(v2Tools)
+      cache = v1Registry.list()
+      yield* Effect.log(`[sidecar] ToolRegistry bridged: ${cache.length} tools`)
+    }).pipe(
+      Effect.provide(ctx),
+      Effect.catchAllCause((cause) =>
+        Effect.logError("[sidecar] ToolRegistry init failed", cause),
+      ),
+    )
+
+  return { registry, init }
+}
+
+let sidecarToolBundle: ReturnType<typeof makeSidecarToolRegistry> | null = null
+
+export async function initSidecarToolRegistry(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ctx: Context.Context<any>,
+): Promise<void> {
+  if (!sidecarToolBundle) return
+  await Effect.runPromise(sidecarToolBundle.init(ctx))
+}
+
+function makeSidecarAgentLoopLayer() {
+  sidecarToolBundle = makeSidecarToolRegistry()
+  return agent.makeAgentLoopLive({
+    provider: makeChatAdapter(),
+    toolRegistry: sidecarToolBundle.registry,
+    // P1-25d 修复: SessionRunner 要求 defaultModelId 非空，否则报
+    // "No model is selected for this session" 并使 agent:run 流仅发出 error+turn_end。
+    // 与 subagent/coordinator.ts 一致，使用 "deepseek-chat" 作为兜底默认模型；
+    // 真实 provider/model 由 LLMProviderRegistry.getActive() 在 stream 时解析。
+    modelId: "deepseek-chat",
+  })
+}
+
+// ─── DB path — 共享 resolveDbUrl (core/runtime.ts) ────────────────
+
+// ─── V2 工具注册层 — 供 buildSidecarLayer / buildTestSidecarLayer 共用 ────
+
+/**
+ * V2 工具注册 Layer — 注册 BuiltinToolsV2 + MultiAgentTools 到 LocationRegistry。
+ *
+ * Task 8/11 (v2-cleanup-activate-v1): 接通 opaque Tool V2 + 多智能体编排。
+ * 与 legacy ToolRegistry 桥接并行，V2 工具通过 LocationRegistry 解析。
+ */
+function makeV2ToolsLayer() {
+  return Layer.provideMerge(
+    Layer.mergeAll(BuiltinToolsV2Layer, MultiAgentToolsLayer),
+    LocationRegistryLive,
+  )
+}
+
+// ─── Layer 构建 ─────────────────────────────────────────────────
+
+// unify-entry-layer-v1: buildSidecarLayer 改用扩展后的 createAppBase，获得全部工具+服务。
+// createAppBase 已装配: builtin V1+V2 + extended + multi-agent + advanced + 7 Service
+// + LocationRegistry + SecurityLive + AuditLogService。
+// desktop 仅保留特有装配: ConfigManager + LLMProviderRegistry + AgentLoop + SessionStatus + ServerAdapter。
+//
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function buildSidecarLayer(options?: {
+  readonly dbPath?: string
+}): Promise<Layer.Layer<any, any, never>> {
+  const dbUrl = options?.dbPath ? `file:${options.dbPath}` : resolveDbUrl("sidecar.db")
+  // createAppBase 统一装配（subAgentProvider 用 makeChatAdapter 延迟解析 LLMProviderRegistry）
+  const baseLayer = await createAppBase({
+    dbUrl,
+    skipMigrations: true,
+    subAgentProvider: makeChatAdapter(),
+  })
+  const configLayer = Layer.provide(ConfigManagerLive, ConfigOverrideStoreLive)
+  const agentLoopLayer = makeSidecarAgentLoopLayer()
+  const providerLayer = Layer.provideMerge(provider.LLMProviderRegistryLive, configLayer)
+
+  // server-decouple-pure-v1: merge ServerAdapterLive，把 core/db Service
+  // 桥接到 @codepilot/server 的 Service Tag（供 HTTP handler 消费）。
+  // baseLayer（createAppBase）已提供 DrizzleDbService + SessionStore + 全套工具+服务，
+  // providerLayer 已提供 LLMProviderRegistry + ConfigManager，
+  // agentLoopLayer 已提供 AgentLoopService — 满足 ServerAdapterLive 全部依赖。
+  // Task 1.5 (codebase-deep-slim-v2): 注入 ToolExecutorServiceLive 激活 V2 路径
+  // （baseLayer 已提供 LocationRegistry + SecurityService 满足其依赖）。
+  return Layer.mergeAll(
+    baseLayer,
+    providerLayer,
+    agentLoopLayer,
+    SessionStatusLive,
+    ServerAdapterLive,
+    // Task 1.7: ToolExecutorServiceLive 构建期强依赖 ToolRegistryService，用 provideMerge 注入 ToolRegistryLive。
+    // ToolRegistryService 为空（V2 工具已通过 createAppBase 注册到 LocationRegistry）。
+    Layer.provideMerge(ToolExecutorServiceLive, ToolRegistryLive),
+  ) as unknown as Layer.Layer<any, any, never>
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function buildTestSidecarLayer(): Layer.Layer<any, any, never> {
+  // Task 1.7: V1 BuiltinToolsLayer + ToolRegistryLive 已删除，改用 V2 LocationRegistry
+  const toolsLayer = Layer.provideMerge(BuiltinToolsV2Layer, LocationRegistryLive)
+  // P1-21: Layer.provide 会消费内层 provides（ConfigOverrideStore 不向外暴露），
+  // 导致 sidecar-rpc.test.ts 的 config:reset 测试找不到 ConfigOverrideStore。
+  // 改用 Layer.provideMerge：既把 ConfigOverrideStoreLive 注入 ConfigManagerLive 构建期，
+  // 又向外暴露 ConfigOverrideStore（且 ConfigOverrideStoreLive 只构造一次，内外共用同一 Ref）。
+  const configLayer = Layer.provideMerge(ConfigManagerLive, ConfigOverrideStoreLive)
+  const v2ToolsLayer = makeV2ToolsLayer()
+
+  // P0-5 修复: makeAgentLoopLive 的 R 通道要求 SessionStore | AgentEventBus | DrizzleDbService。
+  // Layer.mergeAll 不自动解析跨 Layer 依赖，必须用 Layer.provide 显式注入：
+  // - agent.SessionStoreTestLive: in-memory SessionStore
+  // - agent.AgentEventBusTestLive: in-memory 事件总线（无 finalizer，测试用）
+  // - makeDrizzleDbLive({ skipMigrations: true }): :memory: SQLite，跳过 migrations，
+  //   仅满足 Layer 构建期类型解析（SessionStoreTestLive 实际用 in-memory Map，不消费 db）
+  const baseDepsLayer = Layer.mergeAll(
+    agent.SessionStoreTestLive,
+    agent.AgentEventBusTestLive,
+    makeDrizzleDbLive({ skipMigrations: true }),
+  )
+
+  // agentLoopLayer 依赖 baseDepsLayer，用 Layer.provide 显式注入 SessionStore/EventBus/Db
+  const agentLoopLayer = Layer.provide(makeSidecarAgentLoopLayer(), baseDepsLayer)
+
+  return Layer.mergeAll(
+    baseDepsLayer,
+    agentLoopLayer,
+    toolsLayer,
+    configLayer,
+    provider.LLMProviderRegistryFallbackLive,
+    SessionStatusLive,
+    v2ToolsLayer,
+    // P1-25d 修复: bash/edit/read 等内置工具的 execute 强依赖 SandboxService
+    // (Task 1.4: 不再 serviceOption 降级)。原 buildTestSidecarLayer 未装配
+    // SecurityLive，导致 sidecar-e2e 工具执行报 "Tool execution failed"。
+    // 与生产 buildSidecarLayer (经 createAppBase) 对齐，装配 SecurityLive。
+    SecurityLive({ sandbox: { workspaceRoot: process.cwd() } }),
+    // Task 1.7 + 1.5: ToolExecutorServiceLive 构建期强依赖 ToolRegistryService，
+    // 用 Layer.provideMerge 把 ToolRegistryLive 提供给 ToolExecutorServiceLive。
+    // ToolRegistryService 为空（V2 工具已通过 BuiltinToolsV2Layer 注册到 LocationRegistry）。
+    // SecurityService 在 execute 时从外部环境（SecurityLive）获取。
+    Layer.provideMerge(ToolExecutorServiceLive, ToolRegistryLive),
+  ) as unknown as Layer.Layer<any, any, never>
+}
+
+// ─── 共享 MemoMap — 跨 handler 调用缓存 Layer 构建结果 ────────────
+//
+// P0-5 修复：原 memoizeSidecarLayer 使用 Layer.memoize，在 Effect 3.21 下
+// 存在服务丢失问题（Service not found: SessionStore）。
+// 改用 Layer.buildWithMemoMap（与 test-effect-factory.ts 一致），
+// 通过进程级共享 MemoMap 缓存 Layer 构建结果，确保多次 Effect.provide(ctx)
+// 共享同一份服务实例（SessionStore / ToolRegistry / LLMProviderRegistry 等）。
+
+const sidecarMemoMap = Effect.runSync(Layer.makeMemoMap)
+
+/**
+ * 构建 Sidecar Layer 为持久 Context（跨 handler 调用共享服务实例）。
+ *
+ * 返回值是已构建的 Context，可直接用于 `Effect.provide(ctx)`。
+ * Scope 不显式关闭（与 sidecar 进程生命周期一致），finalizer 由进程退出回收。
+ */
+export async function memoizeSidecarLayer(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  layer: Layer.Layer<any, any, never>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<Context.Context<any>> {
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      // 注：scope 不显式关闭，与 sidecar 进程生命周期一致。
+      // buildWithMemoMap 通过共享 MemoMap 缓存服务实例，跨多次 provide 复用。
+      const ctx = yield* Layer.buildWithMemoMap(layer, sidecarMemoMap, scope)
+      return ctx
+    }),
+  )
+}
+
+export async function loadSidecarConfig(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ctx: Context.Context<any>,
+): Promise<void> {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const cfg = yield* ConfigManager
+      yield* cfg.load({ skipEnvFile: false }).pipe(
+        Effect.catchAll(() => Effect.void),
+      )
+    }).pipe(Effect.provide(ctx)),
+  )
+}
