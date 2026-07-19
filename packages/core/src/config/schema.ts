@@ -1,7 +1,5 @@
 // config Schema 定义（Pydantic BaseModel → Effect Schema）
-// 对应 Python: codepilot/config/_models.py + providers/_config.py
-import { Effect, Schema } from "effect"
-import type { Brand } from "effect/Brand"
+import { Schema } from "effect"
 
 // 默认值辅助：required 字段 + 构造与解码默认值（对应 Pydantic Field(default=...)）
 const req = <A, I, R>(schema: Schema.Schema<A, I, R>, def: () => A) =>
@@ -11,118 +9,26 @@ const req = <A, I, R>(schema: Schema.Schema<A, I, R>, def: () => A) =>
   ) as unknown as Schema.Schema<A, I, R>
 
 // ============================================================================
-// SecretStr: 对应 pydantic.SecretStr
-// 运行时保护：使用 Symbol 包装敏感值，强制通过 getSecret() 方法访问明文
-// toString()/toJSON()/util.inspect 均返回 [REDACTED]，防止日志/错误信息泄露
+// SecretStr / SafeSecret — 已统一到 @codepilot/security (canonical source)
+// Import for local use + re-export for downstream consumers (config/__tests__, config/layer.ts, etc.)
 // ============================================================================
-
-/** Symbol key 用于存放敏感明文（外部代码无法通过字符串属性访问读取） */
-const SECRET_SYMBOL = Symbol("SecretStr")
-
-/**
- * SafeSecret — SecretStr 的运行时载体（对应 pydantic.SecretStr）。
- *
- * 设计要点：
- * - 敏感值由 Symbol 包装，外部代码无法通过字符串属性访问读取
- * - 仅可通过 `getSecret()` 方法访问明文
- * - `toString()` / `toJSON()` / `util.inspect` 均返回 `[REDACTED]`
- *   覆盖以下泄露路径：
- *   - 字符串拼接（`"key=" + secret`）触发 toString()
- *   - 模板字符串（`` `key=${secret}` ``）触发 toString()
- *   - JSON.stringify(secret) 触发 toJSON()
- *   - console.log(secret) / util.inspect 触发 inspect custom symbol
- */
-export class SafeSecret {
-  private [SECRET_SYMBOL]: string
-  private constructor(value: string) {
-    this[SECRET_SYMBOL] = value
-  }
-  /** 内部构造路径（仅限本模块使用；外部请用 makeSecretStr） */
-  static __internalMake(value: string): SafeSecret {
-    return new SafeSecret(value)
-  }
-  /** 合法访问明文（对应 pydantic SecretStr.get_secret_value()） */
-  getSecret(): string {
-    return this[SECRET_SYMBOL]
-  }
-  /** 拦截字符串拼接 / String() 强制转换 */
-  toString(): string {
-    return "[REDACTED]"
-  }
-  /** 拦截 JSON.stringify（返回值会被 JSON.stringify 二次序列化为字符串字面量） */
-  toJSON(): string {
-    return "[REDACTED]"
-  }
-  /** 拦截 console.log / util.inspect（Node 自定义 inspect symbol） */
-  [Symbol.for("nodejs.util.inspect.custom")](): string {
-    return "[REDACTED]"
-  }
+import {
+  SafeSecret,
+  SecretStr,
+  makeSecretStr,
+  SecretBranded,
+  makeSecretBranded,
+  getSecretValue,
+} from "@codepilot/security"
+// Re-export for downstream consumers
+export {
+  SafeSecret,
+  SecretStr,
+  makeSecretStr,
+  SecretBranded,
+  makeSecretBranded,
+  getSecretValue,
 }
-
-/**
- * SecretStr Schema：string ↔ SafeSecret 双向 transform。
- *
- * - 解码（decode）：string → SafeSecret（运行时保护生效）
- * - 编码（encode）：SafeSecret → string（用于序列化原值，仅限内部持久化路径）
- *
- * T2.3 (#18) 设计说明：SafeSecret 类本身在运行时已强制保护
- * （toString/toJSON/inspect 返回 [REDACTED]），类型层面 SafeSecret 已是与
- * string 不兼容的独立类型。T2.3 阶段曾据此判定 Schema.brand 非必需。
- *
- * T2.5 (#66) 复评：audit-v2 要求 ProviderConfig.api_key 显式落地 Secret brand，
- * 以提供编译期类型标记（误将 api_key 传给 string 参数时编译失败）。
- * 故在 SecretStr 基础上派生 SecretBranded（附加 Schema.brand("Secret")），
- * 与 T2.3 SafeSecret 运行时保护并存：brand 提供编译期标记，SafeSecret 提供运行时拦截。
- *
- * 实现细节：使用 `Schema.declare(is)` 类型守卫形式而非 `Schema.declare(SafeSecret)`，
- * 因为后者会以无 `new` 方式调用 constructor 进行内部 arity 检测，触发
- * `Cannot call a class constructor without |new|` 错误。
- */
-const SafeSecretSchema: Schema.Schema<SafeSecret, SafeSecret> = Schema.declare(
-  (u): u is SafeSecret => u instanceof SafeSecret,
-)
-
-export const SecretStr: Schema.Schema<SafeSecret, string, never> = Schema.String.pipe(
-  Schema.transformOrFail(
-    SafeSecretSchema,
-    {
-      decode: (s) => Effect.succeed(SafeSecret.__internalMake(s)),
-      encode: (a) => Effect.succeed(a.getSecret()),
-    },
-  ),
-)
-
-export type SecretStr = SafeSecret
-
-/** 构造 SecretStr（任何字符串均为合法值，运行时由 SafeSecret 包装保护） */
-export const makeSecretStr = (value: string): SecretStr => SafeSecret.__internalMake(value)
-
-/**
- * SecretBranded：在 SecretStr（SafeSecret 运行时保护）基础上附加 `Schema.brand("Secret")`
- * 编译期类型标记（T2.5 #66）。
- *
- * 双层保护：
- * - 编译期：`SafeSecret & Brand<"Secret">` 与 string 不兼容，误传 string 给 api_key 字段编译失败
- * - 运行时：SafeSecret 类的 toString()/toJSON()/inspect() 拦截返回 [REDACTED]（T2.3）
- *
- * 运行时值仍为 SafeSecret 实例，brand 仅类型层面，故 getSecretValue() / getSecret()
- * 等访问路径不受影响。
- */
-export const SecretBranded = SecretStr.pipe(Schema.brand("Secret"))
-export type SecretBranded = SafeSecret & Brand<"Secret">
-
-/** 构造 SecretBranded（与 makeSecretStr 等价，附加 brand 标记） */
-export const makeSecretBranded = (value: string): SecretBranded =>
-  SafeSecret.__internalMake(value) as SecretBranded
-
-/**
- * 取出 SecretStr 的明文（对应 SecretStr.get_secret_value()）。
- *
- * 兼容旧调用路径；推荐直接使用 `secret.getSecret()` 方法访问明文。
- */
-export const getSecretValue = (s: SecretStr | undefined): string =>
-  s?.getSecret() ?? ""
-
 // ============================================================================
 // ThinkingConfig（对应 providers/_config.py ThinkingConfig）
 // ============================================================================
@@ -242,12 +148,76 @@ export class HooksConfig extends Schema.Class<HooksConfig>("HooksConfig")({
   auto_lint: req(Schema.Boolean, () => true),
   auto_git_commit: req(Schema.Boolean, () => true),
   max_lint_retries: req(Schema.Int.pipe(Schema.positive()), () => 3),
+  /** 启用/禁用 PreToolUse/PostToolUse 等 lifecycle hooks */
+  enabled: req(Schema.Boolean, () => true),
+  /** hook 超时（毫秒） */
+  timeout_ms: req(Schema.Int.pipe(Schema.positive()), () => 3000),
 }) {}
 
 export class RepoMapConfig extends Schema.Class<RepoMapConfig>("RepoMapConfig")({
   enabled: req(Schema.Boolean, () => true),
   max_tokens: req(Schema.Int.pipe(Schema.positive()), () => 1024),
   languages: req(Schema.Array(Schema.String), () => ["python"]),
+}) {}
+
+// ============================================================================
+// CompactionConfig — 上下文压缩配置（新增）
+// ============================================================================
+
+export class CompactionConfigSchema extends Schema.Class<CompactionConfigSchema>("CompactionConfigSchema")({
+  /** 启用自动压缩 */
+  enabled: req(Schema.Boolean, () => true),
+  /** 触发阈值（占总上下文窗口比例） */
+  threshold: req(Schema.Number.pipe(Schema.between(0, 1)), () => 0.7),
+  /** 压缩后目标 token 占比 */
+  target_ratio: req(Schema.Number.pipe(Schema.between(0, 1)), () => 0.3),
+  /** 保留最近 N 轮对话原文 */
+  preserve_recent_turns: req(Schema.Int.pipe(Schema.positive()), () => 4),
+  /** 压缩策略 */
+  strategy: req(Schema.Literal("summary", "truncate", "hybrid"), (): "summary" => "summary"),
+}) {}
+
+// ============================================================================
+// PermissionsConfig — 权限配置（新增，对应 OpenCode permissions）
+// ============================================================================
+
+/** 单条权限规则 */
+export class PermissionRuleSchema extends Schema.Class<PermissionRuleSchema>("PermissionRuleSchema")({
+  /** 工具/操作名称（支持通配符） */
+  permission: req(Schema.String, () => "*"),
+  /** glob 模式 */
+  pattern: req(Schema.String, () => "*"),
+  /** 动作 */
+  action: req(Schema.Literal("allow", "ask", "deny"), (): "ask" => "ask"),
+}) {}
+
+export class PermissionsConfig extends Schema.Class<PermissionsConfig>("PermissionsConfig")({
+  /** 权限规则列表 */
+  rules: req(Schema.Array(PermissionRuleSchema), () => []),
+  /** 自动批准只读操作 */
+  auto_approve_read: req(Schema.Boolean, () => true),
+  /** 自动模式（跳过所有权限检查，对应 Claude Code --dangerously-skip-permissions） */
+  auto_mode: req(Schema.Boolean, () => false),
+}) {}
+
+// ============================================================================
+// PluginConfig — 插件配置
+// ============================================================================
+
+export class PluginConfigItem extends Schema.Class<PluginConfigItem>("PluginConfigItem")({
+  /** Plugin path: local file path, npm package name, or URL */
+  path: Schema.String,
+  /** Whether this plugin is enabled (default: true) */
+  enabled: req(Schema.Boolean, () => true),
+  /** Plugin-specific configuration */
+  config: req(Schema.Record({ key: Schema.String, value: Schema.Unknown }), () => ({})),
+}) {}
+
+export class PluginConfig extends Schema.Class<PluginConfig>("PluginConfig")({
+  /** Master switch for plugin system */
+  enabled: req(Schema.Boolean, () => true),
+  /** Plugin definitions */
+  plugins: req(Schema.Array(PluginConfigItem), () => []),
 }) {}
 
 // ============================================================================
@@ -362,6 +332,8 @@ export class Config extends Schema.Class<Config>("Config")({
     auto_lint: true,
     auto_git_commit: true,
     max_lint_retries: 3,
+    enabled: true,
+    timeout_ms: 3000,
   })),
   repomap: req(RepoMapConfig, () => new RepoMapConfig({
     enabled: true,
@@ -380,6 +352,20 @@ export class Config extends Schema.Class<Config>("Config")({
     }),
     () => ({}),
   ),
+  // 新增配置节
+  compaction: req(CompactionConfigSchema, () => new CompactionConfigSchema({
+    enabled: true,
+    threshold: 0.7,
+    target_ratio: 0.3,
+    preserve_recent_turns: 4,
+    strategy: "summary",
+  })),
+  permissions: req(PermissionsConfig, () => new PermissionsConfig({
+    rules: [],
+    auto_approve_read: true,
+    auto_mode: false,
+  })),
+  plugins: req(PluginConfig, () => new PluginConfig({ enabled: true, plugins: [] })),
 }) {}
 
 // ============================================================================
@@ -395,8 +381,8 @@ export const LOCAL_CONFIG_FILE = ".codepilot.yml" as const
 export const PROVIDER_TYPES = ["openai", "anthropic"] as const
 export type ProviderType = (typeof PROVIDER_TYPES)[number]
 
-export const COMPRESSION_STRATEGIES = ["summary", "truncate", "hybrid", "layered"] as const
-export type CompressionStrategy = (typeof COMPRESSION_STRATEGIES)[number]
+// COMPRESSION_STRATEGIES / CompressionStrategy 已在 context/types.ts 定义，此处不再重复
+// 避免与 ./context 模块的导出冲突
 
 export const COMMIT_MESSAGE_STYLES = ["rules", "llm"] as const
 export type CommitMessageStyle = (typeof COMMIT_MESSAGE_STYLES)[number]
