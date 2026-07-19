@@ -4,13 +4,12 @@
   "type": "module",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
-      "types": "./dist/index.d.ts"
+      "import": "./src/index.ts",
+      "types": "./src/index.ts"
     }
   },
-  "main": "./dist/index.cjs",
-  "types": "./dist/index.d.ts",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
   "scripts": {
     "build": "tsup",
     "clean": "rm -rf dist out coverage",
@@ -19,25 +18,29 @@
   },
   "dependencies": {
     "@codepilot/llm": "workspace:*",
-    "@effect/platform": "^0.96.2",
-    "@effect/platform-node": "^0.107.0",
-    "@effect/schema": "^0.75.5",
-    "@libsql/client": "^0.17.4",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@codepilot/security": "workspace:*",
+    "@codepilot/tool": "workspace:*",
+    "@codepilot/mcp": "workspace:*",
+    "@codepilot/db": "workspace:*",
+    "@codepilot/server": "workspace:*",
+    "@codepilot/shared": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "effect": "^3.21.4",
     "node-cron": "^4.6.0",
     "simple-git": "^3.36.0",
     "tree-sitter-wasms": "^0.1.13",
-    "web-tree-sitter": "0.25.10",
-    "zod": "^3.25.0"
+    "web-tree-sitter": "0.25.10"
   },
   "devDependencies": {
     "@types/node-cron": "^3.0.11",
     "drizzle-kit": "^0.30.0"
   },
-  "//": {
-    "http-recorder": "T1.H.6: @opencode-ai/http-recorder 在 npm 上不存在（404 Not Found，kilocode 内部包）。改用自实现 packages/core/src/testing/http-recorder.ts（基于 globalThis.fetch monkey-patch 的 record/replay/passthrough 三态，等价 vcrpy 语义）。无需安装外部依赖。",
-    "types-field": "T9.2 (#12): types 指向 dist/index.d.ts（tsup DTS build 产物），下游包通过 DTS 获取类型。main 保留 src/index.ts 供 bun 开发模式直接读源码（workspace 链接）。build 前需先运行 bun run build 生成 dist/index.d.ts。"
+  "peerDependencies": {
+    "solid-js": "^1.9.3"
+  },
+  "peerDependenciesMeta": {
+    "solid-js": {
+      "optional": true
+    }
   }
 }
