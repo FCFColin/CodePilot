@@ -1,0 +1,99 @@
+// packages/desktop/src/renderer/components/WindowsAppMenu.tsx
+// Windows 平台自绘菜单栏（Task 5）
+// macOS 不渲染此组件（由 menu.ts 的 Menu.setApplicationMenu 渲染原生菜单栏）
+
+import { createSignal, For, Show, onCleanup, onMount } from 'solid-js';
+import { DESKTOP_MENU, type DeskMenuItem } from './desktop-menu';
+import { usePlatform } from '../context/Platform';
+
+export function WindowsAppMenu() {
+  const platform = usePlatform();
+  const [openMenu, setOpenMenu] = createSignal<string | null>(null);
+
+  // 仅 Windows 平台渲染
+  const isWindows = typeof navigator !== 'undefined'
+    && navigator.platform.toLowerCase().includes('win');
+  if (!isWindows) return null;
+
+  const toggleOpen = (id: string) => {
+    setOpenMenu((prev) => (prev === id ? null : id));
+  };
+
+  const closeMenu = () => setOpenMenu(null);
+
+  const handleOutsideClick = (e: MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (!target.closest('.windows-app-menu')) {
+      closeMenu();
+    }
+  };
+
+  onMount(() => {
+    window.addEventListener('mousedown', handleOutsideClick);
+  });
+  onCleanup(() => {
+    window.removeEventListener('mousedown', handleOutsideClick);
+  });
+
+  const handleItemClick = (item: DeskMenuItem) => {
+    if (item.disabled) return;
+    if (item.type === 'separator') return;
+    if (item.href) {
+      window.open(item.href, '_blank', 'noopener');
+    } else if (item.action) {
+      void platform.api.runDesktopMenuAction?.(item.action);
+    } else if (item.role) {
+      // role 类型项（Edit 菜单）：将 role 映射为 edit.<role-with-dash> action
+      const roleAction = `edit.${item.role === 'selectAll' ? 'select-all' : item.role}`;
+      void platform.api.runDesktopMenuAction?.(roleAction);
+    }
+    closeMenu();
+  };
+
+  return (
+    <div class="windows-app-menu">
+      <For each={DESKTOP_MENU}>
+        {(menu) => (
+          <div class="windows-app-menu__item">
+            <button
+              class="windows-app-menu__title"
+              classList={{ 'windows-app-menu__title--open': openMenu() === menu.id }}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleOpen(menu.id);
+              }}
+            >
+              {menu.label}
+            </button>
+            <Show when={openMenu() === menu.id && menu.submenu}>
+              <div class="windows-app-menu__dropdown">
+                <For each={menu.submenu}>
+                  {(item) => (
+                    <Show
+                      when={item.type !== 'separator'}
+                      fallback={<div class="windows-app-menu__separator" />}
+                    >
+                      <button
+                        class="windows-app-menu__dropdown-item"
+                        disabled={item.disabled}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleItemClick(item);
+                        }}
+                      >
+                        <span>{item.label}</span>
+                        <Show when={item.accelerator}>
+                          <span class="windows-app-menu__shortcut">{item.accelerator}</span>
+                        </Show>
+                      </button>
+                    </Show>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
