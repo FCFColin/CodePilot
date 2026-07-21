@@ -1,4 +1,4 @@
-# CodePilot 架构设计文档
+﻿# CodePilot 架构设计文档
 
 > **文档定位**: CodePilot 设计规范（What & Why）。
 > **真相源**: 本文档与 docs/CURRENT-STATE.md 共同维护项目架构真相。当前状态以 docs/CURRENT-STATE.md 为准，本文档描述设计原则与决策理由。
@@ -35,7 +35,7 @@ CodePilot 采用 Bun workspace monorepo，`packages/*` 下 10 个 TypeScript 包
 | `packages/llm` | `@codepilot/llm` | LLM 适配层：15+ Provider 适配 + CircuitBreaker / RateLimiter + 统一类型（含 ProviderResponse） | security |
 | `packages/tool` | `@codepilot/tool` | 工具框架：types / registry / executor / service / schema / question / truncate | security |
 | `packages/db` | `@codepilot/db` | 数据库层：Drizzle ORM schema（25 表）/ migrations / DrizzleDbService | 0（仅外部：drizzle-orm、libsql） |
-| `packages/core` | `@codepilot/core` | 核心域：AgentLoop / session / provider / config / commands / git / hooks / subagent / context / memory / repomap / scheduler / skill / plugin / telemetry / protocol / **全部工具实现**（builtin + advanced + extended） | tool + llm + security + mcp + db |
+| `packages/core` | `@codepilot/core` | 核心域：AgentLoop / session / provider / config / commands / git / hooks / subagent / context / memory / repomap / skill / plugin / telemetry / protocol / **全部工具实现**（builtin + advanced + extended） | tool + llm + security + mcp + db |
 | `packages/mcp` | `@codepilot/mcp` | MCP 客户端 + MCP 工具实现 | tool + security |
 | `packages/cli` | `@codepilot/cli` | CLI 入口：`app.ts` 组合根 + REPL + 参数解析 + 控制台显示 | core + llm + tui + server |
 | `packages/tui` | `@codepilot/tui` | TUI 层：SolidJS 组件树 + OpenTUI 渲染器 + fallback 降级渲染器 | — |

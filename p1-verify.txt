@@ -1,5 +1,0 @@
-﻿
-(pass) configureLogging - 基本配置 > 自定义日志级别 (error) [1.48ms]
-(fail) T6.8.1 GitService.autoCommit 边缘场景 > 场景 3: 大文件 > 连续多次 autoCommit 累积提交不抛错 [6241.60ms]
-
-

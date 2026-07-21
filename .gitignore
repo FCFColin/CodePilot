@@ -16,6 +16,7 @@ Thumbs.db
 
 # Project
 .codepilot.yml
+.codepilot.json
 .codepilot/
 .codepilot_cache/
 codepilot-session-*.md
@@ -33,10 +34,29 @@ codepilot-log-*
 
 # 通用日志文件
 *.log
+logs/
 
 # Test run artifacts
 fail-check.txt
 test-output*.txt
+test-run*.txt
+test_full.log
+tmp-test.txt
+unnamed-ctx.txt
+
+# 临时验证文件（build/lint/verify 产物）
+build-output*.txt
+lint-output*.txt
+lint-run*.txt
+verify*.txt
+verify-run*.txt
+p1-verify*.txt
+full-verify*.txt
+diag-run*.txt
+
+# 包内临时测试输出
+packages/*/test-*.txt
+packages/*/test_*.log
 
 # 审计日志
 audit.jsonl
@@ -64,8 +84,11 @@ desktop-debug-report.json
 desktop-debug-screenshot.png
 packages/desktop/desktop-debug-*
 
-# Drizzle
-drizzle/meta/
+# Drizzle（根级 drizzle/ 目录已删除，迁移统一在 packages/db/migrations/）
+drizzle/
 
 # Third-party reference (physically kept, ignored by git/tsconfig/ripgrep)
 .reference/
+
+# CodePilot 用户本地配置（含 api_key，不入版本控制）
+**/.config/codepilot/
