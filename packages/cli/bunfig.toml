@@ -1,0 +1,8 @@
+# bunfig.toml for @codepilot/cli
+# SolidJS JSX 需在 bun 运行前注入 babel-preset-solid (由 @opentui/solid/preload 提供)
+# 此 preload 必须是顶层 key (写在所有 [table] 之前), 否则会被解析为 [loader].preload 等表内字段
+# 参考: packages/tui/bunfig.toml (同样结构)
+preload = ["@opentui/solid/preload"]
+
+[test]
+preload = ["@opentui/solid/preload"]

@@ -1,0 +1,41 @@
+# Build outputs
+dist/
+out/
+build/
+coverage/
+
+# Dependencies
+node_modules/
+
+# IDE
+.idea/
+.vscode/
+.trae/
+.catpaw/
+
+# Environment & secrets
+.env
+.env*
+*.pem
+*.key
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# TypeScript build artifacts
+*.tsbuildinfo
+.turbo/
+
+# Project-specific
+.codepilot/
+.codepilot_cache/
+.codepilot_history.jsonl
+docs/reference/
+packages/tui/scripts/out/
+
+# Third-party reference (not part of build)
+.reference/

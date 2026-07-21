@@ -1,0 +1,5 @@
+# bunfig.toml for @codepilot/core
+# .md 文件作为纯文本导入（用于 bundled skills）
+# 与根 bunfig.toml 的 [loader] 配置一致，避免子目录运行时 loader 不生效
+[loader]
+".md" = "text"
