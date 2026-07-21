@@ -7,8 +7,8 @@
 // - executeAll 返回所有 hook 的执行结果（不短路，用于调试/审计）
 // - 内置 LintHook / GitCommitHook 通过 register 注册为 plugin transform
 
-import { Context, Effect } from "effect"
-import type { HookDef, HookError, HookEvent, HookResult } from "./types"
+import { Context, Effect } from 'effect';
+import type { HookDef, HookError, HookEvent, HookResult } from './types';
 
 // ============================================================================
 // HookService — Effect Context.Tag
@@ -38,19 +38,16 @@ import type { HookDef, HookError, HookEvent, HookResult } from "./types"
  */
 export interface HookServiceInterface {
   /** 注册 hook（追加到注册表，重名覆盖）。对应 Python HookRegistry.register。 */
-  readonly register: (hook: HookDef) => Effect.Effect<void, HookError>
+  readonly register: (hook: HookDef) => Effect.Effect<void, HookError>;
   /** 取消注册 hook。返回是否成功移除。 */
-  readonly unregister: (name: string) => Effect.Effect<boolean, HookError>
+  readonly unregister: (name: string) => Effect.Effect<boolean, HookError>;
   /** 列出已注册 hook 名称（按注册顺序）。 */
-  readonly list: () => Effect.Effect<ReadonlyArray<string>, HookError>
+  readonly list: () => Effect.Effect<ReadonlyArray<string>, HookError>;
   /**
    * 执行指定事件的所有 hook，返回首个短路结果或最终 pass 结果。
    * 对应 Python trigger_tool_before / trigger_tool_after 的短路语义。
    */
-  readonly execute: (
-    event: HookEvent,
-    input: unknown,
-  ) => Effect.Effect<HookResult, HookError>
+  readonly execute: (event: HookEvent, input: unknown) => Effect.Effect<HookResult, HookError>;
   /**
    * 执行指定事件的所有 hook，返回所有结果列表（不短路）。
    * 对应 Python HookRegistry.trigger。
@@ -58,17 +55,14 @@ export interface HookServiceInterface {
   readonly executeAll: (
     event: HookEvent,
     input: unknown,
-  ) => Effect.Effect<ReadonlyArray<HookResult>, HookError>
+  ) => Effect.Effect<ReadonlyArray<HookResult>, HookError>;
   /**
    * P1-8: 重置 once 语义记录。
    *
    * 清空 onceFiredRef，使所有 once hook 下次触发时重新执行。
    * 用于测试隔离与运行时重置场景。
    */
-  readonly resetOnce: () => Effect.Effect<void, HookError>
+  readonly resetOnce: () => Effect.Effect<void, HookError>;
 }
 
-export class HookService extends Context.Tag("HookService")<
-  HookService,
-  HookServiceInterface
->() {}
+export class HookService extends Context.Tag('HookService')<HookService, HookServiceInterface>() {}

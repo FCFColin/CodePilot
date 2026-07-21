@@ -23,11 +23,11 @@
  * 调用方负责将 core SessionMessage 映射为此类型。
  */
 export interface ForkMessage {
-  readonly id: string
-  readonly role: "user" | "assistant" | "system" | "tool"
-  readonly content: string
-  readonly seq: number
-  readonly createdAt: number
+  readonly id: string;
+  readonly role: 'user' | 'assistant' | 'system' | 'tool';
+  readonly content: string;
+  readonly seq: number;
+  readonly createdAt: number;
 }
 
 /**
@@ -37,27 +37,27 @@ export interface ForkMessage {
  * label 为显示文本, createdAt 为可选时间戳。
  */
 export interface RevertCheckpoint {
-  readonly id: string
+  readonly id: string;
   /** 检查点对应的消息 ID (回滚到此消息之前)。 */
-  readonly messageId: string
+  readonly messageId: string;
   /** 显示标签。 */
-  readonly label: string
+  readonly label: string;
   /** 创建时间 (毫秒, 可选)。 */
-  readonly createdAt?: number
+  readonly createdAt?: number;
 }
 
 // ─── 常量 ──────────────────────────────────────────────────────────────
 
 /** 角色中文标签。 */
-const ROLE_LABELS: Record<ForkMessage["role"], string> = {
-  user: "用户",
-  assistant: "助手",
-  system: "系统",
-  tool: "工具",
-}
+const ROLE_LABELS: Record<ForkMessage['role'], string> = {
+  user: '用户',
+  assistant: '助手',
+  system: '系统',
+  tool: '工具',
+};
 
 /** 预览最大长度 (字符)。 */
-const PREVIEW_MAX_LENGTH = 80
+const PREVIEW_MAX_LENGTH = 80;
 
 // ─── 纯函数 ────────────────────────────────────────────────────────────
 
@@ -73,12 +73,12 @@ const PREVIEW_MAX_LENGTH = 80
  *   // "[用户] 你好"
  */
 export function formatMessagePreview(msg: ForkMessage): string {
-  const role = ROLE_LABELS[msg.role] ?? msg.role
+  const role = ROLE_LABELS[msg.role] ?? msg.role;
   const content =
     msg.content.length > PREVIEW_MAX_LENGTH
-      ? msg.content.slice(0, PREVIEW_MAX_LENGTH) + "…"
-      : msg.content
-  return `[${role}] ${content || "(空消息)"}`
+      ? msg.content.slice(0, PREVIEW_MAX_LENGTH) + '…'
+      : msg.content;
+  return `[${role}] ${content || '(空消息)'}`;
 }
 
 /**
@@ -89,12 +89,8 @@ export function formatMessagePreview(msg: ForkMessage): string {
  *
  * 保留 user / assistant / system 角色, 按原顺序返回。
  */
-export function filterForkableMessages(
-  messages: readonly ForkMessage[],
-): ForkMessage[] {
-  return messages.filter(
-    (m) => m.role !== "tool" && m.content.length > 0,
-  )
+export function filterForkableMessages(messages: readonly ForkMessage[]): ForkMessage[] {
+  return messages.filter((m) => m.role !== 'tool' && m.content.length > 0);
 }
 
 /**
@@ -109,16 +105,16 @@ export function filterForkableMessages(
  *   // "检查点 1 (2023-11-14 22:13:20)"
  */
 export function formatCheckpointLabel(checkpoint: RevertCheckpoint): string {
-  if (checkpoint.createdAt === undefined) return checkpoint.label
-  const date = new Date(checkpoint.createdAt)
-  const pad = (n: number): string => n.toString().padStart(2, "0")
-  const yyyy = date.getFullYear()
-  const mm = pad(date.getMonth() + 1)
-  const dd = pad(date.getDate())
-  const hh = pad(date.getHours())
-  const mi = pad(date.getMinutes())
-  const ss = pad(date.getSeconds())
-  return `${checkpoint.label} (${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss})`
+  if (checkpoint.createdAt === undefined) return checkpoint.label;
+  const date = new Date(checkpoint.createdAt);
+  const pad = (n: number): string => n.toString().padStart(2, '0');
+  const yyyy = date.getFullYear();
+  const mm = pad(date.getMonth() + 1);
+  const dd = pad(date.getDate());
+  const hh = pad(date.getHours());
+  const mi = pad(date.getMinutes());
+  const ss = pad(date.getSeconds());
+  return `${checkpoint.label} (${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss})`;
 }
 
 // ─── Session Diff (P5-5) ──────────────────────────────────────────────
@@ -130,15 +126,15 @@ export function formatCheckpointLabel(checkpoint: RevertCheckpoint): string {
  * 不做过滤。调用方负责将 core SessionMessage 映射为此类型。
  */
 export interface DiffMessage {
-  readonly id: string
-  readonly role: "user" | "assistant" | "system" | "tool"
-  readonly content: string
-  readonly seq: number
-  readonly createdAt: number
+  readonly id: string;
+  readonly role: 'user' | 'assistant' | 'system' | 'tool';
+  readonly content: string;
+  readonly seq: number;
+  readonly createdAt: number;
 }
 
 /** diff 行内容最大长度 (字符, 超出截断)。 */
-const DIFF_LINE_MAX_LENGTH = 100
+const DIFF_LINE_MAX_LENGTH = 100;
 
 /**
  * 格式化消息列表为 diff 文本 — 每条消息一行, 用于消息级别对比。
@@ -159,12 +155,12 @@ const DIFF_LINE_MAX_LENGTH = 100
 export function formatMessagesForDiff(messages: readonly DiffMessage[]): string {
   return messages
     .map((m) => {
-      const role = ROLE_LABELS[m.role] ?? m.role
+      const role = ROLE_LABELS[m.role] ?? m.role;
       const content =
         m.content.length > DIFF_LINE_MAX_LENGTH
-          ? m.content.slice(0, DIFF_LINE_MAX_LENGTH) + "…"
-          : m.content
-      return `#${m.seq} [${role}] ${content || "(空消息)"}`
+          ? m.content.slice(0, DIFF_LINE_MAX_LENGTH) + '…'
+          : m.content;
+      return `#${m.seq} [${role}] ${content || '(空消息)'}`;
     })
-    .join("\n")
+    .join('\n');
 }

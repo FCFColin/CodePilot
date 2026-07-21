@@ -19,7 +19,7 @@
  * 位置：原 `core/src/tool/v2-bridge.ts`，core-internal-cleanup-v1 D6-A 合并至
  * `core/src/tools/registry/`，与 tools/ 子目录统一。
  */
-import { Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema } from 'effect';
 import {
   Tool,
   type ToolCallContext,
@@ -28,8 +28,8 @@ import {
   type ToolError,
   type ToolResult,
   type ToolV2,
-} from "@codepilot/tool"
-import { ManagedFiles, toManagedUri } from "./managed-file"
+} from '@codepilot/tool';
+import { ManagedFiles, toManagedUri } from './managed-file';
 
 // ============================================================================
 // toLegacyToolContext — V2 → legacy ToolContext 桥接
@@ -39,29 +39,33 @@ import { ManagedFiles, toManagedUri } from "./managed-file"
  * 桥接 fallback 默认值（ADR-009）。
  *
  * 当 V2 ToolCallContext 未携带 agentID/messageID/workdir 时，使用 opts 中的
- * 调用方默认值；若默认值亦缺失，回退到 "unknown"/process.cwd() 并保留 TODO 注释，
- * 以便后续收敛阶段定位未填充的调用路径。
+ * 调用方默认值；若默认值亦缺失，回退到 "unknown"/process.cwd() 作为防御性 default。
+ * V2 已是唯一生产路径，caller 通过 AgentLoopConfig.workdir / SessionRunnerConfig.workdir
+ * 透传真实值；fallback 保留以应对未填充场景（如 sidecar 用 process.cwd() 作 workspace）。
  */
 export interface LegacyContextDefaults {
   /** 调用方为 agentID 提供的默认值（如 config.agentId）。 */
-  readonly defaultAgentID?: string
+  readonly defaultAgentID?: string;
   /** 调用方为 messageID 提供的默认值。 */
-  readonly defaultMessageID?: string
+  readonly defaultMessageID?: string;
   /** 调用方为 workdir 提供的默认值（如 config.workspace）。 */
-  readonly defaultWorkdir?: string
+  readonly defaultWorkdir?: string;
 }
 
 /**
  * 将 V2 ToolCallContext 转换为 legacy ToolContext。
  *
  * V2 精简为 sessionId/requestId/location 三字段，legacy 需 4 个 ID + workdir + permissions + metadata。
- * 桥接策略（ADR-009: 优先透传 → 调用方默认值 → 显式占位 + TODO）：
+ * 桥接策略（ADR-009 阶段 5: 优先透传 → 调用方默认值 → 防御性 default）：
  * - sessionID ← ctx.sessionId
  * - toolCallID ← ctx.requestId
- * - agentID ← ctx.agentID ?? opts.defaultAgentID ?? "unknown"（TODO(v2-migration): depends on ADR-009 phase 2）
- * - messageID ← ctx.messageID ?? opts.defaultMessageID ?? "unknown"（TODO(v2-migration): depends on ADR-009 phase 2）
- * - workdir ← ctx.workdir ?? opts.defaultWorkdir ?? process.cwd()（TODO(v2-migration): depends on ADR-009 phase 2）
+ * - agentID ← ctx.agentID ?? opts.defaultAgentID ?? "unknown"
+ * - messageID ← ctx.messageID ?? opts.defaultMessageID ?? "unknown"
+ * - workdir ← ctx.workdir ?? opts.defaultWorkdir ?? process.cwd()
  *
+ * V2 已是唯一生产路径，caller 通过 AgentLoopConfig.workdir / SessionRunnerConfig.workdir
+ * 透传真实值（session-loop.ts 构造 ToolContext 时填 agentID/messageID/workdir
+ * 从 SessionRunnerConfig 透传）；fallback 保留为防御性 default（如 sidecar 场景用 process.cwd()）。
  * @param ctx - V2 执行上下文
  * @param opts - 调用方提供的默认值（缺失时回退到占位符）
  * @returns legacy ToolContext（供 legacy execute 使用）
@@ -71,17 +75,11 @@ export const toLegacyToolContext = (
   opts?: LegacyContextDefaults,
 ): ToolContext => ({
   sessionID: ctx.sessionId,
-  // TODO(v2-migration): caller should provide real agentID — falling back to "unknown" breaks V2 permission source.
-  // Depends on ADR-009 phase 2 (V2 main flow activation). Kept for grep-based call-site audit per ADR-009 §阶段1.
-  agentID: ctx.agentID ?? opts?.defaultAgentID ?? "unknown",
-  // TODO(v2-migration): caller should provide real messageID — falling back to "unknown" breaks V2 message attribution.
-  // Depends on ADR-009 phase 2 (V2 main flow activation). Kept for grep-based call-site audit per ADR-009 §阶段1.
-  messageID: ctx.messageID ?? opts?.defaultMessageID ?? "unknown",
+  agentID: ctx.agentID ?? opts?.defaultAgentID ?? 'unknown',
+  messageID: ctx.messageID ?? opts?.defaultMessageID ?? 'unknown',
   toolCallID: ctx.requestId,
-  // TODO(v2-migration): caller should provide real workdir — falling back to process.cwd() breaks V2 Location semantics.
-  // Depends on ADR-009 phase 2 (V2 main flow activation). Kept for grep-based call-site audit per ADR-009 §阶段1.
   workdir: ctx.workdir ?? opts?.defaultWorkdir ?? process.cwd(),
-})
+});
 
 // ============================================================================
 // maybeManageOutput — 可选 ManagedFiles 集成
@@ -105,14 +103,14 @@ export const maybeManageOutput = (
 ): Effect.Effect<ToolResult, ToolError, never> =>
   // @ts-expect-error ManagedFileError 从 service.write 泄漏到 E 通道，与声明的 ToolError 不兼容；V2 桥接迁移（Task 16）完成后应映射为 ToolError
   Effect.gen(function* () {
-    if (!result.output || typeof result.output !== "string") return result
-    const managed = yield* Effect.serviceOption(ManagedFiles)
-    if (Option.isNone(managed)) return result
-    const service = managed.value
-    if (!service.shouldManage(result.output)) return result
-    const ref = yield* service.write(result.output, { nameHint })
-    return { ...result, output: toManagedUri(ref) }
-  })
+    if (!result.output || typeof result.output !== 'string') return result;
+    const managed = yield* Effect.serviceOption(ManagedFiles);
+    if (Option.isNone(managed)) return result;
+    const service = managed.value;
+    if (!service.shouldManage(result.output)) return result;
+    const ref = yield* service.write(result.output, { nameHint });
+    return { ...result, output: toManagedUri(ref) };
+  });
 
 // ============================================================================
 // makeV2FromLegacy — 通用 legacy → ToolV2 工厂
@@ -125,25 +123,22 @@ export const maybeManageOutput = (
  */
 export interface V2WrapOptions<I> {
   /** 工具名（需匹配 /^[A-Za-z][A-Za-z0-9_-]{0,63}$/）。 */
-  readonly name: string
+  readonly name: string;
   /** 工具描述。 */
-  readonly description: string
+  readonly description: string;
   /** 输入 Schema。 */
-  readonly input: Schema.Schema<I, I, never>
+  readonly input: Schema.Schema<I, I, never>;
   /** legacy execute 函数（接受解码后输入 + legacy ctx）。 */
-  readonly execute: (
-    input: I,
-    ctx: ToolContext,
-  ) => Effect.Effect<ToolResult, ToolError, unknown>
+  readonly execute: (input: I, ctx: ToolContext) => Effect.Effect<ToolResult, ToolError, unknown>;
   /** 是否集成 ManagedFiles（默认 false）。read/grep/glob 等大输出工具设 true。 */
-  readonly managedFiles?: boolean
+  readonly managedFiles?: boolean;
   /**
    * 桥接 fallback 默认值（ADR-009）。
    *
    * 当运行时 ToolCallContext 未携带 agentID/messageID/workdir 时使用。
    * 通常在 toolDefinitionToV2 调用处由调用方提供（如 config.agentId / config.workspace）。
    */
-  readonly legacyDefaults?: LegacyContextDefaults
+  readonly legacyDefaults?: LegacyContextDefaults;
 }
 
 /**
@@ -170,14 +165,14 @@ export const makeV2FromLegacy = <I>(opts: V2WrapOptions<I>): ToolV2<I, unknown> 
     output: Schema.Unknown,
     execute: (input, ctx) =>
       Effect.gen(function* () {
-        const legacyCtx = toLegacyToolContext(ctx, opts.legacyDefaults)
-        const result = yield* opts.execute(input, legacyCtx)
+        const legacyCtx = toLegacyToolContext(ctx, opts.legacyDefaults);
+        const result = yield* opts.execute(input, legacyCtx);
         if (opts.managedFiles) {
-          return yield* maybeManageOutput(result, opts.name)
+          return yield* maybeManageOutput(result, opts.name);
         }
-        return result
+        return result;
       }),
-  })
+  });
 
 // ============================================================================
 // toolDefinitionToV2 — 从 ToolDefinition 构造 ToolV2（便捷适配）
@@ -199,8 +194,8 @@ export const toolDefinitionToV2 = <I>(
   def: ToolDefinition,
   inputSchema: Schema.Schema<I, I, never>,
   opts?: {
-    readonly managedFiles?: boolean
-    readonly legacyDefaults?: LegacyContextDefaults
+    readonly managedFiles?: boolean;
+    readonly legacyDefaults?: LegacyContextDefaults;
   },
 ): ToolV2<I, unknown> =>
   makeV2FromLegacy({
@@ -213,4 +208,4 @@ export const toolDefinitionToV2 = <I>(
     ) => Effect.Effect<ToolResult, ToolError, unknown>,
     managedFiles: opts?.managedFiles,
     legacyDefaults: opts?.legacyDefaults,
-  })
+  });

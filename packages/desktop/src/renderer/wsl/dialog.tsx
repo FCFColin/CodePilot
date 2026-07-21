@@ -13,18 +13,18 @@
 //
 // 参考: components/dialog-session-diff.tsx (对话框组件模式)
 
-import { For, Show, type JSX } from "solid-js"
-import { useWsl } from "./context"
-import type { WslDistro } from "./types"
+import { For, Show, type JSX } from 'solid-js';
+import { useWsl } from './context';
+import type { WslDistro } from './types';
 
 // ─── WslDialog 组件 ───────────────────────────────────────────────────
 
 /** WslDialog 属性。 */
 export interface WslDialogProps {
   /** 对话框是否打开。 */
-  readonly open: boolean
+  readonly open: boolean;
   /** 关闭回调。 */
-  readonly onClose: () => void
+  readonly onClose: () => void;
 }
 
 /**
@@ -39,27 +39,27 @@ export interface WslDialogProps {
  * 必须在 WslProvider 内部使用。
  */
 export function WslDialog(props: WslDialogProps): JSX.Element {
-  const wsl = useWsl()
+  const wsl = useWsl();
 
   /** 判断发行版是否可启动 (Stopped 状态)。 */
   function canStart(distro: WslDistro): boolean {
-    return distro.state === "Stopped"
+    return distro.state === 'Stopped';
   }
 
   /** 判断发行版是否可停止 (Running 状态)。 */
   function canStop(distro: WslDistro): boolean {
-    return distro.state === "Running"
+    return distro.state === 'Running';
   }
 
   /** 状态标签 CSS class。 */
-  function stateClass(state: WslDistro["state"]): string {
+  function stateClass(state: WslDistro['state']): string {
     switch (state) {
-      case "Running":
-        return "wsl-state--running"
-      case "Stopped":
-        return "wsl-state--stopped"
+      case 'Running':
+        return 'wsl-state--running';
+      case 'Stopped':
+        return 'wsl-state--stopped';
       default:
-        return "wsl-state--unknown"
+        return 'wsl-state--unknown';
     }
   }
 
@@ -76,11 +76,7 @@ export function WslDialog(props: WslDialogProps): JSX.Element {
           {/* ─── 头部 ─────────────────────────────────────────────── */}
           <header class="wsl-dialog__header">
             <h2 class="wsl-dialog__title">WSL 发行版</h2>
-            <button
-              class="wsl-dialog__close"
-              onClick={props.onClose}
-              aria-label="关闭"
-            >
+            <button class="wsl-dialog__close" onClick={props.onClose} aria-label="关闭">
               ✕
             </button>
           </header>
@@ -100,19 +96,11 @@ export function WslDialog(props: WslDialogProps): JSX.Element {
             </Show>
 
             {/* 未安装 */}
-            <Show
-              when={
-                wsl.supported &&
-                !wsl.loading() &&
-                !wsl.detection().installed
-              }
-            >
+            <Show when={wsl.supported && !wsl.loading() && !wsl.detection().installed}>
               <div class="wsl-dialog__not-installed">
                 <p>WSL 未安装或未启用。</p>
                 <Show when={wsl.detection().error}>
-                  <pre class="wsl-dialog__error">
-                    {wsl.detection().error}
-                  </pre>
+                  <pre class="wsl-dialog__error">{wsl.detection().error}</pre>
                 </Show>
               </div>
             </Show>
@@ -125,18 +113,10 @@ export function WslDialog(props: WslDialogProps): JSX.Element {
             </Show>
 
             {/* 发行版列表 */}
-            <Show
-              when={
-                wsl.supported &&
-                wsl.detection().installed &&
-                !wsl.loading()
-              }
-            >
+            <Show when={wsl.supported && wsl.detection().installed && !wsl.loading()}>
               <Show
                 when={wsl.distros().length > 0}
-                fallback={
-                  <p class="wsl-dialog__empty">未发现已安装的 WSL 发行版。</p>
-                }
+                fallback={<p class="wsl-dialog__empty">未发现已安装的 WSL 发行版。</p>}
               >
                 <table class="wsl-dialog__table">
                   <thead>
@@ -152,19 +132,15 @@ export function WslDialog(props: WslDialogProps): JSX.Element {
                       {(distro) => (
                         <tr class="wsl-dialog__row">
                           <td class="wsl-dialog__name">
-                            {distro.defaultDistro ? "★ " : ""}
+                            {distro.defaultDistro ? '★ ' : ''}
                             {distro.name}
                           </td>
                           <td>
-                            <span
-                              class={`wsl-state ${stateClass(distro.state)}`}
-                            >
+                            <span class={`wsl-state ${stateClass(distro.state)}`}>
                               {distro.state}
                             </span>
                           </td>
-                          <td class="wsl-dialog__version">
-                            WSL {distro.version}
-                          </td>
+                          <td class="wsl-dialog__version">WSL {distro.version}</td>
                           <td class="wsl-dialog__actions">
                             <Show when={canStart(distro)}>
                               <button
@@ -182,12 +158,8 @@ export function WslDialog(props: WslDialogProps): JSX.Element {
                                 停止
                               </button>
                             </Show>
-                            <Show
-                              when={!canStart(distro) && !canStop(distro)}
-                            >
-                              <span class="wsl-dialog__no-action">
-                                —
-                              </span>
+                            <Show when={!canStart(distro) && !canStop(distro)}>
+                              <span class="wsl-dialog__no-action">—</span>
                             </Show>
                           </td>
                         </tr>
@@ -212,5 +184,5 @@ export function WslDialog(props: WslDialogProps): JSX.Element {
         </div>
       </div>
     </Show>
-  )
+  );
 }

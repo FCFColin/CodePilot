@@ -9,6 +9,11 @@
 //
 // 原 simple-lcs 中的 `simpleLcsGenerateUnifiedDiff`（单 hunk、无文件头、返回 string）
 // 已被移除：其功能完全被 hunk-based 版本覆盖且后者更准确。
+//
+// Task 4.2 新增 ./DiffViewer：跨端共享的 DiffViewer 类型 + 工具函数
+// (DiffViewerProps / LINE_PREFIX / createDiffViewerController / DiffViewerController /
+// DIFF_MAX_LINES 别名)。不包含渲染原语 (TUI 用 OpenTUI, Desktop 用 DOM)。
 
-export * from "./simple-lcs"
-export * from "./hunk-based"
+export * from './simple-lcs';
+export * from './hunk-based';
+export * from './DiffViewer';

@@ -22,35 +22,35 @@ export type {
   StreamStatus,
   Size,
   SeverityLevel,
-} from "@codepilot/shared"
+} from '@codepilot/shared';
 
 // ============================================================================
 // 主题（对齐 OpenCode ui/src/theme/，desktop 独有）
 // ============================================================================
 
 /** 主题模式。 */
-export type ThemeMode = "dark" | "light"
+export type ThemeMode = 'dark' | 'light';
 
 /** 主题背景同步方向（renderer → main 进程）。 */
 export interface ThemeBackgroundSync {
-  readonly mode: ThemeMode
-  readonly backgroundColor: string
+  readonly mode: ThemeMode;
+  readonly backgroundColor: string;
 }
 
 // ============================================================================
 // 平台标识（对齐 OpenCode Platform 接口，desktop 独有）
 // ============================================================================
 
-export type PlatformType = "desktop" | "web" | "tui"
+export type PlatformType = 'desktop' | 'web' | 'tui';
 
 // ============================================================================
 // 渲染目标（区分 DOM 和终端渲染，desktop 独有）
 // ============================================================================
 
-export type RenderTarget = "dom" | "terminal"
+export type RenderTarget = 'dom' | 'terminal';
 
 // ============================================================================
 // 会话状态（desktop 独有）
 // ============================================================================
 
-export type SessionStatus = "active" | "archived" | "draft"
+export type SessionStatus = 'active' | 'archived' | 'draft';

@@ -8,16 +8,11 @@
 //
 // Task P1-3: 新增 deferred 路径 — MCP 工具标记为 `defer_loading: true`，
 // 注册到 ToolSearchService deferred pool，agent 调用时才物化。
-import { Effect, Layer } from "effect"
-import { McpClientService } from "./client"
-import { ToolRegistryService } from "@codepilot/tool"
-import {
-  type ToolContext,
-  type ToolDefinition,
-  ToolError,
-  type ToolResult,
-} from "@codepilot/tool"
-import type { McpToolInfo } from "./types"
+import { Effect, Layer } from 'effect';
+import { McpClientService } from './client';
+import { ToolRegistryService } from '@codepilot/tool';
+import { type ToolContext, type ToolDefinition, ToolError, type ToolResult } from '@codepilot/tool';
+import type { McpToolInfo } from './types';
 
 // ---------------------------------------------------------------------------
 // 工具包装: McpToolInfo → ToolDefinition
@@ -36,26 +31,25 @@ export function wrapMcpTool(info: McpToolInfo): ToolDefinition {
     execute: (input: unknown, _ctx: ToolContext) =>
       Effect.serviceOption(McpClientService).pipe(
         Effect.flatMap((opt) => {
-          if (opt._tag === "None") {
-            return Effect.fail(
-              ToolError.execution(info.name, "McpClientService not available"),
-            )
+          if (opt._tag === 'None') {
+            return Effect.fail(ToolError.execution(info.name, 'McpClientService not available'));
           }
-          const client = opt.value
-          const args = (input ?? {}) as Record<string, unknown>
+          const client = opt.value;
+          const args = (input ?? {}) as Record<string, unknown>;
           return client.callTool(info.name, args).pipe(
-            Effect.mapError((e) =>
-              ToolError.execution(info.name, e.message, e),
+            Effect.mapError((e) => ToolError.execution(info.name, e.message, e)),
+            Effect.map(
+              (result) =>
+                ({
+                  output: result.output,
+                  isError: result.isError,
+                  metadata: { server: result.server, tool: result.tool },
+                }) satisfies ToolResult,
             ),
-            Effect.map((result) => ({
-              output: result.output,
-              isError: result.isError,
-              metadata: { server: result.server, tool: result.tool },
-            } satisfies ToolResult)),
-          )
+          );
         }),
       ),
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -67,7 +61,7 @@ export function wrapMcpTool(info: McpToolInfo): ToolDefinition {
  *
  * mcp 包不依赖 core，本地复制常量；二者保持同步（更新时同步修改）。
  */
-const MCP_CHARS_PER_TOKEN = 2.5
+const MCP_CHARS_PER_TOKEN = 2.5;
 
 /**
  * 估算 MCP 工具的 token 数（name + description + inputSchema）。
@@ -75,10 +69,10 @@ const MCP_CHARS_PER_TOKEN = 2.5
  * 简化启发式：字符总数 / 2.5。不引入 tiktoken / tokenizer 依赖。
  */
 export function estimateMcpToolTokens(info: McpToolInfo): number {
-  const schemaChars = info.inputSchema ? JSON.stringify(info.inputSchema).length : 0
-  const descChars = (info.description || "").length
-  const totalChars = info.name.length + descChars + schemaChars
-  return Math.ceil(totalChars / MCP_CHARS_PER_TOKEN)
+  const schemaChars = info.inputSchema ? JSON.stringify(info.inputSchema).length : 0;
+  const descChars = (info.description || '').length;
+  const totalChars = info.name.length + descChars + schemaChars;
+  return Math.ceil(totalChars / MCP_CHARS_PER_TOKEN);
 }
 
 /**
@@ -94,12 +88,12 @@ export function estimateMcpToolTokens(info: McpToolInfo): number {
  * `source: "mcp"` 标识来源，便于 ToolSearchService 调试与按来源过滤。
  */
 export interface DeferredMcpTool {
-  readonly name: string
-  readonly description: string
-  readonly inputSchema?: Record<string, unknown>
-  readonly source: "mcp"
-  readonly estimatedTokens: number
-  readonly load: () => Effect.Effect<ToolDefinition, ToolError>
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema?: Record<string, unknown>;
+  readonly source: 'mcp';
+  readonly estimatedTokens: number;
+  readonly load: () => Effect.Effect<ToolDefinition, ToolError>;
 }
 
 /**
@@ -118,10 +112,10 @@ export function wrapMcpToolAsDeferred(info: McpToolInfo): DeferredMcpTool {
     name: info.name,
     description: info.description || `MCP tool from ${info.server}`,
     inputSchema: info.inputSchema,
-    source: "mcp",
+    source: 'mcp',
     estimatedTokens: estimateMcpToolTokens(info),
     load: () => Effect.succeed(wrapMcpTool(info)),
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -137,14 +131,14 @@ export const syncMcpToolsToRegistry: Effect.Effect<
   ToolError,
   McpClientService | ToolRegistryService
 > = Effect.gen(function* () {
-  const client = yield* McpClientService
-  const registry = yield* ToolRegistryService
-  const tools = yield* client.listAllTools()
+  const client = yield* McpClientService;
+  const registry = yield* ToolRegistryService;
+  const tools = yield* client.listAllTools();
   for (const info of tools) {
-    yield* registry.register(wrapMcpTool(info))
+    yield* registry.register(wrapMcpTool(info));
   }
-  return tools.length
-})
+  return tools.length;
+});
 
 /**
  * Task P1-3: 从 McpClientService 拉取所有工具并注册到 deferred pool。
@@ -163,13 +157,13 @@ export const syncMcpToolsToDeferredPool = (
   register: (tool: DeferredMcpTool) => Effect.Effect<void, ToolError>,
 ): Effect.Effect<number, ToolError, McpClientService> =>
   Effect.gen(function* () {
-    const client = yield* McpClientService
-    const tools = yield* client.listAllTools()
+    const client = yield* McpClientService;
+    const tools = yield* client.listAllTools();
     for (const info of tools) {
-      yield* register(wrapMcpToolAsDeferred(info))
+      yield* register(wrapMcpToolAsDeferred(info));
     }
-    return tools.length
-  })
+    return tools.length;
+  });
 
 /**
  * 触发一次完整流程: connectAll → sync to registry。
@@ -180,16 +174,16 @@ export const bootstrapMcpTools: Effect.Effect<
   ToolError,
   McpClientService | ToolRegistryService
 > = Effect.gen(function* () {
-  const client = yield* McpClientService
-  const byServer = yield* client.connectAll().pipe(
-    Effect.mapError((e) =>
-      ToolError.execution("(mcp)", `connectAll failed: ${e.message}`, e),
-    ),
-  )
-  const connected = Object.keys(byServer).length
-  const registered = yield* syncMcpToolsToRegistry
-  return { connected, registered }
-})
+  const client = yield* McpClientService;
+  const byServer = yield* client
+    .connectAll()
+    .pipe(
+      Effect.mapError((e) => ToolError.execution('(mcp)', `connectAll failed: ${e.message}`, e)),
+    );
+  const connected = Object.keys(byServer).length;
+  const registered = yield* syncMcpToolsToRegistry;
+  return { connected, registered };
+});
 
 // ---------------------------------------------------------------------------
 // Layer: 注册一次性 sync 副作用
@@ -199,5 +193,8 @@ export const bootstrapMcpTools: Effect.Effect<
  * Layer 副作用: 在启动时把 MCP 工具同步到 ToolRegistry。
  * 与 `plugin.register(app)` 等价 — 但在 Effect 上下文中执行。
  */
-export const McpRegistrySyncLive: Layer.Layer<never, ToolError, McpClientService | ToolRegistryService> =
-  Layer.effectDiscard(syncMcpToolsToRegistry)
+export const McpRegistrySyncLive: Layer.Layer<
+  never,
+  ToolError,
+  McpClientService | ToolRegistryService
+> = Layer.effectDiscard(syncMcpToolsToRegistry);

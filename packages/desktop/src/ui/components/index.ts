@@ -26,4 +26,4 @@
  * （dialog-fork / dialog-revert / dialog-session-diff / dnd-tabs / file-drop-zone）
  * 不在 spec 删除范围内，保留。
  */
-export * from "./button"
+export * from './button';

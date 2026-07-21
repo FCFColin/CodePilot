@@ -13,7 +13,7 @@
 // ============================================================================
 
 /** Azure OpenAI API 默认版本（迁移自原 azure.ts）。 */
-export const AZURE_API_VERSION = "2024-10-21"
+export const AZURE_API_VERSION = '2024-10-21';
 
 /**
  * OpenAI 兼容 Provider 预设。
@@ -26,11 +26,11 @@ export const AZURE_API_VERSION = "2024-10-21"
  * - `defaultApiKey?`：apiKey 缺省值（LM Studio 使用占位 "lm-studio"）
  */
 export interface OpenAICompatPreset {
-  readonly baseUrl: string
-  readonly id: string
-  readonly displayName?: string
-  readonly apiVersion?: string
-  readonly defaultApiKey?: string
+  readonly baseUrl: string;
+  readonly id: string;
+  readonly displayName?: string;
+  readonly apiVersion?: string;
+  readonly defaultApiKey?: string;
 }
 
 /**
@@ -40,53 +40,53 @@ export interface OpenAICompatPreset {
  */
 export const OPENAI_COMPAT_PRESETS: Readonly<Record<string, OpenAICompatPreset>> = {
   openai: {
-    baseUrl: "https://api.openai.com",
-    id: "openai",
-    displayName: "OpenAI",
+    baseUrl: 'https://api.openai.com',
+    id: 'openai',
+    displayName: 'OpenAI',
   },
   groq: {
-    baseUrl: "https://api.groq.com/openai",
-    id: "groq",
-    displayName: "Groq",
+    baseUrl: 'https://api.groq.com/openai',
+    id: 'groq',
+    displayName: 'Groq',
   },
   deepseek: {
-    baseUrl: "https://api.deepseek.com/v1",
-    id: "deepseek",
-    displayName: "DeepSeek",
+    baseUrl: 'https://api.deepseek.com/v1',
+    id: 'deepseek',
+    displayName: 'DeepSeek',
   },
   lmstudio: {
-    baseUrl: "http://localhost:1234/v1",
-    id: "lmstudio",
-    displayName: "LM Studio",
-    defaultApiKey: "lm-studio",
+    baseUrl: 'http://localhost:1234/v1',
+    id: 'lmstudio',
+    displayName: 'LM Studio',
+    defaultApiKey: 'lm-studio',
   },
   mistral: {
-    baseUrl: "https://api.mistral.ai/v1",
-    id: "mistral",
-    displayName: "Mistral",
+    baseUrl: 'https://api.mistral.ai/v1',
+    id: 'mistral',
+    displayName: 'Mistral',
   },
   together: {
-    baseUrl: "https://api.together.xyz/v1",
-    id: "together",
-    displayName: "Together AI",
+    baseUrl: 'https://api.together.xyz/v1',
+    id: 'together',
+    displayName: 'Together AI',
   },
   grok: {
-    baseUrl: "https://api.x.ai",
-    id: "grok",
-    displayName: "Grok (xAI)",
+    baseUrl: 'https://api.x.ai',
+    id: 'grok',
+    displayName: 'Grok (xAI)',
   },
   openrouter: {
-    baseUrl: "https://openrouter.ai/api",
-    id: "openrouter",
-    displayName: "OpenRouter",
+    baseUrl: 'https://openrouter.ai/api',
+    id: 'openrouter',
+    displayName: 'OpenRouter',
   },
   azure: {
-    baseUrl: "https://your-resource.openai.azure.com",
-    id: "azure",
-    displayName: "Azure OpenAI",
+    baseUrl: 'https://your-resource.openai.azure.com',
+    id: 'azure',
+    displayName: 'Azure OpenAI',
     apiVersion: AZURE_API_VERSION,
   },
-}
+};
 
 /**
  * 根据预设类型与用户配置构造预设信息。
@@ -94,8 +94,6 @@ export const OPENAI_COMPAT_PRESETS: Readonly<Record<string, OpenAICompatPreset>>
  * - 若 preset 在 OPENAI_COMPAT_PRESETS 中找到，返回该预设
  * - 若 preset 未找到，返回 null
  */
-export function getPreset(
-  presetType: string,
-): OpenAICompatPreset | null {
-  return OPENAI_COMPAT_PRESETS[presetType] ?? null
+export function getPreset(presetType: string): OpenAICompatPreset | null {
+  return OPENAI_COMPAT_PRESETS[presetType] ?? null;
 }

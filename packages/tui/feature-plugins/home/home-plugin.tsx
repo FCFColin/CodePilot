@@ -6,31 +6,33 @@
 // - 纯 UI 插件, 只声明 slots, 不需 init
 // - 通过 api 拿到 app.version (动态显示版本号)
 
-import type { JSX } from "solid-js"
-import type { CodepilotTuiPlugin, CodepilotTuiSlotPlugin } from "../../src/plugin/api"
+import type { JSX } from 'solid-js';
+import type { CodepilotTuiPlugin, CodepilotTuiSlotPlugin } from '../../src/plugin/api';
 
-const WELCOME_TEXT = "Welcome to CodePilot CLI"
+const WELCOME_TEXT = 'Welcome to CodePilot CLI';
 
-const homeSlot: CodepilotTuiSlotPlugin<"home"> = {
-  id: "codepilot.feature.home.welcome",
-  slot: "home",
+const homeSlot: CodepilotTuiSlotPlugin<'home'> = {
+  id: 'codepilot.feature.home.welcome',
+  slot: 'home',
   render: () => {
     return (
-      <box flexGrow={1} flexDirection="column" alignItems="center" justifyContent="center" padding={2}>
-        <text fg="cyan">
-          {WELCOME_TEXT}
-        </text>
-        <text fg="gray">
-          Type a message below or press Ctrl+P for commands.
-        </text>
+      <box
+        flexGrow={1}
+        flexDirection="column"
+        alignItems="center"
+        justifyContent="center"
+        padding={2}
+      >
+        <text fg="cyan">{WELCOME_TEXT}</text>
+        <text fg="gray">Type a message below or press Ctrl+P for commands.</text>
       </box>
-    ) as unknown as JSX.Element
+    ) as unknown as JSX.Element;
   },
-}
+};
 
 export const homePlugin: CodepilotTuiPlugin = {
-  id: "codepilot.feature.home",
-  version: "1.0.0",
-  name: "Home Welcome",
+  id: 'codepilot.feature.home',
+  version: '1.0.0',
+  name: 'Home Welcome',
   slots: [homeSlot],
-}
+};

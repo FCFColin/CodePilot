@@ -16,29 +16,29 @@
 // - 单 payload 约定: Electron ipcMain.send(channel, payload) → listener (event, payload),
 //   统一取 args[1] 作为 payload; 无 payload 时为 undefined (适用于 onAgentStreamEnd)。
 
-export type Unsubscribe = () => void
-export type Subscriber<T> = (payload: T) => void
+export type Unsubscribe = () => void;
+export type Subscriber<T> = (payload: T) => void;
 
 export interface SubscribeOptions {
   /** 首个订阅者注册时调用 (0 → 1 转换)。用于懒注册主进程推送。 */
-  onFirstSubscribe?: () => void
+  onFirstSubscribe?: () => void;
   /** 最后一个订阅者取消时调用 (1 → 0 转换)。用于懒注销主进程推送。 */
-  onLastUnsubscribe?: () => void
+  onLastUnsubscribe?: () => void;
 }
 
 /** ipcRenderer 的 on/removeListener 子集 (便于注入 mock 测试)。 */
 export interface IpcSubscriptionTarget {
-  on(channel: string, listener: (...args: any[]) => void): void
-  removeListener(channel: string, listener: (...args: any[]) => void): void
+  on(channel: string, listener: (...args: any[]) => void): void;
+  removeListener(channel: string, listener: (...args: any[]) => void): void;
 }
 
 interface ChannelState {
   /** 共享的 ipc listener, 将事件分发给所有 subscribers。 */
-  ipcListener: (...args: any[]) => void
+  ipcListener: (...args: any[]) => void;
   /** 当前 channel 的全部订阅者。 */
-  subscribers: Set<(payload: unknown) => void>
-  onFirstSubscribe?: () => void
-  onLastUnsubscribe?: () => void
+  subscribers: Set<(payload: unknown) => void>;
+  onFirstSubscribe?: () => void;
+  onLastUnsubscribe?: () => void;
 }
 
 /**
@@ -50,91 +50,87 @@ interface ChannelState {
  * - getActiveChannelCount(): 诊断用, 返回已注册 ipc.on 的 channel 数
  */
 export function createSubscribe(ipc: IpcSubscriptionTarget) {
-  const channels = new Map<string, ChannelState>()
+  const channels = new Map<string, ChannelState>();
 
-  function subscribe<T>(
-    channel: string,
-    cb: Subscriber<T>,
-    opts?: SubscribeOptions,
-  ): Unsubscribe {
-    let state = channels.get(channel)
-    const wasEmpty = !state || state.subscribers.size === 0
+  function subscribe<T>(channel: string, cb: Subscriber<T>, opts?: SubscribeOptions): Unsubscribe {
+    let state = channels.get(channel);
+    const wasEmpty = !state || state.subscribers.size === 0;
 
     if (!state) {
       // 懒订阅: 创建共享 ipc listener (首次访问该 channel)
       const ipcListener = (...args: any[]) => {
         // Electron IPC listener 签名: (event, ...payloadArgs)
         // 单 payload 约定: 取 args[1]; 无 payload 时为 undefined
-        const payload: unknown = args.length > 1 ? args[1] : undefined
-        const st = channels.get(channel)
-        if (!st) return
+        const payload: unknown = args.length > 1 ? args[1] : undefined;
+        const st = channels.get(channel);
+        if (!st) return;
         // 复制一份遍历, 避免迭代中 subscriber 内部增删引发问题
-        const subs = Array.from(st.subscribers)
+        const subs = Array.from(st.subscribers);
         for (const sub of subs) {
           try {
-            sub(payload)
+            sub(payload);
           } catch (err) {
             // 单个订阅者出错不应影响其他订阅者或共享 listener
-            console.error(`[preload] subscribe "${channel}" subscriber error:`, err)
+            console.error(`[preload] subscribe "${channel}" subscriber error:`, err);
           }
         }
-      }
+      };
       state = {
         ipcListener,
         subscribers: new Set(),
-      }
-      channels.set(channel, state)
-      ipc.on(channel, ipcListener)
+      };
+      channels.set(channel, state);
+      ipc.on(channel, ipcListener);
     }
 
     // 更新钩子 (同 channel 调用方应传递一致钩子; 最新调用覆盖)
-    if (opts?.onFirstSubscribe) state.onFirstSubscribe = opts.onFirstSubscribe
-    if (opts?.onLastUnsubscribe) state.onLastUnsubscribe = opts.onLastUnsubscribe
+    if (opts?.onFirstSubscribe) state.onFirstSubscribe = opts.onFirstSubscribe;
+    if (opts?.onLastUnsubscribe) state.onLastUnsubscribe = opts.onLastUnsubscribe;
 
     // 注册订阅者
-    state.subscribers.add(cb as (payload: unknown) => void)
+    state.subscribers.add(cb as (payload: unknown) => void);
 
     // 0 → 1 转换: 触发懒注册钩子
     if (wasEmpty && state.onFirstSubscribe) {
       try {
-        state.onFirstSubscribe()
+        state.onFirstSubscribe();
       } catch (err) {
-        console.error(`[preload] subscribe "${channel}" onFirstSubscribe error:`, err)
+        console.error(`[preload] subscribe "${channel}" onFirstSubscribe error:`, err);
       }
     }
 
     // 返回幂等的 unsubscribe
-    let removed = false
+    let removed = false;
     return () => {
-      if (removed) return
-      removed = true
-      const st = channels.get(channel)
-      if (!st) return
-      st.subscribers.delete(cb as (payload: unknown) => void)
+      if (removed) return;
+      removed = true;
+      const st = channels.get(channel);
+      if (!st) return;
+      st.subscribers.delete(cb as (payload: unknown) => void);
       if (st.subscribers.size === 0) {
         // 1 → 0 转换: 触发懒注销钩子 + 移除共享 ipc listener
         if (st.onLastUnsubscribe) {
           try {
-            st.onLastUnsubscribe()
+            st.onLastUnsubscribe();
           } catch (err) {
-            console.error(`[preload] subscribe "${channel}" onLastUnsubscribe error:`, err)
+            console.error(`[preload] subscribe "${channel}" onLastUnsubscribe error:`, err);
           }
         }
-        ipc.removeListener(channel, st.ipcListener)
-        channels.delete(channel)
+        ipc.removeListener(channel, st.ipcListener);
+        channels.delete(channel);
       }
-    }
+    };
   }
 
   /** 诊断辅助: 返回指定 channel 当前的订阅者数量。 */
   function getSubscriberCount(channel: string): number {
-    return channels.get(channel)?.subscribers.size ?? 0
+    return channels.get(channel)?.subscribers.size ?? 0;
   }
 
   /** 诊断辅助: 返回当前活跃 channel 数量 (已注册 ipc.on)。 */
   function getActiveChannelCount(): number {
-    return channels.size
+    return channels.size;
   }
 
-  return { subscribe, getSubscriberCount, getActiveChannelCount }
+  return { subscribe, getSubscriberCount, getActiveChannelCount };
 }

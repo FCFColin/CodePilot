@@ -11,25 +11,19 @@
 // 执行实际调用。韧性服务（CircuitBreaker / RateLimiter）通过 Effect.serviceOption
 // 可选注入：装配时启用熔断 + 限流保护，未装配时退化为直接 fetch（向后兼容）。
 
-import { Context, Effect, Layer, Schema, Stream } from "effect"
-import type { Route } from "../route"
-import type {
-  LLMMessage,
-  LLMRequest,
-  LLMRequestInput,
-  LLMResponse,
-  LLMStreamPart,
-} from "./types"
-import { makeLLMClient, type LLMClientResilience } from "./client"
-import { CircuitBreaker } from "../circuit-breaker"
-import { RateLimiter } from "../rate-limiter"
+import { Context, Effect, Layer, Schema, Stream } from 'effect';
+import type { Route } from '../route';
+import type { LLMMessage, LLMRequest, LLMRequestInput, LLMResponse, LLMStreamPart } from './types';
+import { makeLLMClient, type LLMClientResilience } from './client';
+import { CircuitBreaker } from '../circuit-breaker';
+import { RateLimiter } from '../rate-limiter';
 import {
   generateObjectImpl,
   runGenerateObject,
   GenerateObjectError,
   type GenerateObjectOptions,
   type GenerateObjectResponse,
-} from "./generate-object"
+} from './generate-object';
 
 // ============================================================================
 // LLMError — TaggedError（V2 client 专用）
@@ -51,7 +45,7 @@ import {
 // "./service" 显式引用 class 形式，避免歧义。
 // ============================================================================
 
-export class LLMError extends Schema.TaggedError<LLMError>()("LLMError", {
+export class LLMError extends Schema.TaggedError<LLMError>()('LLMError', {
   message: Schema.String,
   model: Schema.String,
   cause: Schema.optional(Schema.Unknown),
@@ -61,11 +55,11 @@ export class LLMError extends Schema.TaggedError<LLMError>()("LLMError", {
 // RouteConfig — Route 解析 Service
 // ============================================================================
 
-export class RouteConfig extends Context.Tag("RouteConfig")<
+export class RouteConfig extends Context.Tag('RouteConfig')<
   RouteConfig,
   {
     /** 根据 model id 解析对应的 Route（protocol + endpoint + auth + framing） */
-    readonly resolve: (model: string) => Effect.Effect<Route, LLMError>
+    readonly resolve: (model: string) => Effect.Effect<Route, LLMError>;
   }
 >() {}
 
@@ -73,28 +67,26 @@ export class RouteConfig extends Context.Tag("RouteConfig")<
 // LLM Service — 面向 AgentLoop 的高层 API
 // ============================================================================
 
-export class LLM extends Context.Tag("LLM")<
+export class LLM extends Context.Tag('LLM')<
   LLM,
   {
     /** 构建规范化的 LLMRequest（合并 prompt + messages） */
-    readonly request: (input: LLMRequestInput) => LLMRequest
+    readonly request: (input: LLMRequestInput) => LLMRequest;
     /** 一次性调用，返回完整 LLMResponse */
-    readonly generate: (req: LLMRequest) => Effect.Effect<LLMResponse, LLMError>
+    readonly generate: (req: LLMRequest) => Effect.Effect<LLMResponse, LLMError>;
     /** 流式调用，返回 Stream<LLMStreamPart> */
-    readonly stream: (
-      req: LLMRequest,
-    ) => Effect.Effect<Stream.Stream<LLMStreamPart>, LLMError>
+    readonly stream: (req: LLMRequest) => Effect.Effect<Stream.Stream<LLMStreamPart>, LLMError>;
     /**
      * 强制 tool call 结构化输出：
      * 内部构造 __generateObject__ tool，强制 toolChoice，从 toolCalls[0].args
      * 用 Schema.decodeUnknown 解码为 A。
      */
     readonly generateObject: <A>(opts: {
-      readonly model: string
-      readonly messages: readonly LLMMessage[]
-      readonly schema: Schema.Schema<A>
-      readonly systemPrompt?: string
-    }) => Effect.Effect<A, LLMError>
+      readonly model: string;
+      readonly messages: readonly LLMMessage[];
+      readonly schema: Schema.Schema<A>;
+      readonly systemPrompt?: string;
+    }) => Effect.Effect<A, LLMError>;
     /**
      * Task P1-18: 带重试机制的结构化输出 API。
      *
@@ -108,7 +100,7 @@ export class LLM extends Context.Tag("LLM")<
      */
     readonly runGenerateObject: <T>(
       opts: GenerateObjectOptions<T>,
-    ) => Effect.Effect<GenerateObjectResponse<T>, GenerateObjectError>
+    ) => Effect.Effect<GenerateObjectResponse<T>, GenerateObjectError>;
   }
 >() {}
 
@@ -117,13 +109,13 @@ export class LLM extends Context.Tag("LLM")<
 // ============================================================================
 
 export const buildRequest = (input: LLMRequestInput): LLMRequest => {
-  const messages: LLMMessage[] = []
+  const messages: LLMMessage[] = [];
   if (input.messages) {
-    for (const m of input.messages) messages.push(m)
+    for (const m of input.messages) messages.push(m);
   }
   // prompt 捷径：追加为最后一条 user 消息
   if (input.prompt !== undefined) {
-    messages.push({ role: "user", content: input.prompt })
+    messages.push({ role: 'user', content: input.prompt });
   }
   return {
     model: input.model,
@@ -135,8 +127,8 @@ export const buildRequest = (input: LLMRequestInput): LLMRequest => {
     maxTokens: input.maxTokens,
     stream: input.stream,
     signal: input.signal,
-  }
-}
+  };
+};
 
 // ============================================================================
 // LLMLive — LLM Service 实现 Layer
@@ -156,58 +148,51 @@ export const buildRequest = (input: LLMRequestInput): LLMRequest => {
 export const LLMLive: Layer.Layer<LLM, never, RouteConfig> = Layer.effect(
   LLM,
   Effect.gen(function* () {
-    const routeConfig = yield* RouteConfig
+    const routeConfig = yield* RouteConfig;
 
     // 可选注入韧性服务（CircuitBreaker / RateLimiter）
     // Effect.serviceOption 在服务未装配时返回 Option.none()，不阻断 Layer 构造
-    const breakerOpt = yield* Effect.serviceOption(CircuitBreaker)
-    const limiterOpt = yield* Effect.serviceOption(RateLimiter)
+    const breakerOpt = yield* Effect.serviceOption(CircuitBreaker);
+    const limiterOpt = yield* Effect.serviceOption(RateLimiter);
 
     // 构造 LLMClientResilience：任一服务存在则构造对象，均不存在则 undefined
     const resilience: LLMClientResilience | undefined =
-      breakerOpt._tag === "Some" || limiterOpt._tag === "Some"
+      breakerOpt._tag === 'Some' || limiterOpt._tag === 'Some'
         ? {
-            breaker:
-              breakerOpt._tag === "Some" ? breakerOpt.value : undefined,
-            limiter:
-              limiterOpt._tag === "Some" ? limiterOpt.value : undefined,
+            breaker: breakerOpt._tag === 'Some' ? breakerOpt.value : undefined,
+            limiter: limiterOpt._tag === 'Some' ? limiterOpt.value : undefined,
           }
-        : undefined
+        : undefined;
 
-    const requestFn = (input: LLMRequestInput): LLMRequest => buildRequest(input)
+    const requestFn = (input: LLMRequestInput): LLMRequest => buildRequest(input);
 
-    const generateFn = (
-      req: LLMRequest,
-    ): Effect.Effect<LLMResponse, LLMError> =>
+    const generateFn = (req: LLMRequest): Effect.Effect<LLMResponse, LLMError> =>
       Effect.gen(function* () {
-        const route = yield* routeConfig.resolve(req.model)
-        const client = makeLLMClient(route, resilience)
-        return yield* client.generate(req)
-      })
+        const route = yield* routeConfig.resolve(req.model);
+        const client = makeLLMClient(route, resilience);
+        return yield* client.generate(req);
+      });
 
-    const streamFn = (
-      req: LLMRequest,
-    ): Effect.Effect<Stream.Stream<LLMStreamPart>, LLMError> =>
+    const streamFn = (req: LLMRequest): Effect.Effect<Stream.Stream<LLMStreamPart>, LLMError> =>
       Effect.gen(function* () {
-        const route = yield* routeConfig.resolve(req.model)
-        const client = makeLLMClient(route, resilience)
-        return yield* client.stream(req)
-      })
+        const route = yield* routeConfig.resolve(req.model);
+        const client = makeLLMClient(route, resilience);
+        return yield* client.stream(req);
+      });
 
     const generateObjectFn = <A>(opts: {
-      readonly model: string
-      readonly messages: readonly LLMMessage[]
-      readonly schema: Schema.Schema<A>
-      readonly systemPrompt?: string
-    }): Effect.Effect<A, LLMError> =>
-      generateObjectImpl<A>(opts, { generate: generateFn })
+      readonly model: string;
+      readonly messages: readonly LLMMessage[];
+      readonly schema: Schema.Schema<A>;
+      readonly systemPrompt?: string;
+    }): Effect.Effect<A, LLMError> => generateObjectImpl<A>(opts, { generate: generateFn });
 
     // Task P1-18: runGenerateObject 委托给 runGenerateObject 实现，复用 generateFn
     // 作为 deps.generate（内部通过 RouteConfig 解析 Route + makeLLMClient 执行）。
     const runGenerateObjectFn = <T>(
       opts: GenerateObjectOptions<T>,
     ): Effect.Effect<GenerateObjectResponse<T>, GenerateObjectError> =>
-      runGenerateObject<T>(opts, { generate: generateFn })
+      runGenerateObject<T>(opts, { generate: generateFn });
 
     return LLM.of({
       request: requestFn,
@@ -215,6 +200,6 @@ export const LLMLive: Layer.Layer<LLM, never, RouteConfig> = Layer.effect(
       stream: streamFn,
       generateObject: generateObjectFn,
       runGenerateObject: runGenerateObjectFn,
-    })
+    });
   }),
-)
+);

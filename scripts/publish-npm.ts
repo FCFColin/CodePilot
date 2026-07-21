@@ -20,31 +20,31 @@
  *   bun ./scripts/publish-npm.ts --help                    # 显示帮助
  */
 
-import { $ } from "bun"
-import { fileURLToPath } from "url"
-import path from "path"
+import { $ } from 'bun';
+import { fileURLToPath } from 'url';
+import path from 'path';
 
 // ============================================================================
 // 类型定义
 // ============================================================================
 
-export type BumpType = "patch" | "minor" | "major"
+export type BumpType = 'patch' | 'minor' | 'major';
 
 export interface PublishArgs {
   /** 试运行 (不实际发布) */
-  dryRun: boolean
+  dryRun: boolean;
   /** npm dist-tag (默认 latest) */
-  tag: string
+  tag: string;
   /** 版本升级类型 */
-  bump?: BumpType
+  bump?: BumpType;
   /** 跳过构建步骤 */
-  skipBuild: boolean
+  skipBuild: boolean;
   /** 跳过测试步骤 */
-  skipTest: boolean
+  skipTest: boolean;
   /** 目标包目录 (相对仓库根) */
-  packageDir: string
+  packageDir: string;
   /** 显示帮助 */
-  help: boolean
+  help: boolean;
 }
 
 // ============================================================================
@@ -63,104 +63,104 @@ const HELP_TEXT = `npm 源码包发布脚本 (P8-3)
   --skip-build           跳过构建步骤
   --skip-test            跳过测试步骤
   --package <dir>        目标包目录 (默认: packages/cli)
-  -h, --help             显示帮助`
+  -h, --help             显示帮助`;
 
 export function parsePublishArgs(argv: ReadonlyArray<string> = process.argv.slice(2)): PublishArgs {
   const args: {
-    dryRun: boolean
-    tag: string
-    bump?: BumpType
-    skipBuild: boolean
-    skipTest: boolean
-    packageDir: string
-    help: boolean
+    dryRun: boolean;
+    tag: string;
+    bump?: BumpType;
+    skipBuild: boolean;
+    skipTest: boolean;
+    packageDir: string;
+    help: boolean;
   } = {
     dryRun: false,
-    tag: "latest",
+    tag: 'latest',
     bump: undefined,
     skipBuild: false,
     skipTest: false,
-    packageDir: "packages/cli",
+    packageDir: 'packages/cli',
     help: false,
-  }
+  };
 
-  let i = 0
+  let i = 0;
   while (i < argv.length) {
-    const arg = argv[i]!
+    const arg = argv[i]!;
     switch (arg) {
-      case "-h":
-      case "--help":
-        args.help = true
-        i++
-        break
-      case "--dry-run":
-        args.dryRun = true
-        i++
-        break
-      case "--skip-build":
-        args.skipBuild = true
-        i++
-        break
-      case "--skip-test":
-        args.skipTest = true
-        i++
-        break
-      case "--tag": {
-        const value = argv[i + 1]
-        if (!value || value.startsWith("-")) {
-          throw new Error(`选项 ${arg} 需要一个值`)
+      case '-h':
+      case '--help':
+        args.help = true;
+        i++;
+        break;
+      case '--dry-run':
+        args.dryRun = true;
+        i++;
+        break;
+      case '--skip-build':
+        args.skipBuild = true;
+        i++;
+        break;
+      case '--skip-test':
+        args.skipTest = true;
+        i++;
+        break;
+      case '--tag': {
+        const value = argv[i + 1];
+        if (!value || value.startsWith('-')) {
+          throw new Error(`选项 ${arg} 需要一个值`);
         }
-        args.tag = value
-        i += 2
-        break
+        args.tag = value;
+        i += 2;
+        break;
       }
-      case "--bump": {
-        const value = argv[i + 1]
-        if (!value || value.startsWith("-")) {
-          throw new Error(`选项 ${arg} 需要一个值`)
+      case '--bump': {
+        const value = argv[i + 1];
+        if (!value || value.startsWith('-')) {
+          throw new Error(`选项 ${arg} 需要一个值`);
         }
-        if (value !== "patch" && value !== "minor" && value !== "major") {
-          throw new Error(`--bump 仅支持 patch | minor | major, 收到: ${value}`)
+        if (value !== 'patch' && value !== 'minor' && value !== 'major') {
+          throw new Error(`--bump 仅支持 patch | minor | major, 收到: ${value}`);
         }
-        args.bump = value as BumpType
-        i += 2
-        break
+        args.bump = value as BumpType;
+        i += 2;
+        break;
       }
-      case "--package": {
-        const value = argv[i + 1]
-        if (!value || value.startsWith("-")) {
-          throw new Error(`选项 ${arg} 需要一个值`)
+      case '--package': {
+        const value = argv[i + 1];
+        if (!value || value.startsWith('-')) {
+          throw new Error(`选项 ${arg} 需要一个值`);
         }
-        args.packageDir = value
-        i += 2
-        break
+        args.packageDir = value;
+        i += 2;
+        break;
       }
       default:
-        if (arg.startsWith("-")) {
-          throw new Error(`未知选项: ${arg}`)
+        if (arg.startsWith('-')) {
+          throw new Error(`未知选项: ${arg}`);
         }
-        i++
-        break
+        i++;
+        break;
     }
   }
 
-  return args as PublishArgs
+  return args as PublishArgs;
 }
 
 // ============================================================================
 // 版本号管理 (纯函数, 可测试)
 // ============================================================================
 
-const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/;
 
 /**
  * 将 semver 字符串解析为组件.
  * @returns [major, minor, patch, prerelease?] 或 null (无效版本)
  */
 export function parseSemver(version: string): [number, number, number, string?] | null {
-  const m = version.match(SEMVER_RE)
-  if (!m) return null
-  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4]]
+  const m = version.match(SEMVER_RE);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4]];
 }
 
 /**
@@ -173,18 +173,18 @@ export function parseSemver(version: string): [number, number, number, string?] 
  * 预发布后缀 (-beta.1 等) 在升级时被清除.
  */
 export function bumpVersion(version: string, type: BumpType): string {
-  const parsed = parseSemver(version)
+  const parsed = parseSemver(version);
   if (!parsed) {
-    throw new Error(`无效的 semver 版本号: ${version}`)
+    throw new Error(`无效的 semver 版本号: ${version}`);
   }
-  const [major, minor, patch] = parsed
+  const [major, minor, patch] = parsed;
   switch (type) {
-    case "patch":
-      return `${major}.${minor}.${patch + 1}`
-    case "minor":
-      return `${major}.${minor + 1}.0`
-    case "major":
-      return `${major + 1}.0.0`
+    case 'patch':
+      return `${major}.${minor}.${patch + 1}`;
+    case 'minor':
+      return `${major}.${minor + 1}.0`;
+    case 'major':
+      return `${major + 1}.0.0`;
   }
 }
 
@@ -193,19 +193,19 @@ export function bumpVersion(version: string, type: BumpType): string {
 // ============================================================================
 
 export interface PackageJson {
-  name: string
-  version: string
-  [key: string]: unknown
+  name: string;
+  version: string;
+  [key: string]: unknown;
 }
 
 export async function readPackageJson(dir: string): Promise<PackageJson> {
-  const file = path.join(dir, "package.json")
-  return Bun.file(file).json()
+  const file = path.join(dir, 'package.json');
+  return Bun.file(file).json();
 }
 
 export async function writePackageJson(dir: string, pkg: PackageJson): Promise<void> {
-  const file = path.join(dir, "package.json")
-  await Bun.write(file, JSON.stringify(pkg, null, 2) + "\n")
+  const file = path.join(dir, 'package.json');
+  await Bun.write(file, JSON.stringify(pkg, null, 2) + '\n');
 }
 
 // ============================================================================
@@ -217,8 +217,8 @@ export async function writePackageJson(dir: string, pkg: PackageJson): Promise<v
  * @returns true 表示已发布
  */
 export async function isVersionPublished(name: string, version: string): Promise<boolean> {
-  const result = await $`npm view ${name}@${version} version`.nothrow()
-  return result.exitCode === 0
+  const result = await $`npm view ${name}@${version} version`.nothrow();
+  return result.exitCode === 0;
 }
 
 // ============================================================================
@@ -226,98 +226,98 @@ export async function isVersionPublished(name: string, version: string): Promise
 // ============================================================================
 
 export async function runBuild(dir: string): Promise<void> {
-  console.log(`\n=== build (${dir}) ===`)
-  await $`bun run build`.cwd(dir)
+  console.log(`\n=== build (${dir}) ===`);
+  await $`bun run build`.cwd(dir);
 }
 
 export async function runTest(dir: string): Promise<void> {
-  console.log(`\n=== test (${dir}) ===`)
-  await $`bun run test`.cwd(dir)
+  console.log(`\n=== test (${dir}) ===`);
+  await $`bun run test`.cwd(dir);
 }
 
 export async function runPublish(
   dir: string,
   options: { dryRun: boolean; tag: string; access: string },
 ): Promise<void> {
-  console.log(`\n=== npm publish (${dir}) ===`)
-  console.log(`  tag: ${options.tag}  dry-run: ${options.dryRun}  access: ${options.access}`)
-  const flags: string[] = ["--access", options.access, "--tag", options.tag]
+  console.log(`\n=== npm publish (${dir}) ===`);
+  console.log(`  tag: ${options.tag}  dry-run: ${options.dryRun}  access: ${options.access}`);
+  const flags: string[] = ['--access', options.access, '--tag', options.tag];
   if (options.dryRun) {
-    flags.push("--dry-run")
+    flags.push('--dry-run');
   }
-  await $`npm publish ${flags}`.cwd(dir)
+  await $`npm publish ${flags}`.cwd(dir);
 }
 
 // ============================================================================
 // 主流程
 // ============================================================================
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const repoRoot = path.resolve(__dirname, "..")
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const repoRoot = path.resolve(__dirname, '..');
 
 async function main(): Promise<void> {
-  const args = parsePublishArgs()
+  const args = parsePublishArgs();
 
   if (args.help) {
-    console.log(HELP_TEXT)
-    process.exit(0)
+    console.log(HELP_TEXT);
+    process.exit(0);
   }
 
-  const pkgDir = path.resolve(repoRoot, args.packageDir)
-  const pkg = await readPackageJson(pkgDir)
+  const pkgDir = path.resolve(repoRoot, args.packageDir);
+  const pkg = await readPackageJson(pkgDir);
 
-  console.log(`=== publish-npm ===`)
-  console.log(`package: ${pkg.name}`)
-  console.log(`version: ${pkg.version}`)
-  console.log(`dir:     ${pkgDir}`)
+  console.log(`=== publish-npm ===`);
+  console.log(`package: ${pkg.name}`);
+  console.log(`version: ${pkg.version}`);
+  console.log(`dir:     ${pkgDir}`);
 
   // --- Step 1: 版本号升级 (可选) ---
   if (args.bump) {
-    const newVersion = bumpVersion(pkg.version, args.bump)
-    console.log(`\n=== bump: ${pkg.version} → ${newVersion} (${args.bump}) ===`)
-    pkg.version = newVersion
-    await writePackageJson(pkgDir, pkg)
+    const newVersion = bumpVersion(pkg.version, args.bump);
+    console.log(`\n=== bump: ${pkg.version} → ${newVersion} (${args.bump}) ===`);
+    pkg.version = newVersion;
+    await writePackageJson(pkgDir, pkg);
   }
 
   // --- Step 2: 检查版本是否已发布 ---
   if (!args.dryRun) {
-    const published = await isVersionPublished(pkg.name, pkg.version)
+    const published = await isVersionPublished(pkg.name, pkg.version);
     if (published) {
-      console.error(`\n错误: ${pkg.name}@${pkg.version} 已发布到 npm, 跳过.`)
-      process.exit(1)
+      console.error(`\n错误: ${pkg.name}@${pkg.version} 已发布到 npm, 跳过.`);
+      process.exit(1);
     }
   } else {
-    console.log(`\n(dry-run: 跳过 npm registry 版本检查)`)
+    console.log(`\n(dry-run: 跳过 npm registry 版本检查)`);
   }
 
   // --- Step 3: 构建 ---
   if (!args.skipBuild) {
-    await runBuild(pkgDir)
+    await runBuild(pkgDir);
   } else {
-    console.log(`\n=== build (skipped) ===`)
+    console.log(`\n=== build (skipped) ===`);
   }
 
   // --- Step 4: 测试 ---
   if (!args.skipTest) {
-    await runTest(pkgDir)
+    await runTest(pkgDir);
   } else {
-    console.log(`\n=== test (skipped) ===`)
+    console.log(`\n=== test (skipped) ===`);
   }
 
   // --- Step 5: 发布 ---
   await runPublish(pkgDir, {
     dryRun: args.dryRun,
     tag: args.tag,
-    access: "public",
-  })
+    access: 'public',
+  });
 
-  console.log(`\n=== publish-npm done ===`)
-  console.log(`package: ${pkg.name}@${pkg.version}  tag: ${args.tag}  dry-run: ${args.dryRun}`)
+  console.log(`\n=== publish-npm done ===`);
+  console.log(`package: ${pkg.name}@${pkg.version}  tag: ${args.tag}  dry-run: ${args.dryRun}`);
 }
 
 // 入口
 main().catch((e) => {
-  console.error(`\n发布失败: ${e instanceof Error ? e.message : String(e)}`)
-  process.exit(1)
-})
+  console.error(`\n发布失败: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
+});

@@ -11,8 +11,8 @@
 // - binding.command 不含 "." → CommandResolveError (命令名格式非法)
 // - 其他 → 返回 CommandResult
 
-import { Effect } from "effect"
-import { CommandResolveError, type KeyBinding } from "./schema"
+import { Effect } from 'effect';
+import { CommandResolveError, type KeyBinding } from './schema';
 
 // ============================================================================
 // CommandResult — 解析结果
@@ -34,9 +34,9 @@ import { CommandResolveError, type KeyBinding } from "./schema"
  * ```
  */
 export interface CommandResult {
-  readonly command: string
-  readonly args?: unknown
-  readonly binding: KeyBinding
+  readonly command: string;
+  readonly args?: unknown;
+  readonly binding: KeyBinding;
 }
 
 // ============================================================================
@@ -57,7 +57,7 @@ export function resolveCommand(
   binding: KeyBinding,
 ): Effect.Effect<CommandResult, CommandResolveError> {
   return Effect.gen(function* () {
-    const command = binding.command.trim()
+    const command = binding.command.trim();
 
     if (command.length === 0) {
       yield* Effect.fail(
@@ -65,24 +65,24 @@ export function resolveCommand(
           message: `KeyBinding command 为空 (key="${binding.key}")`,
           command: binding.command,
         }),
-      )
+      );
     }
 
-    if (!command.includes(".")) {
+    if (!command.includes('.')) {
       yield* Effect.fail(
         new CommandResolveError({
           message: `KeyBinding command 格式非法, 应包含命名空间分隔符 "." (command="${binding.command}", key="${binding.key}")`,
           command: binding.command,
         }),
-      )
+      );
     }
 
     return {
       command,
       ...(binding.args !== undefined ? { args: binding.args } : {}),
       binding,
-    } as CommandResult
-  })
+    } as CommandResult;
+  });
 }
 
 // ============================================================================
@@ -98,25 +98,24 @@ export function resolveCommand(
  * @returns Effect<{ ok: CommandResult[]; errors: CommandResolveError[] }, never>
  *          错误通道为 never (错误收集到 errors 数组, 不 fail)
  */
-export function resolveAll(
-  bindings: ReadonlyArray<KeyBinding>,
-): Effect.Effect<
-  { readonly ok: ReadonlyArray<CommandResult>; readonly errors: ReadonlyArray<CommandResolveError> },
+export function resolveAll(bindings: ReadonlyArray<KeyBinding>): Effect.Effect<
+  {
+    readonly ok: ReadonlyArray<CommandResult>;
+    readonly errors: ReadonlyArray<CommandResolveError>;
+  },
   never
 > {
   return Effect.sync(() => {
-    const ok: CommandResult[] = []
-    const errors: CommandResolveError[] = []
+    const ok: CommandResult[] = [];
+    const errors: CommandResolveError[] = [];
     for (const binding of bindings) {
-      const result = Effect.runSync(
-        Effect.either(resolveCommand(binding)),
-      )
-      if (result._tag === "Right") {
-        ok.push(result.right)
+      const result = Effect.runSync(Effect.either(resolveCommand(binding)));
+      if (result._tag === 'Right') {
+        ok.push(result.right);
       } else {
-        errors.push(result.left)
+        errors.push(result.left);
       }
     }
-    return { ok, errors }
-  })
+    return { ok, errors };
+  });
 }

@@ -9,9 +9,9 @@
 //   旧路径 V2 LLMClient → LLMStreamPart → LLMEvent → AgentEvent
 //   新路径 V2 LLMClient → LLMStreamPart → AgentEvent（跳过 LLMEvent 中间表示）
 
-import { Effect, Stream, Option, Either } from "effect"
-import type { LLMEvent, LLMProviderService, LLMRequest } from "@codepilot/llm"
-import { convertToolsToOpenAI } from "@codepilot/llm"
+import { Effect, Stream, Option, Either } from 'effect';
+import type { LLMEvent, LLMProviderService, LLMRequest } from '@codepilot/llm';
+import { convertToolsToOpenAI } from '@codepilot/llm';
 import {
   configToRoute,
   makeLLMClient,
@@ -22,9 +22,9 @@ import {
   type LLMClient,
   type LLMStreamPart,
   type ProviderConfig,
-} from "@codepilot/llm"
-import type { ProviderResponse, ToolCall, AgentEvent } from "./types"
-import type { SessionRunnerLLM } from "../session/runner/llm/types"
+} from '@codepilot/llm';
+import type { ProviderResponse, ToolCall, AgentEvent } from './types';
+import type { SessionRunnerLLM } from '../session/runner/llm/types';
 
 /**
  * 将单个 LLMEvent 映射为 AgentEvent（用于流式消费）。
@@ -33,24 +33,24 @@ import type { SessionRunnerLLM } from "../session/runner/llm/types"
  */
 export function mapLLMEventToAgentEvent(event: LLMEvent): AgentEvent | null {
   switch (event._tag) {
-    case "TextDelta":
-      return { type: "text_delta", text: event.text }
-    case "ThinkingDelta":
-      return { type: "thinking_delta", text: event.text }
-    case "ToolCall":
+    case 'TextDelta':
+      return { type: 'text_delta', text: event.text };
+    case 'ThinkingDelta':
+      return { type: 'thinking_delta', text: event.text };
+    case 'ToolCall':
       return {
-        type: "tool_call",
+        type: 'tool_call',
         name: event.name,
         arguments: event.arguments as Record<string, unknown>,
-      }
-    case "Usage":
+      };
+    case 'Usage':
       return {
-        type: "usage",
+        type: 'usage',
         inputTokens: event.inputTokens,
         outputTokens: event.outputTokens,
-      }
-    case "Done":
-      return null
+      };
+    case 'Done':
+      return null;
   }
 }
 
@@ -60,56 +60,53 @@ export function mapLLMEventToAgentEvent(event: LLMEvent): AgentEvent | null {
  * 每收到一个 LLMEvent 就调用此函数更新累积状态。
  */
 export interface AccumulatedResponse {
-  readonly text: string
-  readonly thinking: string
-  readonly toolCalls: ReadonlyArray<ToolCall>
-  readonly stopReason: string
-  readonly usage: { readonly inputTokens: number; readonly outputTokens: number }
+  readonly text: string;
+  readonly thinking: string;
+  readonly toolCalls: ReadonlyArray<ToolCall>;
+  readonly stopReason: string;
+  readonly usage: { readonly inputTokens: number; readonly outputTokens: number };
 }
 
 export function initialAccumulatedResponse(): AccumulatedResponse {
   return {
-    text: "",
-    thinking: "",
+    text: '',
+    thinking: '',
     toolCalls: [],
-    stopReason: "stop",
+    stopReason: 'stop',
     usage: { inputTokens: 0, outputTokens: 0 },
-  }
+  };
 }
 
-export function accumulateLLMEvent(
-  acc: AccumulatedResponse,
-  event: LLMEvent,
-): AccumulatedResponse {
+export function accumulateLLMEvent(acc: AccumulatedResponse, event: LLMEvent): AccumulatedResponse {
   switch (event._tag) {
-    case "TextDelta":
-      return { ...acc, text: acc.text + event.text }
-    case "ThinkingDelta":
-      return { ...acc, thinking: acc.thinking + event.text }
-    case "ToolCall":
+    case 'TextDelta':
+      return { ...acc, text: acc.text + event.text };
+    case 'ThinkingDelta':
+      return { ...acc, thinking: acc.thinking + event.text };
+    case 'ToolCall':
       return {
         ...acc,
         toolCalls: [
           ...acc.toolCalls,
           { id: event.id, name: event.name, arguments: event.arguments as Record<string, unknown> },
         ],
-      }
-    case "Usage":
+      };
+    case 'Usage':
       return {
         ...acc,
         usage: {
           inputTokens: acc.usage.inputTokens + event.inputTokens,
           outputTokens: acc.usage.outputTokens + event.outputTokens,
         },
-      }
-    case "Done":
-      return { ...acc, stopReason: event.stopReason }
+      };
+    case 'Done':
+      return { ...acc, stopReason: event.stopReason };
   }
 }
 
 /** 将累积结果转为 ProviderResponse（供 handleContinuation 使用）。 */
 export function toProviderResponse(acc: AccumulatedResponse): ProviderResponse {
-  return acc
+  return acc;
 }
 
 /**
@@ -117,14 +114,12 @@ export function toProviderResponse(acc: AccumulatedResponse): ProviderResponse {
  *
  * 保留供非流式路径使用，AgentLoop 主路径不再调用此函数。
  */
-export function collectEventsFromLLMEvents(
-  events: ReadonlyArray<LLMEvent>,
-): ProviderResponse {
-  let acc = initialAccumulatedResponse()
+export function collectEventsFromLLMEvents(events: ReadonlyArray<LLMEvent>): ProviderResponse {
+  let acc = initialAccumulatedResponse();
   for (const ev of events) {
-    acc = accumulateLLMEvent(acc, ev)
+    acc = accumulateLLMEvent(acc, ev);
   }
-  return toProviderResponse(acc)
+  return toProviderResponse(acc);
 }
 
 // ============================================================================
@@ -161,14 +156,12 @@ export function adaptLLMProviderToRunner(
   llm: LLMProviderService,
   config: { model: string; provider: string; maxTokens?: number; temperature?: number },
 ): SessionRunnerLLM {
-  const isOpenAICompat = config.provider !== "anthropic"
+  const isOpenAICompat = config.provider !== 'anthropic';
 
   return {
     stream: (params) =>
       Effect.gen(function* () {
-        const tools = isOpenAICompat
-          ? convertToolsToOpenAI(params.tools)
-          : params.tools
+        const tools = isOpenAICompat ? convertToolsToOpenAI(params.tools) : params.tools;
 
         const request: LLMRequest = {
           model: {
@@ -184,27 +177,28 @@ export function adaptLLMProviderToRunner(
           stream: true,
           maxTokens: config.maxTokens ?? 8192,
           temperature: config.temperature ?? 0,
-        }
+        };
 
         // llm.stream 返回 Stream<LLMEvent, LLMError>（非 Effect），gen 无 yield* 故错误通道为 never
-        const llmStream = llm.stream(request)
+        const llmStream = llm.stream(request);
 
         return llmStream.pipe(
           Stream.map((ev: LLMEvent) => mapLLMEventToAgentEvent(ev)),
           Stream.filterMap((v) => Option.fromNullable(v)),
           Stream.catchAll((err) =>
-            Stream.succeed(
-              { type: "error" as const, error: `[LLM 流式错误] ${err instanceof Error ? err.message : String(err)}` },
-            ),
+            Stream.succeed({
+              type: 'error' as const,
+              error: `[LLM 流式错误] ${err instanceof Error ? err.message : String(err)}`,
+            }),
           ),
-        )
+        );
       }),
 
     formatAssistantMessage: (text: string, toolCalls: ReadonlyArray<ToolCall>): string => {
-      const msg = llm.formatAssistantMessage(text, toolCalls)
-      return typeof msg === "string" ? msg : JSON.stringify(msg)
+      const msg = llm.formatAssistantMessage(text, toolCalls);
+      return typeof msg === 'string' ? msg : JSON.stringify(msg);
     },
-  }
+  };
 }
 
 // ============================================================================
@@ -237,28 +231,28 @@ export function adaptLLMProviderToRunner(
  */
 function streamPartToAgentEvent(part: LLMStreamPart): AgentEvent | null {
   switch (part.type) {
-    case "text-delta":
-      return { type: "text_delta", text: part.text }
-    case "tool-call":
+    case 'text-delta':
+      return { type: 'text_delta', text: part.text };
+    case 'tool-call':
       return {
-        type: "tool_call",
+        type: 'tool_call',
         name: part.toolCall.name,
         arguments: part.toolCall.args as Record<string, unknown>,
-      }
-    case "finish":
+      };
+    case 'finish':
       // Done 不产生 AgentEvent（stopReason 由 SessionRunner 从流结束推断）
-      return null
-    case "usage":
+      return null;
+    case 'usage':
       return {
-        type: "usage",
+        type: 'usage',
         inputTokens: part.usage.promptTokens,
         outputTokens: part.usage.completionTokens,
-      }
-    case "error":
+      };
+    case 'error':
       return {
-        type: "error",
+        type: 'error',
         error: `[LLM 流式错误] ${part.error.message}`,
-      }
+      };
   }
 }
 
@@ -283,14 +277,12 @@ export function adaptLLMClientToRunner(
   opts: AdapterOptions,
   config: { model: string; provider: string; maxTokens?: number; temperature?: number },
 ): SessionRunnerLLM {
-  const isOpenAICompat = config.provider !== "anthropic"
+  const isOpenAICompat = config.provider !== 'anthropic';
 
   return {
     stream: (params) =>
       Effect.gen(function* () {
-        const tools = isOpenAICompat
-          ? convertToolsToOpenAI(params.tools)
-          : params.tools
+        const tools = isOpenAICompat ? convertToolsToOpenAI(params.tools) : params.tools;
 
         // 构造 V2 LLMRequest（model 为 string，provider 信息由 Route 持有）
         const v2Request = {
@@ -301,45 +293,42 @@ export function adaptLLMClientToRunner(
           })),
           systemPrompt: params.systemPrompt,
           tools: tools as unknown as readonly {
-            readonly name: string
-            readonly description: string
-            readonly inputSchema: unknown
+            readonly name: string;
+            readonly description: string;
+            readonly inputSchema: unknown;
           }[],
           stream: true as const,
           maxTokens: config.maxTokens ?? 8192,
           temperature: config.temperature ?? 0,
-        }
+        };
 
         // client.stream 返回 Effect<Stream<LLMStreamPart>, LLMError>。
         // 用 Effect.either 吸收错误通道 → Effect<Either<LLMError, Stream>, never>，
         // 使 SessionRunnerLLM.stream 的错误通道为 never（与接口契约一致）。
-        const result = yield* client.stream(v2Request).pipe(Effect.either)
+        const result = yield* client.stream(v2Request).pipe(Effect.either);
 
         if (Either.isLeft(result)) {
           // V2 LLMError 在 Effect 通道 → 单元素错误流
           // （与 adaptLLMProvider 的 Effect.mapError → AgentLoopError 行为等价，
           //  但直接内联为 AgentEvent.error 事件，无需 AgentLoopError 中间类型）
           return Stream.succeed<AgentEvent>({
-            type: "error",
+            type: 'error',
             error: `[LLM 调用失败] ${result.left.message}`,
-          })
+          });
         }
 
         // 成功：映射 LLMStreamPart → AgentEvent 直接（跳过 LLMEvent）
         return result.right.pipe(
           Stream.map((part) => streamPartToAgentEvent(part)),
           Stream.filterMap((v) => Option.fromNullable(v)),
-        )
+        );
       }),
 
-    formatAssistantMessage: (
-      text: string,
-      toolCalls: ReadonlyArray<ToolCall>,
-    ): string => {
-      const msg = opts.formatAssistantMessage(text, toolCalls)
-      return typeof msg === "string" ? msg : JSON.stringify(msg)
+    formatAssistantMessage: (text: string, toolCalls: ReadonlyArray<ToolCall>): string => {
+      const msg = opts.formatAssistantMessage(text, toolCalls);
+      return typeof msg === 'string' ? msg : JSON.stringify(msg);
     },
-  }
+  };
 }
 
 /**
@@ -360,42 +349,42 @@ export function makeRunnerProvider(
   runnerConfig: { model: string; provider: string; maxTokens?: number; temperature?: number },
 ): Effect.Effect<SessionRunnerLLM, ProtocolError> {
   // mock 特殊处理：不走 Route，直接用 makeMockClientFromConfig
-  if (config.type === "mock") {
-    const client = makeMockClientFromConfig({ baseUrl: config.baseUrl })
-    const opts = metadataForConfig(config)
+  if (config.type === 'mock') {
+    const client = makeMockClientFromConfig({ baseUrl: config.baseUrl });
+    const opts = metadataForConfig(config);
     if (opts === null) {
       return Effect.die(
         new ProtocolError({
           message: `metadata unavailable for type: ${config.type}`,
-          protocol: "openai-compatible-chat",
+          protocol: 'openai-compatible-chat',
         }),
-      )
+      );
     }
-    return Effect.succeed(adaptLLMClientToRunner(client, opts, runnerConfig))
+    return Effect.succeed(adaptLLMClientToRunner(client, opts, runnerConfig));
   }
 
-  const routeEff = configToRoute(config)
+  const routeEff = configToRoute(config);
   if (routeEff === null) {
     return Effect.die(
       new ProtocolError({
         message: `unsupported provider type: ${config.type}`,
-        protocol: "openai-compatible-chat",
+        protocol: 'openai-compatible-chat',
       }),
-    )
+    );
   }
-  const opts = metadataForConfig(config)
+  const opts = metadataForConfig(config);
   if (opts === null) {
     return Effect.die(
       new ProtocolError({
         message: `metadata unavailable for type: ${config.type}`,
-        protocol: "openai-compatible-chat",
+        protocol: 'openai-compatible-chat',
       }),
-    )
+    );
   }
 
   return Effect.gen(function* () {
-    const route = yield* routeEff
-    const client = makeLLMClient(route)
-    return adaptLLMClientToRunner(client, opts, runnerConfig)
-  })
+    const route = yield* routeEff;
+    const client = makeLLMClient(route);
+    return adaptLLMClientToRunner(client, opts, runnerConfig);
+  });
 }

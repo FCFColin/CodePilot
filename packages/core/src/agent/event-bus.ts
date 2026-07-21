@@ -23,9 +23,9 @@
  * - shutdown 后 publish 静默成功（解耦生产者/消费者生命周期）
  * - subscribe 返回的 Stream 在 until 信号为 true 或队列关闭时优雅终止
  */
-import { Context, Effect, Layer, Queue, Ref, Stream } from "effect"
-import type { AgentEvent } from "./types"
-import type { SessionId } from "../session/store"
+import { Context, Effect, Layer, Queue, Ref, Stream } from 'effect';
+import type { AgentEvent } from './types';
+import type { SessionId } from '../session/store';
 
 // ============================================================================
 // 事件总线配置
@@ -39,11 +39,11 @@ import type { SessionId } from "../session/store"
  */
 export interface EventBusConfig {
   /** 队列容量。默认 256，与 OpenCode 上游一致。 */
-  readonly capacity?: number
+  readonly capacity?: number;
 }
 
 /** 默认容量（与 OpenCode AgentLoop/Session V2 一致）。 */
-export const DEFAULT_EVENT_BUS_CAPACITY = 256
+export const DEFAULT_EVENT_BUS_CAPACITY = 256;
 
 // ============================================================================
 // 事件包（Envelope）
@@ -58,10 +58,10 @@ export const DEFAULT_EVENT_BUS_CAPACITY = 256
  * - emittedAt：发射时间戳（ms）
  */
 export interface AgentEventEnvelope {
-  readonly sessionId: SessionId
-  readonly seq: number
-  readonly emittedAt: number
-  readonly event: AgentEvent
+  readonly sessionId: SessionId;
+  readonly seq: number;
+  readonly emittedAt: number;
+  readonly event: AgentEvent;
 }
 
 // ============================================================================
@@ -86,7 +86,7 @@ export interface AgentEventBusInterface {
   readonly register: (
     sessionId: SessionId,
     config?: EventBusConfig,
-  ) => Effect.Effect<Queue.Queue<AgentEventEnvelope>>
+  ) => Effect.Effect<Queue.Queue<AgentEventEnvelope>>;
 
   /**
    * 发布事件到指定 session 的队列。
@@ -96,7 +96,7 @@ export interface AgentEventBusInterface {
    * - 队列满：dropping 策略丢弃新事件，publish 仍成功
    * - publish 不阻塞 AgentLoop 主流程
    */
-  readonly publish: (sessionId: SessionId, event: AgentEvent) => Effect.Effect<void>
+  readonly publish: (sessionId: SessionId, event: AgentEvent) => Effect.Effect<void>;
 
   /**
    * 订阅指定 session 的事件流。
@@ -111,17 +111,17 @@ export interface AgentEventBusInterface {
   readonly subscribe: (
     sessionId: SessionId,
     until: (env: AgentEventEnvelope) => Effect.Effect<boolean>,
-  ) => Effect.Effect<Stream.Stream<AgentEventEnvelope>>
+  ) => Effect.Effect<Stream.Stream<AgentEventEnvelope>>;
 
   /** 关闭并释放指定 session 的队列。重复关闭静默成功。 */
-  readonly shutdown: (sessionId: SessionId) => Effect.Effect<void>
+  readonly shutdown: (sessionId: SessionId) => Effect.Effect<void>;
 
   /** 关闭所有已注册队列（用于 Layer 卸载时清理）。 */
-  readonly shutdownAll: () => Effect.Effect<void>
+  readonly shutdownAll: () => Effect.Effect<void>;
 }
 
 /** AgentEventBus — Context.Tag Service（全盘 Effect-TS）。 */
-export class AgentEventBus extends Context.Tag("AgentEventBus")<
+export class AgentEventBus extends Context.Tag('AgentEventBus')<
   AgentEventBus,
   AgentEventBusInterface
 >() {}
@@ -132,10 +132,13 @@ export class AgentEventBus extends Context.Tag("AgentEventBus")<
 
 interface BusState {
   /** sessionId → 队列 + per-session seq 计数器。 */
-  readonly queues: Map<string, {
-    readonly queue: Queue.Queue<AgentEventEnvelope>
-    seqCounter: number
-  }>
+  readonly queues: Map<
+    string,
+    {
+      readonly queue: Queue.Queue<AgentEventEnvelope>;
+      seqCounter: number;
+    }
+  >;
 }
 
 // ============================================================================
@@ -144,146 +147,143 @@ interface BusState {
 
 function makeAgentEventBus(registerFinalizer: boolean) {
   return Effect.gen(function* () {
-    const state = yield* Ref.make<BusState>({ queues: new Map() })
+    const state = yield* Ref.make<BusState>({ queues: new Map() });
 
     if (registerFinalizer) {
       yield* Effect.addFinalizer(() =>
         Ref.get(state).pipe(
           Effect.flatMap((s) =>
-            Effect.forEach(
-              Array.from(s.queues.values()),
-              (entry) => Queue.shutdown(entry.queue),
-              { concurrency: "unbounded" },
-            ),
+            Effect.forEach(Array.from(s.queues.values()), (entry) => Queue.shutdown(entry.queue), {
+              concurrency: 'unbounded',
+            }),
           ),
           Effect.catchAllCause((cause) =>
-            Effect.logWarning("[EventBus] finalizer queue shutdown failed", { cause }).pipe(
+            Effect.logWarning('[EventBus] finalizer queue shutdown failed', { cause }).pipe(
               Effect.andThen(Effect.void),
             ),
           ),
         ),
-      )
+      );
     }
 
     const lookup = (sessionId: SessionId) =>
       Ref.modify(state, (s): [Queue.Queue<AgentEventEnvelope> | undefined, BusState] => {
-        return [s.queues.get(sessionId as string)?.queue, s]
-      })
+        return [s.queues.get(sessionId as string)?.queue, s];
+      });
 
-    const register = Effect.fn("AgentEventBus.register")(
-      function* (sessionId: SessionId, config?: EventBusConfig) {
-        const existing = yield* lookup(sessionId)
-        if (existing !== undefined) return existing
+    const register = Effect.fn('AgentEventBus.register')(function* (
+      sessionId: SessionId,
+      config?: EventBusConfig,
+    ) {
+      const existing = yield* lookup(sessionId);
+      if (existing !== undefined) return existing;
 
-        const capacity = config?.capacity ?? DEFAULT_EVENT_BUS_CAPACITY
-        const queue = yield* Queue.dropping<AgentEventEnvelope>(capacity)
+      const capacity = config?.capacity ?? DEFAULT_EVENT_BUS_CAPACITY;
+      const queue = yield* Queue.dropping<AgentEventEnvelope>(capacity);
 
-        yield* Ref.update(state, (s) => {
-          const queues = new Map(s.queues)
-          queues.set(sessionId as string, { queue, seqCounter: 0 })
-          return { ...s, queues }
-        })
+      yield* Ref.update(state, (s) => {
+        const queues = new Map(s.queues);
+        queues.set(sessionId as string, { queue, seqCounter: 0 });
+        return { ...s, queues };
+      });
 
-        return queue
-      },
-    )
+      return queue;
+    });
 
-    const publish = Effect.fn("AgentEventBus.publish")(
-      function* (sessionId: SessionId, event: AgentEvent) {
-        const entry = yield* Ref.modify(
-          state,
-          (s): [
-            { queue: Queue.Queue<AgentEventEnvelope>; seq: number } | undefined,
-            BusState,
-          ] => {
-            const existing = s.queues.get(sessionId as string)
-            if (!existing) return [undefined, s]
-            const seq = existing.seqCounter + 1
-            const queues = new Map(s.queues)
-            queues.set(sessionId as string, { ...existing, seqCounter: seq })
-            return [{ queue: existing.queue, seq }, { ...s, queues }]
-          },
-        )
+    const publish = Effect.fn('AgentEventBus.publish')(function* (
+      sessionId: SessionId,
+      event: AgentEvent,
+    ) {
+      const entry = yield* Ref.modify(
+        state,
+        (s): [{ queue: Queue.Queue<AgentEventEnvelope>; seq: number } | undefined, BusState] => {
+          const existing = s.queues.get(sessionId as string);
+          if (!existing) return [undefined, s];
+          const seq = existing.seqCounter + 1;
+          const queues = new Map(s.queues);
+          queues.set(sessionId as string, { ...existing, seqCounter: seq });
+          return [
+            { queue: existing.queue, seq },
+            { ...s, queues },
+          ];
+        },
+      );
 
-        if (!entry) return
+      if (!entry) return;
 
-        const envelope: AgentEventEnvelope = {
-          sessionId,
-          seq: entry.seq,
-          emittedAt: Date.now(),
-          event,
-        }
+      const envelope: AgentEventEnvelope = {
+        sessionId,
+        seq: entry.seq,
+        emittedAt: Date.now(),
+        event,
+      };
 
-        yield* Queue.offer(entry.queue, envelope).pipe(
+      yield* Queue.offer(entry.queue, envelope).pipe(
+        Effect.catchAllCause((cause) =>
+          Effect.logWarning('[EventBus] publish offer failed', { cause }),
+        ),
+      );
+    });
+
+    const subscribe = Effect.fn('AgentEventBus.subscribe')(function* (
+      sessionId: SessionId,
+      until: (env: AgentEventEnvelope) => Effect.Effect<boolean>,
+    ) {
+      const queue = yield* lookup(sessionId);
+      if (queue === undefined) {
+        return Stream.empty as Stream.Stream<AgentEventEnvelope>;
+      }
+      return Stream.fromQueue(queue).pipe(
+        Stream.takeUntilEffect(until),
+      ) as Stream.Stream<AgentEventEnvelope>;
+    });
+
+    const shutdown = Effect.fn('AgentEventBus.shutdown')(function* (sessionId: SessionId) {
+      const entry = yield* Ref.modify(
+        state,
+        (s): [Queue.Queue<AgentEventEnvelope> | undefined, BusState] => {
+          const existing = s.queues.get(sessionId as string);
+          if (!existing) return [undefined, s];
+          const queues = new Map(s.queues);
+          queues.delete(sessionId as string);
+          return [existing.queue, { ...s, queues }];
+        },
+      );
+      if (entry) {
+        yield* Queue.shutdown(entry).pipe(
           Effect.catchAllCause((cause) =>
-            Effect.logWarning("[EventBus] publish offer failed", { cause }),
+            Effect.logWarning('[EventBus] shutdown queue failed', { cause }).pipe(
+              Effect.andThen(Effect.void),
+            ),
           ),
-        )
-      },
-    )
+        );
+      }
+    });
 
-    const subscribe = Effect.fn("AgentEventBus.subscribe")(
-      function* (sessionId: SessionId, until: (env: AgentEventEnvelope) => Effect.Effect<boolean>) {
-        const queue = yield* lookup(sessionId)
-        if (queue === undefined) {
-          return Stream.empty as Stream.Stream<AgentEventEnvelope>
-        }
-        return Stream.fromQueue(queue).pipe(
-          Stream.takeUntilEffect(until),
-        ) as Stream.Stream<AgentEventEnvelope>
-      },
-    )
-
-    const shutdown = Effect.fn("AgentEventBus.shutdown")(
-      function* (sessionId: SessionId) {
-        const entry = yield* Ref.modify(
-          state,
-          (s): [Queue.Queue<AgentEventEnvelope> | undefined, BusState] => {
-            const existing = s.queues.get(sessionId as string)
-            if (!existing) return [undefined, s]
-            const queues = new Map(s.queues)
-            queues.delete(sessionId as string)
-            return [existing.queue, { ...s, queues }]
-          },
-        )
-        if (entry) {
-          yield* Queue.shutdown(entry).pipe(
+    const shutdownAll = Effect.fn('AgentEventBus.shutdownAll')(function* () {
+      const entries = yield* Ref.modify(
+        state,
+        (s): [Array<Queue.Queue<AgentEventEnvelope>>, BusState] => {
+          const qs = Array.from(s.queues.values()).map((e) => e.queue);
+          return [qs, { queues: new Map() }];
+        },
+      );
+      yield* Effect.forEach(
+        entries,
+        (q) =>
+          Queue.shutdown(q).pipe(
             Effect.catchAllCause((cause) =>
-              Effect.logWarning("[EventBus] shutdown queue failed", { cause }).pipe(
+              Effect.logWarning('[EventBus] shutdownAll queue failed', { cause }).pipe(
                 Effect.andThen(Effect.void),
               ),
             ),
-          )
-        }
-      },
-    )
+          ),
+        { concurrency: 'unbounded' },
+      );
+    });
 
-    const shutdownAll = Effect.fn("AgentEventBus.shutdownAll")(
-      function* () {
-        const entries = yield* Ref.modify(
-          state,
-          (s): [Array<Queue.Queue<AgentEventEnvelope>>, BusState] => {
-            const qs = Array.from(s.queues.values()).map((e) => e.queue)
-            return [qs, { queues: new Map() }]
-          },
-        )
-        yield* Effect.forEach(
-          entries,
-          (q) =>
-            Queue.shutdown(q).pipe(
-              Effect.catchAllCause((cause) =>
-                Effect.logWarning("[EventBus] shutdownAll queue failed", { cause }).pipe(
-                  Effect.andThen(Effect.void),
-                ),
-              ),
-            ),
-          { concurrency: "unbounded" },
-        )
-      },
-    )
-
-    return AgentEventBus.of({ register, publish, subscribe, shutdown, shutdownAll })
-  })
+    return AgentEventBus.of({ register, publish, subscribe, shutdown, shutdownAll });
+  });
 }
 
 /**
@@ -296,7 +296,7 @@ function makeAgentEventBus(registerFinalizer: boolean) {
  * - `Queue.shutdown`：显式关闭队列，触发 Stream 自然终止
  * - `Layer.scoped + Effect.addFinalizer`：Layer 卸载时自动清理所有队列
  */
-export const AgentEventBusLive = Layer.scoped(AgentEventBus, makeAgentEventBus(true))
+export const AgentEventBusLive = Layer.scoped(AgentEventBus, makeAgentEventBus(true));
 
 // ============================================================================
 // Session 消费者辅助：通过事件总线订阅 AgentLoop 事件流
@@ -333,9 +333,9 @@ export function subscribeSessionEvents(
   until: (env: AgentEventEnvelope) => Effect.Effect<boolean>,
 ): Effect.Effect<Stream.Stream<AgentEventEnvelope>, never, AgentEventBus> {
   return Effect.gen(function* () {
-    const bus = yield* AgentEventBus
-    return yield* bus.subscribe(sessionId, until)
-  })
+    const bus = yield* AgentEventBus;
+    return yield* bus.subscribe(sessionId, until);
+  });
 }
 
 /**
@@ -354,17 +354,17 @@ export function collectSessionEvents(
   until: (env: AgentEventEnvelope) => Effect.Effect<boolean>,
 ): Effect.Effect<AgentEventEnvelope[], never, AgentEventBus> {
   return Effect.gen(function* () {
-    const stream = yield* subscribeSessionEvents(sessionId, until)
-    const acc: AgentEventEnvelope[] = []
+    const stream = yield* subscribeSessionEvents(sessionId, until);
+    const acc: AgentEventEnvelope[] = [];
     yield* stream.pipe(
       Stream.runForEach((env) =>
         Effect.sync(() => {
-          acc.push(env)
+          acc.push(env);
         }),
       ),
-    )
-    return acc
-  })
+    );
+    return acc;
+  });
 }
 // ============================================================================
 
@@ -374,4 +374,4 @@ export function collectSessionEvents(
  * 与 Live 版本共享同一工厂函数，仅跳过 addFinalizer 注册，
  * 便于测试中显式控制 shutdown 时机与 Layer 复用。
  */
-export const AgentEventBusTestLive = Layer.effect(AgentEventBus, makeAgentEventBus(false))
+export const AgentEventBusTestLive = Layer.effect(AgentEventBus, makeAgentEventBus(false));

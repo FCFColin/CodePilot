@@ -3,7 +3,8 @@
   "compilerOptions": {
     "emitDeclarationOnly": true,
     "outDir": "dist_types",
-    "noEmit": false
+    "noEmit": false,
+    "jsx": "preserve"
   },
   "include": ["src/**/*.ts"],
   "exclude": ["src/**/__tests__/**", "src/**/*.test.ts", "src/**/*.bench.ts"]

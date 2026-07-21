@@ -42,11 +42,11 @@
  * `core/src/tools/registry/`，与 tools/ 子目录统一。
  */
 
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import os from "node:os"
-import { randomUUID } from "node:crypto"
-import { Context, Effect, Layer, Ref, Schema } from "effect"
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { Context, Effect, Layer, Ref, Schema } from 'effect';
 
 // ============================================================================
 // ManagedFileRef — LLM 可读的 Managed File 引用
@@ -60,15 +60,15 @@ import { Context, Effect, Layer, Ref, Schema } from "effect"
  */
 export interface ManagedFileRef {
   /** 固定为 "managed"（标识 scheme）。 */
-  readonly scheme: "managed"
+  readonly scheme: 'managed';
   /** globally unique id（crypto.randomUUID()）。 */
-  readonly id: string
+  readonly id: string;
   /** 实际文件路径（内部使用，不暴露给 LLM）。 */
-  readonly path: string
+  readonly path: string;
   /** 文件大小（bytes）。 */
-  readonly size: number
+  readonly size: number;
   /** 创建时间（unix timestamp ms）。 */
-  readonly createdAt: number
+  readonly createdAt: number;
 }
 
 // ============================================================================
@@ -80,13 +80,10 @@ export interface ManagedFileRef {
  *
  * 覆盖场景：baseDir 创建失败、文件写入/读取/删除失败、id 未找到。
  */
-export class ManagedFileError extends Schema.TaggedError<ManagedFileError>()(
-  "ManagedFileError",
-  {
-    message: Schema.String,
-    path: Schema.optional(Schema.String),
-  },
-) {}
+export class ManagedFileError extends Schema.TaggedError<ManagedFileError>()('ManagedFileError', {
+  message: Schema.String,
+  path: Schema.optional(Schema.String),
+}) {}
 
 // ============================================================================
 // ManagedFilesConfig
@@ -97,16 +94,16 @@ export class ManagedFileError extends Schema.TaggedError<ManagedFileError>()(
  */
 export interface ManagedFilesConfig {
   /** Managed File 根目录（flat，不分子目录）。 */
-  readonly baseDir: string
+  readonly baseDir: string;
   /** 触发 Managed File 写入的字节阈值（超过则写入）。 */
-  readonly threshold: number
+  readonly threshold: number;
 }
 
 /** 默认 baseDir：`<os.tmpdir()>/codepilot-managed`。 */
-export const DEFAULT_BASE_DIR: string = path.join(os.tmpdir(), "codepilot-managed")
+export const DEFAULT_BASE_DIR: string = path.join(os.tmpdir(), 'codepilot-managed');
 
 /** 默认阈值：100KB（100 * 1024 bytes）。 */
-export const DEFAULT_THRESHOLD: number = 100 * 1024
+export const DEFAULT_THRESHOLD: number = 100 * 1024;
 
 // ============================================================================
 // ManagedFiles Service — Context.Tag
@@ -125,26 +122,26 @@ export const DEFAULT_THRESHOLD: number = 100 * 1024
  * 元数据映射（id → ManagedFileRef）维护在 Ref<Map> 中，避免每次扫描目录。
  * 注意：元数据是 in-memory，进程重启后丢失（managed files 本身是临时文件，可接受）。
  */
-export class ManagedFiles extends Context.Tag("ManagedFiles")<
+export class ManagedFiles extends Context.Tag('ManagedFiles')<
   ManagedFiles,
   {
     /** 写入 content 到 Managed File，返回引用。 */
     readonly write: (
       content: string,
       opts?: { readonly nameHint?: string },
-    ) => Effect.Effect<ManagedFileRef, ManagedFileError>
+    ) => Effect.Effect<ManagedFileRef, ManagedFileError>;
 
     /** 按 id 读取 Managed File 内容。 */
-    readonly read: (id: string) => Effect.Effect<string, ManagedFileError>
+    readonly read: (id: string) => Effect.Effect<string, ManagedFileError>;
 
     /** 按 id 删除 Managed File。 */
-    readonly delete: (id: string) => Effect.Effect<void, ManagedFileError>
+    readonly delete: (id: string) => Effect.Effect<void, ManagedFileError>;
 
     /** 列出所有 Managed File 引用。 */
-    readonly list: () => Effect.Effect<readonly ManagedFileRef[], ManagedFileError>
+    readonly list: () => Effect.Effect<readonly ManagedFileRef[], ManagedFileError>;
 
     /** 判断 content 字节大小是否超过阈值（true → 应写入 Managed File）。 */
-    readonly shouldManage: (content: string) => boolean
+    readonly shouldManage: (content: string) => boolean;
   }
 >() {}
 
@@ -167,7 +164,7 @@ export const makeManagedFilesLive = (
     ManagedFiles,
     Effect.gen(function* () {
       // in-memory 元数据映射：id → ManagedFileRef（避免每次扫描目录）
-      const metadataRef = yield* Ref.make<Map<string, ManagedFileRef>>(new Map())
+      const metadataRef = yield* Ref.make<Map<string, ManagedFileRef>>(new Map());
 
       // 确保 baseDir 存在（幂等：recursive 不报错已存在）
       yield* Effect.tryPromise({
@@ -177,7 +174,7 @@ export const makeManagedFilesLive = (
             message: `Failed to create baseDir: ${String(err)}`,
             path: config.baseDir,
           }),
-      })
+      });
 
       /**
        * 构造 flat 目录下的文件名：`<safe-nameHint>-<uuid>.txt` 或 `<uuid>.txt`。
@@ -188,77 +185,77 @@ export const makeManagedFilesLive = (
        * - 空字符串视为无 nameHint
        */
       const buildFilename = (nameHint: string | undefined, id: string): string => {
-        if (!nameHint) return `${id}.txt`
-        const safe = nameHint.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 32)
-        return safe ? `${safe}-${id}.txt` : `${id}.txt`
-      }
+        if (!nameHint) return `${id}.txt`;
+        const safe = nameHint.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 32);
+        return safe ? `${safe}-${id}.txt` : `${id}.txt`;
+      };
 
       return ManagedFiles.of({
         write: (content, opts) =>
           Effect.gen(function* () {
-            const id = randomUUID()
-            const filename = buildFilename(opts?.nameHint, id)
-            const filePath = path.join(config.baseDir, filename)
-            const size = Buffer.byteLength(content, "utf8")
-            const createdAt = Date.now()
+            const id = randomUUID();
+            const filename = buildFilename(opts?.nameHint, id);
+            const filePath = path.join(config.baseDir, filename);
+            const size = Buffer.byteLength(content, 'utf8');
+            const createdAt = Date.now();
 
             yield* Effect.tryPromise({
-              try: () => fs.writeFile(filePath, content, "utf8"),
+              try: () => fs.writeFile(filePath, content, 'utf8'),
               catch: (err) =>
                 new ManagedFileError({
                   message: `Failed to write managed file: ${String(err)}`,
                   path: filePath,
                 }),
-            })
+            });
 
             const ref: ManagedFileRef = {
-              scheme: "managed",
+              scheme: 'managed',
               id,
               path: filePath,
               size,
               createdAt,
-            }
+            };
             // 更新 in-memory 元数据
             yield* Ref.update(metadataRef, (m) => {
-              const next = new Map(m)
-              next.set(id, ref)
-              return next
-            })
-            return ref
+              const next = new Map(m);
+              next.set(id, ref);
+              return next;
+            });
+            return ref;
           }),
 
         read: (id) =>
           Effect.gen(function* () {
-            const metadata = yield* Ref.get(metadataRef)
-            const ref = metadata.get(id)
+            const metadata = yield* Ref.get(metadataRef);
+            const ref = metadata.get(id);
             if (!ref) {
               return yield* Effect.fail(
                 new ManagedFileError({
                   message: `Managed file not found: ${id}`,
                 }),
-              )
+              );
             }
             // 元数据命中后，文件可能被外部删除；read 失败则返回错误
             return yield* Effect.tryPromise({
-              try: () => fs.readFile(ref.path, "utf8"),
+              try: () => fs.readFile(ref.path, 'utf8'),
               catch: (err) =>
                 new ManagedFileError({
                   message: `Failed to read managed file: ${String(err)}`,
                   path: ref.path,
                 }),
-            })
+            });
           }),
 
         delete: (id) =>
           Effect.gen(function* () {
-            const metadata = yield* Ref.get(metadataRef)
-            const ref = metadata.get(id)
+            const metadata = yield* Ref.get(metadataRef);
+            const ref = metadata.get(id);
             if (!ref) {
               return yield* Effect.fail(
                 new ManagedFileError({
                   message: `Managed file not found: ${id}`,
                 }),
-              )
+              );
             }
             yield* Effect.tryPromise({
               try: () => fs.unlink(ref.path),
@@ -267,26 +264,25 @@ export const makeManagedFilesLive = (
                   message: `Failed to delete managed file: ${String(err)}`,
                   path: ref.path,
                 }),
-            })
+            });
             // unlink 成功后才从元数据移除（失败时保留，便于重试/排查）
             yield* Ref.update(metadataRef, (m) => {
-              const next = new Map(m)
-              next.delete(id)
-              return next
-            })
+              const next = new Map(m);
+              next.delete(id);
+              return next;
+            });
           }),
 
         list: () =>
           Effect.gen(function* () {
-            const metadata = yield* Ref.get(metadataRef)
-            return Array.from(metadata.values())
+            const metadata = yield* Ref.get(metadataRef);
+            return Array.from(metadata.values());
           }),
 
-        shouldManage: (content) =>
-          Buffer.byteLength(content, "utf8") > config.threshold,
-      })
+        shouldManage: (content) => Buffer.byteLength(content, 'utf8') > config.threshold,
+      });
     }),
-  )
+  );
 
 // ============================================================================
 // ManagedFilesLive — 默认配置 Layer
@@ -297,10 +293,11 @@ export const makeManagedFilesLive = (
  *
  * 使用 DEFAULT_BASE_DIR（os.tmpdir()/codepilot-managed）和 DEFAULT_THRESHOLD（100KB）。
  */
-export const ManagedFilesLive: Layer.Layer<ManagedFiles, ManagedFileError, never> = makeManagedFilesLive({
-  baseDir: DEFAULT_BASE_DIR,
-  threshold: DEFAULT_THRESHOLD,
-})
+export const ManagedFilesLive: Layer.Layer<ManagedFiles, ManagedFileError, never> =
+  makeManagedFilesLive({
+    baseDir: DEFAULT_BASE_DIR,
+    threshold: DEFAULT_THRESHOLD,
+  });
 
 // ============================================================================
 // managed:// URI 工具函数
@@ -313,7 +310,7 @@ export const ManagedFilesLive: Layer.Layer<ManagedFiles, ManagedFileError, never
  * 集成点：Tool.settle 中 toModelOutput 收到 ManagedFileRef 时调用此函数。
  */
 export function toManagedUri(ref: ManagedFileRef): string {
-  return `managed://${ref.id}`
+  return `managed://${ref.id}`;
 }
 
 /**
@@ -323,8 +320,9 @@ export function toManagedUri(ref: ManagedFileRef): string {
  */
 export function parseManagedUri(uri: string): string | null {
   // crypto.randomUUID() 格式：8-4-4-4-12 hex
-  const m = /^managed:\/\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/.exec(
-    uri,
-  )
-  return m ? m[1] : null
+  const m =
+    /^managed:\/\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/.exec(
+      uri,
+    );
+  return m ? m[1] : null;
 }

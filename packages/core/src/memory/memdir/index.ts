@@ -4,8 +4,8 @@
 // - memory-scan: 扫描记忆目录 .md 文件 + frontmatter 解析
 // - find-relevant: 基于关键词的相关性检索（findRelevantMemories）
 // - memory-md: MEMORY.md 入口点加载（@include 展开 + 200行/25KB 截断）
-export * from "./paths"
-export * from "./memory-age"
-export * from "./memory-scan"
-export * from "./find-relevant"
-export * from "./memory-md"
+export * from './paths';
+export * from './memory-age';
+export * from './memory-scan';
+export * from './find-relevant';
+export * from './memory-md';

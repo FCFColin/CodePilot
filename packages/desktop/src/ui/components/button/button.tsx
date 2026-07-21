@@ -9,37 +9,37 @@
  * - 支持 as 属性进行多态渲染（@kobalte/core Polymorphic）
  */
 
-import { splitProps, type Component, type JSX } from "solid-js"
-import { Button as KobalteButton, type ButtonRootProps } from "@kobalte/core/button"
-import "./button.css"
+import { splitProps, type Component, type JSX } from 'solid-js';
+import { Button as KobalteButton, type ButtonRootProps } from '@kobalte/core/button';
+import './button.css';
 
 /** Button 视觉变体。 */
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger"
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 /** Button 尺寸。 */
-export type ButtonSize = "sm" | "md" | "lg"
+export type ButtonSize = 'sm' | 'md' | 'lg';
 
 /** Button 组件属性。 */
 export interface ButtonProps extends ButtonRootProps {
   /** 视觉变体，默认 primary。 */
-  readonly variant?: ButtonVariant
+  readonly variant?: ButtonVariant;
   /** 尺寸，默认 md。 */
-  readonly size?: ButtonSize
+  readonly size?: ButtonSize;
   /** 禁用状态。 */
-  readonly disabled?: boolean
+  readonly disabled?: boolean;
   /** 点击回调。 */
-  readonly onClick?: () => void
+  readonly onClick?: () => void;
   /** 子内容。 */
-  readonly children?: JSX.Element
+  readonly children?: JSX.Element;
   /** 追加 class（与内部 class 合并）。 */
-  readonly class?: string
+  readonly class?: string;
 }
 
 /** 组合 Button 的 class 字符串。 */
 function buildButtonClass(variant: ButtonVariant, size: ButtonSize, extra?: string): string {
-  return ["cp-button", `cp-button--${variant}`, `cp-button--${size}`, extra]
+  return ['cp-button', `cp-button--${variant}`, `cp-button--${size}`, extra]
     .filter(Boolean)
-    .join(" ")
+    .join(' ');
 }
 
 /**
@@ -51,16 +51,16 @@ function buildButtonClass(variant: ButtonVariant, size: ButtonSize, extra?: stri
  */
 export const Button: Component<ButtonProps> = (props) => {
   const [local, others] = splitProps(props, [
-    "variant",
-    "size",
-    "disabled",
-    "onClick",
-    "children",
-    "class",
-  ])
+    'variant',
+    'size',
+    'disabled',
+    'onClick',
+    'children',
+    'class',
+  ]);
 
-  const variant = (): ButtonVariant => local.variant ?? "primary"
-  const size = (): ButtonSize => local.size ?? "md"
+  const variant = (): ButtonVariant => local.variant ?? 'primary';
+  const size = (): ButtonSize => local.size ?? 'md';
 
   return (
     <KobalteButton
@@ -71,5 +71,5 @@ export const Button: Component<ButtonProps> = (props) => {
     >
       {local.children}
     </KobalteButton>
-  )
-}
+  );
+};

@@ -9,11 +9,11 @@
 // - Python 迁移后直接 unlink 旧 .md 文件；TS 改为备份（更安全）
 // - Python 使用 filelock；TS 无需锁（单次迁移操作，SQLite WAL 已保证并发）
 // - Python 生成无 key 的条目；TS 自动生成 key（migrated-<index>）
-import { Effect } from "effect"
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import { MemoryError, type MemoryJsonEntry, type MemoryScope } from "./types"
-import { MEMORY_SCHEMA_VERSION } from "./types"
+import { Effect } from 'effect';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { MemoryError, type MemoryJsonEntry, type MemoryScope } from './types';
+import { MEMORY_SCHEMA_VERSION } from './types';
 
 // ============================================================================
 // 解析旧 Markdown 格式
@@ -22,7 +22,7 @@ import { MEMORY_SCHEMA_VERSION } from "./types"
 /**
  * 旧 Markdown 文件头（对应 Python: "# Project Memories"）。
  */
-const LEGACY_MARKDOWN_HEADER = /^#\s+.*[Mm]emor(?:y|ies).*$/
+const LEGACY_MARKDOWN_HEADER = /^#\s+.*[Mm]emor(?:y|ies).*$/;
 
 /**
  * 解析旧 Markdown 格式的记忆内容为 JSON 条目数组。
@@ -48,27 +48,27 @@ const LEGACY_MARKDOWN_HEADER = /^#\s+.*[Mm]emor(?:y|ies).*$/
  */
 export function parseMarkdownToEntries(
   content: string,
-  scope: MemoryScope = "project",
+  scope: MemoryScope = 'project',
 ): MemoryJsonEntry[] {
-  const lines = content.split(/\r?\n/)
-  const entries: MemoryJsonEntry[] = []
-  let index = 0
-  const now = new Date().toISOString()
+  const lines = content.split(/\r?\n/);
+  const entries: MemoryJsonEntry[] = [];
+  let index = 0;
+  const now = new Date().toISOString();
 
   for (const rawLine of lines) {
-    const line = rawLine.trim()
+    const line = rawLine.trim();
     // 跳过空行
-    if (!line) continue
+    if (!line) continue;
     // 跳过标题行（# 开头）
-    if (line.startsWith("#")) continue
+    if (line.startsWith('#')) continue;
     // 跳过 --- 分隔线
-    if (line.startsWith("---")) continue
+    if (line.startsWith('---')) continue;
 
     // 去除前导列表标记（- 或 *）与空白
-    const text = line.replace(/^[-*]\s*/, "").trim()
-    if (!text) continue
+    const text = line.replace(/^[-*]\s*/, '').trim();
+    if (!text) continue;
 
-    index++
+    index++;
     entries.push({
       key: `migrated-${index}`,
       content: text,
@@ -78,10 +78,10 @@ export function parseMarkdownToEntries(
       updated_at: now,
       schema_version: MEMORY_SCHEMA_VERSION,
       tags: [],
-    })
+    });
   }
 
-  return entries
+  return entries;
 }
 
 // ============================================================================
@@ -97,15 +97,15 @@ export function parseMarkdownToEntries(
  * @returns 是否为旧 Markdown 格式
  */
 export function isLegacyMarkdownFile(filePath: string): boolean {
-  return filePath.endsWith(".md") && !filePath.endsWith(".md.bak")
+  return filePath.endsWith('.md') && !filePath.endsWith('.md.bak');
 }
 
 /**
  * 检测内容是否为旧 Markdown 格式。
  */
 export function isLegacyMarkdownContent(content: string): boolean {
-  const firstLine = content.split(/\r?\n/, 1)[0]?.trim() ?? ""
-  return LEGACY_MARKDOWN_HEADER.test(firstLine)
+  const firstLine = content.split(/\r?\n/, 1)[0]?.trim() ?? '';
+  return LEGACY_MARKDOWN_HEADER.test(firstLine);
 }
 
 /**
@@ -125,46 +125,44 @@ export function isLegacyMarkdownContent(content: string): boolean {
 export function migrateMarkdownFile(
   mdPath: string,
   workspaceRoot?: string,
-  scope: MemoryScope = "project",
+  scope: MemoryScope = 'project',
 ): Effect.Effect<{ json: string; count: number; backupPath: string }, MemoryError> {
   return Effect.gen(function* () {
     // 1. 读取 .md 文件内容
     const content = yield* Effect.tryPromise({
-      try: () => fs.readFile(mdPath, "utf-8"),
-      catch: (e) =>
-        new MemoryError({ message: `读取旧 Markdown 文件失败: ${mdPath}`, cause: e }),
-    })
+      try: () => fs.readFile(mdPath, 'utf-8'),
+      catch: (e) => new MemoryError({ message: `读取旧 Markdown 文件失败: ${mdPath}`, cause: e }),
+    });
 
     // 2. 解析为 JSON 条目
-    let entries = parseMarkdownToEntries(content, scope)
+    let entries = parseMarkdownToEntries(content, scope);
 
     // 填充 workspace_root（scope=project 时）
-    if (scope === "project" && workspaceRoot) {
-      entries = entries.map((e) => ({ ...e, workspace_root: workspaceRoot }))
+    if (scope === 'project' && workspaceRoot) {
+      entries = entries.map((e) => ({ ...e, workspace_root: workspaceRoot }));
     }
 
-    const json = JSON.stringify(entries, null, 2)
+    const json = JSON.stringify(entries, null, 2);
 
     // 3. 备份原 .md 文件为 .md.bak（若 .bak 不存在）
-    const backupPath = `${mdPath}.bak`
-    let backupCreated = false
+    const backupPath = `${mdPath}.bak`;
+    let backupCreated = false;
     yield* Effect.tryPromise({
       try: async () => {
         try {
-          await fs.access(backupPath)
+          await fs.access(backupPath);
           // .bak 已存在，跳过备份
         } catch {
           // .bak 不存在，创建备份
-          await fs.copyFile(mdPath, backupPath)
-          backupCreated = true
+          await fs.copyFile(mdPath, backupPath);
+          backupCreated = true;
         }
       },
-      catch: (e) =>
-        new MemoryError({ message: `备份旧 Markdown 文件失败: ${mdPath}`, cause: e }),
-    })
+      catch: (e) => new MemoryError({ message: `备份旧 Markdown 文件失败: ${mdPath}`, cause: e }),
+    });
 
-    return { json, count: entries.length, backupPath: backupCreated ? backupPath : mdPath }
-  })
+    return { json, count: entries.length, backupPath: backupCreated ? backupPath : mdPath };
+  });
 }
 
 /**
@@ -184,36 +182,35 @@ export function migrateMarkdownDirectory(
   MemoryError
 > {
   return Effect.gen(function* () {
-    const mdPath = path.join(dir, "memories.md")
-    const jsonPath = path.join(dir, "memories.json")
+    const mdPath = path.join(dir, 'memories.md');
+    const jsonPath = path.join(dir, 'memories.json');
 
     // 检查 .md 是否存在（不抛错，返回 boolean）
     const mdExists = yield* Effect.promise(async () => {
       try {
-        await fs.access(mdPath)
-        return true
+        await fs.access(mdPath);
+        return true;
       } catch {
-        return false
+        return false;
       }
-    })
+    });
 
     if (!mdExists) {
-      return { files: [], totalCount: 0 }
+      return { files: [], totalCount: 0 };
     }
 
     // 迁移
-    const result = yield* migrateMarkdownFile(mdPath, workspaceRoot)
+    const result = yield* migrateMarkdownFile(mdPath, workspaceRoot);
 
     // 写入 .json 文件
     yield* Effect.tryPromise({
-      try: () => fs.writeFile(jsonPath, result.json, "utf-8"),
-      catch: (e) =>
-        new MemoryError({ message: `写入 JSON 文件失败: ${jsonPath}`, cause: e }),
-    })
+      try: () => fs.writeFile(jsonPath, result.json, 'utf-8'),
+      catch: (e) => new MemoryError({ message: `写入 JSON 文件失败: ${jsonPath}`, cause: e }),
+    });
 
     return {
       files: [{ mdPath, jsonPath, count: result.count }],
       totalCount: result.count,
-    }
-  })
+    };
+  });
 }

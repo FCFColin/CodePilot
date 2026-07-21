@@ -12,8 +12,8 @@
 // Usage / Done 都是终结性 delta，无 start/end 配对），故此处聚焦 provider 级
 // lifecycle 而非事件级 lifecycle。
 
-import { Effect } from "effect"
-import type { LLMError, LLMRequest } from "../../types"
+import { Effect } from 'effect';
+import type { LLMError, LLMRequest } from '../../types';
 
 // ============================================================================
 // Lifecycle hooks 接口
@@ -27,20 +27,17 @@ import type { LLMError, LLMRequest } from "../../types"
  */
 export interface ProviderLifecycleHooks {
   /** provider 初始化时调用一次（Layer 构造时）。 */
-  readonly onInit?: () => Effect.Effect<void, never>
+  readonly onInit?: () => Effect.Effect<void, never>;
   /** 每次请求开始前调用（含 generate / stream）。 */
-  readonly onRequest?: (request: LLMRequest) => Effect.Effect<void, never>
+  readonly onRequest?: (request: LLMRequest) => Effect.Effect<void, never>;
   /** 流式开始时调用（在 stream() 入口）。 */
-  readonly onStreamStart?: (request: LLMRequest) => Effect.Effect<void, never>
+  readonly onStreamStart?: (request: LLMRequest) => Effect.Effect<void, never>;
   /** 流式或请求正常结束时调用。 */
-  readonly onStreamEnd?: (request: LLMRequest) => Effect.Effect<void, never>
+  readonly onStreamEnd?: (request: LLMRequest) => Effect.Effect<void, never>;
   /** 流式或请求出错时调用。错误会继续向上传递。 */
-  readonly onError?: (
-    request: LLMRequest,
-    error: LLMError,
-  ) => Effect.Effect<void, never>
+  readonly onError?: (request: LLMRequest, error: LLMError) => Effect.Effect<void, never>;
   /** provider 销毁时调用一次（Layer finalize）。 */
-  readonly onCleanup?: () => Effect.Effect<void, never>
+  readonly onCleanup?: () => Effect.Effect<void, never>;
 }
 
 // ============================================================================
@@ -48,9 +45,9 @@ export interface ProviderLifecycleHooks {
 // ============================================================================
 
 /** 所有 hooks 为 no-op 的默认 lifecycle。 */
-export const defaultLifecycle: ProviderLifecycleHooks = {}
+export const defaultLifecycle: ProviderLifecycleHooks = {};
 
-const noop = Effect.void
+const noop = Effect.void;
 
 /**
  * 包装一组 hooks，缺失的 hook 用 no-op 填充。
@@ -58,9 +55,7 @@ const noop = Effect.void
  * 调用方可以安全地 `withDefaults(hooks).onRequest?.(req)`，
  * 不需逐个判空。
  */
-export function withDefaults(
-  hooks: ProviderLifecycleHooks,
-): Required<ProviderLifecycleHooks> {
+export function withDefaults(hooks: ProviderLifecycleHooks): Required<ProviderLifecycleHooks> {
   return {
     onInit: hooks.onInit ?? (() => noop),
     onRequest: hooks.onRequest ?? (() => noop),
@@ -68,7 +63,7 @@ export function withDefaults(
     onStreamEnd: hooks.onStreamEnd ?? (() => noop),
     onError: hooks.onError ?? (() => noop),
     onCleanup: hooks.onCleanup ?? (() => noop),
-  }
+  };
 }
 
 // ============================================================================
@@ -91,17 +86,17 @@ export function withRequestLifecycle<R, A>(
   request: LLMRequest,
   body: Effect.Effect<A, LLMError, R>,
 ): Effect.Effect<A, LLMError, R> {
-  const h = withDefaults(hooks)
+  const h = withDefaults(hooks);
   return Effect.gen(function* () {
-    yield* h.onRequest(request)
+    yield* h.onRequest(request);
     return yield* body.pipe(
       Effect.tap(() => h.onStreamEnd(request)),
       Effect.catchAll((err) =>
         Effect.gen(function* () {
-          yield* h.onError(request, err)
-          return yield* Effect.fail(err)
+          yield* h.onError(request, err);
+          return yield* Effect.fail(err);
         }),
       ),
-    )
-  })
+    );
+  });
 }

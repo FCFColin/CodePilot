@@ -14,9 +14,9 @@
 // - 所有错误用 Schema.TaggedError (AGENTS.md 约束)
 // - 使用 effect 3.21.4 的 Schema API
 
-export * from "./schema"
-export * from "./defaultBindings"
-export * from "./loadUserBindings"
-export * from "./match"
-export * from "./resolver"
-export * from "./validate"
+export * from './schema';
+export * from './defaultBindings';
+export * from './loadUserBindings';
+export * from './match';
+export * from './resolver';
+export * from './validate';

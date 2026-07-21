@@ -16,31 +16,27 @@
  * - 错误用 Schema.TaggedError（RunError）
  * - 错误通道类型显式声明
  */
-import { Context, Effect, Layer, Schema } from "effect"
-import { DrizzleDbService } from "@codepilot/db"
-import type { ToolRequirements } from "@codepilot/tool"
-import { SessionStore } from "../store"
-import { SessionSnapshots } from "../snapshot"
-import { SessionHistory } from "../history"
-import { SessionContextEpoch } from "../../system-context/epoch"
-import { AgentEventBus } from "../../agent/event-bus"
-import { SessionRunnerModel } from "./model"
-import {
-  buildSessionRunnerInternals,
-  type SessionRunnerConfig,
-  SessionRunnerError,
-} from "./llm"
+import { Context, Effect, Layer, Schema } from 'effect';
+import { DrizzleDbService } from '@codepilot/db';
+import type { ToolRequirements } from '@codepilot/tool';
+import { SessionStore } from '../store';
+import { SessionSnapshots } from '../snapshot';
+import { SessionHistory } from '../history';
+import { SessionContextEpoch } from '../../system-context/epoch';
+import { AgentEventBus } from '../../agent/event-bus';
+import { SessionRunnerModel } from './model';
+import { buildSessionRunnerInternals, type SessionRunnerConfig, SessionRunnerError } from './llm';
 
 // Re-export SessionRunnerConfig / SessionRunnerLLM / SessionRunnerToolRegistry
 // Task 1.9: ToolRegistry interface 替换为 V2 等价类型 SessionRunnerToolRegistry
-export type { SessionRunnerConfig, SessionRunnerLLM, SessionRunnerToolRegistry } from "./llm"
+export type { SessionRunnerConfig, SessionRunnerLLM, SessionRunnerToolRegistry } from './llm';
 
 // ============================================================================
 // RunError — Schema.TaggedError
 // ============================================================================
 
 /** SessionRunner.run 失败（聚合内部 SessionRunnerError，含 sessionId 与 cause）。 */
-export class RunError extends Schema.TaggedError<RunError>()("RunError", {
+export class RunError extends Schema.TaggedError<RunError>()('RunError', {
   message: Schema.String,
   sessionId: Schema.String,
   cause: Schema.optional(Schema.Unknown),
@@ -60,17 +56,17 @@ export class RunError extends Schema.TaggedError<RunError>()("RunError", {
  * 返回 `Effect<void, RunError, ToolRequirements>`（R 通道含 ToolRequirements，
  * 由调用方环境提供安全 Service：SandboxService / PinnedDnsService / McpClientService 等）。
  */
-export class SessionRunner extends Context.Tag("SessionRunner")<
+export class SessionRunner extends Context.Tag('SessionRunner')<
   SessionRunner,
   {
     readonly run: (opts: {
-      readonly sessionID: string
-      readonly force?: boolean
+      readonly sessionID: string;
+      readonly force?: boolean;
       /** 透传 goalMode（覆盖 config.goalMode，支持 per-run 控制）。 */
-      readonly goalMode?: boolean
+      readonly goalMode?: boolean;
       /** 透传 goal（覆盖 config.goal，支持 per-run 控制）。 */
-      readonly goal?: string
-    }) => Effect.Effect<void, RunError, ToolRequirements>
+      readonly goal?: string;
+    }) => Effect.Effect<void, RunError, ToolRequirements>;
   }
 >() {}
 
@@ -115,7 +111,7 @@ export function makeSessionRunnerLive(
   return Layer.effect(
     SessionRunner,
     Effect.gen(function* () {
-      const internals = yield* buildSessionRunnerInternals(config)
+      const internals = yield* buildSessionRunnerInternals(config);
       return SessionRunner.of({
         run: (opts) =>
           internals.run(opts).pipe(
@@ -128,7 +124,7 @@ export function makeSessionRunnerLive(
                 }),
             ),
           ),
-      })
+      });
     }),
-  )
+  );
 }

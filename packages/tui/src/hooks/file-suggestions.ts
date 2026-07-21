@@ -10,21 +10,21 @@
 // - 纯函数 (scoreFile / filterAndRankFiles / globToRegex / matchGlob / getFileIcon)
 //   在无 TTY 环境下直接覆盖; useFileSuggestions hook 由 bun run build 做类型校验。
 
-import { createSignal, createMemo, createEffect, onCleanup, type Accessor } from "solid-js"
-import { readdir } from "node:fs/promises"
+import { createSignal, createMemo, createEffect, onCleanup, type Accessor } from 'solid-js';
+import { readdir } from 'node:fs/promises';
 
 // ---------------------------------------------------------------------------
 // 常量
 // ---------------------------------------------------------------------------
 
 /** 文件建议最大返回数 */
-export const FILE_SUGGESTION_MAX = 50
+export const FILE_SUGGESTION_MAX = 50;
 
 /** 目录扫描最大条目数 (扫描上限, 避免大目录性能问题) */
-export const FILE_SUGGESTION_SCAN_LIMIT = 200
+export const FILE_SUGGESTION_SCAN_LIMIT = 200;
 
 /** hook 防抖默认时长 (ms) */
-export const FILE_SUGGESTION_DEBOUNCE_MS = 80
+export const FILE_SUGGESTION_DEBOUNCE_MS = 80;
 
 // ---------------------------------------------------------------------------
 // 类型
@@ -32,47 +32,47 @@ export const FILE_SUGGESTION_DEBOUNCE_MS = 80
 
 export interface FileSuggestion {
   /** 相对 cwd 的路径 (单层扫描时等于 name) */
-  readonly path: string
+  readonly path: string;
   /** 文件/目录名 */
-  readonly name: string
+  readonly name: string;
   /** 条目类型 */
-  readonly type: "file" | "dir"
+  readonly type: 'file' | 'dir';
   /** 显示图标 */
-  readonly icon: string
+  readonly icon: string;
 }
 
 // ---------------------------------------------------------------------------
 // 图标映射
 // ---------------------------------------------------------------------------
 
-const DIR_ICON = "📁"
-const DEFAULT_FILE_ICON = "📄"
+const DIR_ICON = '📁';
+const DEFAULT_FILE_ICON = '📄';
 
 /** 文件扩展名 → 图标 (按优先级降序匹配) */
 const FILE_ICONS: ReadonlyArray<{ ext: string; icon: string }> = [
-  { ext: ".tsx", icon: "⚛️" },
-  { ext: ".ts", icon: "📘" },
-  { ext: ".jsx", icon: "⚛️" },
-  { ext: ".js", icon: "📜" },
-  { ext: ".mjs", icon: "📜" },
-  { ext: ".json", icon: "🔧" },
-  { ext: ".md", icon: "📝" },
-  { ext: ".markdown", icon: "📝" },
-  { ext: ".css", icon: "🎨" },
-  { ext: ".html", icon: "🌐" },
-  { ext: ".yml", icon: "⚙️" },
-  { ext: ".yaml", icon: "⚙️" },
-  { ext: ".toml", icon: "⚙️" },
-  { ext: ".sh", icon: "🖥️" },
-]
+  { ext: '.tsx', icon: '⚛️' },
+  { ext: '.ts', icon: '📘' },
+  { ext: '.jsx', icon: '⚛️' },
+  { ext: '.js', icon: '📜' },
+  { ext: '.mjs', icon: '📜' },
+  { ext: '.json', icon: '🔧' },
+  { ext: '.md', icon: '📝' },
+  { ext: '.markdown', icon: '📝' },
+  { ext: '.css', icon: '🎨' },
+  { ext: '.html', icon: '🌐' },
+  { ext: '.yml', icon: '⚙️' },
+  { ext: '.yaml', icon: '⚙️' },
+  { ext: '.toml', icon: '⚙️' },
+  { ext: '.sh', icon: '🖥️' },
+];
 
 /** 根据文件名返回显示图标 */
 export function getFileIcon(name: string): string {
-  const lower = name.toLowerCase()
+  const lower = name.toLowerCase();
   for (const { ext, icon } of FILE_ICONS) {
-    if (lower.endsWith(ext)) return icon
+    if (lower.endsWith(ext)) return icon;
   }
-  return DEFAULT_FILE_ICON
+  return DEFAULT_FILE_ICON;
 }
 
 // ---------------------------------------------------------------------------
@@ -81,20 +81,20 @@ export function getFileIcon(name: string): string {
 
 /** 将 glob 模式 (* 和 ?) 转为正则; 其他正则元字符会被转义。 */
 export function globToRegex(pattern: string): RegExp {
-  let re = ""
+  let re = '';
   for (const ch of pattern) {
-    if (ch === "*") re += ".*"
-    else if (ch === "?") re += "."
-    else if ("\\^$.+()|{}[]".includes(ch)) re += "\\" + ch
-    else re += ch
+    if (ch === '*') re += '.*';
+    else if (ch === '?') re += '.';
+    else if ('\\^$.+()|{}[]'.includes(ch)) re += '\\' + ch;
+    else re += ch;
   }
-  return new RegExp(`^${re}$`, "i")
+  return new RegExp(`^${re}$`, 'i');
 }
 
 /** 用 glob 模式匹配文件名; 空 pattern 视为全匹配。 */
 export function matchGlob(name: string, pattern: string): boolean {
-  if (!pattern) return true
-  return globToRegex(pattern).test(name)
+  if (!pattern) return true;
+  return globToRegex(pattern).test(name);
 }
 
 // ---------------------------------------------------------------------------
@@ -102,11 +102,11 @@ export function matchGlob(name: string, pattern: string): boolean {
 // ---------------------------------------------------------------------------
 
 function isSubsequence(query: string, target: string): boolean {
-  let qi = 0
+  let qi = 0;
   for (let ti = 0; ti < target.length && qi < query.length; ti++) {
-    if (target[ti] === query[qi]) qi++
+    if (target[ti] === query[qi]) qi++;
   }
-  return qi === query.length
+  return qi === query.length;
 }
 
 /**
@@ -114,15 +114,15 @@ function isSubsequence(query: string, target: string): boolean {
  * - 完全匹配 100 / 前缀匹配 75 / 路径包含 50 / 名称包含 40 / 子序列 15 / 否则 -1
  */
 export function scoreFile(query: string, file: FileSuggestion): number {
-  if (!query) return 0
-  const q = query.toLowerCase()
-  const name = file.name.toLowerCase()
-  const path = file.path.toLowerCase()
-  if (name === q) return 100
-  if (name.startsWith(q)) return 75
-  if (path.includes(q)) return 50
-  if (name.includes(q)) return 40
-  return isSubsequence(q, name) ? 15 : -1
+  if (!query) return 0;
+  const q = query.toLowerCase();
+  const name = file.name.toLowerCase();
+  const path = file.path.toLowerCase();
+  if (name === q) return 100;
+  if (name.startsWith(q)) return 75;
+  if (path.includes(q)) return 50;
+  if (name.includes(q)) return 40;
+  return isSubsequence(q, name) ? 15 : -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -140,7 +140,7 @@ export function filterAndRankFiles(
     .filter((x) => x.score >= 0)
     .sort((a, b) => b.score - a.score || a.file.name.localeCompare(b.file.name))
     .slice(0, max)
-    .map((x) => x.file)
+    .map((x) => x.file);
 }
 
 // ---------------------------------------------------------------------------
@@ -149,9 +149,9 @@ export function filterAndRankFiles(
 
 export interface ScanOptions {
   /** 是否包含隐藏条目 (以 . 开头); 默认 false */
-  readonly includeHidden?: boolean
+  readonly includeHidden?: boolean;
   /** 扫描条目上限; 默认 FILE_SUGGESTION_SCAN_LIMIT */
-  readonly limit?: number
+  readonly limit?: number;
 }
 
 /**
@@ -162,28 +162,28 @@ export async function scanDirectory(
   cwd: string,
   opts: ScanOptions = {},
 ): Promise<FileSuggestion[]> {
-  const includeHidden = opts.includeHidden ?? false
-  const limit = opts.limit ?? FILE_SUGGESTION_SCAN_LIMIT
-  let entries: import("node:fs").Dirent[]
+  const includeHidden = opts.includeHidden ?? false;
+  const limit = opts.limit ?? FILE_SUGGESTION_SCAN_LIMIT;
+  let entries: import('node:fs').Dirent[];
   try {
-    entries = await readdir(cwd, { withFileTypes: true })
+    entries = await readdir(cwd, { withFileTypes: true });
   } catch {
-    return []
+    return [];
   }
-  const result: FileSuggestion[] = []
+  const result: FileSuggestion[] = [];
   for (const entry of entries) {
-    if (result.length >= limit) break
-    if (!includeHidden && entry.name.startsWith(".")) continue
+    if (result.length >= limit) break;
+    if (!includeHidden && entry.name.startsWith('.')) continue;
     // 跳过非常规条目 (符号链接按 isDirectory 判定归类)
-    const type: "file" | "dir" = entry.isDirectory() ? "dir" : "file"
+    const type: 'file' | 'dir' = entry.isDirectory() ? 'dir' : 'file';
     result.push({
       path: entry.name,
       name: entry.name,
       type,
-      icon: type === "dir" ? DIR_ICON : getFileIcon(entry.name),
-    })
+      icon: type === 'dir' ? DIR_ICON : getFileIcon(entry.name),
+    });
   }
-  return result
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,9 +191,9 @@ export async function scanDirectory(
 // ---------------------------------------------------------------------------
 
 export interface UseFileSuggestionsOptions {
-  readonly includeHidden?: boolean
-  readonly maxVisible?: number
-  readonly debounceMs?: number
+  readonly includeHidden?: boolean;
+  readonly maxVisible?: number;
+  readonly debounceMs?: number;
 }
 
 /**
@@ -206,35 +206,35 @@ export function useFileSuggestions(
   query: Accessor<string>,
   opts: UseFileSuggestionsOptions = {},
 ): Accessor<FileSuggestion[]> {
-  const maxVisible = opts.maxVisible ?? FILE_SUGGESTION_MAX
-  const debounceMs = opts.debounceMs ?? FILE_SUGGESTION_DEBOUNCE_MS
-  const [files, setFiles] = createSignal<FileSuggestion[]>([])
-  const [debouncedQuery, setDebouncedQuery] = createSignal(query())
-  let timer: ReturnType<typeof setTimeout> | null = null
-  let scanVersion = 0
+  const maxVisible = opts.maxVisible ?? FILE_SUGGESTION_MAX;
+  const debounceMs = opts.debounceMs ?? FILE_SUGGESTION_DEBOUNCE_MS;
+  const [files, setFiles] = createSignal<FileSuggestion[]>([]);
+  const [debouncedQuery, setDebouncedQuery] = createSignal(query());
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let scanVersion = 0;
 
   // cwd 变化 → 重扫 (版本号丢弃过期结果)
   createEffect(() => {
-    const dir = cwd()
-    const myVersion = ++scanVersion
+    const dir = cwd();
+    const myVersion = ++scanVersion;
     void scanDirectory(dir, {
       includeHidden: opts.includeHidden,
     }).then((scanned) => {
-      if (myVersion !== scanVersion) return
-      setFiles(scanned)
-    })
-  })
+      if (myVersion !== scanVersion) return;
+      setFiles(scanned);
+    });
+  });
 
   // query 变化 → 防抖
   createEffect(() => {
-    const q = query()
-    if (timer) clearTimeout(timer)
-    timer = setTimeout(() => setDebouncedQuery(q), debounceMs)
-  })
+    const q = query();
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => setDebouncedQuery(q), debounceMs);
+  });
 
   onCleanup(() => {
-    if (timer) clearTimeout(timer)
-  })
+    if (timer) clearTimeout(timer);
+  });
 
-  return createMemo(() => filterAndRankFiles(files(), debouncedQuery(), maxVisible))
+  return createMemo(() => filterAndRankFiles(files(), debouncedQuery(), maxVisible));
 }

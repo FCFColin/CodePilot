@@ -17,19 +17,19 @@
  * - 两者抽象层级不同：本模块产出结构化 Snapshot，`context/` 产出渲染文本。
  *   为便于后续任务桥接，下方 type-only re-export 暴露旧 SystemContextProvider 接口。
  */
-import { Effect, Schema } from "effect"
+import { Effect, Schema } from 'effect';
 
 // ============================================================================
 // Key — 命名空间化的 Source 标识（branded string）
 // ============================================================================
 
-declare const __SourceKeyBrand: unique symbol
+declare const __SourceKeyBrand: unique symbol;
 /**
  * Source 标识符（branded string）。
  * 形如 `core/environment`、`core/date`、`core/git`。
  * regex: `/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._/-]*$/`。
  */
-export type Key = string & { readonly [__SourceKeyBrand]: true }
+export type Key = string & { readonly [__SourceKeyBrand]: true };
 
 /**
  * 构造 Key（运行时 regex 校验；非法时抛错，与 SessionId 风格一致）。
@@ -37,9 +37,9 @@ export type Key = string & { readonly [__SourceKeyBrand]: true }
  */
 export function makeKey(s: string): Key {
   if (!/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._/-]*$/.test(s)) {
-    throw new Error(`Invalid Source Key: ${s}`)
+    throw new Error(`Invalid Source Key: ${s}`);
   }
-  return s as Key
+  return s as Key;
 }
 
 // ============================================================================
@@ -47,7 +47,7 @@ export function makeKey(s: string): Key {
 // ============================================================================
 
 /** Source 加载/更新/移除失败。 */
-export class SourceError extends Schema.TaggedError<SourceError>()("SourceError", {
+export class SourceError extends Schema.TaggedError<SourceError>()('SourceError', {
   message: Schema.String,
   key: Schema.String,
 }) {}
@@ -67,12 +67,12 @@ export class SourceError extends Schema.TaggedError<SourceError>()("SourceError"
  * - `removed`: 可选，源被移除时的副作用。
  */
 export interface Source<A> {
-  readonly key: Key
-  readonly codec: Schema.Schema<A>
-  readonly load: Effect.Effect<A, SourceError>
-  readonly baseline: A
-  readonly update?: (current: A) => Effect.Effect<A, SourceError>
-  readonly removed?: Effect.Effect<void, SourceError>
+  readonly key: Key;
+  readonly codec: Schema.Schema<A>;
+  readonly load: Effect.Effect<A, SourceError>;
+  readonly baseline: A;
+  readonly update?: (current: A) => Effect.Effect<A, SourceError>;
+  readonly removed?: Effect.Effect<void, SourceError>;
 }
 
 // ============================================================================
@@ -81,8 +81,8 @@ export interface Source<A> {
 
 /** 单个活跃上下文代际的元信息。 */
 export interface Generation {
-  readonly id: number
-  readonly createdAt: number
+  readonly id: number;
+  readonly createdAt: number;
 }
 
 /**
@@ -90,15 +90,15 @@ export interface Generation {
  * `values` 为 Key -> 当前值的不可变映射。
  */
 export interface Snapshot {
-  readonly generation: Generation
-  readonly values: ReadonlyMap<Key, unknown>
+  readonly generation: Generation;
+  readonly values: ReadonlyMap<Key, unknown>;
 }
 
 // ============================================================================
 // 内置 Sources（re-export）
 // ============================================================================
 
-export { builtinSources } from "./builtins"
+export { builtinSources } from './builtins';
 
 // ============================================================================
 // 与旧 context/SystemContextProvider 的桥接（type-only re-export）
@@ -113,4 +113,4 @@ export { builtinSources } from "./builtins"
  * 两者非替代关系：本模块负责结构化快照，旧模块负责文本压缩与渲染。
  * 后续任务（system prompt 装配）可消费 Snapshot 渲染为文本，再交给 ContextService。
  */
-export type { SystemContextProvider } from "../context/types"
+export type { SystemContextProvider } from '../context/types';

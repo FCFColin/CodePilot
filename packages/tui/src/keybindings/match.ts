@@ -11,9 +11,9 @@
 // - "editorFocus && mode=input" → 两个条件均满足
 // - undefined / ""             → 总是匹配 (无上下文约束)
 
-import { Effect } from "effect"
-import { DEFAULT_BINDINGS } from "./defaultBindings"
-import type { KeyBinding } from "./schema"
+import { Effect } from 'effect';
+import { DEFAULT_BINDINGS } from './defaultBindings';
+import type { KeyBinding } from './schema';
 
 // ============================================================================
 // KeyBindingContext — 匹配上下文
@@ -32,12 +32,12 @@ import type { KeyBinding } from "./schema"
  * 支持索引签名扩展 (调用方可注入自定义上下文字段, 如 autocompleteVisible).
  */
 export interface KeyBindingContext {
-  readonly mode?: string
-  readonly editorFocus?: boolean
-  readonly inputFocus?: boolean
-  readonly dialogFocus?: boolean
-  readonly baseFocus?: boolean
-  readonly [key: string]: unknown
+  readonly mode?: string;
+  readonly editorFocus?: boolean;
+  readonly inputFocus?: boolean;
+  readonly dialogFocus?: boolean;
+  readonly baseFocus?: boolean;
+  readonly [key: string]: unknown;
 }
 
 // ============================================================================
@@ -55,9 +55,9 @@ export interface KeyBindingContext {
 export function normalizeKey(key: string): string {
   return key
     .toLowerCase()
-    .replace(/\s*>\s*/g, ">")
-    .replace(/\s*\+\s*/g, "+")
-    .trim()
+    .replace(/\s*>\s*/g, '>')
+    .replace(/\s*\+\s*/g, '+')
+    .trim();
 }
 
 // ============================================================================
@@ -76,37 +76,37 @@ export function normalizeKey(key: string): string {
  * @returns true 表示条件满足
  */
 function evalCondition(expr: string, context: KeyBindingContext): boolean {
-  const trimmed = expr.trim()
-  if (trimmed.length === 0) return true
+  const trimmed = expr.trim();
+  if (trimmed.length === 0) return true;
 
   // 取反: !key 或 key!=value
-  if (trimmed.startsWith("!")) {
-    const rest = trimmed.slice(1)
-    const eqIdx = rest.indexOf("!=")
+  if (trimmed.startsWith('!')) {
+    const rest = trimmed.slice(1);
+    const eqIdx = rest.indexOf('!=');
     if (eqIdx >= 0) {
-      const k = rest.slice(0, eqIdx).trim()
-      const v = rest.slice(eqIdx + 2).trim()
-      return String(context[k] ?? "").trim() !== v
+      const k = rest.slice(0, eqIdx).trim();
+      const v = rest.slice(eqIdx + 2).trim();
+      return String(context[k] ?? '').trim() !== v;
     }
-    return context[rest.trim()] !== true
+    return context[rest.trim()] !== true;
   }
 
   // 等值: key=value
-  const eqIdx = trimmed.indexOf("!=")
+  const eqIdx = trimmed.indexOf('!=');
   if (eqIdx >= 0) {
-    const k = trimmed.slice(0, eqIdx).trim()
-    const v = trimmed.slice(eqIdx + 2).trim()
-    return String(context[k] ?? "").trim() !== v
+    const k = trimmed.slice(0, eqIdx).trim();
+    const v = trimmed.slice(eqIdx + 2).trim();
+    return String(context[k] ?? '').trim() !== v;
   }
-  const assignIdx = trimmed.indexOf("=")
+  const assignIdx = trimmed.indexOf('=');
   if (assignIdx >= 0) {
-    const k = trimmed.slice(0, assignIdx).trim()
-    const v = trimmed.slice(assignIdx + 1).trim()
-    return String(context[k] ?? "").trim() === v
+    const k = trimmed.slice(0, assignIdx).trim();
+    const v = trimmed.slice(assignIdx + 1).trim();
+    return String(context[k] ?? '').trim() === v;
   }
 
   // 布尔: key (要求 === true)
-  return context[trimmed] === true
+  return context[trimmed] === true;
 }
 
 /**
@@ -119,12 +119,12 @@ function evalCondition(expr: string, context: KeyBindingContext): boolean {
  * @returns true 表示表达式求值为真
  */
 export function evalWhen(whenExpr: string | undefined, context: KeyBindingContext): boolean {
-  if (whenExpr === undefined || whenExpr.trim().length === 0) return true
-  const parts = whenExpr.split("&&")
+  if (whenExpr === undefined || whenExpr.trim().length === 0) return true;
+  const parts = whenExpr.split('&&');
   for (const part of parts) {
-    if (!evalCondition(part, context)) return false
+    if (!evalCondition(part, context)) return false;
   }
-  return true
+  return true;
 }
 
 // ============================================================================
@@ -150,14 +150,14 @@ export function matchBinding(
   bindings: ReadonlyArray<KeyBinding> = DEFAULT_BINDINGS,
 ): Effect.Effect<KeyBinding | undefined, never> {
   return Effect.sync(() => {
-    const normalized = normalizeKey(key)
+    const normalized = normalizeKey(key);
     for (const binding of bindings) {
-      if (normalizeKey(binding.key) !== normalized) continue
-      if (!evalWhen(binding.when, context)) continue
-      return binding
+      if (normalizeKey(binding.key) !== normalized) continue;
+      if (!evalWhen(binding.when, context)) continue;
+      return binding;
     }
-    return undefined
-  })
+    return undefined;
+  });
 }
 
 /**
@@ -174,13 +174,13 @@ export function matchAllBindings(
   bindings: ReadonlyArray<KeyBinding> = DEFAULT_BINDINGS,
 ): Effect.Effect<ReadonlyArray<KeyBinding>, never> {
   return Effect.sync(() => {
-    const normalized = normalizeKey(key)
-    const matched: KeyBinding[] = []
+    const normalized = normalizeKey(key);
+    const matched: KeyBinding[] = [];
     for (const binding of bindings) {
-      if (normalizeKey(binding.key) !== normalized) continue
-      if (!evalWhen(binding.when, context)) continue
-      matched.push(binding)
+      if (normalizeKey(binding.key) !== normalized) continue;
+      if (!evalWhen(binding.when, context)) continue;
+      matched.push(binding);
     }
-    return matched
-  })
+    return matched;
+  });
 }

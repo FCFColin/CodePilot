@@ -21,12 +21,12 @@
  * ```
  */
 
-export * from "./types"
-export * from "./errors"
-export * from "./validation"
-export * from "./resizer"
-export * from "./store"
+export * from './types';
+export * from './errors';
+export * from './validation';
+export * from './resizer';
+export * from './store';
 // Task P1-9: 跨平台剪贴板图像读取（macOS/Linux/Windows，纯 Promise async）
-export * from "./clipboard"
+export * from './clipboard';
 // Task P1-9: PasteHandler 共享接口与常量（TUI + Desktop 都实现此接口）
-export * from "./paste-handler"
+export * from './paste-handler';

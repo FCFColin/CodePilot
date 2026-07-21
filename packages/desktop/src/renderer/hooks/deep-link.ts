@@ -27,23 +27,23 @@
 //   const { api } = usePlatform()
 //   useDeepLink(navigate, api)
 
-import { onCleanup, onMount } from "solid-js"
+import { onCleanup, onMount } from 'solid-js';
 // type-only import: 编译时擦除, 运行时不加载 platform.tsx (.tsx 含 JSX),
 // 使本模块可被 bun test 直接加载 (无需 JSX runtime)
-import type { PlatformAPI } from "../context/Platform"
+import type { PlatformAPI } from '../context/Platform';
 
 // ─── Deep Link 目标类型 ───────────────────────────────────────────────
 
 /** 解析后的 deep link 目标 (判别联合, 便于扩展)。 */
 export type DeepLinkTarget =
-  | { readonly type: "session"; readonly id: string }
-  | { readonly type: "new-session" }
-  | { readonly type: "share"; readonly token: string }
+  | { readonly type: 'session'; readonly id: string }
+  | { readonly type: 'new-session' }
+  | { readonly type: 'share'; readonly token: string };
 
 // ─── 协议常量 ─────────────────────────────────────────────────────────
 
 /** Deep link 协议前缀 (与 main.ts app.setAsDefaultProtocolClient 对齐)。 */
-const DEEP_LINK_PROTOCOL = "codepilot:"
+const DEEP_LINK_PROTOCOL = 'codepilot:';
 
 // ─── 纯函数: 解析 ─────────────────────────────────────────────────────
 
@@ -67,41 +67,41 @@ const DEEP_LINK_PROTOCOL = "codepilot:"
  * 注意: host (session/new-session/share) 大小写不敏感, path 段保留原大小写。
  */
 export function parseDeepLink(raw: string): DeepLinkTarget | null {
-  if (!raw || typeof raw !== "string") return null
-  const url = raw.trim()
-  if (!url.toLowerCase().startsWith(DEEP_LINK_PROTOCOL)) return null
+  if (!raw || typeof raw !== 'string') return null;
+  const url = raw.trim();
+  if (!url.toLowerCase().startsWith(DEEP_LINK_PROTOCOL)) return null;
 
   // 去掉协议前缀, 容忍 0~n 个前导斜杠
-  let rest = url.slice(DEEP_LINK_PROTOCOL.length)
-  while (rest.startsWith("/")) rest = rest.slice(1)
-  if (!rest) return null
+  let rest = url.slice(DEEP_LINK_PROTOCOL.length);
+  while (rest.startsWith('/')) rest = rest.slice(1);
+  if (!rest) return null;
 
   // 先去掉查询参数 (? 及之后), 再分离 host/path
   // (codepilot://new-session?draft=d-1 无路径段, ? 直接跟 host, 需先剥离)
-  const queryIndex = rest.indexOf("?")
-  const pathPart = queryIndex === -1 ? rest : rest.slice(0, queryIndex)
+  const queryIndex = rest.indexOf('?');
+  const pathPart = queryIndex === -1 ? rest : rest.slice(0, queryIndex);
   // host = 首段 (到首个 /), path = 其后
-  const slash = pathPart.indexOf("/")
-  const host = (slash === -1 ? pathPart : pathPart.slice(0, slash)).toLowerCase()
-  let fullPath = slash === -1 ? "" : pathPart.slice(slash + 1)
+  const slash = pathPart.indexOf('/');
+  const host = (slash === -1 ? pathPart : pathPart.slice(0, slash)).toLowerCase();
+  let fullPath = slash === -1 ? '' : pathPart.slice(slash + 1);
   // 去掉末尾斜杠 (保留中间 /, 如 "abc/extra"; 仅修剪末尾)
-  if (fullPath.endsWith("/")) fullPath = fullPath.slice(0, -1)
-  const segment = fullPath ? decodeURIComponent(fullPath) : ""
+  if (fullPath.endsWith('/')) fullPath = fullPath.slice(0, -1);
+  const segment = fullPath ? decodeURIComponent(fullPath) : '';
 
   switch (host) {
-    case "session": {
-      if (!segment) return null
-      return { type: "session", id: segment }
+    case 'session': {
+      if (!segment) return null;
+      return { type: 'session', id: segment };
     }
-    case "new-session": {
-      return { type: "new-session" }
+    case 'new-session': {
+      return { type: 'new-session' };
     }
-    case "share": {
-      if (!segment) return null
-      return { type: "share", token: segment }
+    case 'share': {
+      if (!segment) return null;
+      return { type: 'share', token: segment };
     }
     default:
-      return null
+      return null;
   }
 }
 
@@ -120,19 +120,19 @@ export function parseDeepLink(raw: string): DeepLinkTarget | null {
  */
 export function deepLinkToPath(target: DeepLinkTarget): string {
   switch (target.type) {
-    case "session":
-      return `/session/${encodeURIComponent(target.id)}`
-    case "new-session":
-      return "/new-session"
-    case "share":
-      return `/new-session?shareToken=${encodeURIComponent(target.token)}`
+    case 'session':
+      return `/session/${encodeURIComponent(target.id)}`;
+    case 'new-session':
+      return '/new-session';
+    case 'share':
+      return `/new-session?shareToken=${encodeURIComponent(target.token)}`;
   }
 }
 
 // ─── useDeepLink hook ─────────────────────────────────────────────────
 
 /** navigate 函数类型 (与 @solidjs/router useNavigate 返回的跳转子集兼容)。 */
-export type NavigateFn = (path: string) => void
+export type NavigateFn = (path: string) => void;
 
 /**
  * useDeepLink — 订阅 deep link 并路由跳转。
@@ -162,11 +162,11 @@ export type NavigateFn = (path: string) => void
 export function useDeepLink(navigate: NavigateFn, api: PlatformAPI): void {
   const handleUrls = (urls: readonly string[]): void => {
     for (const url of urls) {
-      const target = parseDeepLink(url)
-      if (!target) continue
-      navigate(deepLinkToPath(target))
+      const target = parseDeepLink(url);
+      if (!target) continue;
+      navigate(deepLinkToPath(target));
     }
-  }
+  };
 
   onMount(() => {
     // 1. 消费启动缓存 (应用未就绪时点击的链接, 主进程 pendingDeepLinks)
@@ -176,12 +176,12 @@ export function useDeepLink(navigate: NavigateFn, api: PlatformAPI): void {
         .then((urls) => handleUrls(urls))
         .catch(() => {
           // 缓存消费失败不阻塞渲染
-        })
+        });
     }
     // 2. 订阅后续 deep-link 事件
     if (api.onDeepLink) {
-      const unsubscribe = api.onDeepLink(handleUrls)
-      onCleanup(unsubscribe)
+      const unsubscribe = api.onDeepLink(handleUrls);
+      onCleanup(unsubscribe);
     }
-  })
+  });
 }

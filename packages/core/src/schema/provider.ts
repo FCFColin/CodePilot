@@ -1,37 +1,37 @@
 // provider 模块 Schema 定义 (T3.5 #86)
 // 对应 provider/types.ts 中的 interface，提供 Effect Schema 可解码版本
 // 与 config/schema.ts ProviderConfig 互补: config 版仅含 2 type, 本文件含全 12 type
-import { Schema } from "effect"
+import { Schema } from 'effect';
 
 // ============================================================================
 // Provider 类型 (对应 provider/types.ts ProviderType, 12 个真实 Provider)
 // ============================================================================
 
 export const ProviderType = Schema.Literal(
-  "openai",
-  "anthropic",
-  "google",
-  "groq",
-  "mistral",
-  "azure",
-  "openrouter",
-  "together",
-  "deepseek",
-  "ollama",
-  "lmstudio",
-  "mock",
-)
-export type ProviderType = Schema.Schema.Type<typeof ProviderType>
+  'openai',
+  'anthropic',
+  'google',
+  'groq',
+  'mistral',
+  'azure',
+  'openrouter',
+  'together',
+  'deepseek',
+  'ollama',
+  'lmstudio',
+  'mock',
+);
+export type ProviderType = Schema.Schema.Type<typeof ProviderType>;
 
 // ============================================================================
 // ThinkingConfig (对应 provider/types.ts ThinkingConfig)
 // ============================================================================
 
-export const ReasoningEffort = Schema.Literal("low", "medium", "high")
-export type ReasoningEffort = Schema.Schema.Type<typeof ReasoningEffort>
+export const ReasoningEffort = Schema.Literal('low', 'medium', 'high');
+export type ReasoningEffort = Schema.Schema.Type<typeof ReasoningEffort>;
 
 export class ProviderThinkingConfig extends Schema.Class<ProviderThinkingConfig>(
-  "ProviderThinkingConfig",
+  'ProviderThinkingConfig',
 )({
   enabled: Schema.Boolean,
   reasoning_effort: ReasoningEffort,
@@ -44,7 +44,7 @@ export class ProviderThinkingConfig extends Schema.Class<ProviderThinkingConfig>
 // ============================================================================
 
 export class RuntimeProviderConfig extends Schema.Class<RuntimeProviderConfig>(
-  "RuntimeProviderConfig",
+  'RuntimeProviderConfig',
 )({
   type: ProviderType,
   api_key: Schema.optional(Schema.String),
@@ -63,7 +63,9 @@ export class RuntimeProviderConfig extends Schema.Class<RuntimeProviderConfig>(
 // Provider 能力声明 (用于 ModelRegistry 路由)
 // ============================================================================
 
-export class ProviderCapabilities extends Schema.Class<ProviderCapabilities>("ProviderCapabilities")({
+export class ProviderCapabilities extends Schema.Class<ProviderCapabilities>(
+  'ProviderCapabilities',
+)({
   supports_streaming: Schema.Boolean,
   supports_tool_call: Schema.Boolean,
   supports_vision: Schema.Boolean,
@@ -75,10 +77,10 @@ export class ProviderCapabilities extends Schema.Class<ProviderCapabilities>("Pr
 // Provider 健康状态 (用于 FailoverProvider 轮询)
 // ============================================================================
 
-export const ProviderHealthStatus = Schema.Literal("healthy", "degraded", "unhealthy")
-export type ProviderHealthStatus = Schema.Schema.Type<typeof ProviderHealthStatus>
+export const ProviderHealthStatus = Schema.Literal('healthy', 'degraded', 'unhealthy');
+export type ProviderHealthStatus = Schema.Schema.Type<typeof ProviderHealthStatus>;
 
-export class ProviderHealth extends Schema.Class<ProviderHealth>("ProviderHealth")({
+export class ProviderHealth extends Schema.Class<ProviderHealth>('ProviderHealth')({
   provider_id: Schema.String,
   status: ProviderHealthStatus,
   last_check_ms: Schema.Number,

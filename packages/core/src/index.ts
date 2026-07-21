@@ -6,7 +6,8 @@
 //
 // Modules NO LONGER re-exported (zero external @codepilot/core consumers):
 // - ./commands: CommandRegistryLive/BuiltinCommandsLayer/... (cli has own CommandRegistryLive in cli/src/commands/effect-registry.ts)
-// - ./lsp: LspManagerService/LspManagerLive (internal only)
+// - ./lsp: deleted (Task 6.7 — LSP 模块整体移除)
+// - ./scheduler: deleted (Task 6.7 — scheduler 模块整体移除)
 // - ./utils/question: redundant re-export from @codepilot/tool (QuestionLive already exported above)
 
 // ── 子包 curated re-export（仅导出外部消费者需要的符号）──
@@ -22,22 +23,19 @@ export {
   type ToolRequirements,
   type ToolError,
   type ToolResult,
-} from "@codepilot/tool"
-export { McpClientLive, McpClientService } from "@codepilot/mcp"
+} from '@codepilot/tool';
+export { McpClientLive, McpClientService } from '@codepilot/mcp';
 
 // ── 本地域 curated re-export ──
 
 // ./memory (cli/commands/server.ts: MemoryLive)
-export { MemoryLive, type MemoryLiveOptions } from "./memory"
+export { MemoryLive, type MemoryLiveOptions } from './memory';
 
 // ./repomap (cli/commands/server.ts: RepoMapLive)
-export { RepoMapLive, type RepoMapLiveOptions } from "./repomap"
-
-// ./scheduler (cli/commands/server.ts: SchedulerLiveFull)
-export { SchedulerLiveFull } from "./scheduler"
+export { RepoMapLive, type RepoMapLiveOptions } from './repomap';
 
 // ./skill (cli/app.ts + cli/commands/server.ts: SkillError, SkillRegistryLive)
-export { SkillError, SkillRegistryLive } from "./skill"
+export { SkillError, SkillRegistryLive } from './skill';
 
 // ./plugin (cli/commands/mcp.ts: PluginRegistryService)
 export {
@@ -46,10 +44,10 @@ export {
   PluginRegistryService,
   PluginHostService,
   PluginManifestSchema,
-} from "./plugin"
+} from './plugin';
 
 // ./telemetry (cli/commands/server.ts: TelemetryNoopLive, AuditLogServiceLive)
-export { TelemetryNoopLive, AuditLogServiceLive } from "./telemetry"
+export { TelemetryNoopLive, AuditLogServiceLive } from './telemetry';
 
 // ./tools (cli/commands/server.ts + desktop/sidecar-layer.ts + core/integration-test/tool-execution.test.ts)
 // Task 1.7 (codebase-deep-slim-v2): V1 Layer (BuiltinToolsLayer/AdvancedToolsLayer/ExtendedToolsLayer)
@@ -59,7 +57,7 @@ export {
   makeAdvancedToolsV2Layer,
   ExtendedToolsV2Layer,
   MultiAgentToolsLayer,
-} from "./tools"
+} from './tools';
 
 // ./config (cli/commands/server.ts + desktop/sidecar-layer.ts + desktop/sidecar-handlers.ts)
 // Task P1-C fix: makeSecretStr 供 e2e-test/cli-flow.test.ts 通过 ../src 导入使用
@@ -70,42 +68,40 @@ export {
   ConfigOverrideStore,
   ConfigOverrideStoreLive,
   makeSecretStr,
-} from "./config"
+} from './config';
 
 // ./context (core/integration-test/context-compression.test.ts + core-paths.test.ts 通过 ../src 导入)
 // Task P1-C fix: 补回 P1-C 遗漏的 context 模块 curated 导出。
 // 仅导出 integration-test 实际消费的符号；其他 context 内部符号仍从 ./context/* 直接导入。
-export { ContextService } from "./context/service"
-export { ContextTestLive } from "./context/layer"
+export { ContextService } from './context/service';
+export { ContextTestLive } from './context/layer';
 export {
   CompressLLM,
   CompressLLMFallbackLive,
   makeMockCompressLLMLive,
-} from "./context/compress-llm"
-export { COMPRESSION_STRATEGIES, DEFAULT_CONTEXT_CONFIG } from "./context/types"
+} from './context/compress-llm';
+export { COMPRESSION_STRATEGIES, DEFAULT_CONTEXT_CONFIG } from './context/types';
 
 // ./subagent (cli/commands/server.ts + desktop/sidecar-layer.ts)
-export {
-  makeSubAgentOrchestratorLive,
-  ActiveTrackerLive,
-} from "./subagent"
+export { makeSubAgentOrchestratorLive, ActiveTrackerLive } from './subagent';
 
 // ./hook (cli/commands/file.ts: HookService, ALL_HOOK_EVENTS, ALL_HOOK_DOMAINS)
-export { HookService, ALL_HOOK_EVENTS, ALL_HOOK_DOMAINS } from "./hook"
+export { HookService, ALL_HOOK_EVENTS, ALL_HOOK_DOMAINS } from './hook';
 
 // ./session (cli/commands/server.ts: SessionStoreLive; desktop: SessionStatusLive, SessionStatusService)
-export {
-  SessionStoreLive,
-  SessionStatusLive,
-  SessionStatusService,
-} from "./session"
+export { SessionStoreLive, SessionStatusLive, SessionStatusService } from './session';
 
 // ./runtime (cli/app.ts + desktop/sidecar-layer.ts: createAppBase, resolveDbUrl)
-export { createAppBase, resolveDbUrl, type AppBaseOptions } from "./runtime"
+export { createAppBase, resolveDbUrl, type AppBaseOptions } from './runtime';
 
 // ── 显式 re-export ──
-export { adaptLLMClientToRunner, adaptLLMProviderToRunner, makeRunnerProvider, mapLLMEventToAgentEvent } from "./agent/llm-adapter"
-export { makeToolRegistryFromV2 } from "./agent/tool-registry-adapter"
+export {
+  adaptLLMClientToRunner,
+  adaptLLMProviderToRunner,
+  makeRunnerProvider,
+  mapLLMEventToAgentEvent,
+} from './agent/llm-adapter';
+export { makeToolRegistryFromV2 } from './agent/tool-registry-adapter';
 
 // ── Server 适配层（server-decouple-pure-v1）──
 // 把 core/db Service 桥接到 @codepilot/server 的 Service Tag。
@@ -117,7 +113,7 @@ export {
   ServerConfigStoreLive,
   ServerProviderRegistryLive,
   ServerToolRegistryLive,
-} from "./server-adapter"
+} from './server-adapter';
 
 // ── V2 LocationRegistry（Task 8/11: V2 工具注册表，接通 opaque Tool V2）──
 // core-internal-cleanup-v1 D6-A: 从 ./tool/location-registry 合并到 ./tools/registry/
@@ -128,7 +124,7 @@ export {
   type Location,
   type LocationRegistryInterface,
   LocationRegistryError,
-} from "./tools/registry"
+} from './tools/registry';
 
 // ── ToolSearchService（Task P1-3: 延迟工具检索 / MCP defer_loading）──
 export {
@@ -149,8 +145,8 @@ export {
   type DeferredTool,
   type DeferredToolSource,
   type ToolSearchServiceInterface,
-} from "./tools/tool-search"
-export type { ProviderConfig, ProviderType, ThinkingConfig } from "@codepilot/llm"
+} from './tools/tool-search';
+export type { ProviderConfig, ProviderType, ThinkingConfig } from '@codepilot/llm';
 // Task P1-10: Ultrathinks / Thinking Budget 关键词触发（纯函数，供 AgentLoop + UI 共用）
 export {
   hasUltrathinkKeyword,
@@ -160,14 +156,14 @@ export {
   ULTRATHINK_BUDGET_TOKENS,
   THINK_BUDGET_TOKENS,
   type ThinkingTrigger,
-} from "@codepilot/llm"
+} from '@codepilot/llm';
 
 // ── Namespace exports（保留：消费者通过 namespace 访问，改为显式导出需配套修改 cli/desktop 调用方，超出 P1-4 范围）──
 // ./provider — desktop/sidecar-entry.ts + sidecar-rpc.test.ts + sidecar-e2e.test.ts + llm-adapter.ts + cli/commands/server.ts (coreProvider)
 // ./agent — cli + desktop 多处（agent/index.ts 已在 P1-5 curated 为显式导出）
 // @codepilot/security — cli/repl.ts + commands/config.ts + commands/server.ts (PinnedDnsLive/SecurityLive)
 // ./git — cli/commands/{review,misc,gh}.ts (alias gitMod)
-export * as provider from "./provider"
-export * as agent from "./agent"
-export * as security from "@codepilot/security"
-export * as git from "./git"
+export * as provider from './provider';
+export * as agent from './agent';
+export * as security from '@codepilot/security';
+export * as git from './git';

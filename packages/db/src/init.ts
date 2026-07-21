@@ -8,18 +8,18 @@
 //   init.ts 是底层 SQL 执行入口, 供 SchemaSyncLive.applyMigrations 调用
 // - 不重复 SchemaSyncLive 的 Effect 错误处理 (Effect.die 中断风险归 T1.G.1)
 
-import { migrate } from "drizzle-orm/libsql/migrator"
-import { readdir } from "node:fs/promises"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { createClient } from "@libsql/client"
-import { drizzle } from "drizzle-orm/libsql"
-import * as schema from "./schema"
-import type { Database } from "./schema"
+import { migrate } from 'drizzle-orm/libsql/migrator';
+import { readdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createClient } from '@libsql/client';
+import { drizzle } from 'drizzle-orm/libsql';
+import * as schema from './schema';
+import type { Database } from './schema';
 
-export function createDb(url: string = "file::memory:"): Database {
-  const client = createClient({ url })
-  return drizzle(client, { schema })
+export function createDb(url: string = 'file::memory:'): Database {
+  const client = createClient({ url });
+  return drizzle(client, { schema });
 }
 
 /**
@@ -33,17 +33,17 @@ export function createDb(url: string = "file::memory:"): Database {
  */
 function getModuleDir(): string {
   try {
-    if (typeof import.meta === "object" && import.meta.url) {
-      return dirname(fileURLToPath(import.meta.url))
+    if (typeof import.meta === 'object' && import.meta.url) {
+      return dirname(fileURLToPath(import.meta.url));
     }
   } catch {
     // import.meta.url 不可用 (CJS 模式)
   }
   // CJS: __dirname 是内置变量 (通过 tsup 保留)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const cjsDirname = (globalThis as any).__dirname
-  if (typeof cjsDirname === "string") return cjsDirname
-  return process.cwd()
+  const cjsDirname = (globalThis as any).__dirname;
+  if (typeof cjsDirname === 'string') return cjsDirname;
+  return process.cwd();
 }
 
 /**
@@ -77,40 +77,40 @@ export async function runMigrations(
   // dist 构建: __dirname = packages/core/dist/ → ../migrations = packages/core/migrations/
   // 源码运行: __dirname = packages/core/src/db/ → ../../migrations = packages/core/migrations/
   if (!migrationsFolder) {
-    const moduleDir = getModuleDir()
+    const moduleDir = getModuleDir();
     const candidates = [
-      resolve(moduleDir, "../migrations"),    // dist build
-      resolve(moduleDir, "../../migrations"), // source
-    ]
+      resolve(moduleDir, '../migrations'), // dist build
+      resolve(moduleDir, '../../migrations'), // source
+    ];
     for (const candidate of candidates) {
       try {
-        await readdir(candidate)
-        migrationsFolder = candidate
-        break
+        await readdir(candidate);
+        migrationsFolder = candidate;
+        break;
       } catch {
         // try next candidate
       }
     }
     if (!migrationsFolder) {
-      migrationsFolder = candidates[0] // fallback, will fail with clear error
+      migrationsFolder = candidates[0]; // fallback, will fail with clear error
     }
   }
 
   // T1.2 修复 (#49): 统计 migrations 目录中的 SQL 文件数 (反映磁盘真实状态)
-  let appliedCount = 0
+  let appliedCount = 0;
   try {
-    const entries = await readdir(migrationsFolder)
-    appliedCount = entries.filter((f) => f.endsWith(".sql")).length
+    const entries = await readdir(migrationsFolder);
+    appliedCount = entries.filter((f) => f.endsWith('.sql')).length;
   } catch {
     // 目录不存在时 appliedCount=0 (首次运行尚未 generate)
   }
 
   try {
-    await migrate(db, { migrationsFolder })
-    return { success: true, appliedCount }
+    await migrate(db, { migrationsFolder });
+    return { success: true, appliedCount };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    return { success: false, error: message, appliedCount }
+    const message = e instanceof Error ? e.message : String(e);
+    return { success: false, error: message, appliedCount };
   }
 }
 
@@ -125,13 +125,12 @@ export async function runMigrations(
  * ```
  */
 export async function createDbWithMigrations(
-  url: string = "file::memory:",
+  url: string = 'file::memory:',
   migrationsFolder?: string,
 ): Promise<ReturnType<typeof createDb>> {
-  const db = createDb(url)
-  await runMigrations(db, migrationsFolder)
-  return db
+  const db = createDb(url);
+  await runMigrations(db, migrationsFolder);
+  return db;
 }
 
-export type { Database }
-
+export type { Database };

@@ -19,11 +19,11 @@
  * - 这些依赖在调用方 fullLayer 中已提供，handler 消费 Stream 时从 ctx.layer 解析
  * - 适配层把 Stream 强转为 `Stream<unknown, never, never>` 让类型对齐
  */
-import { Effect, Layer, Stream } from "effect"
-import { desc, eq } from "drizzle-orm"
-import { DrizzleDbService, schema } from "@codepilot/db"
-import { Tool } from "@codepilot/tool"
-import { LocationRegistry } from "./tools/registry"
+import { Effect, Layer, Stream } from 'effect';
+import { desc, eq } from 'drizzle-orm';
+import { DrizzleDbService, schema } from '@codepilot/db';
+import { Tool } from '@codepilot/tool';
+import { LocationRegistry } from './tools/registry';
 import {
   ServerAgentRunner,
   ServerConfigStore,
@@ -35,10 +35,10 @@ import {
   type ServerProviderTestResult,
   type ServerSessionInfo,
   type ServerSessionMessage,
-} from "@codepilot/server"
-import { AgentLoopService, SessionStore, makeSessionId, type SessionId } from "./agent"
-import { ConfigManager } from "./config/service"
-import { LLMProviderRegistry } from "./provider/service"
+} from '@codepilot/server';
+import { AgentLoopService, SessionStore, makeSessionId, type SessionId } from './agent';
+import { ConfigManager } from './config/service';
+import { LLMProviderRegistry } from './provider/service';
 
 // ============================================================================
 // 辅助函数
@@ -48,12 +48,12 @@ import { LLMProviderRegistry } from "./provider/service"
 function toServerError(err: unknown): ServerError {
   return new ServerError({
     message: err instanceof Error ? err.message : String(err),
-  })
+  });
 }
 
 /** 把 string 转成 SessionId（branded，无运行时开销）。 */
 function toSessionId(id: string): SessionId {
-  return makeSessionId(id)
+  return makeSessionId(id);
 }
 
 // ============================================================================
@@ -68,9 +68,9 @@ function toSessionId(id: string): SessionId {
 export const ServerSessionStoreLive = Layer.effect(
   ServerSessionStore,
   Effect.gen(function* () {
-    const store = yield* SessionStore
-    const dbService = yield* DrizzleDbService
-    const db = dbService.db
+    const store = yield* SessionStore;
+    const dbService = yield* DrizzleDbService;
+    const db = dbService.db;
 
     return ServerSessionStore.of({
       list: () =>
@@ -99,7 +99,8 @@ export const ServerSessionStoreLive = Layer.effect(
 
       update: (id: string, title: string) =>
         Effect.tryPromise({
-          try: () => db.update(schema.session).set({ title }).where(eq(schema.session.id, id)).run(),
+          try: () =>
+            db.update(schema.session).set({ title }).where(eq(schema.session.id, id)).run(),
           catch: (e) => toServerError(e),
         }),
 
@@ -107,11 +108,17 @@ export const ServerSessionStoreLive = Layer.effect(
         Effect.tryPromise({
           try: () =>
             db.transaction(async (tx) => {
-              await tx.delete(schema.sessionMessage).where(eq(schema.sessionMessage.sessionId, id)).run()
-              await tx.delete(schema.sessionFile).where(eq(schema.sessionFile.sessionId, id)).run()
-              await tx.delete(schema.sessionPermission).where(eq(schema.sessionPermission.sessionId, id)).run()
-              await tx.delete(schema.toolCall).where(eq(schema.toolCall.sessionId, id)).run()
-              await tx.delete(schema.session).where(eq(schema.session.id, id)).run()
+              await tx
+                .delete(schema.sessionMessage)
+                .where(eq(schema.sessionMessage.sessionId, id))
+                .run();
+              await tx.delete(schema.sessionFile).where(eq(schema.sessionFile.sessionId, id)).run();
+              await tx
+                .delete(schema.sessionPermission)
+                .where(eq(schema.sessionPermission.sessionId, id))
+                .run();
+              await tx.delete(schema.toolCall).where(eq(schema.toolCall.sessionId, id)).run();
+              await tx.delete(schema.session).where(eq(schema.session.id, id)).run();
             }),
           catch: (e) => toServerError(e),
         }),
@@ -121,9 +128,9 @@ export const ServerSessionStoreLive = Layer.effect(
           Effect.map((msgs) => msgs as unknown as ReadonlyArray<ServerSessionMessage>),
           Effect.mapError(toServerError),
         ),
-    })
+    });
   }),
-)
+);
 
 // ============================================================================
 // ServerAgentRunnerLive — 桥接 AgentLoopService
@@ -132,7 +139,7 @@ export const ServerSessionStoreLive = Layer.effect(
 export const ServerAgentRunnerLive = Layer.effect(
   ServerAgentRunner,
   Effect.gen(function* () {
-    const svc = yield* AgentLoopService
+    const svc = yield* AgentLoopService;
 
     return ServerAgentRunner.of({
       // svc.run 返回 Effect<Stream<AgentEvent, never, ToolRequirements>, never,
@@ -147,14 +154,10 @@ export const ServerAgentRunnerLive = Layer.effect(
           sessionId: input.sessionId,
           goalMode: input.goalMode,
           goal: input.goal,
-        }) as unknown as Effect.Effect<
-          Stream.Stream<unknown, never, never>,
-          ServerError,
-          never
-        >,
-    })
+        }) as unknown as Effect.Effect<Stream.Stream<unknown, never, never>, ServerError, never>,
+    });
   }),
-)
+);
 
 // ============================================================================
 // ServerConfigStoreLive — 桥接 ConfigManager
@@ -163,7 +166,7 @@ export const ServerAgentRunnerLive = Layer.effect(
 export const ServerConfigStoreLive = Layer.effect(
   ServerConfigStore,
   Effect.gen(function* () {
-    const cfg = yield* ConfigManager
+    const cfg = yield* ConfigManager;
 
     return ServerConfigStore.of({
       getCurrent: () =>
@@ -176,13 +179,10 @@ export const ServerConfigStoreLive = Layer.effect(
         cfg.set(key, value).pipe(Effect.mapError(toServerError)),
 
       reload: () =>
-        cfg.load({ skipEnvFile: false }).pipe(
-          Effect.asVoid,
-          Effect.mapError(toServerError),
-        ),
-    })
+        cfg.load({ skipEnvFile: false }).pipe(Effect.asVoid, Effect.mapError(toServerError)),
+    });
   }),
-)
+);
 
 // ============================================================================
 // ServerProviderRegistryLive — 桥接 LLMProviderRegistry
@@ -191,7 +191,7 @@ export const ServerConfigStoreLive = Layer.effect(
 export const ServerProviderRegistryLive = Layer.effect(
   ServerProviderRegistry,
   Effect.gen(function* () {
-    const registry = yield* LLMProviderRegistry
+    const registry = yield* LLMProviderRegistry;
 
     return ServerProviderRegistry.of({
       list: () => registry.list().pipe(Effect.mapError(toServerError)),
@@ -200,32 +200,32 @@ export const ServerProviderRegistryLive = Layer.effect(
         Effect.gen(function* () {
           const svc = name
             ? yield* registry.get(name).pipe(Effect.mapError(toServerError))
-            : yield* registry.getActive().pipe(Effect.mapError(toServerError))
+            : yield* registry.getActive().pipe(Effect.mapError(toServerError));
 
-          return yield* svc.generate({
-            model: { provider: svc.id, model: "test" },
-            messages: [{ role: "user", content: "ping" }],
-            systemPrompt: "",
-            tools: [],
-            stream: true,
-            maxTokens: 1,
-            temperature: 0,
-          }).pipe(
-            Effect.map((): ServerProviderTestResult => ({ ok: true, provider: svc.id })),
-            Effect.mapError(
-              (err): ServerProviderTestResult => ({
+          return yield* svc
+            .generate({
+              model: { provider: svc.id, model: 'test' },
+              messages: [{ role: 'user', content: 'ping' }],
+              systemPrompt: '',
+              tools: [],
+              stream: true,
+              maxTokens: 1,
+              temperature: 0,
+            })
+            .pipe(
+              Effect.map((): ServerProviderTestResult => ({ ok: true, provider: svc.id })),
+              Effect.mapError((err): ServerProviderTestResult => ({
                 ok: false,
                 provider: svc.id,
                 error: err instanceof Error ? err.message : String(err),
-              }),
-            ),
-            // 把 mapError 产生的"成功值"提升回成功通道
-            Effect.catchAll((result) => Effect.succeed(result)),
-          )
+              })),
+              // 把 mapError 产生的"成功值"提升回成功通道
+              Effect.catchAll((result) => Effect.succeed(result)),
+            );
         }),
-    })
+    });
   }),
-)
+);
 
 // ============================================================================
 // ServerToolRegistryLive — 桥接 LocationRegistry（V2）
@@ -236,17 +236,17 @@ export const ServerProviderRegistryLive = Layer.effect(
 export const ServerToolRegistryLive = Layer.effect(
   ServerToolRegistry,
   Effect.gen(function* () {
-    const registry = yield* LocationRegistry
+    const registry = yield* LocationRegistry;
 
     return ServerToolRegistry.of({
       list: () =>
         Effect.gen(function* () {
-          const tools = yield* registry.list()
-          return tools.map((t) => Tool.info(t).name)
+          const tools = yield* registry.list();
+          return tools.map((t) => Tool.info(t).name);
         }).pipe(Effect.mapError(toServerError)),
-    })
+    });
   }),
-)
+);
 
 // ============================================================================
 // 聚合 Layer
@@ -271,4 +271,4 @@ export const ServerAdapterLive = Layer.mergeAll(
   ServerConfigStoreLive,
   ServerProviderRegistryLive,
   ServerToolRegistryLive,
-)
+);

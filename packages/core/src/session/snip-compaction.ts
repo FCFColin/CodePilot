@@ -21,8 +21,8 @@
  * - 错误通道类型显式声明（AGENTS.md）
  * - 纯函数 + Effect 包装，无独立 Service（与 history.ts 风格一致）
  */
-import { Effect, Schema } from "effect"
-import type { SessionMessage } from "./store"
+import { Effect, Schema } from 'effect';
+import type { SessionMessage } from './store';
 
 // ============================================================================
 // SubTask 16.1: PreservedSegment — 保留消息段标记
@@ -43,9 +43,9 @@ import type { SessionMessage } from "./store"
  * 不修改数据库 schema。SessionRunner 内用 `Ref<Array<PreservedSegment>>` 维护。
  */
 export interface PreservedSegment {
-  readonly tailUuid: string
-  readonly reason: "user_marked" | "tool_result" | "recent"
-  readonly createdAt: number
+  readonly tailUuid: string;
+  readonly reason: 'user_marked' | 'tool_result' | 'recent';
+  readonly createdAt: number;
 }
 
 /**
@@ -53,21 +53,21 @@ export interface PreservedSegment {
  * tailUuid 由调用方从 history 末尾定位后传入。
  */
 export function makeRecentPreservedSegment(tailUuid: string): PreservedSegment {
-  return { tailUuid, reason: "recent", createdAt: Date.now() }
+  return { tailUuid, reason: 'recent', createdAt: Date.now() };
 }
 
 /**
  * 创建 `user_marked` 保留段（用户显式标记保留）。
  */
 export function makeUserMarkedPreservedSegment(tailUuid: string): PreservedSegment {
-  return { tailUuid, reason: "user_marked", createdAt: Date.now() }
+  return { tailUuid, reason: 'user_marked', createdAt: Date.now() };
 }
 
 /**
  * 创建 `tool_result` 保留段（工具结果段保留）。
  */
 export function makeToolResultPreservedSegment(tailUuid: string): PreservedSegment {
-  return { tailUuid, reason: "tool_result", createdAt: Date.now() }
+  return { tailUuid, reason: 'tool_result', createdAt: Date.now() };
 }
 
 // ============================================================================
@@ -85,7 +85,7 @@ export function makeToolResultPreservedSegment(tailUuid: string): PreservedSegme
  * - `isCompactBoundaryMessage` 用前缀匹配检测。
  * - `parseCompactBoundaryTimestamp` 提取时间戳用于排序与去重。
  */
-export const COMPACT_BOUNDARY_PREFIX = "[compact_boundary:"
+export const COMPACT_BOUNDARY_PREFIX = '[compact_boundary:';
 
 /**
  * 创建 compact_boundary 系统消息内容。
@@ -94,7 +94,7 @@ export const COMPACT_BOUNDARY_PREFIX = "[compact_boundary:"
  * @returns 形如 `[compact_boundary: 2026-07-17T12:00:00.000Z]` 的内容
  */
 export function createCompactBoundaryContent(timestamp: number = Date.now()): string {
-  return `${COMPACT_BOUNDARY_PREFIX} ${new Date(timestamp).toISOString()}]`
+  return `${COMPACT_BOUNDARY_PREFIX} ${new Date(timestamp).toISOString()}]`;
 }
 
 /**
@@ -103,7 +103,7 @@ export function createCompactBoundaryContent(timestamp: number = Date.now()): st
  * 判定条件：role === "system" 且 content 以 COMPACT_BOUNDARY_PREFIX 开头。
  */
 export function isCompactBoundaryMessage(message: SessionMessage): boolean {
-  return message.role === "system" && message.content.startsWith(COMPACT_BOUNDARY_PREFIX)
+  return message.role === 'system' && message.content.startsWith(COMPACT_BOUNDARY_PREFIX);
 }
 
 /**
@@ -112,13 +112,13 @@ export function isCompactBoundaryMessage(message: SessionMessage): boolean {
  * @returns 解析失败返回 null
  */
 export function parseCompactBoundaryTimestamp(content: string): number | null {
-  if (!content.startsWith(COMPACT_BOUNDARY_PREFIX)) return null
-  const start = COMPACT_BOUNDARY_PREFIX.length
-  const end = content.indexOf("]", start)
-  if (end === -1) return null
-  const tsStr = content.slice(start, end).trim()
-  const ts = Date.parse(tsStr)
-  return Number.isNaN(ts) ? null : ts
+  if (!content.startsWith(COMPACT_BOUNDARY_PREFIX)) return null;
+  const start = COMPACT_BOUNDARY_PREFIX.length;
+  const end = content.indexOf(']', start);
+  if (end === -1) return null;
+  const tsStr = content.slice(start, end).trim();
+  const ts = Date.parse(tsStr);
+  return Number.isNaN(ts) ? null : ts;
 }
 
 /**
@@ -130,14 +130,12 @@ export function parseCompactBoundaryTimestamp(content: string): number | null {
  *
  * @returns 索引，未找到返回 -1
  */
-export function findLastCompactBoundaryIndex(
-  messages: ReadonlyArray<SessionMessage>,
-): number {
+export function findLastCompactBoundaryIndex(messages: ReadonlyArray<SessionMessage>): number {
   for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i]
-    if (m && isCompactBoundaryMessage(m)) return i
+    const m = messages[i];
+    if (m && isCompactBoundaryMessage(m)) return i;
   }
-  return -1
+  return -1;
 }
 
 // ============================================================================
@@ -154,9 +152,9 @@ export function findLastCompactBoundaryIndex(
  *   若 toCompress 为空则为 null。
  */
 export interface SnipCompactionPartition {
-  readonly toCompress: ReadonlyArray<SessionMessage>
-  readonly toKeep: ReadonlyArray<SessionMessage>
-  readonly boundarySeq: number | null
+  readonly toCompress: ReadonlyArray<SessionMessage>;
+  readonly toKeep: ReadonlyArray<SessionMessage>;
+  readonly boundarySeq: number | null;
 }
 
 /**
@@ -173,16 +171,16 @@ function computePreservedMinSeq(
   messages: ReadonlyArray<SessionMessage>,
   preservedSegments: ReadonlyArray<PreservedSegment>,
 ): number | null {
-  if (preservedSegments.length === 0) return null
-  let minSeq: number | null = null
+  if (preservedSegments.length === 0) return null;
+  let minSeq: number | null = null;
   for (const seg of preservedSegments) {
-    const msg = messages.find((m) => m.id === seg.tailUuid)
-    if (!msg) continue
+    const msg = messages.find((m) => m.id === seg.tailUuid);
+    if (!msg) continue;
     if (minSeq === null || msg.seq < minSeq) {
-      minSeq = msg.seq
+      minSeq = msg.seq;
     }
   }
-  return minSeq
+  return minSeq;
 }
 
 /**
@@ -204,46 +202,46 @@ export function partitionWithPreserved(
   preservedSegments: ReadonlyArray<PreservedSegment> = [],
 ): SnipCompactionPartition {
   if (messages.length === 0) {
-    return { toCompress: [], toKeep: [], boundarySeq: null }
+    return { toCompress: [], toKeep: [], boundarySeq: null };
   }
 
   // 默认保留区：最后 preserveRecentTurns * 2 条
-  const preserveCount = preserveRecentTurns * 2
-  let defaultSplitIdx = messages.length - preserveCount
+  const preserveCount = preserveRecentTurns * 2;
+  let defaultSplitIdx = messages.length - preserveCount;
 
   // preservedSegment 覆盖的最小 seq
-  const preservedMinSeq = computePreservedMinSeq(messages, preservedSegments)
+  const preservedMinSeq = computePreservedMinSeq(messages, preservedSegments);
 
   // 若 preservedSegment 覆盖区比默认保留区更靠前，以 preservedSegment 为准
   if (preservedMinSeq !== null) {
-    const preservedIdx = messages.findIndex((m) => m.seq === preservedMinSeq)
+    const preservedIdx = messages.findIndex((m) => m.seq === preservedMinSeq);
     if (preservedIdx !== -1 && preservedIdx < defaultSplitIdx) {
-      defaultSplitIdx = preservedIdx
+      defaultSplitIdx = preservedIdx;
     }
   }
 
   // 已有 compact_boundary 之后的消息不再压缩
-  const lastBoundaryIdx = findLastCompactBoundaryIndex(messages)
+  const lastBoundaryIdx = findLastCompactBoundaryIndex(messages);
   if (lastBoundaryIdx !== -1 && lastBoundaryIdx + 1 > defaultSplitIdx) {
-    defaultSplitIdx = lastBoundaryIdx + 1
+    defaultSplitIdx = lastBoundaryIdx + 1;
   }
 
   // 边界保护：待压缩区至少为空（不能负数）
-  if (defaultSplitIdx < 0) defaultSplitIdx = 0
+  if (defaultSplitIdx < 0) defaultSplitIdx = 0;
   // 边界保护：待压缩区不能覆盖全部消息（至少保留 1 条）
   if (defaultSplitIdx >= messages.length) {
-    return { toCompress: [], toKeep: [...messages], boundarySeq: null }
+    return { toCompress: [], toKeep: [...messages], boundarySeq: null };
   }
 
-  const toCompress = messages.slice(0, defaultSplitIdx)
-  const toKeep = messages.slice(defaultSplitIdx)
+  const toCompress = messages.slice(0, defaultSplitIdx);
+  const toKeep = messages.slice(defaultSplitIdx);
   // 待压缩区为空时无实际分界点（boundarySeq=null 表示无压缩发生）
   if (toCompress.length === 0) {
-    return { toCompress: [], toKeep, boundarySeq: null }
+    return { toCompress: [], toKeep, boundarySeq: null };
   }
-  const boundarySeq = toKeep.length > 0 ? toKeep[0]!.seq : null
+  const boundarySeq = toKeep.length > 0 ? toKeep[0]!.seq : null;
 
-  return { toCompress, toKeep, boundarySeq }
+  return { toCompress, toKeep, boundarySeq };
 }
 
 // ============================================================================
@@ -257,7 +255,7 @@ export function partitionWithPreserved(
  * 不在此处定义。
  */
 export class SnipCompactionError extends Schema.TaggedError<SnipCompactionError>()(
-  "SnipCompactionError",
+  'SnipCompactionError',
   {
     message: Schema.String,
     sessionId: Schema.String,
@@ -280,19 +278,19 @@ export class SnipCompactionError extends Schema.TaggedError<SnipCompactionError>
  * - `summaryContent`: 摘要 system 消息内容（用于 store.append）。
  */
 export interface SnipCompactionResult {
-  readonly messages: ReadonlyArray<SessionMessage>
-  readonly executed: boolean
-  readonly tokensFreed: number
-  readonly boundarySeq: number | null
-  readonly boundaryMessage: string | null
-  readonly summaryContent: string | null
+  readonly messages: ReadonlyArray<SessionMessage>;
+  readonly executed: boolean;
+  readonly tokensFreed: number;
+  readonly boundarySeq: number | null;
+  readonly boundaryMessage: string | null;
+  readonly summaryContent: string | null;
 }
 
 /**
  * 估算消息序列的 token 总量（每 4 字符 ~1 token，与 history.tokenEstimate 一致）。
  */
 function estimateTokens(messages: ReadonlyArray<SessionMessage>): number {
-  return messages.reduce((sum, m) => sum + Math.ceil(m.content.length / 4), 0)
+  return messages.reduce((sum, m) => sum + Math.ceil(m.content.length / 4), 0);
 }
 
 /**
@@ -303,11 +301,11 @@ function estimateTokens(messages: ReadonlyArray<SessionMessage>): number {
 function buildExtractiveSummary(messages: ReadonlyArray<SessionMessage>): string {
   const summary = messages
     .map((m) => {
-      const lines = m.content.split("\n").slice(0, 3).join("\n")
-      return `[${m.role}]: ${lines}...`
+      const lines = m.content.split('\n').slice(0, 3).join('\n');
+      return `[${m.role}]: ${lines}...`;
     })
-    .join("\n\n")
-  return `[对话摘要 - ${new Date().toISOString()}]\n${summary}`
+    .join('\n\n');
+  return `[对话摘要 - ${new Date().toISOString()}]\n${summary}`;
 }
 
 /**
@@ -344,14 +342,14 @@ export const snipCompactIfNeeded = (
         boundarySeq: null,
         boundaryMessage: null,
         summaryContent: null,
-      } as const
+      } as const;
     }
 
     const { toCompress, toKeep, boundarySeq } = partitionWithPreserved(
       messages,
       preserveRecentTurns,
       preservedSegments,
-    )
+    );
 
     // 待压缩区为空（保留段覆盖全部或消息数不足），不压缩
     if (toCompress.length === 0 || boundarySeq === null) {
@@ -362,28 +360,28 @@ export const snipCompactIfNeeded = (
         boundarySeq: null,
         boundaryMessage: null,
         summaryContent: null,
-      } as const
+      } as const;
     }
 
     // SubTask 16.2: 生成 compact_boundary 系统消息内容
-    const boundaryTimestamp = Date.now()
-    const boundaryMessage = createCompactBoundaryContent(boundaryTimestamp)
+    const boundaryTimestamp = Date.now();
+    const boundaryMessage = createCompactBoundaryContent(boundaryTimestamp);
 
     // 生成 extractive 摘要（与 P0-4 策略一致）
-    const summaryContent = buildExtractiveSummary(toCompress)
+    const summaryContent = buildExtractiveSummary(toCompress);
 
     // 估算释放的 token 数
-    const compressedTokens = estimateTokens(toCompress)
-    const summaryTokens = Math.ceil(summaryContent.length / 4)
-    const boundaryTokens = Math.ceil(boundaryMessage.length / 4)
-    const tokensFreed = Math.max(0, compressedTokens - summaryTokens - boundaryTokens)
+    const compressedTokens = estimateTokens(toCompress);
+    const summaryTokens = Math.ceil(summaryContent.length / 4);
+    const boundaryTokens = Math.ceil(boundaryMessage.length / 4);
+    const tokensFreed = Math.max(0, compressedTokens - summaryTokens - boundaryTokens);
 
     // SubTask 16.3: 在内存数组上执行 splice（mutableMessages.splice(0, boundaryIdx)）
     // 这里用 slice 模拟 splice 的结果（纯函数，不修改输入数组）：
     // 压缩后序列 = [boundary 消息占位, 摘要占位, ...toKeep]
     // 占位消息由调用方在 store.append 时实例化（含 id/seq/createdAt）。
     // 此处返回 toKeep 作为 messages，boundary/summary 通过 boundaryMessage/summaryContent 字段传递。
-    const messagesAfterCompaction = toKeep
+    const messagesAfterCompaction = toKeep;
 
     return {
       messages: messagesAfterCompaction,
@@ -392,5 +390,5 @@ export const snipCompactIfNeeded = (
       boundarySeq,
       boundaryMessage,
       summaryContent,
-    } as const
-  })
+    } as const;
+  });

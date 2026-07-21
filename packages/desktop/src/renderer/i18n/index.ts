@@ -1,12 +1,12 @@
 /**
- * 应用国际化语言包入口（P8-1 / P3-6）。
+ * 应用国际化语言包入口（P8-1 / P3-6 / 5.6 资产削减）。
  *
- * P3-6：合并 18 个独立语言文件为单文件 dictionaries.ts。
+ * 5.6：进一步削减为 en / zh 两种核心语言。
  *
  * 导出:
- * - dictionaries: 所有 18 语言的字典聚合，供 I18nProvider 的 dictionaries prop 使用
+ * - dictionaries: en + zh 字典聚合，供 I18nProvider 的 dictionaries prop 使用
  * - AppDictionary: 字典类型（各 key 的类型声明）
- * - 各语言字典命名导出（en / zh / zhTw / ja / ...）
+ * - 各语言字典命名导出（en / zh）
  *
  * 使用方式:
  * ```tsx
@@ -24,25 +24,6 @@
  * 3. 在 dictionaries.ts 底部命名导出列表追加导出
  */
 
-export type { AppDictionary } from "./types"
-export { dictionaries } from "./dictionaries"
-export {
-  en,
-  zh,
-  zhTw,
-  ja,
-  ko,
-  de,
-  fr,
-  es,
-  ru,
-  ptBr,
-  it,
-  ar,
-  bs,
-  da,
-  no,
-  pl,
-  th,
-  tr,
-} from "./dictionaries"
+export type { AppDictionary } from './types';
+export { dictionaries } from './dictionaries';
+export { en, zh } from './dictionaries';

@@ -20,25 +20,21 @@
 // 约束:
 //   - 不修改 app.tsx; 装配由主智能体统一处理
 
-import { Dialog } from "@kobalte/core/dialog"
-import { RadioGroup } from "@kobalte/core/radio-group"
-import { createSignal, For, Show, type JSX } from "solid-js"
-import {
-  formatMessagePreview,
-  filterForkableMessages,
-  type ForkMessage,
-} from "./dialog-utils"
+import { Dialog } from '@kobalte/core/dialog';
+import { RadioGroup } from '@kobalte/core/radio-group';
+import { createSignal, For, Show, type JSX } from 'solid-js';
+import { formatMessagePreview, filterForkableMessages, type ForkMessage } from './dialog-utils';
 
 /** ForkDialog 组件属性。 */
 export interface ForkDialogProps {
   /** 当前会话 ID (用于标题显示)。 */
-  readonly sessionId: string
+  readonly sessionId: string;
   /** 会话消息列表 (按 seq 升序)。 */
-  readonly messages: readonly ForkMessage[]
+  readonly messages: readonly ForkMessage[];
   /** 确认分叉 — 传入选中的消息 ID, 调用方据此执行 core fork。 */
-  readonly onConfirm: (messageId: string) => void
+  readonly onConfirm: (messageId: string) => void;
   /** 关闭对话框 (ESC / 取消按钮 / 外部点击时触发)。 */
-  readonly onClose: () => void
+  readonly onClose: () => void;
 }
 
 /**
@@ -63,33 +59,31 @@ export interface ForkDialogProps {
  */
 export function ForkDialog(props: ForkDialogProps): JSX.Element {
   // 可分叉消息 (过滤 tool 角色 + 空内容)
-  const forkable = (): ForkMessage[] => filterForkableMessages(props.messages)
+  const forkable = (): ForkMessage[] => filterForkableMessages(props.messages);
 
   // 默认选中最后一条用户消息; 无用户消息时选首条; 空列表时 undefined
   const defaultSelectedId = (): string | undefined => {
-    const list = forkable()
+    const list = forkable();
     for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i]!.role === "user") return list[i]!.id
+      if (list[i]!.role === 'user') return list[i]!.id;
     }
-    return list.length > 0 ? list[0]!.id : undefined
-  }
+    return list.length > 0 ? list[0]!.id : undefined;
+  };
 
-  const [selected, setSelected] = createSignal<string | undefined>(
-    defaultSelectedId(),
-  )
+  const [selected, setSelected] = createSignal<string | undefined>(defaultSelectedId());
 
   const handleConfirm = (): void => {
-    const id = selected()
+    const id = selected();
     if (id !== undefined) {
-      props.onConfirm(id)
+      props.onConfirm(id);
     }
-  }
+  };
 
   return (
     <Dialog
       defaultOpen
       onOpenChange={(isOpen) => {
-        if (!isOpen) props.onClose()
+        if (!isOpen) props.onClose();
       }}
     >
       <Dialog.Portal>
@@ -109,29 +103,21 @@ export function ForkDialog(props: ForkDialogProps): JSX.Element {
             }
           >
             <RadioGroup
-              value={selected() ?? ""}
+              value={selected() ?? ''}
               onChange={setSelected}
               class="fork-dialog__list"
               aria-label="选择分叉点"
             >
               <For each={forkable()}>
                 {(msg) => (
-                  <RadioGroup.Item
-                    value={msg.id}
-                    class="fork-dialog__item"
-                  >
+                  <RadioGroup.Item value={msg.id} class="fork-dialog__item">
                     <RadioGroup.ItemInput />
                     <RadioGroup.ItemControl class="fork-dialog__item-control" />
                     <RadioGroup.ItemLabel class="fork-dialog__item-label">
-                      <span
-                        class="fork-dialog__item-seq"
-                        aria-hidden="true"
-                      >
+                      <span class="fork-dialog__item-seq" aria-hidden="true">
                         #{msg.seq}
                       </span>
-                      <span class="fork-dialog__item-text">
-                        {formatMessagePreview(msg)}
-                      </span>
+                      <span class="fork-dialog__item-text">{formatMessagePreview(msg)}</span>
                     </RadioGroup.ItemLabel>
                   </RadioGroup.Item>
                 )}
@@ -159,5 +145,5 @@ export function ForkDialog(props: ForkDialogProps): JSX.Element {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog>
-  )
+  );
 }

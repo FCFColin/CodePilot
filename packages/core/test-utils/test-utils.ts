@@ -1,8 +1,8 @@
-import { Duration, Effect } from "effect"
-import * as nodeFs from "node:fs/promises"
-import * as nodeOs from "node:os"
-import * as nodePath from "node:path"
-import { randomUUID } from "node:crypto"
+import { Duration, Effect } from 'effect';
+import * as nodeFs from 'node:fs/promises';
+import * as nodeOs from 'node:os';
+import * as nodePath from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 /**
  * 测试工具函数（ADR-028 测试基础设施）。
@@ -34,14 +34,14 @@ import { randomUUID } from "node:crypto"
 export const awaitWithTimeout = <A, E, R>(
   self: Effect.Effect<A, E, R>,
   message: string,
-  duration: Duration.DurationInput = "2 seconds",
+  duration: Duration.DurationInput = '2 seconds',
 ): Effect.Effect<A, E | Error, R> =>
   self.pipe(
     Effect.timeoutFail({
       duration,
       onTimeout: () => new Error(message),
     }),
-  )
+  );
 
 /**
  * 轮询 Effect 直到返回非 undefined 值或超时。
@@ -68,20 +68,20 @@ export const awaitWithTimeout = <A, E, R>(
 export const pollWithTimeout = <A, E, R>(
   self: Effect.Effect<A | undefined, E, R>,
   message: string,
-  duration: Duration.DurationInput = "5 seconds",
+  duration: Duration.DurationInput = '5 seconds',
 ): Effect.Effect<A, E | Error, R> =>
   Effect.gen(function* () {
     while (true) {
-      const result = yield* self
-      if (result !== undefined) return result
-      yield* Effect.sleep("20 millis")
+      const result = yield* self;
+      if (result !== undefined) return result;
+      yield* Effect.sleep('20 millis');
     }
   }).pipe(
     Effect.timeoutFail({
       duration,
       onTimeout: () => new Error(message),
     }),
-  )
+  );
 
 // ---------------------------------------------------------------------------
 // 临时目录/文件管理
@@ -90,9 +90,9 @@ export const pollWithTimeout = <A, E, R>(
 /** 临时目录选项 */
 export interface TmpdirOptions {
   /** 目录名前缀（默认 "codepilot-test-"） */
-  readonly prefix?: string
+  readonly prefix?: string;
   /** 初始化函数（在目录创建后执行） */
-  readonly init?: (dir: string) => Effect.Effect<unknown, never, never>
+  readonly init?: (dir: string) => Effect.Effect<unknown, never, never>;
 }
 
 /**
@@ -114,38 +114,38 @@ export const withTmpdir = <A, E, R>(
   opts: TmpdirOptions = {},
 ): Effect.Effect<A, E | Error, R> =>
   Effect.gen(function* () {
-    const prefix = opts.prefix ?? "codepilot-test-"
-    const dir = nodePath.join(nodeOs.tmpdir(), `${prefix}${randomUUID()}`)
+    const prefix = opts.prefix ?? 'codepilot-test-';
+    const dir = nodePath.join(nodeOs.tmpdir(), `${prefix}${randomUUID()}`);
 
     yield* Effect.tryPromise({
       try: async () => {
-        await nodeFs.mkdir(dir, { recursive: true })
+        await nodeFs.mkdir(dir, { recursive: true });
       },
       catch: (e) => new Error(`创建临时目录失败: ${String(e)}`),
-    })
+    });
 
     if (opts.init) {
-      yield* opts.init(dir)
+      yield* opts.init(dir);
     }
 
     try {
-      return yield* effect(dir)
+      return yield* effect(dir);
     } finally {
       yield* Effect.tryPromise({
         try: async () => {
-          await nodeFs.rm(dir, { recursive: true, force: true }).catch(() => {})
+          await nodeFs.rm(dir, { recursive: true, force: true }).catch(() => {});
         },
-        catch: () => new Error("cleanup failed"),
-      }).pipe(Effect.catchAll(() => Effect.succeed(undefined)))
+        catch: () => new Error('cleanup failed'),
+      }).pipe(Effect.catchAll(() => Effect.succeed(undefined)));
     }
-  })
+  });
 
 /** 临时文件句柄 */
 export interface TmpFileHandle {
   /** 临时文件绝对路径 */
-  readonly path: string
+  readonly path: string;
   /** 清理函数（删除临时文件） */
-  readonly cleanup: Effect.Effect<void>
+  readonly cleanup: Effect.Effect<void>;
 }
 
 /**
@@ -167,25 +167,25 @@ export interface TmpFileHandle {
  */
 export const createTmpFile = (
   content: string,
-  ext: string = ".txt",
+  ext: string = '.txt',
 ): Effect.Effect<TmpFileHandle, Error, never> =>
   Effect.gen(function* () {
-    const tmpDir = nodeOs.tmpdir()
-    const path = nodePath.join(tmpDir, `cp-test-${randomUUID()}${ext}`)
+    const tmpDir = nodeOs.tmpdir();
+    const path = nodePath.join(tmpDir, `cp-test-${randomUUID()}${ext}`);
 
     yield* Effect.tryPromise({
       try: async () => {
-        await nodeFs.writeFile(path, content, "utf-8")
+        await nodeFs.writeFile(path, content, 'utf-8');
       },
       catch: (e) => new Error(`创建临时文件失败: ${String(e)}`),
-    })
+    });
 
     const cleanup = Effect.tryPromise({
       try: async () => {
-        await nodeFs.unlink(path).catch(() => {})
+        await nodeFs.unlink(path).catch(() => {});
       },
-      catch: () => new Error("cleanup failed"),
-    }).pipe(Effect.catchAll(() => Effect.succeed(undefined)))
+      catch: () => new Error('cleanup failed'),
+    }).pipe(Effect.catchAll(() => Effect.succeed(undefined)));
 
-    return { path, cleanup } satisfies TmpFileHandle
-  })
+    return { path, cleanup } satisfies TmpFileHandle;
+  });

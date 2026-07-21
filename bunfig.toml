@@ -1,3 +1,23 @@
+# ============================================================================
+# SolidJS JSX 转换 preload（必须在文件顶部，任何 [table] 之前）
+# ============================================================================
+# @opentui/solid/preload 注册 Bun 插件, 使用 babel-preset-solid 转换 .tsx/.jsx 文件,
+# 将 JSX children 编译为惰性 getter (get children() { return ... }),
+# 而非默认的立即求值 (children: evaluateChildren()).
+#
+# 这是 SolidJS Context Provider 正常工作的前提:
+# - 立即求值: <RouteProvider>{<AppContent/>}</RouteProvider> 会先调用 AppContent(),
+#   此时 RouteProvider 尚未设置 context, useRoute() 抛 "context must be used within a provider"
+# - 惰性求值: children 在 RouteProvider 的 ctx.Provider memo 内才被访问,
+#   此时 Owner.context[Route.id] 已设置, useRoute() 正常返回
+#
+# 同时将 solid-js/dist/server.js 重定向到 solid-js/dist/solid.js (universal 运行时).
+# 参考: .reference/opencode/packages/tui/bunfig.toml
+#
+# 重要: 此 preload 必须是顶层 key (写在所有 [table] 之前)。
+# 若放在 [loader] 等表内, 会被解析为 loader.preload, Bun 不会加载它。
+preload = ["@opentui/solid/preload"]
+
 [install]
 linker = "isolated"
 
@@ -8,6 +28,8 @@ linker = "isolated"
 ".md" = "text"
 
 [test]
+# 测试环境同样需要 SolidJS JSX 转换 (TUI 组件测试依赖 Context Provider)
+preload = ["@opentui/solid/preload"]
 # ============================================================================
 # 覆盖率配置
 # ============================================================================

@@ -18,7 +18,7 @@
 //   TaskStopRegistryService（三个独立 Service，原 TeammateService 已删除 Task 1.6）
 //
 // 设计文档：docs/adr/024-server-architecture.md（全盘 Effect-TS）
-export * from "./types"
-export * from "./service"
-export * from "./coordinator"
-export * from "./teammate"
+export * from './types';
+export * from './service';
+export * from './coordinator';
+export * from './teammate';

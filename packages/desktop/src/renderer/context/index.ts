@@ -13,8 +13,8 @@
  *   消费；接入 Provider 矩阵由后续任务处理。
  */
 
-export * from "./Platform"
-export * from "./Session"
-export * from "./Agent"
-export * from "./tabs"
-export * from "./Theme"
+export * from './Platform';
+export * from './Session';
+export * from './Agent';
+export * from './tabs';
+export * from './Theme';

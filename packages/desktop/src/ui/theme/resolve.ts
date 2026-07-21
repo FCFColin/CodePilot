@@ -5,30 +5,30 @@
  * 供 DOM 渲染端注入到 :root 或容器元素上。
  */
 
-import type { ThemeDefinition } from "./schema"
+import type { ThemeDefinition } from './schema';
 
 /** 主题 CSS 变量名。 */
 export const THEME_CSS_VARS = {
-  backgroundBase: "--background-base",
-  backgroundSurface: "--background-surface",
-  backgroundHover: "--background-hover",
-  foregroundBase: "--foreground-base",
-  foregroundMuted: "--foreground-muted",
-  foregroundSubtle: "--foreground-subtle",
-  borderBase: "--border-base",
-  borderStrong: "--border-strong",
-  accentBase: "--accent-base",
-  accentForeground: "--accent-foreground",
-  destructiveBase: "--destructive-base",
-  destructiveForeground: "--destructive-foreground",
-  successBase: "--success-base",
-  warningBase: "--warning-base",
-  fontFamilyMono: "--font-family-mono",
-  fontFamilySans: "--font-family-sans",
-  radiusSm: "--radius-sm",
-  radiusMd: "--radius-md",
-  radiusLg: "--radius-lg",
-} as const
+  backgroundBase: '--background-base',
+  backgroundSurface: '--background-surface',
+  backgroundHover: '--background-hover',
+  foregroundBase: '--foreground-base',
+  foregroundMuted: '--foreground-muted',
+  foregroundSubtle: '--foreground-subtle',
+  borderBase: '--border-base',
+  borderStrong: '--border-strong',
+  accentBase: '--accent-base',
+  accentForeground: '--accent-foreground',
+  destructiveBase: '--destructive-base',
+  destructiveForeground: '--destructive-foreground',
+  successBase: '--success-base',
+  warningBase: '--warning-base',
+  fontFamilyMono: '--font-family-mono',
+  fontFamilySans: '--font-family-sans',
+  radiusSm: '--radius-sm',
+  radiusMd: '--radius-md',
+  radiusLg: '--radius-lg',
+} as const;
 
 /** 将 ThemeDefinition 解析为 CSS 变量键值对。 */
 export function resolveTheme(theme: ThemeDefinition): Record<string, string> {
@@ -52,5 +52,5 @@ export function resolveTheme(theme: ThemeDefinition): Record<string, string> {
     [THEME_CSS_VARS.radiusSm]: theme.radius.sm,
     [THEME_CSS_VARS.radiusMd]: theme.radius.md,
     [THEME_CSS_VARS.radiusLg]: theme.radius.lg,
-  }
+  };
 }

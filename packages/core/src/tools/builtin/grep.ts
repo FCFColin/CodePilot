@@ -1,21 +1,15 @@
-import { execFile } from "node:child_process"
-import { promises as fsPromises } from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
-import { Effect, Ref } from "effect"
-import { GrepInput, toInputSchema } from "@codepilot/tool"
-import {
-  ToolContext,
-  ToolDefinition,
-  ToolError,
-  ToolResult,
-  textResult,
-} from "@codepilot/tool"
-import { decodeInput as makeDecoder, guardPathWithSandbox } from "@codepilot/tool"
-import type { ToolV2 } from "@codepilot/tool"
-import type { SandboxService } from "@codepilot/security"
-import { makeV2FromLegacy } from "../registry/v2-bridge"
-import { globToRegex, readDirSafe } from "./_utils"
+import { execFile } from 'node:child_process';
+import { promises as fsPromises } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Effect, Ref } from 'effect';
+import { GrepInput, toInputSchema } from '@codepilot/tool';
+import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { decodeInput as makeDecoder, guardPathWithSandbox } from '@codepilot/tool';
+import type { ToolV2 } from '@codepilot/tool';
+import type { SandboxService } from '@codepilot/security';
+import { makeV2FromLegacy } from '../registry/v2-bridge';
+import { globToRegex, readDirSafe } from './_utils';
 
 /**
  * Grep tool + ripgrep 引擎合并实现（Task P2-6）。
@@ -33,28 +27,28 @@ import { globToRegex, readDirSafe } from "./_utils"
 // ripgrep 引擎 — 类型
 // ============================================================================
 
-export type RipgrepMode = "system" | "builtin" | "embedded"
+export type RipgrepMode = 'system' | 'builtin' | 'embedded';
 
 export interface RipgrepConfig {
-  mode: RipgrepMode
+  mode: RipgrepMode;
   /** 绝对路径；embedded 模式为空字符串 */
-  binaryPath: string
+  binaryPath: string;
   /** rg --version 输出（首次成功执行后填充，可选） */
-  version?: string
+  version?: string;
 }
 
 export interface RipgrepMatch {
   /** 绝对路径 */
-  file: string
-  line: number
-  text: string
+  file: string;
+  line: number;
+  text: string;
 }
 
 // ============================================================================
 // ripgrep 引擎 — 常量
 // ============================================================================
 
-const isWindows = process.platform === "win32"
+const isWindows = process.platform === 'win32';
 
 /**
  * 可信目录白名单（防 PATH 劫持）。
@@ -64,49 +58,49 @@ const isWindows = process.platform === "win32"
  * 避免恶意 `./rg.exe` 或被篡改的 PATH 指向劫持命令执行。
  */
 const TRUSTED_DIRS_POSIX = [
-  "/usr/bin",
-  "/usr/local/bin",
-  "/bin",
-  "/usr/sbin",
-  "/usr/local/sbin",
-  "/opt/homebrew/bin",
-  "/opt/local/bin",
-  "/snap/bin",
-]
+  '/usr/bin',
+  '/usr/local/bin',
+  '/bin',
+  '/usr/sbin',
+  '/usr/local/sbin',
+  '/opt/homebrew/bin',
+  '/opt/local/bin',
+  '/snap/bin',
+];
 
 const TRUSTED_DIRS_WIN = [
-  "c:\\windows\\system32",
-  "c:\\windows\\syswow64",
-  "c:\\program files\\",
-  "c:\\program files (x86)\\",
-  "c:\\programdata\\",
-]
+  'c:\\windows\\system32',
+  'c:\\windows\\syswow64',
+  'c:\\program files\\',
+  'c:\\program files (x86)\\',
+  'c:\\programdata\\',
+];
 
 /** builtin rg 二进制预期根目录（相对于本文件） */
 const BUILTIN_RG_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "vendor",
-  "ripgrep",
-)
+  '..',
+  '..',
+  '..',
+  'vendor',
+  'ripgrep',
+);
 
 /** execFile 输出缓冲上限（20MB；大型 monorepo 可能产生大量匹配） */
-const MAX_BUFFER = 20 * 1024 * 1024
+const MAX_BUFFER = 20 * 1024 * 1024;
 
 /** rg 进程默认超时（毫秒） */
-const DEFAULT_TIMEOUT_MS = 30_000
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** which/where 发现 rg 的超时（毫秒） */
-const DETECT_TIMEOUT_MS = 5_000
+const DETECT_TIMEOUT_MS = 5_000;
 
 // ============================================================================
 // ripgrep 引擎 — 缓存
 // ============================================================================
 
 /** 缓存已检测的 config，避免每次 grep 都重新 spawn which/where */
-let cachedConfig: RipgrepConfig | null = null
+let cachedConfig: RipgrepConfig | null = null;
 
 // ============================================================================
 // ripgrep 引擎 — PATH 劫持防护
@@ -117,10 +111,10 @@ let cachedConfig: RipgrepConfig | null = null
  * 防止恶意 `./rg.exe` 或被篡改的 PATH 指向劫持。
  */
 function isTrustedPath(p: string): boolean {
-  if (!p) return false
-  const lower = p.toLowerCase()
-  const dirs = isWindows ? TRUSTED_DIRS_WIN : TRUSTED_DIRS_POSIX
-  return dirs.some((d) => lower.startsWith(d))
+  if (!p) return false;
+  const lower = p.toLowerCase();
+  const dirs = isWindows ? TRUSTED_DIRS_WIN : TRUSTED_DIRS_POSIX;
+  return dirs.some((d) => lower.startsWith(d));
 }
 
 // ============================================================================
@@ -142,46 +136,50 @@ function isTrustedPath(p: string): boolean {
  */
 export function detectSystemRipgrep(): Effect.Effect<RipgrepConfig | null> {
   return Effect.async<RipgrepConfig | null, never>((resume) => {
-    const cmd = isWindows ? "where" : "which"
+    const cmd = isWindows ? 'where' : 'which';
     const child = execFile(
       cmd,
-      ["rg"],
-      { windowsHide: true, timeout: DETECT_TIMEOUT_MS, encoding: "utf8" },
+      ['rg'],
+      { windowsHide: true, timeout: DETECT_TIMEOUT_MS, encoding: 'utf8' },
       (err, stdout) => {
         if (err) {
-          resume(Effect.succeed(null))
-          return
+          resume(Effect.succeed(null));
+          return;
         }
         // Bun 在 encoding:"utf8" 下仍可能返回 Buffer，统一转字符串
-        const raw = (typeof stdout === "string"
-          ? stdout
-          : Buffer.isBuffer(stdout) ? (stdout as Buffer).toString("utf8") : "") as string
+        const raw = (
+          typeof stdout === 'string'
+            ? stdout
+            : Buffer.isBuffer(stdout)
+              ? (stdout as Buffer).toString('utf8')
+              : ''
+        ) as string;
         const lines = raw
           .split(/\r?\n/)
           .map((l) => l.trim())
-          .filter(Boolean)
+          .filter(Boolean);
         if (lines.length === 0) {
-          resume(Effect.succeed(null))
-          return
+          resume(Effect.succeed(null));
+          return;
         }
-        const candidate = lines[0]
+        const candidate = lines[0];
         // PATH 劫持防护：校验路径在可信目录
         if (!isTrustedPath(candidate)) {
-          resume(Effect.succeed(null))
-          return
+          resume(Effect.succeed(null));
+          return;
         }
-        resume(Effect.succeed({ mode: "system" as const, binaryPath: candidate }))
+        resume(Effect.succeed({ mode: 'system' as const, binaryPath: candidate }));
       },
-    )
+    );
     // Effect 取消时终止 which/where 进程
     return Effect.sync(() => {
       try {
-        child.kill("SIGTERM")
+        child.kill('SIGTERM');
       } catch {
         // ignore — child may have already exited
       }
-    })
-  })
+    });
+  });
 }
 // ============================================================================
 // ripgrep 引擎 — 模式 2: builtin（项目内置 rg 二进制）
@@ -194,29 +192,27 @@ export function detectSystemRipgrep(): Effect.Effect<RipgrepConfig | null> {
  * 未来添加 vendor 二进制后自动启用 builtin 模式。
  */
 function detectBuiltinRipgrep(): Effect.Effect<RipgrepConfig | null> {
-  const ext = isWindows ? ".exe" : ""
-  const subdir = isWindows
-    ? `${process.arch}-win32`
-    : `${process.arch}-${process.platform}`
-  const binPath = path.join(BUILTIN_RG_ROOT, subdir, `rg${ext}`)
+  const ext = isWindows ? '.exe' : '';
+  const subdir = isWindows ? `${process.arch}-win32` : `${process.arch}-${process.platform}`;
+  const binPath = path.join(BUILTIN_RG_ROOT, subdir, `rg${ext}`);
   return Effect.tryPromise({
     try: async () => {
       try {
-        await fsPromises.access(binPath)
-        return { mode: "builtin" as const, binaryPath: binPath }
+        await fsPromises.access(binPath);
+        return { mode: 'builtin' as const, binaryPath: binPath };
       } catch {
-        return null
+        return null;
       }
     },
     catch: () => null,
-  }).pipe(Effect.catchAll(() => Effect.succeed(null)))
+  }).pipe(Effect.catchAll(() => Effect.succeed(null)));
 }
 
 // ============================================================================
 // ripgrep 引擎 — 模式 3: embedded（不执行 rg，由调用方走 fsPromises）
 // ============================================================================
 
-const EMBEDDED_CONFIG: RipgrepConfig = { mode: "embedded", binaryPath: "" }
+const EMBEDDED_CONFIG: RipgrepConfig = { mode: 'embedded', binaryPath: '' };
 
 // ============================================================================
 // ripgrep 引擎 — 统一入口：getRipgrepConfig
@@ -230,31 +226,31 @@ const EMBEDDED_CONFIG: RipgrepConfig = { mode: "embedded", binaryPath: "" }
  */
 export function getRipgrepConfig(): Effect.Effect<RipgrepConfig> {
   return Effect.gen(function* () {
-    if (cachedConfig) return cachedConfig
+    if (cachedConfig) return cachedConfig;
 
     // 1. system — 系统 rg 且在可信目录
-    const sys = yield* detectSystemRipgrep()
+    const sys = yield* detectSystemRipgrep();
     if (sys) {
-      cachedConfig = sys
-      return sys
+      cachedConfig = sys;
+      return sys;
     }
 
     // 2. builtin — 项目内置二进制（当前未内置，始终 null）
-    const builtin = yield* detectBuiltinRipgrep()
+    const builtin = yield* detectBuiltinRipgrep();
     if (builtin) {
-      cachedConfig = builtin
-      return builtin
+      cachedConfig = builtin;
+      return builtin;
     }
 
     // 3. embedded — fallback（调用方走 fsPromises）
-    cachedConfig = EMBEDDED_CONFIG
-    return cachedConfig
-  })
+    cachedConfig = EMBEDDED_CONFIG;
+    return cachedConfig;
+  });
 }
 
 /** 重置缓存（测试用） */
 export function resetRipgrepConfig(): void {
-  cachedConfig = null
+  cachedConfig = null;
 }
 
 // ============================================================================
@@ -283,10 +279,10 @@ export function runRipgrep(
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Effect.Effect<string, ToolError> {
   return Effect.gen(function* () {
-    if (config.mode === "embedded") {
+    if (config.mode === 'embedded') {
       return yield* Effect.fail(
-        ToolError.execution("ripgrep", "embedded mode does not execute rg"),
-      )
+        ToolError.execution('ripgrep', 'embedded mode does not execute rg'),
+      );
     }
 
     return yield* Effect.async<string, ToolError>((resume) => {
@@ -298,65 +294,65 @@ export function runRipgrep(
           maxBuffer: MAX_BUFFER,
           timeout: timeoutMs,
           windowsHide: true,
-          encoding: "utf8",
-
+          encoding: 'utf8',
         },
         (err, stdout, stderr) => {
           if (err) {
             const ext = err as unknown as NodeJS.ErrnoException & {
-              code?: number | string
-              signal?: string | null
-              killed?: boolean
-            }
-            const exitCode = typeof ext.code === "number" ? ext.code : null
+              code?: number | string;
+              signal?: string | null;
+              killed?: boolean;
+            };
+            const exitCode = typeof ext.code === 'number' ? ext.code : null;
 
             // exit 1 = 无匹配（ripgrep 约定，不是错误）
             if (exitCode === 1) {
-              resume(Effect.succeed(""))
-              return
+              resume(Effect.succeed(''));
+              return;
             }
             // 超时 / 被信号终止
             if (ext.killed || ext.signal) {
               resume(
                 Effect.fail(
                   ToolError.execution(
-                    "ripgrep",
-                    `rg timed out or killed (signal=${ext.signal ?? "n/a"})`,
+                    'ripgrep',
+                    `rg timed out or killed (signal=${ext.signal ?? 'n/a'})`,
                   ),
                 ),
-              )
-              return
+              );
+              return;
             }
             // 其他错误（参数错误、rg 不存在等）
-            const errMsg = (stderr ?? "").trim() || ext.message
+            const errMsg = (stderr ?? '').trim() || ext.message;
             resume(
               Effect.fail(
-                ToolError.execution(
-                  "ripgrep",
-                  `rg failed (code=${exitCode ?? "n/a"}): ${errMsg}`,
-                ),
+                ToolError.execution('ripgrep', `rg failed (code=${exitCode ?? 'n/a'}): ${errMsg}`),
               ),
-            )
-            return
+            );
+            return;
           }
-          resume(Effect.succeed(
-            (typeof stdout === "string"
-              ? stdout
-              : Buffer.isBuffer(stdout) ? (stdout as Buffer).toString("utf8") : "") as string,
-          ))
+          resume(
+            Effect.succeed(
+              (typeof stdout === 'string'
+                ? stdout
+                : Buffer.isBuffer(stdout)
+                  ? (stdout as Buffer).toString('utf8')
+                  : '') as string,
+            ),
+          );
         },
-      )
+      );
 
       // Effect 取消时终止 rg 进程，避免孤儿进程
       return Effect.sync(() => {
         try {
-          child.kill("SIGTERM")
+          child.kill('SIGTERM');
         } catch {
           // ignore — child may have already exited
         }
-      })
-    })
-  })
+      });
+    });
+  });
 }
 
 // ============================================================================
@@ -375,45 +371,42 @@ export function runRipgrep(
  * @param output  ripgrep stdout
  * @param root    搜索根目录（用于把相对路径解析为绝对路径）
  */
-export function parseRipgrepOutput(
-  output: string,
-  root: string,
-): RipgrepMatch[] {
-  if (!output) return []
-  const lines = output.split("\n").filter(Boolean)
-  const matches: RipgrepMatch[] = []
+export function parseRipgrepOutput(output: string, root: string): RipgrepMatch[] {
+  if (!output) return [];
+  const lines = output.split('\n').filter(Boolean);
+  const matches: RipgrepMatch[] = [];
   for (const line of lines) {
-    const nullIdx = line.indexOf("\0")
-    let file: string
-    let lineNum: number
-    let text: string
+    const nullIdx = line.indexOf('\0');
+    let file: string;
+    let lineNum: number;
+    let text: string;
 
     if (nullIdx !== -1) {
       // NUL 分隔：path\0line:content
-      file = line.slice(0, nullIdx)
-      const rest = line.slice(nullIdx + 1)
-      const colonIdx = rest.indexOf(":")
-      if (colonIdx === -1) continue
-      lineNum = parseInt(rest.slice(0, colonIdx), 10)
-      text = rest.slice(colonIdx + 1)
+      file = line.slice(0, nullIdx);
+      const rest = line.slice(nullIdx + 1);
+      const colonIdx = rest.indexOf(':');
+      if (colonIdx === -1) continue;
+      lineNum = parseInt(rest.slice(0, colonIdx), 10);
+      text = rest.slice(colonIdx + 1);
     } else {
       // 文本 fallback：path:line:content（从右往左取两个 `:`）
-      const lastColon = line.lastIndexOf(":")
-      if (lastColon === -1) continue
-      text = line.slice(lastColon + 1)
-      const rest = line.slice(0, lastColon)
-      const secondColon = rest.lastIndexOf(":")
-      if (secondColon === -1) continue
-      lineNum = parseInt(rest.slice(secondColon + 1), 10)
-      file = rest.slice(0, secondColon)
+      const lastColon = line.lastIndexOf(':');
+      if (lastColon === -1) continue;
+      text = line.slice(lastColon + 1);
+      const rest = line.slice(0, lastColon);
+      const secondColon = rest.lastIndexOf(':');
+      if (secondColon === -1) continue;
+      lineNum = parseInt(rest.slice(secondColon + 1), 10);
+      file = rest.slice(0, secondColon);
     }
 
-    if (Number.isNaN(lineNum) || !file) continue
+    if (Number.isNaN(lineNum) || !file) continue;
     // ripgrep 输出相对 cwd 的路径；转为绝对路径
-    const absFile = path.isAbsolute(file) ? file : path.resolve(root, file)
-    matches.push({ file: absFile, line: lineNum, text })
+    const absFile = path.isAbsolute(file) ? file : path.resolve(root, file);
+    matches.push({ file: absFile, line: lineNum, text });
   }
-  return matches
+  return matches;
 }
 
 // ============================================================================
@@ -443,12 +436,12 @@ export function buildRipgrepArgs(
   include?: string,
   extraArgs: string[] = [],
 ): string[] {
-  const args = ["-n", "-H", "--color", "never", "--null", ...extraArgs]
+  const args = ['-n', '-H', '--color', 'never', '--null', ...extraArgs];
   if (include) {
-    args.push("--glob", include)
+    args.push('--glob', include);
   }
-  args.push("-e", pattern, root)
-  return args
+  args.push('-e', pattern, root);
+  return args;
 }
 // ============================================================================
 // grep 工具定义
@@ -461,18 +454,18 @@ export function buildRipgrepArgs(
  * files by basename.
  */
 
-export const name = "grep"
-const DEFAULT_LIMIT = 1000
-const MAX_FILE_BYTES = 5 * 1024 * 1024 // 5 MB per file
+export const name = 'grep';
+const DEFAULT_LIMIT = 1000;
+const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB per file
 
-export const description = `Search file contents by regular expression within a directory tree. Returns concise file paths, line numbers, and bounded line previews. Use include to filter by file glob (e.g. "*.ts").`
+export const description = `Search file contents by regular expression within a directory tree. Returns concise file paths, line numbers, and bounded line previews. Use include to filter by file glob (e.g. "*.ts").`;
 
-const decodeInput = makeDecoder(name, GrepInput)
+const decodeInput = makeDecoder(name, GrepInput);
 
 interface Match {
-  file: string
-  line: number
-  text: string
+  file: string;
+  line: number;
+  text: string;
 }
 
 const searchFile = (
@@ -481,27 +474,27 @@ const searchFile = (
   failuresRef: Ref.Ref<number>,
 ): Effect.Effect<Match[]> =>
   Effect.gen(function* () {
-    const content = yield* Effect.tryPromise(() => fsPromises.readFile(file, "utf8")).pipe(
+    const content = yield* Effect.tryPromise(() => fsPromises.readFile(file, 'utf8')).pipe(
       Effect.catchAll(() => {
         return Effect.gen(function* () {
-          yield* Ref.update(failuresRef, (n) => n + 1)
-          return ""
-        })
+          yield* Ref.update(failuresRef, (n) => n + 1);
+          return '';
+        });
       }),
-    )
-    if (!content || Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
-      return []
+    );
+    if (!content || Buffer.byteLength(content, 'utf8') > MAX_FILE_BYTES) {
+      return [];
     }
-    const lines = content.split("\n")
-    const matches: Match[] = []
+    const lines = content.split('\n');
+    const matches: Match[] = [];
     for (let i = 0; i < lines.length; i++) {
       if (regex.test(lines[i])) {
-        const text = lines[i].length > 240 ? lines[i].slice(0, 240) + "..." : lines[i]
-        matches.push({ file, line: i + 1, text })
+        const text = lines[i].length > 240 ? lines[i].slice(0, 240) + '...' : lines[i];
+        matches.push({ file, line: i + 1, text });
       }
     }
-    return matches
-  })
+    return matches;
+  });
 
 const searchDir = (
   root: string,
@@ -511,104 +504,105 @@ const searchDir = (
   failuresRef: Ref.Ref<number>,
 ): Effect.Effect<Match[], ToolError> =>
   Effect.gen(function* () {
-    const allMatches: Match[] = []
-    const stack: string[] = [root]
+    const allMatches: Match[] = [];
+    const stack: string[] = [root];
 
     while (stack.length > 0 && allMatches.length < limit) {
-      const dir = stack.pop()!
-      const entries = yield* readDirSafe(dir)
+      const dir = stack.pop()!;
+      const entries = yield* readDirSafe(dir);
       for (const entry of entries) {
-        if (allMatches.length >= limit) break
-        const childPath = path.join(dir, entry.name)
+        if (allMatches.length >= limit) break;
+        const childPath = path.join(dir, entry.name);
         if (entry.isFile()) {
-          if (includeRegex && !includeRegex.test(entry.name)) continue
-          const matches = yield* searchFile(childPath, regex, failuresRef)
+          if (includeRegex && !includeRegex.test(entry.name)) continue;
+          const matches = yield* searchFile(childPath, regex, failuresRef);
           for (const m of matches) {
-            if (allMatches.length >= limit) break
-            allMatches.push(m)
+            if (allMatches.length >= limit) break;
+            allMatches.push(m);
           }
         } else if (entry.isDirectory()) {
-          if (entry.name === "node_modules" || entry.name === ".git") continue
-          stack.push(childPath)
+          if (entry.name === 'node_modules' || entry.name === '.git') continue;
+          stack.push(childPath);
         }
       }
     }
-    return allMatches
-  })
+    return allMatches;
+  });
 
 export function execute(
   rawInput: unknown,
   ctx: ToolContext,
 ): Effect.Effect<ToolResult, ToolError, SandboxService> {
   return Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput)
-    const rawPath = input.path ?? ctx.workdir ?? process.cwd()
-    const root = yield* guardPathWithSandbox(rawPath, ctx, "read", name)
-    const limit = input.limit ?? DEFAULT_LIMIT
-    let regex: RegExp
+    const input = yield* decodeInput(rawInput);
+    const rawPath = input.path ?? ctx.workdir ?? process.cwd();
+    const root = yield* guardPathWithSandbox(rawPath, ctx, 'read', name);
+    const limit = input.limit ?? DEFAULT_LIMIT;
+    let regex: RegExp;
     try {
-      regex = new RegExp(input.pattern)
+      regex = new RegExp(input.pattern);
     } catch (err) {
       return yield* Effect.fail(
         ToolError.validation(name, `Invalid regex pattern: ${String(err)}`),
-      )
+      );
     }
-    const failuresRef = yield* Ref.make(0)
-    const includeRegex = input.include ? globToRegex(input.include) : null
+    const failuresRef = yield* Ref.make(0);
+    const includeRegex = input.include ? globToRegex(input.include) : null;
     // Task P0-2: 优先 ripgrep（system/builtin 模式），失败或 embedded 模式时
     // fallback 到原 fsPromises 递归实现（保留向后兼容）。
-    const config = yield* getRipgrepConfig()
-    let matches: Match[]
-    if (config.mode === "embedded") {
-      matches = yield* searchDir(root, regex, includeRegex, limit, failuresRef)
+    const config = yield* getRipgrepConfig();
+    let matches: Match[];
+    if (config.mode === 'embedded') {
+      matches = yield* searchDir(root, regex, includeRegex, limit, failuresRef);
     } else {
-      const rgArgs = buildRipgrepArgs(input.pattern, root, input.include)
+      const rgArgs = buildRipgrepArgs(input.pattern, root, input.include);
       matches = yield* runRipgrep(config, rgArgs, root).pipe(
         Effect.map((out) => parseRipgrepOutput(out, root).slice(0, limit)),
-        Effect.catchAll(() =>
-          searchDir(root, regex, includeRegex, limit, failuresRef),
-        ),
-      )
+        Effect.catchAll(() => searchDir(root, regex, includeRegex, limit, failuresRef)),
+      );
     }
-    const failureCount = yield* Ref.get(failuresRef)
+    const failureCount = yield* Ref.get(failuresRef);
     const failureNote =
-      failureCount > 0 ? `\n[warning: ${failureCount} files could not be read]` : ""
+      failureCount > 0 ? `\n[warning: ${failureCount} files could not be read]` : '';
 
     if (matches.length === 0) {
       return textResult(`No matches found${failureNote}`, {
         metadata: { root, pattern: input.pattern, count: 0 },
-      })
+      });
     }
 
-    const lines: string[] = [`Found ${matches.length} matches`]
-    let current = ""
+    const lines: string[] = [`Found ${matches.length} matches`];
+    let current = '';
     for (const match of matches) {
-      const rel = path.relative(root, match.file).replace(/\\/g, "/")
+      const rel = path.relative(root, match.file).replace(/\\/g, '/');
       if (current !== rel) {
-        if (current) lines.push("")
-        current = rel
-        lines.push(`${rel}:`)
+        if (current) lines.push('');
+        current = rel;
+        lines.push(`${rel}:`);
       }
-      const truncated = match.text.length > 200 ? match.text.slice(0, 200) + "..." : match.text
-      lines.push(`  Line ${match.line}: ${truncated}`)
+      const truncated = match.text.length > 200 ? match.text.slice(0, 200) + '...' : match.text;
+      lines.push(`  Line ${match.line}: ${truncated}`);
     }
-    return textResult(`${lines.join("\n")}${failureNote}`, {
+    return textResult(`${lines.join('\n')}${failureNote}`, {
       metadata: { root, pattern: input.pattern, count: matches.length },
-    })
-  })
+    });
+  });
 }
 
 export const GrepTool: ToolDefinition = {
-  name, description, inputSchema: toInputSchema(GrepInput), execute,
+  name,
+  description,
+  inputSchema: toInputSchema(GrepInput),
+  execute,
   isConcurrencySafe: () => true,
   isReadOnly: () => true,
   isDestructive: () => false,
   maxResultSizeChars: 5000,
   getActivityDescription: (input) => {
-    const p = (input as Record<string, unknown>)?.pattern
-    return p ? `Grep ${String(p)}` : null
+    const p = (input as Record<string, unknown>)?.pattern;
+    return p ? `Grep ${String(p)}` : null;
   },
-}
+};
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
@@ -626,4 +620,4 @@ export const GrepToolV2: ToolV2<typeof GrepInput.Type, unknown> = makeV2FromLega
   input: GrepInput,
   execute,
   managedFiles: true,
-})
+});

@@ -12,23 +12,23 @@
 // - Effect 模式: Context.Tag + Layer.effect + Schema.TaggedError
 // - post-sampling yield: stop_post_sample 阶段聚合多个 hook 的 progressMessage/attachments
 
-import { Context, Effect, Layer, Option, Ref, Cause } from "effect"
-import { Schema } from "effect"
+import { Context, Effect, Layer, Option, Ref, Cause } from 'effect';
+import { Schema } from 'effect';
 
 // ============================================================================
 // 类型定义
 // ============================================================================
 
 /** Stop Hook 执行阶段（3 个独立阶段，与 HookEvent.TurnEnd 并存）。 */
-export type StopHookPhase = "stop_pre_sample" | "stop_post_sample" | "stop_final"
+export type StopHookPhase = 'stop_pre_sample' | 'stop_post_sample' | 'stop_final';
 
 /** 停止原因。 */
-export type StopReason = "user_stop" | "natural_stop" | "error_stop" | "limit_stop"
+export type StopReason = 'user_stop' | 'natural_stop' | 'error_stop' | 'limit_stop';
 
 /** Stop Hook 附件（text 或 file）。 */
 export interface StopHookAttachment {
-  readonly type: "text" | "file"
-  readonly content: string
+  readonly type: 'text' | 'file';
+  readonly content: string;
 }
 
 /**
@@ -40,10 +40,10 @@ export interface StopHookAttachment {
  * - phase: 当前执行的 stop 阶段（stop_pre_sample / stop_post_sample / stop_final）
  */
 export interface StopHookContext {
-  readonly sessionId: string
-  readonly turnId: string
-  readonly reason: StopReason
-  readonly phase: StopHookPhase
+  readonly sessionId: string;
+  readonly turnId: string;
+  readonly reason: StopReason;
+  readonly phase: StopHookPhase;
 }
 
 /**
@@ -56,10 +56,10 @@ export interface StopHookContext {
  * - error: 非阻塞错误字符串（聚合到 StopHookResult.errors，不中断其他 hook）
  */
 export interface StopHookYield {
-  readonly shouldContinue?: boolean
-  readonly progressMessage?: string
-  readonly attachments?: ReadonlyArray<StopHookAttachment>
-  readonly error?: string
+  readonly shouldContinue?: boolean;
+  readonly progressMessage?: string;
+  readonly attachments?: ReadonlyArray<StopHookAttachment>;
+  readonly error?: string;
 }
 
 /**
@@ -73,13 +73,11 @@ export interface StopHookYield {
  * - execute: Effect 实现（接收 StopHookContext，返回 StopHookYield 或失败为 StopHookError）
  */
 export interface StopHook {
-  readonly name: string
-  readonly phase: StopHookPhase
-  readonly priority?: number
-  readonly timeoutMs?: number
-  readonly execute: (
-    ctx: StopHookContext,
-  ) => Effect.Effect<StopHookYield, StopHookError>
+  readonly name: string;
+  readonly phase: StopHookPhase;
+  readonly priority?: number;
+  readonly timeoutMs?: number;
+  readonly execute: (ctx: StopHookContext) => Effect.Effect<StopHookYield, StopHookError>;
 }
 
 /**
@@ -92,10 +90,10 @@ export interface StopHook {
  * - errors: 所有 hook 的 error / 失败信息聚合（按执行顺序）
  */
 export interface StopHookResult {
-  readonly shouldContinue: boolean
-  readonly progressMessages: ReadonlyArray<string>
-  readonly attachments: ReadonlyArray<StopHookAttachment>
-  readonly errors: ReadonlyArray<string>
+  readonly shouldContinue: boolean;
+  readonly progressMessages: ReadonlyArray<string>;
+  readonly attachments: ReadonlyArray<StopHookAttachment>;
+  readonly errors: ReadonlyArray<string>;
 }
 
 // ============================================================================
@@ -109,26 +107,23 @@ export interface StopHookResult {
  * - Timeout: hook 执行超时
  * - Registration: 注册参数非法（hook 名称不合法）
  */
-export class StopHookError extends Schema.TaggedError<StopHookError>()(
-  "StopHookError",
-  {
-    message: Schema.String,
-    hookName: Schema.optional(Schema.String),
-    phase: Schema.optional(Schema.String),
-    cause: Schema.optional(Schema.Unknown),
-  },
-) {
+export class StopHookError extends Schema.TaggedError<StopHookError>()('StopHookError', {
+  message: Schema.String,
+  hookName: Schema.optional(Schema.String),
+  phase: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Unknown),
+}) {
   static execution(hookName: string, message: string, cause?: unknown): StopHookError {
-    return new StopHookError({ message, hookName, cause })
+    return new StopHookError({ message, hookName, cause });
   }
   static timeout(hookName: string, timeoutMs: number): StopHookError {
     return new StopHookError({
       message: `Stop hook timeout after ${timeoutMs}ms: ${hookName}`,
       hookName,
-    })
+    });
   }
   static registration(name: string, message: string): StopHookError {
-    return new StopHookError({ message, hookName: name })
+    return new StopHookError({ message, hookName: name });
   }
 }
 
@@ -137,17 +132,17 @@ export class StopHookError extends Schema.TaggedError<StopHookError>()(
 // ============================================================================
 
 /** 默认 stop hook 超时（5s，比普通 hook 更宽松，对应 spec "超时保护 5s"）。 */
-export const DEFAULT_STOP_HOOK_TIMEOUT_MS = 5000
+export const DEFAULT_STOP_HOOK_TIMEOUT_MS = 5000;
 
 /** 默认 stop hook 优先级（数字小先执行，与 HookService 一致）。 */
-export const DEFAULT_STOP_HOOK_PRIORITY = 100
+export const DEFAULT_STOP_HOOK_PRIORITY = 100;
 
 /** Stop hook 名称校验模式（与 HOOK_NAME_PATTERN 一致）。 */
-export const STOP_HOOK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
+export const STOP_HOOK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 /** 校验 stop hook 名称合法性。 */
 export function validateStopHookName(name: string): boolean {
-  return STOP_HOOK_NAME_PATTERN.test(name)
+  return STOP_HOOK_NAME_PATTERN.test(name);
 }
 
 // ============================================================================
@@ -170,11 +165,11 @@ export function validateStopHookName(name: string): boolean {
  */
 export interface StopHooksServiceInterface {
   /** 注册 stop hook（重名覆盖）。 */
-  readonly registerStopHook: (hook: StopHook) => Effect.Effect<void, StopHookError>
+  readonly registerStopHook: (hook: StopHook) => Effect.Effect<void, StopHookError>;
   /** 取消注册 stop hook。返回是否成功移除。 */
-  readonly unregisterStopHook: (name: string) => Effect.Effect<boolean, StopHookError>
+  readonly unregisterStopHook: (name: string) => Effect.Effect<boolean, StopHookError>;
   /** 列出已注册 hook 名称（按注册顺序）。 */
-  readonly listStopHooks: () => Effect.Effect<ReadonlyArray<string>, StopHookError>
+  readonly listStopHooks: () => Effect.Effect<ReadonlyArray<string>, StopHookError>;
   /**
    * 执行指定阶段的 stop hooks，返回聚合结果。
    *
@@ -182,12 +177,10 @@ export interface StopHooksServiceInterface {
    * - 单 hook 超时（默认 5s）/ 失败均不阻塞主流程
    * - shouldContinue=true 触发短路（停止后续 hook）
    */
-  readonly runStopHooks: (
-    ctx: StopHookContext,
-  ) => Effect.Effect<StopHookResult, StopHookError>
+  readonly runStopHooks: (ctx: StopHookContext) => Effect.Effect<StopHookResult, StopHookError>;
 }
 
-export class StopHooksService extends Context.Tag("StopHooksService")<
+export class StopHooksService extends Context.Tag('StopHooksService')<
   StopHooksService,
   StopHooksServiceInterface
 >() {}
@@ -207,25 +200,23 @@ export class StopHooksService extends Context.Tag("StopHooksService")<
 export const StopHooksServiceLive = Layer.effect(
   StopHooksService,
   Effect.gen(function* () {
-    const hooksRef = yield* Ref.make<Map<string, StopHook>>(new Map())
+    const hooksRef = yield* Ref.make<Map<string, StopHook>>(new Map());
 
     /** 按 phase 过滤并按 priority 升序排序。 */
-    const getMatching = (
-      phase: StopHookPhase,
-    ): Effect.Effect<ReadonlyArray<StopHook>> =>
+    const getMatching = (phase: StopHookPhase): Effect.Effect<ReadonlyArray<StopHook>> =>
       Effect.gen(function* () {
-        const map = yield* Ref.get(hooksRef)
-        const matching: StopHook[] = []
+        const map = yield* Ref.get(hooksRef);
+        const matching: StopHook[] = [];
         for (const hook of map.values()) {
-          if (hook.phase !== phase) continue
-          matching.push(hook)
+          if (hook.phase !== phase) continue;
+          matching.push(hook);
         }
         return matching.sort((a, b) => {
-          const pa = a.priority ?? DEFAULT_STOP_HOOK_PRIORITY
-          const pb = b.priority ?? DEFAULT_STOP_HOOK_PRIORITY
-          return pa - pb
-        })
-      })
+          const pa = a.priority ?? DEFAULT_STOP_HOOK_PRIORITY;
+          const pb = b.priority ?? DEFAULT_STOP_HOOK_PRIORITY;
+          return pa - pb;
+        });
+      });
 
     /**
      * 单 hook 执行（带超时 + 错误隔离）。
@@ -236,10 +227,7 @@ export const StopHooksServiceLive = Layer.effect(
      *
      * 返回的 StopHookYield 永不为 fail（所有失败路径都转为 error 字符串）。
      */
-    const runHook = (
-      hook: StopHook,
-      ctx: StopHookContext,
-    ): Effect.Effect<StopHookYield> =>
+    const runHook = (hook: StopHook, ctx: StopHookContext): Effect.Effect<StopHookYield> =>
       Effect.gen(function* () {
         const result = yield* hook.execute(ctx).pipe(
           Effect.catchAll((err: StopHookError) =>
@@ -252,88 +240,85 @@ export const StopHooksServiceLive = Layer.effect(
               error: `hook defect: ${Cause.pretty(cause)}`,
             } satisfies StopHookYield),
           ),
-        )
-        return result
+        );
+        return result;
       }).pipe(
         Effect.timeoutOption(hook.timeoutMs ?? DEFAULT_STOP_HOOK_TIMEOUT_MS),
         Effect.map((opt: Option.Option<StopHookYield>): StopHookYield =>
           Option.isSome(opt)
             ? opt.value
-            : {
+            : ({
                 error: `hook timeout after ${hook.timeoutMs ?? DEFAULT_STOP_HOOK_TIMEOUT_MS}ms: ${hook.name}`,
-              } satisfies StopHookYield,
+              } satisfies StopHookYield),
         ),
-      )
+      );
 
     return StopHooksService.of({
       registerStopHook: (hook: StopHook) =>
         Effect.gen(function* () {
           if (!validateStopHookName(hook.name)) {
             return yield* Effect.fail(
-              StopHookError.registration(
-                hook.name,
-                `Invalid stop hook name: ${hook.name}`,
-              ),
-            )
+              StopHookError.registration(hook.name, `Invalid stop hook name: ${hook.name}`),
+            );
           }
           yield* Ref.update(hooksRef, (map) => {
-            const next = new Map(map)
-            next.set(hook.name, hook)
-            return next
-          })
+            const next = new Map(map);
+            next.set(hook.name, hook);
+            return next;
+          });
         }),
 
       unregisterStopHook: (name: string) =>
         Effect.gen(function* () {
-          let removed = false
+          let removed = false;
           yield* Ref.update(hooksRef, (map) => {
-            if (!map.has(name)) return map
-            removed = true
-            const next = new Map(map)
-            next.delete(name)
-            return next
-          })
-          return removed
+            if (!map.has(name)) return map;
+            removed = true;
+            const next = new Map(map);
+            next.delete(name);
+            return next;
+          });
+          return removed;
         }),
 
       listStopHooks: () =>
         Effect.gen(function* () {
-          const map = yield* Ref.get(hooksRef)
-          return Array.from(map.keys())
+          const map = yield* Ref.get(hooksRef);
+          return Array.from(map.keys());
         }),
 
       runStopHooks: (ctx: StopHookContext) =>
         Effect.gen(function* () {
-          const hooks = yield* getMatching(ctx.phase)
+          const hooks = yield* getMatching(ctx.phase);
           if (hooks.length === 0) {
             return {
               shouldContinue: false,
               progressMessages: [],
               attachments: [],
               errors: [],
-            } satisfies StopHookResult
+            } satisfies StopHookResult;
           }
-          const progressMessages: string[] = []
-          const attachments: StopHookAttachment[] = []
-          const errors: string[] = []
-          let shouldContinue = false
+          const progressMessages: string[] = [];
+          const attachments: StopHookAttachment[] = [];
+          const errors: string[] = [];
+          let shouldContinue = false;
 
           for (const hook of hooks) {
-            const yield_ = yield* runHook(hook, ctx)
+            const yield_ = yield* runHook(hook, ctx);
 
             if (yield_.progressMessage !== undefined) {
-              progressMessages.push(yield_.progressMessage)
+              progressMessages.push(yield_.progressMessage);
             }
             if (yield_.attachments !== undefined && yield_.attachments.length > 0) {
-              attachments.push(...yield_.attachments)
+              attachments.push(...yield_.attachments);
             }
             if (yield_.error !== undefined) {
-              errors.push(yield_.error)
+              errors.push(yield_.error);
             }
             // shouldContinue=true 触发短路（停止后续 hook）
             if (yield_.shouldContinue === true) {
-              shouldContinue = true
-              break
+              shouldContinue = true;
+              break;
             }
           }
 
@@ -342,8 +327,8 @@ export const StopHooksServiceLive = Layer.effect(
             progressMessages,
             attachments,
             errors,
-          } satisfies StopHookResult
+          } satisfies StopHookResult;
         }),
-    })
+    });
   }),
-)
+);

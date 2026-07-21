@@ -7,7 +7,7 @@
  * 各语言文件（en.ts / zh.ts / ...）需实现此接口的全部 key。
  */
 
-import type { LocaleDictionary } from "../../ui/context"
+import type { LocaleDictionary } from '../../ui/context';
 
 /**
  * 应用翻译字典接口。
@@ -18,33 +18,33 @@ import type { LocaleDictionary } from "../../ui/context"
 export interface AppDictionary extends LocaleDictionary {
   // ─── app 域 ──────────────────────────────────────────────
   /** 应用标题（品牌名，通常不翻译）。 */
-  "app.title": string
+  'app.title': string;
   /** 欢迎语。 */
-  "app.welcome": string
+  'app.welcome': string;
 
   // ─── session 域 ──────────────────────────────────────────
   /** 新建会话。 */
-  "session.new": string
+  'session.new': string;
   /** 发送消息。 */
-  "session.send": string
+  'session.send': string;
 
   // ─── settings 域 ─────────────────────────────────────────
   /** 设置页标题。 */
-  "settings.title": string
+  'settings.title': string;
 
   // ─── theme 域 ────────────────────────────────────────────
   /** 切换主题。 */
-  "theme.switch": string
+  'theme.switch': string;
 
   // ─── command 域 ──────────────────────────────────────────
   /** 命令面板。 */
-  "command.palette": string
+  'command.palette': string;
 
   // ─── common 域 ───────────────────────────────────────────
   /** 取消。 */
-  "common.cancel": string
+  'common.cancel': string;
   /** 确认。 */
-  "common.confirm": string
+  'common.confirm': string;
   /** 保存。 */
-  "common.save": string
+  'common.save': string;
 }

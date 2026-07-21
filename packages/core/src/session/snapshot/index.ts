@@ -21,11 +21,11 @@
  * - Live 实现用 Layer.effect + Ref（非 Layer.succeed）
  * - 错误用 Schema.TaggedError
  */
-import nodeFs from "node:fs/promises"
-import nodeOs from "node:os"
-import nodePath from "node:path"
-import { Context, Effect, Layer, Ref, Schema } from "effect"
-import { makeSessionId, SessionStore } from "../store"
+import nodeFs from 'node:fs/promises';
+import nodeOs from 'node:os';
+import nodePath from 'node:path';
+import { Context, Effect, Layer, Ref, Schema } from 'effect';
+import { makeSessionId, SessionStore } from '../store';
 
 // ============================================================================
 // SessionSnapshot — 快照数据
@@ -40,12 +40,12 @@ import { makeSessionId, SessionStore } from "../store"
  * - `metadata`: 额外元信息（如消息数、压缩标记、provider 信息等）。
  */
 export interface SessionSnapshot {
-  readonly sessionId: string
-  readonly turnId: number
-  readonly epochId: number
-  readonly capturedAt: number
-  readonly history: readonly unknown[]
-  readonly metadata: Readonly<Record<string, unknown>>
+  readonly sessionId: string;
+  readonly turnId: number;
+  readonly epochId: number;
+  readonly capturedAt: number;
+  readonly history: readonly unknown[];
+  readonly metadata: Readonly<Record<string, unknown>>;
 }
 
 // ============================================================================
@@ -53,7 +53,7 @@ export interface SessionSnapshot {
 // ============================================================================
 
 /** 快照捕获/查询/恢复失败。 */
-export class SnapshotError extends Schema.TaggedError<SnapshotError>()("SnapshotError", {
+export class SnapshotError extends Schema.TaggedError<SnapshotError>()('SnapshotError', {
   message: Schema.String,
   sessionId: Schema.String,
 }) {}
@@ -74,27 +74,23 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError>()("Snapshot
  *   - Persistent: 从 `~/.codepilot/snapshots/{sessionId}.json` 读取（跨进程恢复）。
  *   - 并发安全：read-only，同 session 多次 restore 返回相同结果。
  */
-export class SessionSnapshots extends Context.Tag("SessionSnapshots")<
+export class SessionSnapshots extends Context.Tag('SessionSnapshots')<
   SessionSnapshots,
   {
     readonly capture: (
       sessionId: string,
       turnId: number,
       epochId: number,
-    ) => Effect.Effect<SessionSnapshot, SnapshotError>
+    ) => Effect.Effect<SessionSnapshot, SnapshotError>;
     readonly get: (
       sessionId: string,
       turnId: number,
-    ) => Effect.Effect<SessionSnapshot | undefined, SnapshotError>
-    readonly list: (
-      sessionId: string,
-    ) => Effect.Effect<readonly SessionSnapshot[], SnapshotError>
+    ) => Effect.Effect<SessionSnapshot | undefined, SnapshotError>;
+    readonly list: (sessionId: string) => Effect.Effect<readonly SessionSnapshot[], SnapshotError>;
     readonly latest: (
       sessionId: string,
-    ) => Effect.Effect<SessionSnapshot | undefined, SnapshotError>
-    readonly restore: (
-      sessionId: string,
-    ) => Effect.Effect<SessionSnapshot | null, SnapshotError>
+    ) => Effect.Effect<SessionSnapshot | undefined, SnapshotError>;
+    readonly restore: (sessionId: string) => Effect.Effect<SessionSnapshot | null, SnapshotError>;
   }
 >() {}
 
@@ -108,9 +104,9 @@ function readList(
   sessionId: string,
 ): Effect.Effect<SessionSnapshot[], SnapshotError> {
   return Effect.gen(function* () {
-    const m = yield* Ref.get(state)
-    return m.get(sessionId) ?? []
-  })
+    const m = yield* Ref.get(state);
+    return m.get(sessionId) ?? [];
+  });
 }
 
 /** 写入快照（同 turnId 覆盖，保持幂等）。 */
@@ -120,12 +116,12 @@ function upsertSnapshot(
   snapshot: SessionSnapshot,
 ): Effect.Effect<void, SnapshotError> {
   return Ref.update(state, (m) => {
-    const next = new Map(m)
-    const list = next.get(sessionId) ?? []
-    const filtered = list.filter((s) => s.turnId !== snapshot.turnId)
-    next.set(sessionId, [...filtered, snapshot])
-    return next
-  })
+    const next = new Map(m);
+    const list = next.get(sessionId) ?? [];
+    const filtered = list.filter((s) => s.turnId !== snapshot.turnId);
+    next.set(sessionId, [...filtered, snapshot]);
+    return next;
+  });
 }
 
 // ============================================================================
@@ -133,7 +129,7 @@ function upsertSnapshot(
 // ============================================================================
 
 /** sessionId 合法字符集（防路径遍历：禁止 / \ .. 等）。 */
-const SESSION_ID_SAFE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9\-_]*$/
+const SESSION_ID_SAFE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9\-_]*$/;
 
 /**
  * 校验 sessionId 安全性（防路径遍历攻击）。
@@ -147,9 +143,9 @@ function validateSessionIdForFile(sessionId: string): Effect.Effect<void, Snapsh
           message: `Invalid sessionId for file path: ${sessionId}`,
           sessionId,
         }),
-      )
+      );
     }
-  })
+  });
 }
 
 /**
@@ -157,8 +153,8 @@ function validateSessionIdForFile(sessionId: string): Effect.Effect<void, Snapsh
  * 默认 baseDir 为 `~/.codepilot/snapshots/`。
  */
 function getSnapshotFilePath(sessionId: string, baseDir?: string): string {
-  const dir = baseDir ?? nodePath.join(nodeOs.homedir(), ".codepilot", "snapshots")
-  return nodePath.join(dir, `${sessionId}.json`)
+  const dir = baseDir ?? nodePath.join(nodeOs.homedir(), '.codepilot', 'snapshots');
+  return nodePath.join(dir, `${sessionId}.json`);
 }
 
 /**
@@ -166,54 +162,58 @@ function getSnapshotFilePath(sessionId: string, baseDir?: string): string {
  * 包含任务要求的字段：sessionId / capturedAt(=createdAt) / history(=messages) / epochId(=epoch) / turnId / metadata。
  */
 function serializeSnapshot(snapshot: SessionSnapshot): string {
-  return JSON.stringify(snapshot)
+  return JSON.stringify(snapshot);
 }
 
 /**
  * 从 JSON 字符串反序列化为快照（用于 restore）。
  * JSON 损坏时抛 SnapshotError。
  */
-function parseSnapshot(json: string, sessionId: string): Effect.Effect<SessionSnapshot, SnapshotError> {
+function parseSnapshot(
+  json: string,
+  sessionId: string,
+): Effect.Effect<SessionSnapshot, SnapshotError> {
   return Effect.gen(function* () {
-    let parsed: unknown
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(json)
+      parsed = JSON.parse(json);
     } catch (e) {
       return yield* Effect.fail(
         new SnapshotError({
           message: `Snapshot file JSON parse failed: ${e instanceof Error ? e.message : String(e)}`,
           sessionId,
         }),
-      )
+      );
     }
-    if (!parsed || typeof parsed !== "object") {
+    if (!parsed || typeof parsed !== 'object') {
       return yield* Effect.fail(
         new SnapshotError({
-          message: "Snapshot file content is not an object",
+          message: 'Snapshot file content is not an object',
           sessionId,
         }),
-      )
+      );
     }
-    const obj = parsed as Record<string, unknown>
-    if (typeof obj.sessionId !== "string" || typeof obj.turnId !== "number") {
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.sessionId !== 'string' || typeof obj.turnId !== 'number') {
       return yield* Effect.fail(
         new SnapshotError({
-          message: "Snapshot file missing required fields (sessionId/turnId)",
+          message: 'Snapshot file missing required fields (sessionId/turnId)',
           sessionId,
         }),
-      )
+      );
     }
     return {
       sessionId: obj.sessionId,
       turnId: obj.turnId,
-      epochId: typeof obj.epochId === "number" ? obj.epochId : 0,
-      capturedAt: typeof obj.capturedAt === "number" ? obj.capturedAt : 0,
+      epochId: typeof obj.epochId === 'number' ? obj.epochId : 0,
+      capturedAt: typeof obj.capturedAt === 'number' ? obj.capturedAt : 0,
       history: Array.isArray(obj.history) ? obj.history : [],
-      metadata: (obj.metadata && typeof obj.metadata === "object")
-        ? obj.metadata as Record<string, unknown>
-        : {},
-    }
-  })
+      metadata:
+        obj.metadata && typeof obj.metadata === 'object'
+          ? (obj.metadata as Record<string, unknown>)
+          : {},
+    };
+  });
 }
 
 /**
@@ -226,22 +226,22 @@ function writeSnapshotFile(
   baseDir?: string,
 ): Effect.Effect<void, SnapshotError> {
   return Effect.gen(function* () {
-    yield* validateSessionIdForFile(snapshot.sessionId)
-    const filePath = getSnapshotFilePath(snapshot.sessionId, baseDir)
-    const dir = nodePath.dirname(filePath)
-    const json = serializeSnapshot(snapshot)
+    yield* validateSessionIdForFile(snapshot.sessionId);
+    const filePath = getSnapshotFilePath(snapshot.sessionId, baseDir);
+    const dir = nodePath.dirname(filePath);
+    const json = serializeSnapshot(snapshot);
     yield* Effect.tryPromise({
       try: async () => {
-        await nodeFs.mkdir(dir, { recursive: true })
-        await nodeFs.writeFile(filePath, json, "utf-8")
+        await nodeFs.mkdir(dir, { recursive: true });
+        await nodeFs.writeFile(filePath, json, 'utf-8');
       },
       catch: (e) =>
         new SnapshotError({
           message: `writeSnapshotFile failed: ${e instanceof Error ? e.message : String(e)}`,
           sessionId: snapshot.sessionId,
         }),
-    })
-  })
+    });
+  });
 }
 
 /**
@@ -254,30 +254,30 @@ function readSnapshotFile(
   baseDir?: string,
 ): Effect.Effect<SessionSnapshot | null, SnapshotError> {
   return Effect.gen(function* () {
-    yield* validateSessionIdForFile(sessionId)
-    const filePath = getSnapshotFilePath(sessionId, baseDir)
+    yield* validateSessionIdForFile(sessionId);
+    const filePath = getSnapshotFilePath(sessionId, baseDir);
     // 读取文件：文件不存在（ENOENT）返回 null，其他错误报 SnapshotError。
     // 用 catch handler 保留原始错误信息（含 ENOENT code），避免 UnknownException 丢失 message。
     const readEither = yield* Effect.either(
       Effect.tryPromise({
-        try: () => nodeFs.readFile(filePath, "utf-8"),
+        try: () => nodeFs.readFile(filePath, 'utf-8'),
         catch: (e): Error => (e instanceof Error ? e : new Error(String(e))),
       }),
-    )
-    if (readEither._tag === "Left") {
-      const err = readEither.left
+    );
+    if (readEither._tag === 'Left') {
+      const err = readEither.left;
       // ENOENT（文件不存在）返回 null；同时兼容 message 与 code 两种判断
-      const code = (err as NodeJS.ErrnoException).code
-      if (code === "ENOENT" || err.message.includes("ENOENT")) return null
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || err.message.includes('ENOENT')) return null;
       return yield* Effect.fail(
         new SnapshotError({
           message: `readSnapshotFile failed: ${err.message}`,
           sessionId,
         }),
-      )
+      );
     }
-    return yield* parseSnapshot(readEither.right, sessionId)
-  })
+    return yield* parseSnapshot(readEither.right, sessionId);
+  });
 }
 
 // ============================================================================
@@ -297,7 +297,7 @@ function readSnapshotFile(
 export const SessionSnapshotsLive: Layer.Layer<SessionSnapshots, never, never> = Layer.effect(
   SessionSnapshots,
   Effect.gen(function* () {
-    const state = yield* Ref.make<Map<string, SessionSnapshot[]>>(new Map())
+    const state = yield* Ref.make<Map<string, SessionSnapshot[]>>(new Map());
 
     const capture = (
       sessionId: string,
@@ -312,51 +312,45 @@ export const SessionSnapshotsLive: Layer.Layer<SessionSnapshots, never, never> =
           capturedAt: Date.now(),
           history: [],
           metadata: {},
-        }
-        yield* upsertSnapshot(state, sessionId, snapshot)
-        return snapshot
-      })
+        };
+        yield* upsertSnapshot(state, sessionId, snapshot);
+        return snapshot;
+      });
 
     const get = (
       sessionId: string,
       turnId: number,
     ): Effect.Effect<SessionSnapshot | undefined, SnapshotError> =>
       Effect.gen(function* () {
-        const list = yield* readList(state, sessionId)
-        return list.find((s) => s.turnId === turnId)
-      })
+        const list = yield* readList(state, sessionId);
+        return list.find((s) => s.turnId === turnId);
+      });
 
-    const list = (
-      sessionId: string,
-    ): Effect.Effect<readonly SessionSnapshot[], SnapshotError> =>
+    const list = (sessionId: string): Effect.Effect<readonly SessionSnapshot[], SnapshotError> =>
       Effect.gen(function* () {
-        const arr = yield* readList(state, sessionId)
-        return [...arr].sort((a, b) => a.turnId - b.turnId)
-      })
+        const arr = yield* readList(state, sessionId);
+        return [...arr].sort((a, b) => a.turnId - b.turnId);
+      });
 
-    const latest = (
-      sessionId: string,
-    ): Effect.Effect<SessionSnapshot | undefined, SnapshotError> =>
+    const latest = (sessionId: string): Effect.Effect<SessionSnapshot | undefined, SnapshotError> =>
       Effect.gen(function* () {
-        const arr = yield* readList(state, sessionId)
-        if (arr.length === 0) return undefined
-        return arr.reduce((max, s) => (s.turnId > max.turnId ? s : max))
-      })
+        const arr = yield* readList(state, sessionId);
+        if (arr.length === 0) return undefined;
+        return arr.reduce((max, s) => (s.turnId > max.turnId ? s : max));
+      });
 
-    const restore = (
-      sessionId: string,
-    ): Effect.Effect<SessionSnapshot | null, SnapshotError> =>
+    const restore = (sessionId: string): Effect.Effect<SessionSnapshot | null, SnapshotError> =>
       Effect.gen(function* () {
         // Live 版本：从内存 Map 返回最近快照（与 latest 同源，但返回 null 而非 undefined）。
         // 并发安全：read-only（仅 Ref.get，不修改状态）。
-        const arr = yield* readList(state, sessionId)
-        if (arr.length === 0) return null
-        return arr.reduce((max, s) => (s.turnId > max.turnId ? s : max))
-      })
+        const arr = yield* readList(state, sessionId);
+        if (arr.length === 0) return null;
+        return arr.reduce((max, s) => (s.turnId > max.turnId ? s : max));
+      });
 
-    return SessionSnapshots.of({ capture, get, list, latest, restore })
+    return SessionSnapshots.of({ capture, get, list, latest, restore });
   }),
-)
+);
 
 // ============================================================================
 // SessionSnapshotsPersistentLive — 带 SessionStore 的实现（读取 history + JSON 持久化）
@@ -370,15 +364,15 @@ export const SessionSnapshotsLive: Layer.Layer<SessionSnapshots, never, never> =
  *
  * @param options.baseDir 快照目录（默认 `~/.codepilot/snapshots/`）；测试可注入临时目录。
  */
-export function makeSessionSnapshotsPersistentLive(
-  options?: { readonly baseDir?: string },
-): Layer.Layer<SessionSnapshots, never, SessionStore> {
-  const baseDir = options?.baseDir
+export function makeSessionSnapshotsPersistentLive(options?: {
+  readonly baseDir?: string;
+}): Layer.Layer<SessionSnapshots, never, SessionStore> {
+  const baseDir = options?.baseDir;
   return Layer.effect(
     SessionSnapshots,
     Effect.gen(function* () {
-      const store = yield* SessionStore
-      const state = yield* Ref.make<Map<string, SessionSnapshot[]>>(new Map())
+      const store = yield* SessionStore;
+      const state = yield* Ref.make<Map<string, SessionSnapshot[]>>(new Map());
 
       const capture = (
         sessionId: string,
@@ -386,17 +380,15 @@ export function makeSessionSnapshotsPersistentLive(
         epochId: number,
       ): Effect.Effect<SessionSnapshot, SnapshotError> =>
         Effect.gen(function* () {
-          const history = yield* store
-            .context(makeSessionId(sessionId))
-            .pipe(
-              Effect.mapError(
-                (e) =>
-                  new SnapshotError({
-                    message: `capture: 读取 history 失败: ${e instanceof Error ? e.message : String(e)}`,
-                    sessionId,
-                  }),
-              ),
-            )
+          const history = yield* store.context(makeSessionId(sessionId)).pipe(
+            Effect.mapError(
+              (e) =>
+                new SnapshotError({
+                  message: `capture: 读取 history 失败: ${e instanceof Error ? e.message : String(e)}`,
+                  sessionId,
+                }),
+            ),
+          );
           const snapshot: SessionSnapshot = {
             sessionId,
             turnId,
@@ -404,8 +396,8 @@ export function makeSessionSnapshotsPersistentLive(
             capturedAt: Date.now(),
             history,
             metadata: { messageCount: history.length },
-          }
-          yield* upsertSnapshot(state, sessionId, snapshot)
+          };
+          yield* upsertSnapshot(state, sessionId, snapshot);
           // 持久化到 JSON 文件（失败不阻断 capture 主流程，仅 log warning）
           yield* writeSnapshotFile(snapshot, baseDir).pipe(
             Effect.catchAllCause((cause) =>
@@ -414,49 +406,45 @@ export function makeSessionSnapshotsPersistentLive(
                 cause,
               ),
             ),
-          )
-          return snapshot
-        })
+          );
+          return snapshot;
+        });
 
       const get = (
         sessionId: string,
         turnId: number,
       ): Effect.Effect<SessionSnapshot | undefined, SnapshotError> =>
         Effect.gen(function* () {
-          const list = yield* readList(state, sessionId)
-          return list.find((s) => s.turnId === turnId)
-        })
+          const list = yield* readList(state, sessionId);
+          return list.find((s) => s.turnId === turnId);
+        });
 
-      const list = (
-        sessionId: string,
-      ): Effect.Effect<readonly SessionSnapshot[], SnapshotError> =>
+      const list = (sessionId: string): Effect.Effect<readonly SessionSnapshot[], SnapshotError> =>
         Effect.gen(function* () {
-          const arr = yield* readList(state, sessionId)
-          return [...arr].sort((a, b) => a.turnId - b.turnId)
-        })
+          const arr = yield* readList(state, sessionId);
+          return [...arr].sort((a, b) => a.turnId - b.turnId);
+        });
 
       const latest = (
         sessionId: string,
       ): Effect.Effect<SessionSnapshot | undefined, SnapshotError> =>
         Effect.gen(function* () {
-          const arr = yield* readList(state, sessionId)
-          if (arr.length === 0) return undefined
-          return arr.reduce((max, s) => (s.turnId > max.turnId ? s : max))
-        })
+          const arr = yield* readList(state, sessionId);
+          if (arr.length === 0) return undefined;
+          return arr.reduce((max, s) => (s.turnId > max.turnId ? s : max));
+        });
 
-      const restore = (
-        sessionId: string,
-      ): Effect.Effect<SessionSnapshot | null, SnapshotError> =>
+      const restore = (sessionId: string): Effect.Effect<SessionSnapshot | null, SnapshotError> =>
         Effect.gen(function* () {
           // Persistent 版本：从 JSON 文件读取（跨进程恢复）。
           // 并发安全：read-only（仅文件读取，不修改状态）。
           // 文件不存在返回 null（非错误）；JSON 损坏返回 SnapshotError。
-          return yield* readSnapshotFile(sessionId, baseDir)
-        })
+          return yield* readSnapshotFile(sessionId, baseDir);
+        });
 
-      return SessionSnapshots.of({ capture, get, list, latest, restore })
+      return SessionSnapshots.of({ capture, get, list, latest, restore });
     }),
-  )
+  );
 }
 
 /**
@@ -464,7 +452,7 @@ export function makeSessionSnapshotsPersistentLive(
  * 等价于 `makeSessionSnapshotsPersistentLive()`；测试注入临时目录用工厂函数。
  */
 export const SessionSnapshotsPersistentLive: Layer.Layer<SessionSnapshots, never, SessionStore> =
-  makeSessionSnapshotsPersistentLive()
+  makeSessionSnapshotsPersistentLive();
 
 // ============================================================================
 // makeSnapshots — 便捷工厂（SessionRunner 主循环用）
@@ -480,9 +468,9 @@ export const makeSnapshots = (): {
     sessionId: string,
     turnId: number,
     epochId: number,
-  ) => Effect.Effect<SessionSnapshot, SnapshotError>
+  ) => Effect.Effect<SessionSnapshot, SnapshotError>;
 } => {
-  const state = Effect.runSync(Ref.make<Map<string, SessionSnapshot[]>>(new Map()))
+  const state = Effect.runSync(Ref.make<Map<string, SessionSnapshot[]>>(new Map()));
 
   const capture = (
     sessionId: string,
@@ -497,10 +485,10 @@ export const makeSnapshots = (): {
         capturedAt: Date.now(),
         history: [],
         metadata: {},
-      }
-      yield* upsertSnapshot(state, sessionId, snapshot)
-      return snapshot
-    })
+      };
+      yield* upsertSnapshot(state, sessionId, snapshot);
+      return snapshot;
+    });
 
-  return { capture }
-}
+  return { capture };
+};

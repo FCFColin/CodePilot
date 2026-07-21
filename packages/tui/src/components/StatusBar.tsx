@@ -1,70 +1,97 @@
-// components/StatusBar.tsx - 状态栏
-// 设计: 显示 agent / model / 路由 / token 用量 / 安全状态
+// components/StatusBar.tsx - Claude Code 风格状态栏 (tui-claude-style-v3-root-cause-fix T3)
+// 设计: 单行、左中右三段、删除调试字段、静态信息用 textMuted、运行态用 warning
 
-import { createMemo, Show } from "solid-js"
-import { useRoute, useLocal, useTheme, useOpencodeKeymap, useGoal } from "./context"
+import { createMemo, useContext } from 'solid-js';
+import { useRoute, useLocal, useTheme, useTuiPaths, useGoal } from './context';
+import { StreamContext } from './MessageList';
+
+const APP_VERSION = 'v0.1.0';
+const GOAL_MAX_LENGTH = 20;
 
 export function StatusBar() {
-  const route = useRoute()
-  const local = useLocal()
-  const theme = useTheme()
-  const keymap = useOpencodeKeymap()
-  const goal = useGoal()
+  const route = useRoute();
+  const local = useLocal();
+  const theme = useTheme();
+  const paths = useTuiPaths();
+  const stream = useContext(StreamContext);
+  const goal = useGoal();
 
-  const routeLabel = createMemo(() => {
-    const r = route.data()
-    if (r.type === "home") return "home"
-    if (r.type === "session") return `session:${r.sessionID.slice(0, 8)}`
-    if (r.type === "plugin") return `plugin:${r.id}`
-    if (r.type === "settings") return "settings"
-    if (r.type === "sessions") return "sessions"
-    if (r.type === "help") return "help"
-    return "unknown"
-  })
+  const permissionMode = createMemo(() => local.permissionMode());
 
-  const modelLabel = createMemo(() => {
-    const m = local.model()
-    if (!m) return "no-model"
-    return `${m.providerID}/${m.modelID}`
-  })
+  const shortModelLabel = createMemo(() => {
+    const m = local.model();
+    if (!m) return 'no-model';
+    return m.modelID;
+  });
 
-  // 命令总数 (palette + input)
-  const commandCount = createMemo(() => keymap.keymap.commands().length)
+  const workspaceLastSegment = createMemo(() => {
+    const cwd = paths?.cwd ?? '';
+    if (!cwd) return '';
+    return cwd.split(/[/\\]/).filter(Boolean).pop() ?? '';
+  });
 
-  // P3-2.2: goal 描述截断到 30 字符 (避免撑爆状态栏)
   const goalLabel = createMemo(() => {
-    const desc = goal.description()
-    return desc.length > 30 ? `${desc.slice(0, 30)}…` : desc
-  })
+    const desc = goal.description();
+    return desc.length > GOAL_MAX_LENGTH ? `${desc.slice(0, GOAL_MAX_LENGTH)}…` : desc;
+  });
+
+  const isHome = createMemo(() => route.data().type === 'home');
+  const isSession = createMemo(() => route.data().type === 'session');
+  const isStreaming = createMemo(() => (stream ? stream.streamingText().length > 0 : false));
+  const isGoalActive = createMemo(() => goal.active() && isSession());
+
+  const leftSection = createMemo(() => {
+    if (isHome()) return permissionMode();
+    const mode = permissionMode();
+    return `${mode} · esc interrupt · ctrl+c stop`;
+  });
+
+  const centerSection = createMemo(() => {
+    if (isGoalActive()) return goalLabel();
+    if (isHome()) return shortModelLabel();
+    const ws = workspaceLastSegment();
+    return ws ? `${shortModelLabel()} · ${ws}` : shortModelLabel();
+  });
+
+  const rightSection = createMemo(() => {
+    if (isStreaming()) return '* Processing...';
+    if (isGoalActive()) return 'Auto-updating...';
+    if (isHome()) return `CodePilot ${APP_VERSION}`;
+    return '';
+  });
 
   return (
-    <box flexShrink={0} flexDirection="row" backgroundColor="blue">
-      <text padding={1}> {local.agent()} </text>
-      <text padding={1}> | {modelLabel()} </text>
-      <text padding={1}> | {routeLabel()} </text>
-      <Show when={theme.locked()} fallback={<text padding={1}> | {theme.mode()} </text>}>
-        <text padding={1}> | 🔒 {theme.mode()} </text>
-      </Show>
-      <Show when={goal.active()}>
-        <text padding={1} fg="yellow"> | 🎯 {goalLabel()} </text>
-      </Show>
-      <text padding={1}> | cmds: {commandCount()} </text>
+    <box flexShrink={0} flexDirection="row" backgroundColor={theme.colors().background} paddingX={1}>
+      <box flexGrow={1} flexBasis={0} justifyContent="flex-start">
+        <text paddingX={1} fg={theme.colors().textMuted}>{leftSection()}</text>
+      </box>
+      <box flexGrow={1} flexBasis={0} justifyContent="center">
+        <text
+          paddingX={1}
+          fg={isGoalActive() ? theme.colors().warning : theme.colors().textMuted}
+        >
+          {centerSection()}
+        </text>
+      </box>
+      <box flexGrow={1} flexBasis={0} justifyContent="flex-end">
+        <text paddingX={1} fg={isStreaming() ? theme.colors().warning : theme.colors().textMuted}>
+          {rightSection()}
+        </text>
+      </box>
     </box>
-  )
+  );
 }
 
 /** 状态栏 controller (用于测试) */
 export function createStatusBarController() {
   return {
-    formatRoute: (route: { type: string; sessionID?: string; id?: string }) => {
-      if (route.type === "home") return "home"
-      if (route.type === "session") return `session:${(route.sessionID ?? "").slice(0, 8)}`
-      if (route.type === "plugin") return `plugin:${route.id ?? ""}`
-      return "unknown"
-    },
-    formatModel: (model?: { providerID: string; modelID: string }) =>
-      model ? `${model.providerID}/${model.modelID}` : "no-model",
-  }
+    formatShortModel: (model?: { providerID: string; modelID: string }) =>
+      model ? model.modelID : 'no-model',
+    formatWorkspaceLastSegment: (cwd: string) =>
+      cwd ? cwd.split(/[/\\]/).filter(Boolean).pop() ?? '' : '',
+    truncateGoal: (desc: string, max = GOAL_MAX_LENGTH) =>
+      desc.length > max ? `${desc.slice(0, max)}…` : desc,
+  };
 }
 
-export type StatusBarController = ReturnType<typeof createStatusBarController>
+export type StatusBarController = ReturnType<typeof createStatusBarController>;

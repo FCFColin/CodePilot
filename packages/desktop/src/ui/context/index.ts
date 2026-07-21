@@ -8,5 +8,5 @@
  * 后续扩展：
  * - dialog / toast 等共享上下文
  */
-export * from "./theme"
-export * from "./i18n"
+export * from './theme';
+export * from './i18n';

@@ -20,17 +20,17 @@
 // - Fs 操作通过 ClaudeMdFs 接口注入（默认 node:fs/promises），便于测试
 // - managedMemoryPath 由调用方注入（core 包不依赖 settings 模块）
 // - 仅扫描 cwd 层的 Project/Local 文件，不做 root→cwd 向上遍历（简化）
-import { Effect, Schema } from "effect"
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import os from "node:os"
+import { Effect, Schema } from 'effect';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 
 // ============================================================================
 // 错误类型（ADR-024: Schema.TaggedError）
 // ============================================================================
 
 /** CLAUDE.md 加载错误。 */
-export class ClaudeMdError extends Schema.TaggedError<ClaudeMdError>()("ClaudeMdError", {
+export class ClaudeMdError extends Schema.TaggedError<ClaudeMdError>()('ClaudeMdError', {
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
 }) {}
@@ -40,18 +40,18 @@ export class ClaudeMdError extends Schema.TaggedError<ClaudeMdError>()("ClaudeMd
 // ============================================================================
 
 /** CLAUDE.md 来源层级（对应 Claude Code MemoryType 的 4 层子集）。 */
-export type ClaudeMdType = "managed" | "user" | "project" | "local"
+export type ClaudeMdType = 'managed' | 'user' | 'project' | 'local';
 
 /** 加载后的 CLAUDE.md 文件信息。 */
 export interface ClaudeMdFile {
   /** 文件绝对路径 */
-  readonly path: string
+  readonly path: string;
   /** 来源层级 */
-  readonly type: ClaudeMdType
+  readonly type: ClaudeMdType;
   /** 文件内容（已剥离 frontmatter 之外无处理；@include 未展开到本字段） */
-  readonly content: string
+  readonly content: string;
   /** 引用本文件的父文件路径（@include 关系）；顶层文件为 undefined */
-  readonly parent?: string
+  readonly parent?: string;
 }
 
 // ============================================================================
@@ -59,23 +59,23 @@ export interface ClaudeMdFile {
 // ============================================================================
 
 export interface ClaudeMdFs {
-  readonly readFile: (filePath: string) => Effect.Effect<string, ClaudeMdError>
-  readonly readdir: (dirPath: string) => Effect.Effect<ReadonlyArray<string>, ClaudeMdError>
+  readonly readFile: (filePath: string) => Effect.Effect<string, ClaudeMdError>;
+  readonly readdir: (dirPath: string) => Effect.Effect<ReadonlyArray<string>, ClaudeMdError>;
 }
 
 /** 默认 node:fs/promises 适配器。 */
 export const nodeClaudeMdFs: ClaudeMdFs = {
   readFile: (filePath) =>
     Effect.tryPromise({
-      try: () => fs.readFile(filePath, "utf-8"),
+      try: () => fs.readFile(filePath, 'utf-8'),
       catch: (e) => new ClaudeMdError({ message: `读取文件失败: ${filePath}`, cause: e }),
     }),
   readdir: (dirPath) =>
     Effect.tryPromise({
-      try: async () => (await fs.readdir(dirPath)),
+      try: async () => await fs.readdir(dirPath),
       catch: (e) => new ClaudeMdError({ message: `读取目录失败: ${dirPath}`, cause: e }),
     }),
-}
+};
 
 // ============================================================================
 // 配置
@@ -83,19 +83,19 @@ export const nodeClaudeMdFs: ClaudeMdFs = {
 
 export interface ClaudeMdLoaderOptions {
   /** 项目根目录，默认 process.cwd() */
-  readonly cwd?: string
+  readonly cwd?: string;
   /** 用户主目录，默认 os.homedir() */
-  readonly homeDir?: string
+  readonly homeDir?: string;
   /** managed 层 memory 文件路径（由 managed-settings.json 注入）；省略则跳过 managed 层 */
-  readonly managedMemoryPath?: string
+  readonly managedMemoryPath?: string;
   /** Fs 适配器，默认 nodeClaudeMdFs */
-  readonly fs?: ClaudeMdFs
+  readonly fs?: ClaudeMdFs;
   /** 是否启用 user 层（~/.claude/CLAUDE.md），默认 true */
-  readonly enableUser?: boolean
+  readonly enableUser?: boolean;
   /** 是否启用 project 层，默认 true */
-  readonly enableProject?: boolean
+  readonly enableProject?: boolean;
   /** 是否启用 local 层，默认 true */
-  readonly enableLocal?: boolean
+  readonly enableLocal?: boolean;
 }
 
 // ============================================================================
@@ -103,40 +103,82 @@ export interface ClaudeMdLoaderOptions {
 // ============================================================================
 
 /** @include 最大递归深度（防止无限递归）。 */
-export const MAX_INCLUDE_DEPTH = 5
+export const MAX_INCLUDE_DEPTH = 5;
 
 /** 推荐的 memory 文件最大字符数（对应 Claude Code MAX_MEMORY_CHARACTER_COUNT）。 */
-export const MAX_MEMORY_CHARACTER_COUNT = 40000
+export const MAX_MEMORY_CHARACTER_COUNT = 40000;
 
 /**
  * @include 允许的文本文件扩展名集合。
  * 阻止二进制文件（图片、PDF）被加载进 memory。
  */
 export const TEXT_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
-  ".md", ".txt", ".text",
-  ".json", ".yaml", ".yml", ".toml", ".xml", ".csv",
-  ".html", ".htm", ".css", ".scss",
-  ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".mts", ".cts",
-  ".py", ".pyi",
-  ".rb", ".go", ".rs", ".java", ".kt",
-  ".c", ".cpp", ".h", ".hpp", ".cs", ".swift",
-  ".sh", ".bash", ".zsh", ".ps1",
-  ".env", ".ini", ".cfg", ".conf", ".properties",
-  ".sql", ".graphql", ".proto",
-  ".vue", ".svelte",
-  ".php", ".lua", ".r", ".dart",
-  ".log", ".diff", ".patch",
-])
+  '.md',
+  '.txt',
+  '.text',
+  '.json',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.xml',
+  '.csv',
+  '.html',
+  '.htm',
+  '.css',
+  '.scss',
+  '.js',
+  '.ts',
+  '.tsx',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.mts',
+  '.cts',
+  '.py',
+  '.pyi',
+  '.rb',
+  '.go',
+  '.rs',
+  '.java',
+  '.kt',
+  '.c',
+  '.cpp',
+  '.h',
+  '.hpp',
+  '.cs',
+  '.swift',
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.ps1',
+  '.env',
+  '.ini',
+  '.cfg',
+  '.conf',
+  '.properties',
+  '.sql',
+  '.graphql',
+  '.proto',
+  '.vue',
+  '.svelte',
+  '.php',
+  '.lua',
+  '.r',
+  '.dart',
+  '.log',
+  '.diff',
+  '.patch',
+]);
 
 /**
  * @include 路径提取正则（对应 Claude Code claudemd.ts）。
  * 匹配 @path, @./path, @~/path, @/path；反斜杠转义空格。
  */
-const INCLUDE_RE = /(?:^|\s)@((?:[^\s\\]|\\ )+)/g
+const INCLUDE_RE = /(?:^|\s)@((?:[^\s\\]|\\ )+)/g;
 
 /** 系统提示注入前缀（对应 Claude Code MEMORY_INSTRUCTION_PROMPT）。 */
 export const MEMORY_INSTRUCTION_PROMPT =
-  "Codebase and user instructions are shown below. Be sure to adhere to these instructions. Important: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written."
+  'Codebase and user instructions are shown below. Be sure to adhere to these instructions. Important: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.';
 
 // ============================================================================
 // @include 路径提取（跳过代码块）
@@ -154,51 +196,51 @@ export const MEMORY_INSTRUCTION_PROMPT =
  * @returns 去重后的 @include 路径列表（未解析，原始字符串）
  */
 export function extractIncludePaths(content: string): string[] {
-  const paths: string[] = []
-  const seen = new Set<string>()
-  let inFence = false
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  let inFence = false;
 
-  const lines = content.split(/\r?\n/)
+  const lines = content.split(/\r?\n/);
   for (const line of lines) {
     // 围栏代码块切换检测（``` 或 ~~~ 开头的行）
     if (/^\s*(`{3,}|~{3,})/.test(line)) {
-      inFence = !inFence
-      continue
+      inFence = !inFence;
+      continue;
     }
-    if (inFence) continue
+    if (inFence) continue;
 
     // 移除行内代码块（`code`），避免提取其中的 @path
-    const cleaned = line.replace(/`[^`]*`/g, " ")
+    const cleaned = line.replace(/`[^`]*`/g, ' ');
 
-    let match: RegExpExecArray | null
-    INCLUDE_RE.lastIndex = 0
+    let match: RegExpExecArray | null;
+    INCLUDE_RE.lastIndex = 0;
     while ((match = INCLUDE_RE.exec(cleaned)) !== null) {
-      let p = match[1]
-      if (!p) continue
+      let p = match[1];
+      if (!p) continue;
       // 剥离 fragment（#heading）
-      const hashIdx = p.indexOf("#")
-      if (hashIdx !== -1) p = p.substring(0, hashIdx)
-      if (!p) continue
+      const hashIdx = p.indexOf('#');
+      if (hashIdx !== -1) p = p.substring(0, hashIdx);
+      if (!p) continue;
       // 反转义空格
-      p = p.replace(/\\ /g, " ")
+      p = p.replace(/\\ /g, ' ');
       if (isValidIncludePath(p) && !seen.has(p)) {
-        seen.add(p)
-        paths.push(p)
+        seen.add(p);
+        paths.push(p);
       }
     }
   }
-  return paths
+  return paths;
 }
 
 /** 校验 @include 路径是否合法（对应 Claude Code isValidPath 逻辑）。 */
 function isValidIncludePath(p: string): boolean {
-  if (p.startsWith("./")) return true
-  if (p.startsWith("~/")) return true
-  if (p.startsWith("/") && p !== "/") return true
+  if (p.startsWith('./')) return true;
+  if (p.startsWith('~/')) return true;
+  if (p.startsWith('/') && p !== '/') return true;
   // 裸路径：不能以 @ 开头，不能以特殊字符开头，须以字母/数字/._- 开头
-  if (p.startsWith("@")) return false
-  if (/^[#%^&*()]+/.test(p)) return false
-  return /^[a-zA-Z0-9._-]/.test(p)
+  if (p.startsWith('@')) return false;
+  if (/^[#%^&*()]+/.test(p)) return false;
+  return /^[a-zA-Z0-9._-]/.test(p);
 }
 
 // ============================================================================
@@ -216,21 +258,17 @@ function isValidIncludePath(p: string): boolean {
  * @param basePath 引用该路径的文件路径（用于解析相对路径）
  * @param homeDir 用户主目录
  */
-export function resolveIncludePath(
-  includePath: string,
-  basePath: string,
-  homeDir: string,
-): string {
-  if (includePath.startsWith("~/")) {
-    return path.join(homeDir, includePath.slice(2))
+export function resolveIncludePath(includePath: string, basePath: string, homeDir: string): string {
+  if (includePath.startsWith('~/')) {
+    return path.join(homeDir, includePath.slice(2));
   }
-  if (includePath.startsWith("/")) {
-    return includePath
+  if (includePath.startsWith('/')) {
+    return includePath;
   }
   // ./ 或裸路径 → 相对于引用文件所在目录
-  const baseDir = path.dirname(basePath)
-  const rel = includePath.startsWith("./") ? includePath.slice(2) : includePath
-  return path.join(baseDir, rel)
+  const baseDir = path.dirname(basePath);
+  const rel = includePath.startsWith('./') ? includePath.slice(2) : includePath;
+  return path.join(baseDir, rel);
 }
 
 // ============================================================================
@@ -264,32 +302,32 @@ export function processMemoryFile(
   homeDir: string,
 ): Effect.Effect<ReadonlyArray<ClaudeMdFile>, ClaudeMdError> {
   return Effect.gen(function* () {
-    const normalized = normalizePath(filePath)
+    const normalized = normalizePath(filePath);
     if (processedPaths.has(normalized) || depth >= MAX_INCLUDE_DEPTH) {
-      return []
+      return [];
     }
 
     // 非文本扩展名跳过
-    const ext = path.extname(filePath).toLowerCase()
+    const ext = path.extname(filePath).toLowerCase();
     if (ext && !TEXT_FILE_EXTENSIONS.has(ext)) {
-      return []
+      return [];
     }
 
-    processedPaths.add(normalized)
+    processedPaths.add(normalized);
 
     // 读取文件（失败静默忽略：ENOENT/EISDIR/EACCES）
-    const content = yield* fsImpl.readFile(filePath).pipe(
-      Effect.catchAll(() => Effect.succeed("")),
-    )
-    if (!content.trim()) return []
+    const content = yield* fsImpl
+      .readFile(filePath)
+      .pipe(Effect.catchAll(() => Effect.succeed('')));
+    if (!content.trim()) return [];
 
-    const result: ClaudeMdFile[] = []
+    const result: ClaudeMdFile[] = [];
 
     // 先递归处理 @include 引用（被引用文件排在前面）
     if (depth < MAX_INCLUDE_DEPTH - 1) {
-      const includePaths = extractIncludePaths(content)
+      const includePaths = extractIncludePaths(content);
       for (const rawPath of includePaths) {
-        const resolved = resolveIncludePath(rawPath, filePath, homeDir)
+        const resolved = resolveIncludePath(rawPath, filePath, homeDir);
         const included = yield* processMemoryFile(
           resolved,
           type,
@@ -298,8 +336,8 @@ export function processMemoryFile(
           filePath,
           fsImpl,
           homeDir,
-        )
-        result.push(...included)
+        );
+        result.push(...included);
       }
     }
 
@@ -309,9 +347,9 @@ export function processMemoryFile(
       type,
       content,
       ...(parent !== undefined ? { parent } : {}),
-    })
-    return result
-  })
+    });
+    return result;
+  });
 }
 
 // ============================================================================
@@ -323,12 +361,12 @@ export function processMemoryFile(
  * 统一大小写（Windows 盘符）与分隔符。
  */
 function normalizePath(p: string): string {
-  let normalized = p.replace(/\\/g, "/")
+  let normalized = p.replace(/\\/g, '/');
   // Windows 盘符小写统一（C:\ → c:/）
   if (/^[A-Z]:\//.test(normalized)) {
-    normalized = normalized[0]!.toLowerCase() + normalized.slice(1)
+    normalized = normalized[0]!.toLowerCase() + normalized.slice(1);
   }
-  return normalized
+  return normalized;
 }
 
 // ============================================================================
@@ -354,87 +392,84 @@ export function loadClaudeMd(
   options: ClaudeMdLoaderOptions = {},
 ): Effect.Effect<ReadonlyArray<ClaudeMdFile>, ClaudeMdError> {
   return Effect.gen(function* () {
-    const cwd = options.cwd ?? process.cwd()
-    const homeDir = options.homeDir ?? os.homedir()
-    const fsImpl = options.fs ?? nodeClaudeMdFs
-    const enableUser = options.enableUser ?? true
-    const enableProject = options.enableProject ?? true
-    const enableLocal = options.enableLocal ?? true
+    const cwd = options.cwd ?? process.cwd();
+    const homeDir = options.homeDir ?? os.homedir();
+    const fsImpl = options.fs ?? nodeClaudeMdFs;
+    const enableUser = options.enableUser ?? true;
+    const enableProject = options.enableProject ?? true;
+    const enableLocal = options.enableLocal ?? true;
 
-    const result: ClaudeMdFile[] = []
-    const processedPaths = new Set<string>()
+    const result: ClaudeMdFile[] = [];
+    const processedPaths = new Set<string>();
 
     // 1. Managed 层
     if (options.managedMemoryPath) {
       const files = yield* processMemoryFile(
         options.managedMemoryPath,
-        "managed",
+        'managed',
         processedPaths,
         0,
         undefined,
         fsImpl,
         homeDir,
-      )
-      result.push(...files)
+      );
+      result.push(...files);
     }
 
     // 2. User 层
     if (enableUser) {
-      const userPath = path.join(homeDir, ".claude", "CLAUDE.md")
+      const userPath = path.join(homeDir, '.claude', 'CLAUDE.md');
       const files = yield* processMemoryFile(
         userPath,
-        "user",
+        'user',
         processedPaths,
         0,
         undefined,
         fsImpl,
         homeDir,
-      )
-      result.push(...files)
+      );
+      result.push(...files);
     }
 
     // 3. Project 层（.claude/CLAUDE.md 与 CLAUDE.md）
     if (enableProject) {
-      const projectPaths = [
-        path.join(cwd, ".claude", "CLAUDE.md"),
-        path.join(cwd, "CLAUDE.md"),
-      ]
+      const projectPaths = [path.join(cwd, '.claude', 'CLAUDE.md'), path.join(cwd, 'CLAUDE.md')];
       for (const p of projectPaths) {
         const files = yield* processMemoryFile(
           p,
-          "project",
+          'project',
           processedPaths,
           0,
           undefined,
           fsImpl,
           homeDir,
-        )
-        result.push(...files)
+        );
+        result.push(...files);
       }
     }
 
     // 4. Local 层（.claude/CLAUDE.local.md 与 CLAUDE.local.md）
     if (enableLocal) {
       const localPaths = [
-        path.join(cwd, ".claude", "CLAUDE.local.md"),
-        path.join(cwd, "CLAUDE.local.md"),
-      ]
+        path.join(cwd, '.claude', 'CLAUDE.local.md'),
+        path.join(cwd, 'CLAUDE.local.md'),
+      ];
       for (const p of localPaths) {
         const files = yield* processMemoryFile(
           p,
-          "local",
+          'local',
           processedPaths,
           0,
           undefined,
           fsImpl,
           homeDir,
-        )
-        result.push(...files)
+        );
+        result.push(...files);
       }
     }
 
-    return result
-  })
+    return result;
+  });
 }
 
 // ============================================================================
@@ -453,28 +488,28 @@ export function renderClaudeMdPrompt(
   files: ReadonlyArray<ClaudeMdFile>,
   filter?: (type: ClaudeMdType) => boolean,
 ): string {
-  const memories: string[] = []
+  const memories: string[] = [];
 
   for (const file of files) {
-    if (filter && !filter(file.type)) continue
-    const content = file.content.trim()
-    if (!content) continue
+    if (filter && !filter(file.type)) continue;
+    const content = file.content.trim();
+    if (!content) continue;
 
-    const description = TYPE_DESCRIPTIONS[file.type]
-    memories.push(`Contents of ${file.path}${description}:\n\n${content}`)
+    const description = TYPE_DESCRIPTIONS[file.type];
+    memories.push(`Contents of ${file.path}${description}:\n\n${content}`);
   }
 
-  if (memories.length === 0) return ""
-  return `${MEMORY_INSTRUCTION_PROMPT}\n\n${memories.join("\n\n")}`
+  if (memories.length === 0) return '';
+  return `${MEMORY_INSTRUCTION_PROMPT}\n\n${memories.join('\n\n')}`;
 }
 
 /** 各层级的人类可读描述（对应 Claude Code description 逻辑）。 */
 const TYPE_DESCRIPTIONS: Record<ClaudeMdType, string> = {
-  managed: " (managed policy instructions, applied to all users)",
+  managed: ' (managed policy instructions, applied to all users)',
   user: " (user's private global instructions for all projects)",
-  project: " (project instructions, checked into the codebase)",
+  project: ' (project instructions, checked into the codebase)',
   local: " (user's private project instructions, not checked in)",
-}
+};
 
 // ============================================================================
 // 工具函数
@@ -485,13 +520,13 @@ const TYPE_DESCRIPTIONS: Record<ClaudeMdType, string> = {
  * 对应 Claude Code isMemoryFilePath 的核心子集。
  */
 export function isClaudeMdFilePath(filePath: string): boolean {
-  const name = path.basename(filePath)
-  return name === "CLAUDE.md" || name === "CLAUDE.local.md"
+  const name = path.basename(filePath);
+  return name === 'CLAUDE.md' || name === 'CLAUDE.local.md';
 }
 
 /** 返回内容超过阈值的 memory 文件（对应 Claude Code getLargeMemoryFiles）。 */
 export function getLargeClaudeMdFiles(
   files: ReadonlyArray<ClaudeMdFile>,
 ): ReadonlyArray<ClaudeMdFile> {
-  return files.filter((f) => f.content.length > MAX_MEMORY_CHARACTER_COUNT)
+  return files.filter((f) => f.content.length > MAX_MEMORY_CHARACTER_COUNT);
 }

@@ -5,9 +5,9 @@
 //   - 生产环境: 通过 LLMProviderRegistry.getActive() 获取 LLMProviderService
 //   - 测试环境: 使用 mock 实现（返回预设摘要）
 //   - LLM 不可用时: 使用 CompressLLMFallbackLive（返回失败，触发 extractive 降级）
-import { Context, Effect, Layer } from "effect"
-import type { Message } from "./types"
-import { ContextError } from "./types"
+import { Context, Effect, Layer } from 'effect';
+import type { Message } from './types';
+import { ContextError } from './types';
 
 // ============================================================================
 // 摘要请求/响应类型
@@ -16,23 +16,23 @@ import { ContextError } from "./types"
 /** 摘要请求（对应 Python summarize_messages 入参） */
 export interface SummarizeRequest {
   /** 待摘要的消息列表（已过滤保留区） */
-  readonly messages: ReadonlyArray<Message>
+  readonly messages: ReadonlyArray<Message>;
   /** 当前已累积的摘要（增量摘要时传入） */
-  readonly previousSummary?: string
+  readonly previousSummary?: string;
   /** 摘要目标 token 上限（提示 LLM 控制输出长度） */
-  readonly targetTokens?: number
+  readonly targetTokens?: number;
   /** 摘要风格：brief=简短 / detailed=详细 / keywords=关键词 */
-  readonly style?: "brief" | "detailed" | "keywords"
+  readonly style?: 'brief' | 'detailed' | 'keywords';
 }
 
 /** 摘要响应 */
 export interface SummarizeResponse {
   /** LLM 生成的摘要文本 */
-  readonly summary: string
+  readonly summary: string;
   /** 摘要 token 数（用于统计） */
-  readonly tokens: number
+  readonly tokens: number;
   /** 摘要来源：llm / extractive-fallback */
-  readonly source: "llm" | "extractive-fallback"
+  readonly source: 'llm' | 'extractive-fallback';
 }
 
 // ============================================================================
@@ -45,7 +45,7 @@ export interface SummarizeResponse {
  * 依赖 T1.D.1（12 Provider 实现）完成后接入真实 LLM 调用。
  * 当前仅提供 Fallback Live（返回失败，触发 extractive 降级）。
  */
-export class CompressLLM extends Context.Tag("CompressLLM")<
+export class CompressLLM extends Context.Tag('CompressLLM')<
   CompressLLM,
   {
     /**
@@ -53,9 +53,9 @@ export class CompressLLM extends Context.Tag("CompressLLM")<
      * - 调用 LLM Provider 进行真实摘要
      * - 失败时返回 Effect.fail，由调用方降级为 extractive 摘要
      */
-    readonly summarize: (req: SummarizeRequest) => Effect.Effect<SummarizeResponse, ContextError>
+    readonly summarize: (req: SummarizeRequest) => Effect.Effect<SummarizeResponse, ContextError>;
     /** 探测 LLM 是否可用（不实际调用 LLM） */
-    readonly isAvailable: () => Effect.Effect<boolean, never>
+    readonly isAvailable: () => Effect.Effect<boolean, never>;
   }
 >() {}
 
@@ -76,11 +76,11 @@ export const CompressLLMFallbackLive = Layer.succeed(CompressLLM, {
   summarize: (_req: SummarizeRequest) =>
     Effect.fail(
       new ContextError({
-        message: "CompressLLM 不可用（依赖 T1.D.1 待完成后接入），请降级为 extractive 摘要",
+        message: 'CompressLLM 不可用（依赖 T1.D.1 待完成后接入），请降级为 extractive 摘要',
       }),
     ),
   isAvailable: () => Effect.succeed(false),
-})
+});
 
 // ============================================================================
 // 测试用 Mock Live
@@ -93,12 +93,12 @@ export const makeMockCompressLLMLive = (
   Layer.succeed(CompressLLM, {
     summarize: (req: SummarizeRequest) =>
       Effect.sync(() => {
-        const summary = summarizeFn(req)
+        const summary = summarizeFn(req);
         return {
           summary,
           tokens: Math.ceil(summary.length / 4),
-          source: "llm" as const,
-        }
+          source: 'llm' as const,
+        };
       }),
     isAvailable: () => Effect.succeed(true),
-  })
+  });

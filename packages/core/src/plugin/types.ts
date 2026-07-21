@@ -7,18 +7,18 @@
 // - PluginRuntime 对接 OpenCode v2 { id, effect } 接口
 // - Skill 作为 Plugin 的 transform 域（见 skill 模块）
 
-import { Effect, Schema } from "effect"
+import { Effect, Schema } from 'effect';
 
 // ============================================================================
 // 错误类型
 // ============================================================================
 
 export type PluginErrorTag =
-  | "PluginNotFoundError"
-  | "PluginLoadError"
-  | "PluginHookError"
-  | "PluginTimeoutError"
-  | "PluginRegistrationError"
+  | 'PluginNotFoundError'
+  | 'PluginLoadError'
+  | 'PluginHookError'
+  | 'PluginTimeoutError'
+  | 'PluginRegistrationError';
 
 /**
  * 插件错误变体。每个变体是独立的 Schema.TaggedError 类，
@@ -26,34 +26,43 @@ export type PluginErrorTag =
  * `PluginError` const 提供向后兼容的工厂方法。
  */
 
-export class PluginNotFoundError extends Schema.TaggedError<PluginNotFoundError>()("PluginNotFoundError", {
-  pluginName: Schema.optional(Schema.String),
-  message: Schema.String,
-}) {}
+export class PluginNotFoundError extends Schema.TaggedError<PluginNotFoundError>()(
+  'PluginNotFoundError',
+  {
+    pluginName: Schema.optional(Schema.String),
+    message: Schema.String,
+  },
+) {}
 
-export class PluginLoadError extends Schema.TaggedError<PluginLoadError>()("PluginLoadError", {
+export class PluginLoadError extends Schema.TaggedError<PluginLoadError>()('PluginLoadError', {
   pluginName: Schema.optional(Schema.String),
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
-export class PluginHookError extends Schema.TaggedError<PluginHookError>()("PluginHookError", {
+export class PluginHookError extends Schema.TaggedError<PluginHookError>()('PluginHookError', {
   pluginName: Schema.optional(Schema.String),
   hookName: Schema.optional(Schema.String),
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
-export class PluginTimeoutError extends Schema.TaggedError<PluginTimeoutError>()("PluginTimeoutError", {
-  pluginName: Schema.optional(Schema.String),
-  hookName: Schema.optional(Schema.String),
-  message: Schema.String,
-}) {}
+export class PluginTimeoutError extends Schema.TaggedError<PluginTimeoutError>()(
+  'PluginTimeoutError',
+  {
+    pluginName: Schema.optional(Schema.String),
+    hookName: Schema.optional(Schema.String),
+    message: Schema.String,
+  },
+) {}
 
-export class PluginRegistrationError extends Schema.TaggedError<PluginRegistrationError>()("PluginRegistrationError", {
-  pluginName: Schema.optional(Schema.String),
-  message: Schema.String,
-}) {}
+export class PluginRegistrationError extends Schema.TaggedError<PluginRegistrationError>()(
+  'PluginRegistrationError',
+  {
+    pluginName: Schema.optional(Schema.String),
+    message: Schema.String,
+  },
+) {}
 
 /** 联合类型：所有插件错误变体。 */
 export type PluginError =
@@ -61,7 +70,7 @@ export type PluginError =
   | PluginLoadError
   | PluginHookError
   | PluginTimeoutError
-  | PluginRegistrationError
+  | PluginRegistrationError;
 
 /** 向后兼容的工厂方法——所有现有调用点继续工作。 */
 export const PluginError = {
@@ -79,7 +88,7 @@ export const PluginError = {
     }),
   registration: (name: string, message: string): PluginRegistrationError =>
     new PluginRegistrationError({ message, pluginName: name }),
-}
+};
 
 // ============================================================================
 // 插件能力（对应 Python PluginCapabilities — 9 种 hook）
@@ -87,30 +96,30 @@ export const PluginError = {
 
 /** Hook 名称字面量集合（对应 Python PluginCapabilities 9 个字段）。 */
 export const PLUGIN_HOOK_NAMES = [
-  "pre_tool_use",
-  "post_tool_use",
-  "pre_compact",
-  "post_compact",
-  "session_start",
-  "session_end",
-  "transform_messages",
-  "transform_tools",
-  "transform_system_prompt",
-] as const
+  'pre_tool_use',
+  'post_tool_use',
+  'pre_compact',
+  'post_compact',
+  'session_start',
+  'session_end',
+  'transform_messages',
+  'transform_tools',
+  'transform_system_prompt',
+] as const;
 
-export type PluginHookName = (typeof PLUGIN_HOOK_NAMES)[number]
+export type PluginHookName = (typeof PLUGIN_HOOK_NAMES)[number];
 
 /** 插件能力声明（对应 Python PluginCapabilities）。 */
 export interface PluginCapabilities {
-  readonly pre_tool_use: boolean
-  readonly post_tool_use: boolean
-  readonly pre_compact: boolean
-  readonly post_compact: boolean
-  readonly session_start: boolean
-  readonly session_end: boolean
-  readonly transform_messages: boolean
-  readonly transform_tools: boolean
-  readonly transform_system_prompt: boolean
+  readonly pre_tool_use: boolean;
+  readonly post_tool_use: boolean;
+  readonly pre_compact: boolean;
+  readonly post_compact: boolean;
+  readonly session_start: boolean;
+  readonly session_end: boolean;
+  readonly transform_messages: boolean;
+  readonly transform_tools: boolean;
+  readonly transform_system_prompt: boolean;
 }
 
 /** 默认能力：全部 false（对应 Python PluginCapabilities 默认值）。 */
@@ -124,17 +133,17 @@ export const DEFAULT_PLUGIN_CAPABILITIES: PluginCapabilities = {
   transform_messages: false,
   transform_tools: false,
   transform_system_prompt: false,
-}
+};
 
 // ============================================================================
 // 插件清单（对应 Python PluginManifest）
 // ============================================================================
 
 /** 插件名称校验模式（与 ToolName 一致）。 */
-export const PLUGIN_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
+export const PLUGIN_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 export function validatePluginName(name: string): boolean {
-  return PLUGIN_NAME_PATTERN.test(name)
+  return PLUGIN_NAME_PATTERN.test(name);
 }
 
 /**
@@ -150,28 +159,28 @@ export function validatePluginName(name: string): boolean {
  * - hook_timeout_ms: hook 执行超时（默认 3000ms）
  */
 export interface PluginManifest {
-  readonly name: string
-  readonly version: string
-  readonly description: string
-  readonly capabilities: PluginCapabilities
-  readonly provider_ids: ReadonlyArray<string>
-  readonly model_ids: ReadonlyArray<string>
-  readonly entry_point: string
-  readonly import_timeout_ms: number
-  readonly hook_timeout_ms: number
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly capabilities: PluginCapabilities;
+  readonly provider_ids: ReadonlyArray<string>;
+  readonly model_ids: ReadonlyArray<string>;
+  readonly entry_point: string;
+  readonly import_timeout_ms: number;
+  readonly hook_timeout_ms: number;
 }
 
 /** 默认清单字段（对应 Python PluginManifest 默认值，不含必填的 name）。 */
-export const DEFAULT_PLUGIN_MANIFEST: Omit<PluginManifest, "name"> = {
-  version: "0.1.0",
-  description: "",
+export const DEFAULT_PLUGIN_MANIFEST: Omit<PluginManifest, 'name'> = {
+  version: '0.1.0',
+  description: '',
   capabilities: { ...DEFAULT_PLUGIN_CAPABILITIES },
   provider_ids: [],
   model_ids: [],
-  entry_point: "",
+  entry_point: '',
   import_timeout_ms: 5000,
   hook_timeout_ms: 3000,
-}
+};
 
 // ============================================================================
 // Hook 上下文与结果
@@ -179,17 +188,17 @@ export const DEFAULT_PLUGIN_MANIFEST: Omit<PluginManifest, "name"> = {
 
 /** Hook 上下文（对应 Python host.execute_hook 的 context 参数）。 */
 export interface PluginHookContext {
-  readonly hook: PluginHookName
-  readonly provider?: string
-  readonly model?: string
-  readonly [key: string]: unknown
+  readonly hook: PluginHookName;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly [key: string]: unknown;
 }
 
 /** 单个插件 hook 执行结果。 */
 export interface PluginHookResult {
-  readonly plugin_name: string
-  readonly result: unknown
-  readonly error?: string
+  readonly plugin_name: string;
+  readonly result: unknown;
+  readonly error?: string;
 }
 
 // ============================================================================
@@ -203,34 +212,34 @@ export interface PluginHookResult {
  */
 export interface PluginModule {
   /** 插件初始化（对应 Python setup）。 */
-  setup?: () => Effect.Effect<void, PluginError>
+  setup?: () => Effect.Effect<void, PluginError>;
   /** 插件清理（对应 Python teardown）。 */
-  teardown?: () => Effect.Effect<void, PluginError>
+  teardown?: () => Effect.Effect<void, PluginError>;
 
   // --- 事件 hooks ---
-  pre_tool_use?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>
-  post_tool_use?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>
-  pre_compact?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>
-  post_compact?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>
-  session_start?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>
-  session_end?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>
+  pre_tool_use?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>;
+  post_tool_use?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>;
+  pre_compact?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>;
+  post_compact?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>;
+  session_start?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>;
+  session_end?: (ctx: PluginHookContext) => Effect.Effect<unknown, PluginError>;
 
   // --- transform hooks ---
   transform_messages?: (
     messages: ReadonlyArray<Record<string, unknown>>,
     provider?: string,
     model?: string,
-  ) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, PluginError>
+  ) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, PluginError>;
   transform_tools?: (
     tools: ReadonlyArray<Record<string, unknown>>,
     provider?: string,
     model?: string,
-  ) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, PluginError>
+  ) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, PluginError>;
   transform_system_prompt?: (
     systemPrompt: string,
     provider?: string,
     model?: string,
-  ) => Effect.Effect<string, PluginError>
+  ) => Effect.Effect<string, PluginError>;
 }
 
 // ============================================================================
@@ -238,9 +247,9 @@ export interface PluginModule {
 // ============================================================================
 
 export interface PluginInstance {
-  readonly manifest: PluginManifest
-  module: PluginModule | null
-  isLoaded: boolean
+  readonly manifest: PluginManifest;
+  module: PluginModule | null;
+  isLoaded: boolean;
 }
 
 // ============================================================================
@@ -255,14 +264,12 @@ export interface PluginInstance {
  */
 export interface PluginHostContext {
   readonly plugin: {
-    readonly add: (
-      input: {
-        readonly id: string
-        readonly effect: (host: PluginHostContext) => Effect.Effect<void, PluginError>
-      },
-    ) => Effect.Effect<void, PluginError>
-    readonly remove: (id: string) => Effect.Effect<void, PluginError>
-  }
+    readonly add: (input: {
+      readonly id: string;
+      readonly effect: (host: PluginHostContext) => Effect.Effect<void, PluginError>;
+    }) => Effect.Effect<void, PluginError>;
+    readonly remove: (id: string) => Effect.Effect<void, PluginError>;
+  };
 }
 
 /**
@@ -272,8 +279,8 @@ export interface PluginHostContext {
  * CodePilot 扩展：通过 PluginManifest 的 capabilities/provider_ids/model_ids 表达更细粒度的能力声明。
  */
 export interface PluginRuntime {
-  readonly id: string
-  readonly effect: (host: PluginHostContext) => Effect.Effect<void, PluginError>
+  readonly id: string;
+  readonly effect: (host: PluginHostContext) => Effect.Effect<void, PluginError>;
 }
 
 /** 将 PluginRuntime 转换为 PluginManifest（保留 id 作为 name，capabilities 全开）。 */
@@ -288,7 +295,7 @@ export function runtimeToManifest(runtime: PluginRuntime): PluginManifest {
       transform_tools: true,
       transform_system_prompt: true,
     },
-  }
+  };
 }
 
 // ============================================================================
@@ -302,103 +309,103 @@ export function runtimeToManifest(runtime: PluginRuntime): PluginManifest {
 // - 不追求 aisdk / catalog / integration hooks（P2 范围）
 
 /** P1-9: Plugin SDK v2 新增的 4 种 hook 域字面量。 */
-export const PluginHookKind = Schema.Literal("agent", "command", "reference", "skill")
-export type PluginHookKind = Schema.Schema.Type<typeof PluginHookKind>
+export const PluginHookKind = Schema.Literal('agent', 'command', 'reference', 'skill');
+export type PluginHookKind = Schema.Schema.Type<typeof PluginHookKind>;
 
 // --- Agent Hook（agent 生命周期: 启动/停止/切换模式）---
 
-export const AgentHookEvent = Schema.Literal("start", "stop", "mode_change")
-export type AgentHookEvent = Schema.Schema.Type<typeof AgentHookEvent>
+export const AgentHookEvent = Schema.Literal('start', 'stop', 'mode_change');
+export type AgentHookEvent = Schema.Schema.Type<typeof AgentHookEvent>;
 
 export const AgentHookInputSchema = Schema.Struct({
   event: AgentHookEvent,
   agentId: Schema.optional(Schema.String),
   mode: Schema.optional(Schema.String),
-}).annotations({ identifier: "AgentHookInput" })
+}).annotations({ identifier: 'AgentHookInput' });
 
 export const AgentHookOutputSchema = Schema.Struct({
   handled: Schema.Boolean,
   result: Schema.optional(Schema.Unknown),
-}).annotations({ identifier: "AgentHookOutput" })
+}).annotations({ identifier: 'AgentHookOutput' });
 
-export type AgentHookInput = Schema.Schema.Type<typeof AgentHookInputSchema>
-export type AgentHookOutput = Schema.Schema.Type<typeof AgentHookOutputSchema>
+export type AgentHookInput = Schema.Schema.Type<typeof AgentHookInputSchema>;
+export type AgentHookOutput = Schema.Schema.Type<typeof AgentHookOutputSchema>;
 export type AgentHookHandler = (
   input: AgentHookInput,
-) => Effect.Effect<AgentHookOutput, PluginError>
+) => Effect.Effect<AgentHookOutput, PluginError>;
 
 // --- Command Hook（命令执行: before/after）---
 
-export const CommandHookPhase = Schema.Literal("before", "after")
-export type CommandHookPhase = Schema.Schema.Type<typeof CommandHookPhase>
+export const CommandHookPhase = Schema.Literal('before', 'after');
+export type CommandHookPhase = Schema.Schema.Type<typeof CommandHookPhase>;
 
 export const CommandHookInputSchema = Schema.Struct({
   phase: CommandHookPhase,
   command: Schema.String,
   args: Schema.Array(Schema.String),
-}).annotations({ identifier: "CommandHookInput" })
+}).annotations({ identifier: 'CommandHookInput' });
 
 export const CommandHookOutputSchema = Schema.Struct({
   handled: Schema.Boolean,
   result: Schema.optional(Schema.Unknown),
   modifiedArgs: Schema.optional(Schema.Array(Schema.String)),
-}).annotations({ identifier: "CommandHookOutput" })
+}).annotations({ identifier: 'CommandHookOutput' });
 
-export type CommandHookInput = Schema.Schema.Type<typeof CommandHookInputSchema>
-export type CommandHookOutput = Schema.Schema.Type<typeof CommandHookOutputSchema>
+export type CommandHookInput = Schema.Schema.Type<typeof CommandHookInputSchema>;
+export type CommandHookOutput = Schema.Schema.Type<typeof CommandHookOutputSchema>;
 export type CommandHookHandler = (
   input: CommandHookInput,
-) => Effect.Effect<CommandHookOutput, PluginError>
+) => Effect.Effect<CommandHookOutput, PluginError>;
 
 // --- Reference Hook（引用解析: 文件/符号/URL）---
 
-export const ReferenceTargetKind = Schema.Literal("file", "symbol", "url")
-export type ReferenceTargetKind = Schema.Schema.Type<typeof ReferenceTargetKind>
+export const ReferenceTargetKind = Schema.Literal('file', 'symbol', 'url');
+export type ReferenceTargetKind = Schema.Schema.Type<typeof ReferenceTargetKind>;
 
 export const ReferenceHookInputSchema = Schema.Struct({
   kind: ReferenceTargetKind,
   target: Schema.String,
-}).annotations({ identifier: "ReferenceHookInput" })
+}).annotations({ identifier: 'ReferenceHookInput' });
 
 export const ReferenceHookOutputSchema = Schema.Struct({
   resolved: Schema.Boolean,
   content: Schema.optional(Schema.String),
   error: Schema.optional(Schema.String),
-}).annotations({ identifier: "ReferenceHookOutput" })
+}).annotations({ identifier: 'ReferenceHookOutput' });
 
-export type ReferenceHookInput = Schema.Schema.Type<typeof ReferenceHookInputSchema>
-export type ReferenceHookOutput = Schema.Schema.Type<typeof ReferenceHookOutputSchema>
+export type ReferenceHookInput = Schema.Schema.Type<typeof ReferenceHookInputSchema>;
+export type ReferenceHookOutput = Schema.Schema.Type<typeof ReferenceHookOutputSchema>;
 export type ReferenceHookHandler = (
   input: ReferenceHookInput,
-) => Effect.Effect<ReferenceHookOutput, PluginError>
+) => Effect.Effect<ReferenceHookOutput, PluginError>;
 
 // --- Skill Hook（skill 调用: 加载/执行）---
 
-export const SkillHookPhase = Schema.Literal("load", "execute")
-export type SkillHookPhase = Schema.Schema.Type<typeof SkillHookPhase>
+export const SkillHookPhase = Schema.Literal('load', 'execute');
+export type SkillHookPhase = Schema.Schema.Type<typeof SkillHookPhase>;
 
 export const SkillHookInputSchema = Schema.Struct({
   phase: SkillHookPhase,
   skillId: Schema.String,
   args: Schema.optional(Schema.Array(Schema.Unknown)),
-}).annotations({ identifier: "SkillHookInput" })
+}).annotations({ identifier: 'SkillHookInput' });
 
 export const SkillHookOutputSchema = Schema.Struct({
   handled: Schema.Boolean,
   result: Schema.optional(Schema.Unknown),
-}).annotations({ identifier: "SkillHookOutput" })
+}).annotations({ identifier: 'SkillHookOutput' });
 
-export type SkillHookInput = Schema.Schema.Type<typeof SkillHookInputSchema>
-export type SkillHookOutput = Schema.Schema.Type<typeof SkillHookOutputSchema>
+export type SkillHookInput = Schema.Schema.Type<typeof SkillHookInputSchema>;
+export type SkillHookOutput = Schema.Schema.Type<typeof SkillHookOutputSchema>;
 export type SkillHookHandler = (
   input: SkillHookInput,
-) => Effect.Effect<SkillHookOutput, PluginError>
+) => Effect.Effect<SkillHookOutput, PluginError>;
 
 // --- 通用 invoke 结果类型（handler 调用记录, 失败不短路）---
 
 /** 单次 hook handler 调用结果（成功时 output 有值, 失败时 output 为 null 且 error 有值）。 */
 export interface HookInvocation<O> {
-  readonly handlerName: string
-  readonly output: O | null
-  readonly error?: string
+  readonly handlerName: string;
+  readonly output: O | null;
+  readonly error?: string;
 }

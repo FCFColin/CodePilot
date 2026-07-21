@@ -19,24 +19,24 @@
 //
 // 参考: runtime.ts runWslCommand / policy.ts checkWslCommand
 
-import { runWslCommand } from "./runtime"
-import { checkWslCommand, type PolicyCheckResult } from "./policy"
+import { runWslCommand } from './runtime';
+import { checkWslCommand, type PolicyCheckResult } from './policy';
 
 // ─── 类型 ──────────────────────────────────────────────────────────────
 
 /** WSL 发行版状态。 */
-export type WslDistroState = "Running" | "Stopped" | "Installing" | "Converting" | "Unknown"
+export type WslDistroState = 'Running' | 'Stopped' | 'Installing' | 'Converting' | 'Unknown';
 
 /** WSL 发行版信息 (与 app 包 WslDistro 类型对齐)。 */
 export interface WslDistro {
   /** 发行版名称 (如 "Ubuntu")。 */
-  readonly name: string
+  readonly name: string;
   /** 运行状态 (Running/Stopped/...)。 */
-  readonly state: WslDistroState
+  readonly state: WslDistroState;
   /** WSL 版本 (1 或 2)。 */
-  readonly version: number
+  readonly version: number;
   /** 是否为默认发行版。 */
-  readonly defaultDistro: boolean
+  readonly defaultDistro: boolean;
 }
 
 // ─── 公共 API ──────────────────────────────────────────────────────────
@@ -50,19 +50,19 @@ export interface WslDistro {
  * @returns 发行版列表 (可能为空)
  */
 export async function listWslDistros(): Promise<WslDistro[]> {
-  const args = ["--list", "--verbose"]
-  const policyCheck = checkWslCommand(args)
+  const args = ['--list', '--verbose'];
+  const policyCheck = checkWslCommand(args);
   if (!policyCheck.allowed) {
-    throw new Error(`WSL list denied by policy: ${policyCheck.reason}`)
+    throw new Error(`WSL list denied by policy: ${policyCheck.reason}`);
   }
 
   try {
-    const { stdout } = await runWslCommand(args)
-    return parseWslListOutput(stdout)
+    const { stdout } = await runWslCommand(args);
+    return parseWslListOutput(stdout);
   } catch (err) {
     // wsl --list 无发行版时退出码非 0, stderr 含 "没有已注册的分发"
     // 返回空数组而非抛错, 让 UI 显示 "无发行版"
-    return []
+    return [];
   }
 }
 
@@ -76,13 +76,13 @@ export async function listWslDistros(): Promise<WslDistro[]> {
  * @throws 名称非法 / WSL 不可用 / 启动失败
  */
 export async function startWslDistro(name: string): Promise<void> {
-  const args = ["--distribution", name, "--exec", "/bin/true"]
-  const policyCheck = checkWslCommand(["--distribution", "--exec"], name)
+  const args = ['--distribution', name, '--exec', '/bin/true'];
+  const policyCheck = checkWslCommand(['--distribution', '--exec'], name);
   if (!policyCheck.allowed) {
-    throw new Error(`WSL start denied by policy: ${policyCheck.reason}`)
+    throw new Error(`WSL start denied by policy: ${policyCheck.reason}`);
   }
 
-  await runWslCommand(args)
+  await runWslCommand(args);
 }
 
 /**
@@ -94,13 +94,13 @@ export async function startWslDistro(name: string): Promise<void> {
  * @throws 名称非法 / WSL 不可用 / 停止失败
  */
 export async function stopWslDistro(name: string): Promise<void> {
-  const args = ["--terminate", name]
-  const policyCheck = checkWslCommand(["--terminate"], name)
+  const args = ['--terminate', name];
+  const policyCheck = checkWslCommand(['--terminate'], name);
   if (!policyCheck.allowed) {
-    throw new Error(`WSL stop denied by policy: ${policyCheck.reason}`)
+    throw new Error(`WSL stop denied by policy: ${policyCheck.reason}`);
   }
 
-  await runWslCommand(args)
+  await runWslCommand(args);
 }
 
 // ─── 输出解析 ──────────────────────────────────────────────────────────
@@ -123,32 +123,32 @@ export async function stopWslDistro(name: string): Promise<void> {
  * @returns 解析后的发行版列表
  */
 export function parseWslListOutput(output: string): WslDistro[] {
-  const lines = output.split(/\r?\n/)
-  const distros: WslDistro[] = []
+  const lines = output.split(/\r?\n/);
+  const distros: WslDistro[] = [];
 
-  let headerSkipped = false
+  let headerSkipped = false;
   for (const rawLine of lines) {
-    const line = rawLine.trim()
-    if (!line) continue
+    const line = rawLine.trim();
+    if (!line) continue;
 
     // 跳过表头 (包含 NAME / STATE / VERSION)
     if (!headerSkipped) {
       if (/NAME\s+STATE\s+VERSION/i.test(line)) {
-        headerSkipped = true
-        continue
+        headerSkipped = true;
+        continue;
       }
       // 某些 wsl 版本表头无 VERSION 列, 但 --verbose 总是有的
-      continue
+      continue;
     }
 
     // 解析行: 可选 * 前缀 + 名称 + 状态 + 版本
-    const parsed = parseDistroLine(line)
+    const parsed = parseDistroLine(line);
     if (parsed) {
-      distros.push(parsed)
+      distros.push(parsed);
     }
   }
 
-  return distros
+  return distros;
 }
 
 /**
@@ -163,45 +163,45 @@ export function parseWslListOutput(output: string): WslDistro[] {
  */
 function parseDistroLine(line: string): WslDistro | null {
   // 检测默认标记 (*)
-  let defaultDistro = false
-  let rest = line
-  if (rest.startsWith("*")) {
-    defaultDistro = true
-    rest = rest.slice(1).trim()
+  let defaultDistro = false;
+  let rest = line;
+  if (rest.startsWith('*')) {
+    defaultDistro = true;
+    rest = rest.slice(1).trim();
   }
 
   // 按空白分割: [name, state, version]
-  const parts = rest.split(/\s+/)
-  if (parts.length < 3) return null
+  const parts = rest.split(/\s+/);
+  if (parts.length < 3) return null;
 
-  const name = parts[0]!
-  const stateRaw = parts[1]!
-  const versionRaw = parts[2]!
+  const name = parts[0]!;
+  const stateRaw = parts[1]!;
+  const versionRaw = parts[2]!;
 
-  const version = Number(versionRaw)
-  if (!Number.isFinite(version) || version < 1) return null
+  const version = Number(versionRaw);
+  if (!Number.isFinite(version) || version < 1) return null;
 
   return {
     name,
     state: normalizeState(stateRaw),
     version,
     defaultDistro,
-  }
+  };
 }
 
 /** 将状态字符串规范化为 WslDistroState 联合类型。 */
 function normalizeState(raw: string): WslDistroState {
-  const lower = raw.toLowerCase()
+  const lower = raw.toLowerCase();
   switch (lower) {
-    case "running":
-      return "Running"
-    case "stopped":
-      return "Stopped"
-    case "installing":
-      return "Installing"
-    case "converting":
-      return "Converting"
+    case 'running':
+      return 'Running';
+    case 'stopped':
+      return 'Stopped';
+    case 'installing':
+      return 'Installing';
+    case 'converting':
+      return 'Converting';
     default:
-      return "Unknown"
+      return 'Unknown';
   }
 }

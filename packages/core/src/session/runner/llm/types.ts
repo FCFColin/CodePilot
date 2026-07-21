@@ -11,14 +11,9 @@
  * - 错误用 Schema.TaggedError（AGENTS.md）
  * - 错误通道类型显式声明
  */
-import { Effect, Schema, Stream } from "effect"
-import type { AgentEvent, ToolCall as AgentToolCall } from "../../../agent/types"
-import type {
-  ToolContext,
-  ToolDefinition,
-  ToolResult,
-  ToolRequirements,
-} from "@codepilot/tool"
+import { Effect, Schema, Stream } from 'effect';
+import type { AgentEvent, ToolCall as AgentToolCall } from '../../../agent/types';
+import type { ToolContext, ToolDefinition, ToolResult, ToolRequirements } from '@codepilot/tool';
 
 // ============================================================================
 // 本地接口定义 — 取代 agent/loop 的 Provider / ToolRegistry import
@@ -39,29 +34,27 @@ import type {
 export interface SessionRunnerLLM {
   readonly stream: (params: {
     readonly messages: ReadonlyArray<{
-      readonly role: "user" | "assistant" | "system"
-      readonly content: string
-    }>
-    readonly systemPrompt: string
-    readonly tools: ReadonlyArray<unknown>
-  }) => Effect.Effect<Stream.Stream<AgentEvent>, never>
+      readonly role: 'user' | 'assistant' | 'system';
+      readonly content: string;
+    }>;
+    readonly systemPrompt: string;
+    readonly tools: ReadonlyArray<unknown>;
+  }) => Effect.Effect<Stream.Stream<AgentEvent>, never>;
   readonly formatAssistantMessage: (
     text: string,
     toolCalls: ReadonlyArray<AgentToolCall>,
-  ) => string
+  ) => string;
 }
 
 /**
  * SessionRunner 消费的工具注册表接口（结构与 agent/loop.ToolRegistry 兼容）。
  */
 export interface SessionRunnerToolRegistry {
-  readonly get: (name: string) => ToolDefinition | undefined
-  readonly list: () => ReadonlyArray<ToolDefinition>
-  readonly filterByPolicy: (opts: {
-    readonly readonly: boolean
-  }) => ReadonlyArray<ToolDefinition>
+  readonly get: (name: string) => ToolDefinition | undefined;
+  readonly list: () => ReadonlyArray<ToolDefinition>;
+  readonly filterByPolicy: (opts: { readonly readonly: boolean }) => ReadonlyArray<ToolDefinition>;
   /** 返回 LLM 可识别的工具定义列表。 */
-  readonly formatToolsForLLM: () => ReadonlyArray<unknown>
+  readonly formatToolsForLLM: () => ReadonlyArray<unknown>;
 }
 
 // ============================================================================
@@ -73,7 +66,7 @@ export interface SessionRunnerToolRegistry {
  * 在 runTurnAttempt 内通过 Effect.fail 抛出，由 runSessionLoop 的 catchTags 捕获转为 "continue"。
  */
 export class ContinueAfterCompaction extends Schema.TaggedError<ContinueAfterCompaction>()(
-  "ContinueAfterCompaction",
+  'ContinueAfterCompaction',
   {
     sessionId: Schema.String,
     message: Schema.String,
@@ -86,7 +79,7 @@ export class ContinueAfterCompaction extends Schema.TaggedError<ContinueAfterCom
  * 由 recoverOverflow 路径触发（本切片为 stub，不主动触发）。
  */
 export class ContinueAfterOverflowCompaction extends Schema.TaggedError<ContinueAfterOverflowCompaction>()(
-  "ContinueAfterOverflowCompaction",
+  'ContinueAfterOverflowCompaction',
   {
     sessionId: Schema.String,
     message: Schema.String,
@@ -95,10 +88,10 @@ export class ContinueAfterOverflowCompaction extends Schema.TaggedError<Continue
 ) {}
 
 /** 单轮 provider turn 的流转结果。 */
-export type TurnOutcome = "continue" | "stop" | "goal_achieved"
+export type TurnOutcome = 'continue' | 'stop' | 'goal_achieved';
 
 /** Promotion 投递类型（steer 立即提升 / queue FIFO 等待）。 */
-export type Promotion = "steer" | "queue" | undefined
+export type Promotion = 'steer' | 'queue' | undefined;
 
 // ============================================================================
 // SessionRunnerError — 内部错误（index.ts 映射为 RunError）
@@ -106,7 +99,7 @@ export type Promotion = "steer" | "queue" | undefined
 
 /** SessionRunner 内部错误（聚合所有非控制流失败，供 index.ts 映射为 RunError）。 */
 export class SessionRunnerError extends Schema.TaggedError<SessionRunnerError>()(
-  "SessionRunnerError",
+  'SessionRunnerError',
   {
     message: Schema.String,
     sessionId: Schema.String,
@@ -136,22 +129,22 @@ export class SessionRunnerError extends Schema.TaggedError<SessionRunnerError>()
  *   合并到 LLM request 的 tools 数组。缺失则保持原行为（全部工具 upfront）。
  */
 export interface SessionRunnerConfig {
-  readonly provider: SessionRunnerLLM
-  readonly toolRegistry: SessionRunnerToolRegistry
+  readonly provider: SessionRunnerLLM;
+  readonly toolRegistry: SessionRunnerToolRegistry;
   readonly executeTool: (
     def: ToolDefinition,
     input: unknown,
     ctx: ToolContext,
-  ) => Effect.Effect<ToolResult, never, ToolRequirements>
-  readonly defaultModelId?: string
-  readonly defaultVariant?: string
-  readonly maxSessionTokens?: number
-  readonly maxSteps?: number
+  ) => Effect.Effect<ToolResult, never, ToolRequirements>;
+  readonly defaultModelId?: string;
+  readonly defaultVariant?: string;
+  readonly maxSessionTokens?: number;
+  readonly maxSteps?: number;
   /**
    * 工作目录（ADR-009: 透传到 ToolContext.workdir，避免回退到 process.cwd()
    * 破坏 V2 Location 语义）。缺失时工具层回退到 process.cwd()。
    */
-  readonly workdir?: string
+  readonly workdir?: string;
   /**
    * Task P1-3: 可选 ToolSearchService 句柄。
    *
@@ -167,27 +160,27 @@ export interface SessionRunnerConfig {
    * 否则 TS 无法解析方法签名（Tag 类型不直接暴露 interface 方法）。
    */
   readonly toolSearch?: {
-    readonly search: import("../../../tools/tool-search").ToolSearchServiceInterface
-  }
+    readonly search: import('../../../tools/tool-search').ToolSearchServiceInterface;
+  };
   /**
    * Goal Mode: enable goal-driven mode (continues until GOAL_ACHIEVED_MARKER detected).
    *
    * - true: continue across turns until marker detected or maxSteps exceeded.
    * - false / undefined: original behavior (single turn when no tool calls).
    */
-  readonly goalMode?: boolean
+  readonly goalMode?: boolean;
   /** Goal description (injected via buildGoalSystemPromptSuffix when goalMode=true). */
-  readonly goal?: string
+  readonly goal?: string;
 }
 
 /** buildSessionRunnerInternals 产出的运行时句柄。 */
 export interface SessionRunnerInternals {
   readonly run: (opts: {
-    readonly sessionID: string
-    readonly force?: boolean
+    readonly sessionID: string;
+    readonly force?: boolean;
     /** 透传 goalMode（覆盖 config.goalMode，支持 per-run 控制）。 */
-    readonly goalMode?: boolean
+    readonly goalMode?: boolean;
     /** 透传 goal（覆盖 config.goal，支持 per-run 控制）。 */
-    readonly goal?: string
-  }) => Effect.Effect<void, SessionRunnerError, ToolRequirements>
+    readonly goal?: string;
+  }) => Effect.Effect<void, SessionRunnerError, ToolRequirements>;
 }

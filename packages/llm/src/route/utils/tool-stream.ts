@@ -13,7 +13,7 @@
 // 模型更简单（ToolCall 是终结事件，无 start/delta 配对），故此处仅提供
 // 累积器与一次性 flush 函数。
 
-import { repairJson, tryParseJson, type ToolCall } from "../../types"
+import { repairJson, tryParseJson, type ToolCall } from '../../types';
 
 // ============================================================================
 // 类型定义
@@ -21,17 +21,17 @@ import { repairJson, tryParseJson, type ToolCall } from "../../types"
 
 /** 一个待完成（流式累积中）的 tool call。 */
 export interface PendingToolCall {
-  id: string
-  name: string
+  id: string;
+  name: string;
   /** 累积中的原始 JSON 字符串（尚未解析） */
-  arguments: string
+  arguments: string;
 }
 
 /** OpenAI tool_call delta 形状（流式增量）。 */
 export interface OpenAIToolCallDelta {
-  readonly index?: number
-  readonly id?: string
-  readonly function?: { readonly name?: string; readonly arguments?: string }
+  readonly index?: number;
+  readonly id?: string;
+  readonly function?: { readonly name?: string; readonly arguments?: string };
 }
 
 /**
@@ -41,7 +41,7 @@ export interface OpenAIToolCallDelta {
  * OpenAI Responses 用字符串 item_id —— 此处只覆盖数字 key 的 OpenAI Chat 家族，
  * 字符串 key 的协议保留各自的 per-instance 状态）。
  */
-export type ToolStreamState = Map<number, PendingToolCall>
+export type ToolStreamState = Map<number, PendingToolCall>;
 
 // ============================================================================
 // 状态机
@@ -54,7 +54,7 @@ export type ToolStreamState = Map<number, PendingToolCall>
  * 在每条 Route 间隔离，避免并发流互相污染。
  */
 export function createToolStreamState(): ToolStreamState {
-  return new Map<number, PendingToolCall>()
+  return new Map<number, PendingToolCall>();
 }
 
 /**
@@ -65,17 +65,14 @@ export function createToolStreamState(): ToolStreamState {
  * 对应 OpenAI Chat 的 `delta.tool_calls[]` 形状：
  * `{ index, id?, function?: { name?, arguments? } }`
  */
-export function appendToolCallDelta(
-  state: ToolStreamState,
-  delta: OpenAIToolCallDelta,
-): void {
-  const idx = delta.index ?? 0
-  const cur = state.get(idx) ?? { id: "", name: "", arguments: "" }
+export function appendToolCallDelta(state: ToolStreamState, delta: OpenAIToolCallDelta): void {
+  const idx = delta.index ?? 0;
+  const cur = state.get(idx) ?? { id: '', name: '', arguments: '' };
   state.set(idx, {
     id: delta.id ?? cur.id,
     name: delta.function?.name ?? cur.name,
-    arguments: cur.arguments + (delta.function?.arguments ?? ""),
-  })
+    arguments: cur.arguments + (delta.function?.arguments ?? ''),
+  });
 }
 
 /**
@@ -89,13 +86,13 @@ export function appendToolCallDelta(
  * 后续 route/protocol.ts 改造时可改为 import 此函数。
  */
 export function parseToolArguments(argsStr: string): Record<string, unknown> {
-  if (!argsStr) return {}
-  const parsed = tryParseJson(argsStr)
-  if (parsed) return parsed
+  if (!argsStr) return {};
+  const parsed = tryParseJson(argsStr);
+  if (parsed) return parsed;
   try {
-    return JSON.parse(repairJson(argsStr)) as Record<string, unknown>
+    return JSON.parse(repairJson(argsStr)) as Record<string, unknown>;
   } catch {
-    return { _error: "invalid JSON", _raw: argsStr.slice(0, 500) }
+    return { _error: 'invalid JSON', _raw: argsStr.slice(0, 500) };
   }
 }
 
@@ -106,17 +103,14 @@ export function parseToolArguments(argsStr: string): Record<string, unknown> {
  * 若 idx 不存在则返回 null（部分 provider 在 finish_reason 到达时
  * 可能 flush 已被清空的 index，调用方需 null 检查）。
  */
-export function finishToolCall(
-  state: ToolStreamState,
-  idx: number,
-): ToolCall | null {
-  const tc = state.get(idx)
-  if (!tc) return null
+export function finishToolCall(state: ToolStreamState, idx: number): ToolCall | null {
+  const tc = state.get(idx);
+  if (!tc) return null;
   return {
     id: tc.id,
     name: tc.name,
     arguments: parseToolArguments(tc.arguments),
-  }
+  };
 }
 
 /**
@@ -128,14 +122,14 @@ export function finishToolCall(
  * 在 choice 收到终结 finish_reason 时一次性 flush。
  */
 export function finishAllToolCalls(state: ToolStreamState): ToolCall[] {
-  const indices = Array.from(state.keys()).sort((a, b) => a - b)
-  const toolCalls: ToolCall[] = []
+  const indices = Array.from(state.keys()).sort((a, b) => a - b);
+  const toolCalls: ToolCall[] = [];
   for (const idx of indices) {
-    const tc = finishToolCall(state, idx)
-    if (tc) toolCalls.push(tc)
+    const tc = finishToolCall(state, idx);
+    if (tc) toolCalls.push(tc);
   }
-  state.clear()
-  return toolCalls
+  state.clear();
+  return toolCalls;
 }
 
 // ============================================================================
@@ -148,4 +142,4 @@ export const ToolStream = {
   finishOne: finishToolCall,
   finishAll: finishAllToolCalls,
   parseArguments: parseToolArguments,
-}
+};

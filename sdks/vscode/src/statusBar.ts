@@ -9,19 +9,43 @@
 //
 // 点击状态栏触发 `codepilot.start` 命令。
 
-import * as vscode from "vscode";
-import type { ClientStatus } from "./client";
+import * as vscode from 'vscode';
+import type { ClientStatus } from './client';
 
 /** 状态栏项 ID。 */
-const STATUS_BAR_ID = "codepilot.status";
+const STATUS_BAR_ID = 'codepilot.status';
 
 /** 状态 → 显示文本与颜色映射。 */
-const STATUS_DISPLAY: Record<ClientStatus, { text: string; tooltip: string; color?: string; backgroundColor?: string }> = {
-  pending: { text: "$(circle-slash) CodePilot: Stopped", tooltip: "CodePilot sidecar is stopped", color: undefined },
-  starting: { text: "$(loading~spin) CodePilot: Starting…", tooltip: "CodePilot sidecar is starting", color: undefined },
-  running: { text: "$(check) CodePilot: Ready", tooltip: "CodePilot sidecar is running", color: undefined },
-  stopped: { text: "$(circle-slash) CodePilot: Stopped", tooltip: "CodePilot sidecar is stopped", color: undefined },
-  crashed: { text: "$(error) CodePilot: Error", tooltip: "CodePilot sidecar crashed. Click to restart.", color: undefined, backgroundColor: "statusBarItem.errorBackground" },
+const STATUS_DISPLAY: Record<
+  ClientStatus,
+  { text: string; tooltip: string; color?: string; backgroundColor?: string }
+> = {
+  pending: {
+    text: '$(circle-slash) CodePilot: Stopped',
+    tooltip: 'CodePilot sidecar is stopped',
+    color: undefined,
+  },
+  starting: {
+    text: '$(loading~spin) CodePilot: Starting…',
+    tooltip: 'CodePilot sidecar is starting',
+    color: undefined,
+  },
+  running: {
+    text: '$(check) CodePilot: Ready',
+    tooltip: 'CodePilot sidecar is running',
+    color: undefined,
+  },
+  stopped: {
+    text: '$(circle-slash) CodePilot: Stopped',
+    tooltip: 'CodePilot sidecar is stopped',
+    color: undefined,
+  },
+  crashed: {
+    text: '$(error) CodePilot: Error',
+    tooltip: 'CodePilot sidecar crashed. Click to restart.',
+    color: undefined,
+    backgroundColor: 'statusBarItem.errorBackground',
+  },
 };
 
 /**
@@ -33,9 +57,13 @@ export class StatusBarManager {
   private readonly item: vscode.StatusBarItem;
 
   constructor() {
-    this.item = vscode.window.createStatusBarItem(STATUS_BAR_ID, vscode.StatusBarAlignment.Right, 50);
-    this.item.command = "codepilot.start";
-    this.setStatus("pending");
+    this.item = vscode.window.createStatusBarItem(
+      STATUS_BAR_ID,
+      vscode.StatusBarAlignment.Right,
+      50,
+    );
+    this.item.command = 'codepilot.start';
+    this.setStatus('pending');
     this.item.show();
   }
 

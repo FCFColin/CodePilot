@@ -16,79 +16,77 @@
  */
 
 export interface SimpleLcsDiffLine {
-  readonly type: "context" | "add" | "remove"
-  readonly oldNumber: number | null
-  readonly newNumber: number | null
-  readonly content: string
+  readonly type: 'context' | 'add' | 'remove';
+  readonly oldNumber: number | null;
+  readonly newNumber: number | null;
+  readonly content: string;
 }
 
 export interface DiffResult {
-  readonly lines: ReadonlyArray<SimpleLcsDiffLine>
-  readonly additions: number
-  readonly deletions: number
+  readonly lines: ReadonlyArray<SimpleLcsDiffLine>;
+  readonly additions: number;
+  readonly deletions: number;
 }
 
 /**
  * 计算两段文本的行级 diff。
  */
 export function computeDiff(oldText: string, newText: string): DiffResult {
-  const oldLines = oldText.split("\n")
-  const newLines = newText.split("\n")
+  const oldLines = oldText.split('\n');
+  const newLines = newText.split('\n');
 
   // LCS 动态规划表
-  const m = oldLines.length
-  const n = newLines.length
-  const dp: number[][] = Array.from({ length: m + 1 }, () =>
-    new Array(n + 1).fill(0),
-  )
+  const m = oldLines.length;
+  const n = newLines.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
 
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
       if (oldLines[i - 1] === newLines[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1
+        dp[i][j] = dp[i - 1][j - 1] + 1;
       } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1])
+        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
       }
     }
   }
 
   // 回溯生成 diff 行
-  const diffLines: SimpleLcsDiffLine[] = []
-  let i = m
-  let j = n
-  let additions = 0
-  let deletions = 0
+  const diffLines: SimpleLcsDiffLine[] = [];
+  let i = m;
+  let j = n;
+  let additions = 0;
+  let deletions = 0;
 
   while (i > 0 || j > 0) {
     if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
       diffLines.unshift({
-        type: "context",
+        type: 'context',
         oldNumber: i,
         newNumber: j,
         content: oldLines[i - 1],
-      })
-      i--
-      j--
+      });
+      i--;
+      j--;
     } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
       diffLines.unshift({
-        type: "add",
+        type: 'add',
         oldNumber: null,
         newNumber: j,
         content: newLines[j - 1],
-      })
-      j--
-      additions++
+      });
+      j--;
+      additions++;
     } else if (i > 0) {
       diffLines.unshift({
-        type: "remove",
+        type: 'remove',
         oldNumber: i,
         newNumber: null,
         content: oldLines[i - 1],
-      })
-      i--
-      deletions++
+      });
+      i--;
+      deletions++;
     }
   }
 
-  return { lines: diffLines, additions, deletions }
+  return { lines: diffLines, additions, deletions };
 }

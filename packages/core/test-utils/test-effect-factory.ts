@@ -1,7 +1,7 @@
-import { test, type TestOptions } from "bun:test"
-import { Cause, Console, Effect, Exit, Layer } from "effect"
-import * as Scope from "effect/Scope"
-import { makeCapturingConsole, makeFixedClock } from "./test-effect"
+import { test, type TestOptions } from 'bun:test';
+import { Cause, Console, Effect, Exit, Layer } from 'effect';
+import * as Scope from 'effect/Scope';
+import { makeCapturingConsole, makeFixedClock } from './test-effect';
 
 /**
  * testEffect 工厂 — bun:test 与 Effect 测试运行时集成（ADR-028）。
@@ -26,16 +26,16 @@ import { makeCapturingConsole, makeFixedClock } from "./test-effect"
 // 类型定义
 // ---------------------------------------------------------------------------
 
-type Body<A, E, R> = Effect.Effect<A, E, R> | (() => Effect.Effect<A, E, R>)
+type Body<A, E, R> = Effect.Effect<A, E, R> | (() => Effect.Effect<A, E, R>);
 
 const body = <A, E, R>(value: Body<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.suspend(() => (typeof value === "function" ? value() : value))
+  Effect.suspend(() => (typeof value === 'function' ? value() : value));
 
 interface RunConfig<R, E> {
   /** 额外 Layer（可选） */
-  readonly layer?: Layer.Layer<R, E>
+  readonly layer?: Layer.Layer<R, E>;
   /** 使用虚拟 Clock（true）或真实 Clock（false） */
-  readonly useTestClock?: boolean
+  readonly useTestClock?: boolean;
 }
 
 /** 测试 API：effect（虚拟时钟）+ live（真实时钟） */
@@ -45,13 +45,13 @@ export interface TestApi<R, E> {
     name: string,
     value: Body<A, E2, R | Scope.Scope>,
     opts?: number | TestOptions,
-  ) => void
+  ) => void;
   /** 真实 Clock + 捕获式 Console 测试 */
   readonly live: <A, E2>(
     name: string,
     value: Body<A, E2, R | Scope.Scope>,
     opts?: number | TestOptions,
-  ) => void
+  ) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -63,36 +63,36 @@ const isolatedRun = <A, E, R, E2>(
   config: RunConfig<R, E2>,
 ): Promise<A> =>
   Effect.gen(function* () {
-    const cc = yield* makeCapturingConsole
-    const useTestClock = config.useTestClock ?? true
-    const clock = useTestClock ? makeFixedClock(0) : null
+    const cc = yield* makeCapturingConsole;
+    const useTestClock = config.useTestClock ?? true;
+    const clock = useTestClock ? makeFixedClock(0) : null;
 
     // 构建 program：body → scoped → provide layer
-    let program = body(value).pipe(Effect.scoped) as Effect.Effect<A, E, never>
+    let program = body(value).pipe(Effect.scoped) as Effect.Effect<A, E, never>;
     if (config.layer) {
-      program = program.pipe(Effect.provide(config.layer)) as typeof program
+      program = program.pipe(Effect.provide(config.layer)) as typeof program;
     }
 
     // Console & Clock 是 default services，需用 withConsole/withClock 覆盖
     let withServices = Console.withConsole(
       program as unknown as Effect.Effect<A, E, never>,
       cc.console,
-    ) as typeof program
+    ) as typeof program;
     if (clock) {
       withServices = Effect.withClock(
         withServices as unknown as Effect.Effect<A, E, never>,
         clock,
-      ) as typeof program
+      ) as typeof program;
     }
 
-    const exit = yield* withServices.pipe(Effect.exit)
+    const exit = yield* withServices.pipe(Effect.exit);
     if (Exit.isFailure(exit)) {
       for (const err of Cause.prettyErrors(exit.cause)) {
-        yield* Effect.logError(err)
+        yield* Effect.logError(err);
       }
     }
-    return yield* exit
-  }).pipe(Effect.runPromise) as Promise<A>
+    return yield* exit;
+  }).pipe(Effect.runPromise) as Promise<A>;
 
 // ---------------------------------------------------------------------------
 // 运行器：shared（共享 memoMap，跨测试缓存 Layer）
@@ -107,7 +107,7 @@ const isolatedRun = <A, E, R, E2>(
  * 用于 `testEffectShared`，使多个测试共享同一个 Layer 构建结果
  * （如 Bus/Session 等有状态服务），与 Server.Default 的实例一致。
  */
-const sharedMemoMap = Effect.runSync(Layer.makeMemoMap)
+const sharedMemoMap = Effect.runSync(Layer.makeMemoMap);
 
 const sharedRun = <A, E, R, E2>(
   value: Body<A, E, R | Scope.Scope>,
@@ -115,43 +115,66 @@ const sharedRun = <A, E, R, E2>(
 ): Promise<A> =>
   Effect.gen(function* () {
     if (!config.layer) {
-      throw new Error("testEffectShared requires a layer")
+      throw new Error('testEffectShared requires a layer');
     }
 
-    const cc = yield* makeCapturingConsole
-    const useTestClock = config.useTestClock ?? true
-    const clock = useTestClock ? makeFixedClock(0) : null
+    const cc = yield* makeCapturingConsole;
+    const useTestClock = config.useTestClock ?? true;
+    const clock = useTestClock ? makeFixedClock(0) : null;
 
     // 通过共享 memoMap 构建 Layer（缓存服务实例）
-    const scope = yield* Scope.make()
-    const ctx = yield* Layer.buildWithMemoMap(config.layer, sharedMemoMap, scope)
+    const scope = yield* Scope.make();
+    const ctx = yield* Layer.buildWithMemoMap(config.layer, sharedMemoMap, scope);
 
-    let program = body(value).pipe(
-      Effect.scoped,
-      Effect.provide(ctx),
-    ) as Effect.Effect<A, E, never>
+    let program = body(value).pipe(Effect.scoped, Effect.provide(ctx)) as Effect.Effect<
+      A,
+      E,
+      never
+    >;
 
     let withServices = Console.withConsole(
       program as unknown as Effect.Effect<A, E, never>,
       cc.console,
-    ) as typeof program
+    ) as typeof program;
     if (clock) {
       withServices = Effect.withClock(
         withServices as unknown as Effect.Effect<A, E, never>,
         clock,
-      ) as typeof program
+      ) as typeof program;
     }
 
-    const exit = yield* withServices.pipe(Effect.exit)
-    yield* Scope.close(scope, Exit.void)
+    const exit = yield* withServices.pipe(Effect.exit);
+    yield* Scope.close(scope, Exit.void);
 
     if (Exit.isFailure(exit)) {
       for (const err of Cause.prettyErrors(exit.cause)) {
-        yield* Effect.logError(err)
+        yield* Effect.logError(err);
       }
     }
-    return yield* exit
-  }).pipe(Effect.runPromise) as Promise<A>
+    return yield* exit;
+  }).pipe(Effect.runPromise) as Promise<A>;
+
+// ---------------------------------------------------------------------------
+// test.only 守护：仅当 ALLOW_TEST_ONLY=true 时启用，否则退化为 test.skip
+// ---------------------------------------------------------------------------
+
+/**
+ * 守护式 test.only —— 防止误提交 test.only 导致其他测试被跳过。
+ *
+ * 仅当 `process.env.ALLOW_TEST_ONLY === "true"` 时调用 `test.only`，
+ * 否则退化为 `test.skip` 并在名称后追加 `[disabled testOnly]` 标记。
+ */
+const guardedTestOnly = <A, E2>(
+  name: string,
+  runner: () => Promise<A>,
+  opts?: number | TestOptions,
+): void => {
+  if (process.env.ALLOW_TEST_ONLY === 'true') {
+    test.only(name, runner, opts);
+  } else {
+    test.skip(`${name} [disabled testOnly]`, runner, opts);
+  }
+};
 
 // ---------------------------------------------------------------------------
 // 工厂：make
@@ -166,47 +189,47 @@ const make = <R, E>(
     name: string,
     value: Body<A, E2, R | Scope.Scope>,
     opts?: number | TestOptions,
-  ) => test(name, () => runner(value, { layer: testLayer, useTestClock: true }), opts)
+  ) => test(name, () => runner(value, { layer: testLayer, useTestClock: true }), opts);
 
   effect.only = <A, E2>(
     name: string,
     value: Body<A, E2, R | Scope.Scope>,
     opts?: number | TestOptions,
-  ) => test.only(name, () => runner(value, { layer: testLayer, useTestClock: true }), opts)
+  ) => guardedTestOnly(name, () => runner(value, { layer: testLayer, useTestClock: true }), opts);
 
   effect.skip = <A, E2>(
     name: string,
     value: Body<A, E2, R | Scope.Scope>,
     opts?: number | TestOptions,
-  ) => test.skip(name, () => runner(value, { layer: testLayer, useTestClock: true }), opts)
+  ) => test.skip(name, () => runner(value, { layer: testLayer, useTestClock: true }), opts);
 
   const live = <A, E2>(
     name: string,
     value: Body<A, E2, R | Scope.Scope>,
     opts?: number | TestOptions,
-  ) => test(name, () => runner(value, { layer: liveLayer, useTestClock: false }), opts)
+  ) => test(name, () => runner(value, { layer: liveLayer, useTestClock: false }), opts);
 
   live.only = <A, E2>(
     name: string,
     value: Body<A, E2, R | Scope.Scope>,
     opts?: number | TestOptions,
-  ) => test.only(name, () => runner(value, { layer: liveLayer, useTestClock: false }), opts)
+  ) => guardedTestOnly(name, () => runner(value, { layer: liveLayer, useTestClock: false }), opts);
 
   live.skip = <A, E2>(
     name: string,
     value: Body<A, E2, R | Scope.Scope>,
     opts?: number | TestOptions,
-  ) => test.skip(name, () => runner(value, { layer: liveLayer, useTestClock: false }), opts)
+  ) => test.skip(name, () => runner(value, { layer: liveLayer, useTestClock: false }), opts);
 
-  return { effect, live }
-}
+  return { effect, live };
+};
 
 // ---------------------------------------------------------------------------
 // 默认实例（无额外 Layer）
 // ---------------------------------------------------------------------------
 
 /** 默认测试 API（无额外 Layer，仅 TestClock + 捕获式 Console） */
-export const it = make<never, never>(undefined, undefined)
+export const it = make<never, never>(undefined, undefined);
 
 // ---------------------------------------------------------------------------
 // 工厂：testEffect / testEffectShared
@@ -232,8 +255,7 @@ export const it = make<never, never>(undefined, undefined)
  *
  * @param layer 额外提供的 Layer（合并到 TestClock + 捕获式 Console 之上）
  */
-export const testEffect = <R, E>(layer: Layer.Layer<R, E>): TestApi<R, E> =>
-  make(layer, layer)
+export const testEffect = <R, E>(layer: Layer.Layer<R, E>): TestApi<R, E> => make(layer, layer);
 
 /**
  * testEffectShared 工厂 — 使用共享 memoMap 的测试 API。
@@ -247,4 +269,4 @@ export const testEffect = <R, E>(layer: Layer.Layer<R, E>): TestApi<R, E> =>
  * @param layer 额外提供的 Layer（通过共享 memoMap 构建）
  */
 export const testEffectShared = <R, E>(layer: Layer.Layer<R, E>): TestApi<R, E> =>
-  make(layer, layer, sharedRun)
+  make(layer, layer, sharedRun);

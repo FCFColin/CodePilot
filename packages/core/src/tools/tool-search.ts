@@ -27,8 +27,8 @@
  * - 不引入 embedding 依赖 ✓
  * - 不超过 500 行/文件 ✓
  */
-import { Context, Effect, Layer, Ref, Schema } from "effect"
-import type { ToolDefinition, ToolV2 } from "@codepilot/tool"
+import { Context, Effect, Layer, Ref, Schema } from 'effect';
+import type { ToolDefinition, ToolV2 } from '@codepilot/tool';
 
 // ============================================================================
 // 常量
@@ -43,7 +43,7 @@ import type { ToolDefinition, ToolV2 } from "@codepilot/tool"
  * 与 langcli `DEFAULT_AUTO_TOOL_SEARCH_PERCENTAGE = 10` 对齐。
  * 可通过 `ENABLE_TOOL_SEARCH=auto:N` 覆盖。
  */
-export const DEFAULT_AUTO_TOOL_SEARCH_PERCENTAGE = 10
+export const DEFAULT_AUTO_TOOL_SEARCH_PERCENTAGE = 10;
 
 /**
  * 简化字符到 token 的换算系数（fallback，当无精确 token 计数时使用）。
@@ -51,14 +51,14 @@ export const DEFAULT_AUTO_TOOL_SEARCH_PERCENTAGE = 10
  * 与 langcli `CHARS_PER_TOKEN = 2.5` 对齐（粗略估计：英文 1 token ≈ 4 chars，
  * 但 tool 定义含结构化 JSON，按 2.5 chars/token 保守估算）。
  */
-export const CHARS_PER_TOKEN = 2.5
+export const CHARS_PER_TOKEN = 2.5;
 
 /**
  * 默认上下文窗口大小（fallback，当 model.contextLimit 未知时使用）。
  *
  * 与 langcli `getContextWindowForModel` fallback 一致（200k）。
  */
-export const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000
+export const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000;
 
 // ============================================================================
 // ToolSearchMode — 工作模式
@@ -71,7 +71,7 @@ export const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000
  * - `tst-auto`：阈值触发（仅当 deferred tokens 超过阈值时启用）
  * - `standard`：完全禁用（所有工具 upfront 注入，向后兼容）
  */
-export type ToolSearchMode = "tst" | "tst-auto" | "standard"
+export type ToolSearchMode = 'tst' | 'tst-auto' | 'standard';
 
 /**
  * 解析 `ENABLE_TOOL_SEARCH` 环境变量为 ToolSearchMode。
@@ -93,26 +93,26 @@ export type ToolSearchMode = "tst" | "tst-auto" | "standard"
  * @param envValue - process.env.ENABLE_TOOL_SEARCH 值
  */
 export function parseToolSearchMode(envValue: string | undefined): ToolSearchMode {
-  if (!envValue) return "tst-auto"
+  if (!envValue) return 'tst-auto';
 
-  const trimmed = envValue.trim().toLowerCase()
+  const trimmed = envValue.trim().toLowerCase();
 
   // auto:N 语法优先解析
-  if (trimmed.startsWith("auto:")) {
-    const percentStr = trimmed.slice(5)
-    const percent = parseInt(percentStr, 10)
-    if (isNaN(percent)) return "tst-auto"
-    if (percent <= 0) return "tst" // auto:0 = 始终启用
-    if (percent >= 100) return "standard" // auto:100 = 永不触发
-    return "tst-auto"
+  if (trimmed.startsWith('auto:')) {
+    const percentStr = trimmed.slice(5);
+    const percent = parseInt(percentStr, 10);
+    if (isNaN(percent)) return 'tst-auto';
+    if (percent <= 0) return 'tst'; // auto:0 = 始终启用
+    if (percent >= 100) return 'standard'; // auto:100 = 永不触发
+    return 'tst-auto';
   }
 
-  if (trimmed === "auto") return "tst-auto"
-  if (trimmed === "off" || trimmed === "false" || trimmed === "0") return "standard"
-  if (trimmed === "on" || trimmed === "true" || trimmed === "1") return "tst"
+  if (trimmed === 'auto') return 'tst-auto';
+  if (trimmed === 'off' || trimmed === 'false' || trimmed === '0') return 'standard';
+  if (trimmed === 'on' || trimmed === 'true' || trimmed === '1') return 'tst';
 
   // 未识别的值：默认 auto（保守）
-  return "tst-auto"
+  return 'tst-auto';
 }
 
 /**
@@ -121,12 +121,12 @@ export function parseToolSearchMode(envValue: string | undefined): ToolSearchMod
  * @returns N∈[0,100]；非 auto:N 格式或解析失败返回 null
  */
 export function parseAutoPercentage(envValue: string | undefined): number | null {
-  if (!envValue) return null
-  const trimmed = envValue.trim().toLowerCase()
-  if (!trimmed.startsWith("auto:")) return null
-  const percent = parseInt(trimmed.slice(5), 10)
-  if (isNaN(percent)) return null
-  return Math.max(0, Math.min(100, percent))
+  if (!envValue) return null;
+  const trimmed = envValue.trim().toLowerCase();
+  if (!trimmed.startsWith('auto:')) return null;
+  const percent = parseInt(trimmed.slice(5), 10);
+  if (isNaN(percent)) return null;
+  return Math.max(0, Math.min(100, percent));
 }
 
 /**
@@ -137,9 +137,9 @@ export function parseAutoPercentage(envValue: string | undefined): number | null
  * @returns 百分比 N∈[0,100]
  */
 export function getAutoToolSearchPercentage(): number {
-  const parsed = parseAutoPercentage(process.env.ENABLE_TOOL_SEARCH)
-  if (parsed !== null) return parsed
-  return DEFAULT_AUTO_TOOL_SEARCH_PERCENTAGE
+  const parsed = parseAutoPercentage(process.env.ENABLE_TOOL_SEARCH);
+  if (parsed !== null) return parsed;
+  return DEFAULT_AUTO_TOOL_SEARCH_PERCENTAGE;
 }
 
 // ============================================================================
@@ -151,14 +151,11 @@ export function getAutoToolSearchPercentage(): number {
  *
  * 与项目其他错误（LocationRegistryError）一致使用 Schema.TaggedError。
  */
-export class ToolSearchError extends Schema.TaggedError<ToolSearchError>()(
-  "ToolSearchError",
-  {
-    message: Schema.String,
-    query: Schema.optional(Schema.String),
-    toolName: Schema.optional(Schema.String),
-  },
-) {}
+export class ToolSearchError extends Schema.TaggedError<ToolSearchError>()('ToolSearchError', {
+  message: Schema.String,
+  query: Schema.optional(Schema.String),
+  toolName: Schema.optional(Schema.String),
+}) {}
 
 // ============================================================================
 // DeferredTool — 延迟工具元数据
@@ -171,7 +168,7 @@ export class ToolSearchError extends Schema.TaggedError<ToolSearchError>()(
  * - `builtin`：内置工具显式标记为 deferred（罕见，通常 builtin 全 upfront）
  * - `custom`：调用方自定义（plugin / 用户配置）
  */
-export type DeferredToolSource = "mcp" | "builtin" | "custom"
+export type DeferredToolSource = 'mcp' | 'builtin' | 'custom';
 
 /**
  * 延迟工具元数据。
@@ -188,22 +185,22 @@ export type DeferredToolSource = "mcp" | "builtin" | "custom"
  */
 export interface DeferredTool {
   /** 工具名（唯一标识，MCP 工具为 `{server}__{tool}` 格式）。 */
-  readonly name: string
+  readonly name: string;
   /** 工具描述（供 LLM 理解工具用途，亦作为关键词匹配文本）。 */
-  readonly description: string
+  readonly description: string;
   /** 输入 JSON Schema（可选，用于 LLM 工具发现时的 schema 投影）。 */
-  readonly inputSchema?: Record<string, unknown>
+  readonly inputSchema?: Record<string, unknown>;
   /** 来源标识。 */
-  readonly source: DeferredToolSource
+  readonly source: DeferredToolSource;
   /** 粗略 token 估算（name + description + inputSchema 总字符数 / CHARS_PER_TOKEN）。 */
-  readonly estimatedTokens: number
+  readonly estimatedTokens: number;
   /**
    * 物化为可执行工具（lazy load）。
    *
    * 调用方在确认需要执行此工具后才调用 load()，避免预先物化全部 MCP 工具。
    * 返回 ToolDefinition（V1）或 ToolV2（V2），由调用方按需 settle。
    */
-  readonly load: () => Effect.Effect<ToolDefinition | ToolV2, ToolSearchError>
+  readonly load: () => Effect.Effect<ToolDefinition | ToolV2, ToolSearchError>;
 }
 
 /**
@@ -221,9 +218,9 @@ export function estimateToolTokens(
   description: string,
   inputSchema?: Record<string, unknown>,
 ): number {
-  const schemaChars = inputSchema ? JSON.stringify(inputSchema).length : 0
-  const totalChars = name.length + description.length + schemaChars
-  return Math.ceil(totalChars / CHARS_PER_TOKEN)
+  const schemaChars = inputSchema ? JSON.stringify(inputSchema).length : 0;
+  const totalChars = name.length + description.length + schemaChars;
+  return Math.ceil(totalChars / CHARS_PER_TOKEN);
 }
 
 // ============================================================================
@@ -246,35 +243,35 @@ export function estimateToolTokens(
  * @returns 匹配分数（≥0，越高越相关）
  */
 export function scoreTool(query: string, tool: DeferredTool): number {
-  if (!query.trim()) return 0
+  if (!query.trim()) return 0;
 
-  const nameLower = tool.name.toLowerCase()
-  const descLower = tool.description.toLowerCase()
+  const nameLower = tool.name.toLowerCase();
+  const descLower = tool.description.toLowerCase();
 
   // 早期精确匹配：query 整体等于 name 时直接返回 +3（不再按关键词拆分重复累加）。
   // 这避免 "github__create_issue" 被拆分为 ["github", "create", "issue"] 后
   // 每个 keyword 都给 +2 partial name + +1 description = 9 分（应为 3 分）。
   if (query.trim().toLowerCase() === nameLower) {
-    return 3
+    return 3;
   }
 
   const keywords = query
     .toLowerCase()
     .split(/[\s_\-]+/)
-    .filter((k) => k.length > 0)
+    .filter((k) => k.length > 0);
 
-  let score = 0
+  let score = 0;
   for (const kw of keywords) {
     if (nameLower === kw) {
-      score += 3
+      score += 3;
     } else if (nameLower.includes(kw)) {
-      score += 2
+      score += 2;
     }
     if (descLower.includes(kw)) {
-      score += 1
+      score += 1;
     }
   }
-  return score
+  return score;
 }
 
 // ============================================================================
@@ -298,7 +295,7 @@ export interface ToolSearchServiceInterface {
   readonly searchTools: (
     query: string,
     limit?: number,
-  ) => Effect.Effect<readonly DeferredTool[], ToolSearchError>
+  ) => Effect.Effect<readonly DeferredTool[], ToolSearchError>;
 
   /**
    * 判断是否应自动启用 tool search。
@@ -314,45 +311,41 @@ export interface ToolSearchServiceInterface {
   readonly shouldAutoSearch: (
     currentTokens: number,
     maxTokens: number,
-  ) => Effect.Effect<boolean, ToolSearchError>
+  ) => Effect.Effect<boolean, ToolSearchError>;
 
   /**
    * 注册 deferred 工具到 pool。
    *
    * 同名工具覆盖（latest wins，与 LocationRegistry.register 语义一致）。
    */
-  readonly registerDeferredTool: (
-    tool: DeferredTool,
-  ) => Effect.Effect<void, ToolSearchError>
+  readonly registerDeferredTool: (tool: DeferredTool) => Effect.Effect<void, ToolSearchError>;
 
   /**
    * 注销 deferred 工具（按名）。不存在时 no-op。
    */
-  readonly unregisterDeferredTool: (
-    name: string,
-  ) => Effect.Effect<void, ToolSearchError>
+  readonly unregisterDeferredTool: (name: string) => Effect.Effect<void, ToolSearchError>;
 
   /**
    * 列出全部 deferred 工具元数据（不物化）。
    */
-  readonly listDeferredTools: () => Effect.Effect<readonly DeferredTool[], ToolSearchError>
+  readonly listDeferredTools: () => Effect.Effect<readonly DeferredTool[], ToolSearchError>;
 
   /**
    * 按名获取单个 deferred 工具元数据（不物化）。未找到返回 undefined。
    */
   readonly getDeferredTool: (
     name: string,
-  ) => Effect.Effect<DeferredTool | undefined, ToolSearchError>
+  ) => Effect.Effect<DeferredTool | undefined, ToolSearchError>;
 
   /** 当前工作模式（来自 ENABLE_TOOL_SEARCH 环境变量）。 */
-  readonly getMode: () => Effect.Effect<ToolSearchMode, ToolSearchError>
+  readonly getMode: () => Effect.Effect<ToolSearchMode, ToolSearchError>;
 
   /**
    * 计算当前 deferred pool 总 token 估算。
    *
    * 用于 shouldAutoSearch 的 currentTokens 参数。
    */
-  readonly getTotalEstimatedTokens: () => Effect.Effect<number, ToolSearchError>
+  readonly getTotalEstimatedTokens: () => Effect.Effect<number, ToolSearchError>;
 }
 
 // ============================================================================
@@ -378,7 +371,7 @@ export interface ToolSearchServiceInterface {
  * - ToolSearchService 管 deferred 工具（process-global，跨 Location 共享）
  * - 二者互不替代，可同时使用
  */
-export class ToolSearchService extends Context.Tag("ToolSearchService")<
+export class ToolSearchService extends Context.Tag('ToolSearchService')<
   ToolSearchService,
   ToolSearchServiceInterface
 >() {}
@@ -407,84 +400,82 @@ export class ToolSearchService extends Context.Tag("ToolSearchService")<
 export const ToolSearchLive: Layer.Layer<ToolSearchService, never, never> = Layer.effect(
   ToolSearchService,
   Effect.gen(function* () {
-    const poolRef = yield* Ref.make<Map<string, DeferredTool>>(new Map())
+    const poolRef = yield* Ref.make<Map<string, DeferredTool>>(new Map());
 
     return ToolSearchService.of({
       searchTools: (query, limit = 10) =>
         Effect.gen(function* () {
-          const pool = yield* Ref.get(poolRef)
-          const tools = Array.from(pool.values())
-          if (tools.length === 0) return [] as readonly DeferredTool[]
+          const pool = yield* Ref.get(poolRef);
+          const tools = Array.from(pool.values());
+          if (tools.length === 0) return [] as readonly DeferredTool[];
 
           const scored = tools
             .map((t) => ({ tool: t, score: scoreTool(query, t) }))
             .filter((x) => x.score > 0)
-            .sort((a, b) => b.score - a.score)
+            .sort((a, b) => b.score - a.score);
 
-          return scored.slice(0, Math.max(0, limit)).map((x) => x.tool)
+          return scored.slice(0, Math.max(0, limit)).map((x) => x.tool);
         }),
 
       shouldAutoSearch: (currentTokens, maxTokens) =>
         Effect.gen(function* () {
-          const mode = parseToolSearchMode(process.env.ENABLE_TOOL_SEARCH)
-          if (mode === "tst") return true
-          if (mode === "standard") return false
+          const mode = parseToolSearchMode(process.env.ENABLE_TOOL_SEARCH);
+          if (mode === 'tst') return true;
+          if (mode === 'standard') return false;
 
           // tst-auto：阈值检查
-          const percentage = getAutoToolSearchPercentage()
+          const percentage = getAutoToolSearchPercentage();
           const threshold = Math.floor(
-            (maxTokens > 0 ? maxTokens : DEFAULT_CONTEXT_WINDOW_TOKENS) *
-              (percentage / 100),
-          )
-          return currentTokens >= threshold
+            (maxTokens > 0 ? maxTokens : DEFAULT_CONTEXT_WINDOW_TOKENS) * (percentage / 100),
+          );
+          return currentTokens >= threshold;
         }),
 
       registerDeferredTool: (tool) =>
         Effect.gen(function* () {
           yield* Ref.update(poolRef, (m) => {
-            const next = new Map(m)
-            next.set(tool.name, tool)
-            return next
-          })
+            const next = new Map(m);
+            next.set(tool.name, tool);
+            return next;
+          });
         }),
 
       unregisterDeferredTool: (name) =>
         Effect.gen(function* () {
           yield* Ref.update(poolRef, (m) => {
-            if (!m.has(name)) return m
-            const next = new Map(m)
-            next.delete(name)
-            return next
-          })
+            if (!m.has(name)) return m;
+            const next = new Map(m);
+            next.delete(name);
+            return next;
+          });
         }),
 
       listDeferredTools: () =>
         Effect.gen(function* () {
-          const pool = yield* Ref.get(poolRef)
-          return Array.from(pool.values()) as readonly DeferredTool[]
+          const pool = yield* Ref.get(poolRef);
+          return Array.from(pool.values()) as readonly DeferredTool[];
         }),
 
       getDeferredTool: (name) =>
         Effect.gen(function* () {
-          const pool = yield* Ref.get(poolRef)
-          return pool.get(name)
+          const pool = yield* Ref.get(poolRef);
+          return pool.get(name);
         }),
 
-      getMode: () =>
-        Effect.succeed(parseToolSearchMode(process.env.ENABLE_TOOL_SEARCH)),
+      getMode: () => Effect.succeed(parseToolSearchMode(process.env.ENABLE_TOOL_SEARCH)),
 
       getTotalEstimatedTokens: () =>
         Effect.gen(function* () {
-          const pool = yield* Ref.get(poolRef)
-          let total = 0
+          const pool = yield* Ref.get(poolRef);
+          let total = 0;
           for (const t of pool.values()) {
-            total += t.estimatedTokens
+            total += t.estimatedTokens;
           }
-          return total
+          return total;
         }),
-    })
+    });
   }),
-)
+);
 
 // ============================================================================
 // 工具函数：从 ToolDefinition / McpToolInfo 构造 DeferredTool
@@ -500,19 +491,15 @@ export const ToolSearchLive: Layer.Layer<ToolSearchService, never, never> = Laye
  */
 export const deferredFromToolDefinition = (
   def: ToolDefinition,
-  source: DeferredToolSource = "builtin",
+  source: DeferredToolSource = 'builtin',
 ): DeferredTool => ({
   name: def.name,
   description: def.description,
   inputSchema: def.inputSchema,
   source,
-  estimatedTokens: estimateToolTokens(
-    def.name,
-    def.description,
-    def.inputSchema,
-  ),
+  estimatedTokens: estimateToolTokens(def.name, def.description, def.inputSchema),
   load: () => Effect.succeed(def),
-})
+});
 
 /**
  * 从 ToolV2 构造 DeferredTool（V2 opaque 工具）。
@@ -529,7 +516,7 @@ export const deferredFromToolV2 = (
   tool: ToolV2,
   description: string,
   inputSchema: Record<string, unknown> | undefined,
-  source: DeferredToolSource = "builtin",
+  source: DeferredToolSource = 'builtin',
 ): DeferredTool => ({
   name: tool.name,
   description,
@@ -537,4 +524,4 @@ export const deferredFromToolV2 = (
   source,
   estimatedTokens: estimateToolTokens(tool.name, description, inputSchema),
   load: () => Effect.succeed(tool),
-})
+});

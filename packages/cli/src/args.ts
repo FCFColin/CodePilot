@@ -8,57 +8,57 @@
 
 export interface CliArgs {
   /** 单次执行模式的提示词 */
-  readonly prompt?: string
+  readonly prompt?: string;
   /** LLM provider 名称 */
-  readonly provider?: string
+  readonly provider?: string;
   /** 模型名 */
-  readonly model?: string
+  readonly model?: string;
   /** API Key */
-  readonly apiKey?: string
+  readonly apiKey?: string;
   /** 工作目录 */
-  readonly workspace?: string
+  readonly workspace?: string;
   /** 禁用审批（YOLO 模式） */
-  readonly noApprove?: boolean
+  readonly noApprove?: boolean;
   /** 禁用 Git 自动提交 */
-  readonly noAutoCommit?: boolean
+  readonly noAutoCommit?: boolean;
   /** 配置文件路径 */
-  readonly config?: string
+  readonly config?: string;
   /** 详细日志 */
-  readonly verbose?: boolean
+  readonly verbose?: boolean;
   /** 预览模式 */
-  readonly dryRun?: boolean
+  readonly dryRun?: boolean;
   /** JSON 输出 */
-  readonly json?: boolean
+  readonly json?: boolean;
   /** 继续最近一次会话 */
-  readonly continueLast?: boolean
+  readonly continueLast?: boolean;
   /** 恢复指定 session_id 的会话 */
-  readonly resumeSession?: string
+  readonly resumeSession?: string;
   /** 目标模式 */
-  readonly goal?: string
+  readonly goal?: string;
   /** 显示版本 */
-  readonly version?: boolean
+  readonly version?: boolean;
   /** 禁用 TUI，降级到 readline REPL */
-  readonly noTui?: boolean
+  readonly noTui?: boolean;
   /** 显示帮助 */
-  readonly help?: boolean
+  readonly help?: boolean;
   /** Print 模式（非交互，对应 Claude Code -p） */
-  readonly print?: boolean
+  readonly print?: boolean;
   /** 输出格式：text | json | stream-json */
-  readonly outputFormat?: "text" | "json" | "stream-json"
+  readonly outputFormat?: 'text' | 'json' | 'stream-json';
   /** 自动模式：跳过所有权限检查 */
-  readonly auto?: boolean
+  readonly auto?: boolean;
   /** 禁用自动压缩 */
-  readonly noCompaction?: boolean
+  readonly noCompaction?: boolean;
   /** 会话 ID（用于 --print 模式继续会话） */
-  readonly session?: string
+  readonly session?: string;
   /** Server 模式：启动 HTTP Server */
-  readonly server?: boolean
+  readonly server?: boolean;
   /** Server 绑定主机 */
-  readonly host?: string
+  readonly host?: string;
   /** Server 绑定端口 */
-  readonly port?: number
+  readonly port?: number;
   /** Server 认证密码 */
-  readonly password?: string
+  readonly password?: string;
 }
 
 // ============================================================================
@@ -101,11 +101,11 @@ const HELP_TEXT = `CodePilot - 终端 AI 编码智能体
   --port <port>          Server 绑定端口 (默认 0=随机)
   --password <pwd>       Server 认证密码
   --version              显示版本
-  -h, --help             显示帮助`
+  -h, --help             显示帮助`;
 
-const VERSION = "CodePilot v0.1.0"
+const VERSION = 'CodePilot v0.1.0';
 
-export type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /**
  * 解析命令行参数。
@@ -117,128 +117,152 @@ export type Mutable<T> = { -readonly [K in keyof T]: T[K] }
  * - 短选项: -c, -r, -g, -h
  */
 export function parseArgs(argv: ReadonlyArray<string> = process.argv.slice(2)): CliArgs {
-  const args: Partial<Mutable<CliArgs>> = {}
-  let i = 0
+  const args: Partial<Mutable<CliArgs>> = {};
+  let i = 0;
 
   while (i < argv.length) {
-    const arg = argv[i]!
+    const arg = argv[i]!;
 
     switch (arg) {
-      case "-h":
-      case "--help":
-        args.help = true
-        i++
-        break
-      case "--version":
-        args.version = true
-        i++
-        break
-      case "-p":
-      case "--print":
-        args.print = true
-        i++
-        break
-      case "--auto":
-        args.auto = true
-        i++
-        break
-      case "--no-compaction":
-        args.noCompaction = true
-        i++
-        break
-      case "--verbose":
-        args.verbose = true
-        i++
-        break
-      case "--json":
-        args.json = true
-        i++
-        break
-      case "--dry-run":
-        args.dryRun = true
-        i++
-        break
-      case "--no-approve":
-        args.noApprove = true
-        i++
-        break
-      case "--no-auto-commit":
-        args.noAutoCommit = true
-        i++
-        break
-      case "--no-tui":
-        args.noTui = true
-        i++
-        break
-      case "--server":
-        args.server = true
-        i++
-        break
-      case "-c":
-      case "--continue":
-        args.continueLast = true
-        i++
-        break
-      case "--output-format":
-      case "--session":
-      case "--host":
-      case "--port":
-      case "--password":
-      case "--provider":
-      case "--model":
-      case "--api-key":
-      case "--workspace":
-      case "--config":
-      case "-r":
-      case "--resume":
-      case "-g":
-      case "--goal": {
-        const value = argv[i + 1]
-        if (value === undefined || value.startsWith("-")) {
-          throw new Error(`选项 ${arg} 需要一个值`)
+      case '-h':
+      case '--help':
+        args.help = true;
+        i++;
+        break;
+      case '--version':
+        args.version = true;
+        i++;
+        break;
+      case '-p':
+      case '--print':
+        args.print = true;
+        i++;
+        break;
+      case '--auto':
+        args.auto = true;
+        i++;
+        break;
+      case '--no-compaction':
+        args.noCompaction = true;
+        i++;
+        break;
+      case '--verbose':
+        args.verbose = true;
+        i++;
+        break;
+      case '--json':
+        args.json = true;
+        i++;
+        break;
+      case '--dry-run':
+        args.dryRun = true;
+        i++;
+        break;
+      case '--no-approve':
+        args.noApprove = true;
+        i++;
+        break;
+      case '--no-auto-commit':
+        args.noAutoCommit = true;
+        i++;
+        break;
+      case '--no-tui':
+        args.noTui = true;
+        i++;
+        break;
+      case '--server':
+        args.server = true;
+        i++;
+        break;
+      case '-c':
+      case '--continue':
+        args.continueLast = true;
+        i++;
+        break;
+      case '--output-format':
+      case '--session':
+      case '--host':
+      case '--port':
+      case '--password':
+      case '--provider':
+      case '--model':
+      case '--api-key':
+      case '--workspace':
+      case '--config':
+      case '-r':
+      case '--resume':
+      case '-g':
+      case '--goal': {
+        const value = argv[i + 1];
+        if (value === undefined || value.startsWith('-')) {
+          throw new Error(`选项 ${arg} 需要一个值`);
         }
         switch (arg) {
-          case "--output-format": args.outputFormat = value as "text" | "json" | "stream-json"; break
-          case "--session": args.session = value; break
-          case "--host": args.host = value; break
-          case "--port": args.port = parseInt(value, 10); break
-          case "--password": args.password = value; break
-          case "--provider": args.provider = value; break
-          case "--model": args.model = value; break
-          case "--api-key": args.apiKey = value; break
-          case "--workspace": args.workspace = value; break
-          case "--config": args.config = value; break
-          case "-r":
-          case "--resume": args.resumeSession = value; break
-          case "-g":
-          case "--goal": args.goal = value; break
+          case '--output-format':
+            args.outputFormat = value as 'text' | 'json' | 'stream-json';
+            break;
+          case '--session':
+            args.session = value;
+            break;
+          case '--host':
+            args.host = value;
+            break;
+          case '--port':
+            args.port = parseInt(value, 10);
+            break;
+          case '--password':
+            args.password = value;
+            break;
+          case '--provider':
+            args.provider = value;
+            break;
+          case '--model':
+            args.model = value;
+            break;
+          case '--api-key':
+            args.apiKey = value;
+            break;
+          case '--workspace':
+            args.workspace = value;
+            break;
+          case '--config':
+            args.config = value;
+            break;
+          case '-r':
+          case '--resume':
+            args.resumeSession = value;
+            break;
+          case '-g':
+          case '--goal':
+            args.goal = value;
+            break;
         }
-        i += 2
-        break
+        i += 2;
+        break;
       }
       default:
         // 未知 -- 开头的选项报错
-        if (arg.startsWith("-")) {
-          throw new Error(`未知选项: ${arg}`)
+        if (arg.startsWith('-')) {
+          throw new Error(`未知选项: ${arg}`);
         }
         // 位置参数 = prompt（仅第一个）
         if (!args.prompt) {
-          args.prompt = arg
+          args.prompt = arg;
         }
-        i++
-        break
+        i++;
+        break;
     }
   }
 
-  return args as CliArgs
+  return args as CliArgs;
 }
 
 /** 显示帮助文本并退出。 */
 export function showHelp(): void {
-  process.stdout.write(HELP_TEXT + "\n")
+  process.stdout.write(HELP_TEXT + '\n');
 }
 
 /** 显示版本并退出。 */
 export function showVersion(): void {
-  process.stdout.write(VERSION + "\n")
+  process.stdout.write(VERSION + '\n');
 }

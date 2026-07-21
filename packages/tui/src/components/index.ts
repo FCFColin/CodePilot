@@ -1,10 +1,11 @@
 // TUI components — Context Providers + core UI components
-export * from "./helper"
-export * from "./context"
+export * from './helper';
+export * from './context';
 
-// 核心组件 (11 个)
-export { App, PROVIDER_COUNT, PROVIDER_NAMES, type AppProps } from "./App"
-export { ChatPanel, CHAT_STREAM_THROTTLE_MS, type ChatPanelProps } from "./ChatPanel"
+// 核心组件 (12 个)
+export { App, PROVIDER_COUNT, PROVIDER_NAMES, type AppProps } from './App';
+export { ChatPanel, CHAT_STREAM_THROTTLE_MS, type ChatPanelProps } from './ChatPanel';
+export { HomePage } from './HomePage';
 export {
   MessageList,
   createMessageListController,
@@ -12,14 +13,14 @@ export {
   type MessageListController,
   type ChatMessage,
   type MessageRole,
-} from "./MessageList"
+} from './MessageList';
 export {
   InputBar,
   createInputBarController,
   type InputBarProps,
   type InputBarController,
-} from "./InputBar"
-export { StatusBar, createStatusBarController, type StatusBarController } from "./StatusBar"
+} from './InputBar';
+export { StatusBar, createStatusBarController, type StatusBarController } from './StatusBar';
 export {
   ToolCallView,
   ToolCallProvider,
@@ -30,7 +31,7 @@ export {
   type ToolCallControllerValue,
   type ToolCallController,
   type ToolCallViewProps,
-} from "./ToolCallView"
+} from './ToolCallView';
 export {
   CommandPalette,
   fuzzyMatch,
@@ -38,7 +39,7 @@ export {
   countVisiblePaletteCommands,
   getTotalCommandCount,
   type CommandPaletteProps,
-} from "./CommandPalette"
+} from './CommandPalette';
 export {
   Spinner,
   SPINNER_FRAMES,
@@ -46,7 +47,7 @@ export {
   createSpinnerController,
   type SpinnerProps,
   type SpinnerController,
-} from "./Spinner"
+} from './Spinner';
 export {
   DiffViewer,
   DIFF_MAX_LINES,
@@ -54,7 +55,7 @@ export {
   type DiffViewerProps,
   type DiffViewerController,
   type DiffLineRender,
-} from "./DiffViewer"
+} from './DiffViewer';
 export {
   MarkdownRenderer,
   parseMarkdown,
@@ -63,7 +64,7 @@ export {
   type MarkdownToken,
   type MarkdownTokenType,
   type InlineSegment,
-} from "./MarkdownRenderer"
+} from './MarkdownRenderer';
 
 // 输入历史 Provider (文件持久化版, 替代 context.tsx 中的内存骨架)
 // Note: PromptInfo 已在 context.tsx 中导出，此处仅导出 HistoryProvider 特有内容
@@ -73,16 +74,9 @@ export {
   isDuplicateEntry,
   usePromptHistoryFile,
   PromptHistoryFileProvider,
-} from "./HistoryProvider"
+} from './HistoryProvider';
 
-// 新增组件 (Phase 3 T3.1 MVP): HeaderBar / ConfirmDialog / Toast / SessionList
-export {
-  HeaderBar,
-  HEADER_MAX_WIDTH,
-  createHeaderBarController,
-  type HeaderBarProps,
-  type HeaderBarController,
-} from "./HeaderBar"
+// 新增组件 (Phase 3 T3.1 MVP): ConfirmDialog / Toast / SessionList
 export {
   ConfirmDialog,
   DEFAULT_CONFIRM_OPTIONS,
@@ -90,16 +84,15 @@ export {
   type ConfirmDialogProps,
   type ConfirmDialogController,
   createConfirmDialogController,
-} from "./ConfirmDialog"
+} from './ConfirmDialog';
 export {
   Toast,
   TOAST_DEFAULT_TTL_MS,
   TOAST_MAX_VISIBLE,
-  TOAST_VARIANT_COLOR,
   TOAST_VARIANT_ICON,
   createToastController,
   type ToastController,
-} from "./Toast"
+} from './Toast';
 export {
   SessionList,
   SESSION_TITLE_MAX_LENGTH,
@@ -108,7 +101,7 @@ export {
   type SessionEntry,
   type SessionListProps,
   type SessionListController,
-} from "./SessionList"
+} from './SessionList';
 
 // 新增组件 (T6.1 audit-v2 #44/#91): 补齐 65+ 缺口 (优先核心)
 // - Logo: 对应 OpenCode component/logo.tsx
@@ -126,7 +119,7 @@ export {
   createLogoController,
   type LogoProps,
   type LogoController,
-} from "./Logo"
+} from './Logo';
 export {
   StartupLoading,
   STARTUP_STAGES,
@@ -134,7 +127,7 @@ export {
   createStartupLoadingController,
   type StartupLoadingProps,
   type StartupLoadingController,
-} from "./StartupLoading"
+} from './StartupLoading';
 export {
   MessageDialog,
   MESSAGE_VARIANT_COLOR,
@@ -144,7 +137,7 @@ export {
   type MessageDialogVariant,
   type MessageDialogProps,
   type MessageDialogController,
-} from "./MessageDialog"
+} from './MessageDialog';
 export {
   InputDialog,
   INPUT_DIALOG_MAX_WIDTH,
@@ -152,7 +145,7 @@ export {
   createInputDialogController,
   type InputDialogProps,
   type InputDialogController,
-} from "./InputDialog"
+} from './InputDialog';
 export {
   PromptAutocomplete,
   AUTOCOMPLETE_MAX_VISIBLE,
@@ -162,7 +155,7 @@ export {
   type AutocompleteCandidate,
   type PromptAutocompleteProps,
   type PromptAutocompleteController,
-} from "./PromptAutocomplete"
+} from './PromptAutocomplete';
 export {
   PromptHistoryView,
   HISTORY_VIEW_MAX_VISIBLE,
@@ -174,11 +167,7 @@ export {
   type HistoryEntry,
   type PromptHistoryViewProps,
   type PromptHistoryViewController,
-} from "./PromptHistoryView"
+} from './PromptHistoryView';
 
 // Per-tool UI 组件 (对齐 langcli 的 per-tool 渲染)
-export {
-  PerToolView,
-  TOOL_ICONS,
-  TOOL_COLORS,
-} from "./PerToolViews"
+export { PerToolView, TOOL_ICONS } from './PerToolViews';

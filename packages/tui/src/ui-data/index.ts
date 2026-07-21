@@ -1,2 +1,2 @@
-export * from "./types"
-export * from "./diff-view"
+export * from './types';
+export * from './diff-view';

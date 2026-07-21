@@ -1,14 +1,17 @@
 // models 模块类型定义
 // : Pydantic → Effect Schema, ModelRegistry → ModelRegistryService
-import { Schema } from "effect"
+import { Schema } from 'effect';
 
 // ---------------------------------------------------------------------------
 // 错误类型
 // ---------------------------------------------------------------------------
 
-export class ModelRegistryError extends Schema.TaggedError<ModelRegistryError>()("ModelRegistryError", {
-  message: Schema.String,
-}) {}
+export class ModelRegistryError extends Schema.TaggedError<ModelRegistryError>()(
+  'ModelRegistryError',
+  {
+    message: Schema.String,
+  },
+) {}
 
 // ---------------------------------------------------------------------------
 // 模型定价 ($/1M tokens, 对应 Python ModelPricing)
@@ -16,13 +19,13 @@ export class ModelRegistryError extends Schema.TaggedError<ModelRegistryError>()
 
 export interface ModelPricingSnapshot {
   /** 输入 token 价格 ($/1M tokens) */
-  readonly input: number
+  readonly input: number;
   /** 输出 token 价格 ($/1M tokens) */
-  readonly output: number
+  readonly output: number;
   /** 缓存读取价格 ($/1M tokens) */
-  readonly cacheRead: number
+  readonly cacheRead: number;
   /** 缓存写入价格 ($/1M tokens) */
-  readonly cacheWrite: number
+  readonly cacheWrite: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -30,11 +33,11 @@ export interface ModelPricingSnapshot {
 // ---------------------------------------------------------------------------
 
 export interface ModelCapabilitiesSnapshot {
-  readonly toolCall: boolean
-  readonly vision: boolean
-  readonly reasoning: boolean
-  readonly streaming: boolean
-  readonly promptCache: boolean
+  readonly toolCall: boolean;
+  readonly vision: boolean;
+  readonly reasoning: boolean;
+  readonly streaming: boolean;
+  readonly promptCache: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -43,19 +46,19 @@ export interface ModelCapabilitiesSnapshot {
 
 export interface ModelInfoSnapshot {
   /** 模型标识符 (如 claude-sonnet-4-20250514) */
-  readonly name: string
+  readonly name: string;
   /** 人类可读名称 */
-  readonly displayName: string
+  readonly displayName: string;
   /** 提供商 (anthropic/openai/deepseek 等) */
-  readonly provider: string
+  readonly provider: string;
   /** 最大上下文窗口 (tokens) */
-  readonly contextWindow: number
+  readonly contextWindow: number;
   /** 最大输出 tokens */
-  readonly maxOutputTokens: number
-  readonly pricing: ModelPricingSnapshot
-  readonly capabilities: ModelCapabilitiesSnapshot
+  readonly maxOutputTokens: number;
+  readonly pricing: ModelPricingSnapshot;
+  readonly capabilities: ModelCapabilitiesSnapshot;
   /** 模型别名列表 */
-  readonly aliases: ReadonlyArray<string>
+  readonly aliases: ReadonlyArray<string>;
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +71,7 @@ export const DEFAULT_MODEL_PRICING: ModelPricingSnapshot = {
   output: 2.0,
   cacheRead: 0,
   cacheWrite: 0,
-}
+};
 
 export const DEFAULT_MODEL_CAPABILITIES: ModelCapabilitiesSnapshot = {
   toolCall: true,
@@ -76,4 +79,4 @@ export const DEFAULT_MODEL_CAPABILITIES: ModelCapabilitiesSnapshot = {
   reasoning: false,
   streaming: true,
   promptCache: false,
-}
+};

@@ -12,7 +12,7 @@
 //
 // bedrock-converse / bedrock-event-stream 已删除（bedrock 不再支持）。
 
-export { makeOpenAIChatProtocol, makeOpenAICompatibleChatProtocol } from "./openai-chat"
-export { makeAnthropicMessagesProtocol } from "./anthropic-messages"
-export { makeOpenAIResponsesProtocol } from "./openai-responses"
-export { makeGeminiProtocol } from "./gemini"
+export { makeOpenAIChatProtocol, makeOpenAICompatibleChatProtocol } from './openai-chat';
+export { makeAnthropicMessagesProtocol } from './anthropic-messages';
+export { makeOpenAIResponsesProtocol } from './openai-responses';
+export { makeGeminiProtocol } from './gemini';

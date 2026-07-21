@@ -10,28 +10,28 @@
  *
  * 未装配时 Effect.serviceOption 返回 None，所有 telemetry 调用为 no-op。
  */
-import { Context, Effect } from "effect"
+import { Context, Effect } from 'effect';
 
 // ============================================================================
 // TelemetryService — 工具包最小化遥测接口
 // ============================================================================
 
 export interface ToolCallMetric {
-  readonly name: string
-  readonly durationMs?: number
-  readonly error?: boolean
+  readonly name: string;
+  readonly durationMs?: number;
+  readonly error?: boolean;
 }
 
-export class TelemetryService extends Context.Tag("TelemetryService")<
+export class TelemetryService extends Context.Tag('TelemetryService')<
   TelemetryService,
   {
-    readonly recordToolCall: (input: ToolCallMetric) => Effect.Effect<void>
-    readonly recordSecurityBlock: (blockType: string) => Effect.Effect<void>
+    readonly recordToolCall: (input: ToolCallMetric) => Effect.Effect<void>;
+    readonly recordSecurityBlock: (blockType: string) => Effect.Effect<void>;
     readonly recordLlmCall: (input: {
-      readonly inputTokens?: number
-      readonly outputTokens?: number
-      readonly latencyMs?: number
-    }) => Effect.Effect<void>
+      readonly inputTokens?: number;
+      readonly outputTokens?: number;
+      readonly latencyMs?: number;
+    }) => Effect.Effect<void>;
   }
 >() {}
 
@@ -40,16 +40,16 @@ export class TelemetryService extends Context.Tag("TelemetryService")<
 // ============================================================================
 
 export interface AuditLogEvent {
-  readonly type: string
-  readonly level: "info" | "warn" | "error"
-  readonly details: Record<string, unknown>
-  readonly result?: string
-  readonly error?: string
+  readonly type: string;
+  readonly level: 'info' | 'warn' | 'error';
+  readonly details: Record<string, unknown>;
+  readonly result?: string;
+  readonly error?: string;
 }
 
-export class AuditLogService extends Context.Tag("AuditLogService")<
+export class AuditLogService extends Context.Tag('AuditLogService')<
   AuditLogService,
   {
-    readonly log: (event: AuditLogEvent) => Effect.Effect<void>
+    readonly log: (event: AuditLogEvent) => Effect.Effect<void>;
   }
 >() {}

@@ -5,24 +5,24 @@
 // - 可定制 label / color
 // - 通过 createSpinnerController 暴露无 Provider 测试入口
 
-import { createSignal, onCleanup, onMount, Show, type Accessor } from "solid-js"
+import { createSignal, onCleanup, onMount, Show, type Accessor } from 'solid-js';
 
 // ---------------------------------------------------------------------------
 // 常量 (与 OpenCode spinner.tsx 对齐)
 // ---------------------------------------------------------------------------
 
-export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
-export const SPINNER_INTERVAL_MS = 80
+export const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
+export const SPINNER_INTERVAL_MS = 80;
 
 export interface SpinnerProps {
   /** 加载提示文本 */
-  readonly label?: string
+  readonly label?: string;
   /** 颜色 (默认 cyan) */
-  readonly color?: string
+  readonly color?: string;
   /** 是否运行 (默认 true) */
-  readonly active?: boolean
+  readonly active?: boolean;
   /** 帧间隔 (默认 80ms) */
-  readonly intervalMs?: number
+  readonly intervalMs?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -30,28 +30,28 @@ export interface SpinnerProps {
 // ---------------------------------------------------------------------------
 
 export function Spinner(props: SpinnerProps = {}) {
-  const [frame, setFrame] = createSignal(0)
+  const [frame, setFrame] = createSignal(0);
 
-  let timer: ReturnType<typeof setInterval> | undefined
+  let timer: ReturnType<typeof setInterval> | undefined;
   onMount(() => {
-    if (props.active === false) return
+    if (props.active === false) return;
     timer = setInterval(() => {
-      setFrame((prev) => (prev + 1) % SPINNER_FRAMES.length)
-    }, props.intervalMs ?? SPINNER_INTERVAL_MS)
-  })
+      setFrame((prev) => (prev + 1) % SPINNER_FRAMES.length);
+    }, props.intervalMs ?? SPINNER_INTERVAL_MS);
+  });
 
   onCleanup(() => {
-    if (timer) clearInterval(timer)
-  })
+    if (timer) clearInterval(timer);
+  });
 
   return (
     <box flexDirection="row">
-      <text fg={props.color ?? "cyan"}>{SPINNER_FRAMES[frame()]}</text>
+      <text fg={props.color ?? 'cyan'}>{SPINNER_FRAMES[frame()]}</text>
       <Show when={props.label}>
         <text> {props.label}</text>
       </Show>
     </box>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -59,20 +59,20 @@ export function Spinner(props: SpinnerProps = {}) {
 // ---------------------------------------------------------------------------
 
 export interface SpinnerController {
-  readonly frame: Accessor<number>
-  readonly tick: () => void
-  readonly reset: () => void
-  readonly currentChar: () => string
+  readonly frame: Accessor<number>;
+  readonly tick: () => void;
+  readonly reset: () => void;
+  readonly currentChar: () => string;
 }
 
 export function createSpinnerController(): SpinnerController {
-  const [frame, setFrame] = createSignal(0)
+  const [frame, setFrame] = createSignal(0);
   return {
     frame,
     tick: () => setFrame((prev) => (prev + 1) % SPINNER_FRAMES.length),
     reset: () => setFrame(0),
     currentChar: () => SPINNER_FRAMES[frame()],
-  }
+  };
 }
 
-export type { Accessor }
+export type { Accessor };

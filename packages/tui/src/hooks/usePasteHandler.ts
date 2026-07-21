@@ -5,6 +5,9 @@
 // - 调用 @codepilot/shared/image 的跨平台剪贴板函数读取图像
 // - 维护 SolidJS signal 暴露给 InputBar / ChatPanel，提交时一起发送给 AgentLoop
 //
+// Task 4.3: 改为 createPasteHandlerBase 薄包装 — 通用 state 管理在 shared，
+// 此处仅注入 TUI 特定的 captureFromClipboard / checkClipboard 实现。
+//
 // 集成方式：
 // ```tsx
 // const paste = usePasteHandler()
@@ -12,7 +15,6 @@
 // // 提交时把 paste.consume() 一起传给 onSubmit(text, images)
 // ```
 
-import { createSignal, onCleanup } from "solid-js"
 import {
   getReadyImageFromClipboard,
   hasImageInClipboard,
@@ -23,7 +25,8 @@ import {
   isVisionCapableMediaType,
   MAX_PASTED_IMAGES,
   type PasteHandler,
-} from "@codepilot/shared/image"
+  createPasteHandlerBase,
+} from '@codepilot/shared/image';
 
 // 重新导出，便于 TUI 内部组件从单一入口访问
 export {
@@ -34,10 +37,10 @@ export {
   type ImageMediaType,
   type ReadyImage,
   type PasteHandler,
-}
+};
 
 // ============================================================================
-// hook 实现
+// hook 实现（薄包装 — 注入 TUI 特定的 capture/check 逻辑）
 // ============================================================================
 
 /**
@@ -63,76 +66,27 @@ export {
  * ```
  */
 export function usePasteHandler(): PasteHandler {
-  const [images, setImages] = createSignal<ReadyImage[]>([])
-  const [isCapturing, setIsCapturing] = createSignal(false)
-  const [error, setError] = createSignal<string | null>(null)
-
-  const captureFromClipboard = async (): Promise<boolean> => {
-    if (isCapturing()) return false // 防重入
-    if (images().length >= MAX_PASTED_IMAGES) {
-      setError(`已达到最大图像数量限制 (${MAX_PASTED_IMAGES})`)
-      return false
-    }
-
-    setIsCapturing(true)
-    setError(null)
-    try {
-      const ready = await getReadyImageFromClipboard()
-      if (!ready) {
-        // 剪贴板无图像，静默返回
-        return false
+  return createPasteHandlerBase({
+    captureFromClipboard: async (ctx) => {
+      try {
+        const ready = await getReadyImageFromClipboard();
+        if (!ready) {
+          // 剪贴板无图像，静默返回
+          return false;
+        }
+        return ctx.addImage(ready);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        ctx.setError(`图像捕获失败: ${msg}`);
+        return false;
       }
-      setImages((prev) => [...prev, ready])
-      return true
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      setError(`图像捕获失败: ${msg}`)
-      return false
-    } finally {
-      setIsCapturing(false)
-    }
-  }
-
-  const checkClipboard = async (): Promise<boolean> => {
-    try {
-      return await hasImageInClipboard()
-    } catch {
-      return false
-    }
-  }
-
-  const removeImage = (index: number): void => {
-    setImages((prev) => prev.filter((_, i) => i !== index))
-  }
-
-  const clear = (): void => {
-    setImages([])
-    setError(null)
-  }
-
-  const consume = (): ReadonlyArray<{ data: string; mediaType: string }> => {
-    const result = images().map((img) => ({
-      data: img.data,
-      mediaType: img.mediaType,
-    }))
-    clear()
-    return result
-  }
-
-  // 组件卸载时清空（防止内存泄漏）
-  onCleanup(() => {
-    setImages([])
-  })
-
-  return {
-    images,
-    isCapturing,
-    error,
-    count: () => images().length,
-    captureFromClipboard,
-    checkClipboard,
-    removeImage,
-    clear,
-    consume,
-  }
+    },
+    checkClipboard: async () => {
+      try {
+        return await hasImageInClipboard();
+      } catch {
+        return false;
+      }
+    },
+  });
 }

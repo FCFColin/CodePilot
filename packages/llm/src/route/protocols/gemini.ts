@@ -16,38 +16,38 @@
 //
 // finishReason 映射：STOP→stop / MAX_TOKENS→length / SAFETY|RECITATION|OTHER→content_filter
 
-import type { LLMRequest, ProviderResponse, ToolCall } from "../../types"
-import type { Protocol } from "../protocol"
+import type { LLMRequest, ProviderResponse, ToolCall } from '../../types';
+import type { Protocol } from '../protocol';
 
 // ============================================================================
 // 流式响应类型
 // ============================================================================
 
 interface GeminiPart {
-  readonly text?: string
-  readonly functionCall?: { readonly name?: string; readonly args?: unknown }
+  readonly text?: string;
+  readonly functionCall?: { readonly name?: string; readonly args?: unknown };
   readonly functionResponse?: {
-    readonly name?: string
-    readonly response?: { readonly content?: unknown }
-  }
-  readonly thought?: boolean
-  readonly thoughtSummary?: { readonly text?: string }
+    readonly name?: string;
+    readonly response?: { readonly content?: unknown };
+  };
+  readonly thought?: boolean;
+  readonly thoughtSummary?: { readonly text?: string };
 }
 
 interface GeminiCandidate {
-  readonly content?: { readonly role?: string; readonly parts?: ReadonlyArray<GeminiPart> }
-  readonly finishReason?: string
-  readonly index?: number
+  readonly content?: { readonly role?: string; readonly parts?: ReadonlyArray<GeminiPart> };
+  readonly finishReason?: string;
+  readonly index?: number;
 }
 
 interface GeminiStreamChunk {
-  readonly candidates?: ReadonlyArray<GeminiCandidate>
+  readonly candidates?: ReadonlyArray<GeminiCandidate>;
   readonly usageMetadata?: {
-    readonly promptTokenCount?: number
-    readonly candidatesTokenCount?: number
-    readonly totalTokenCount?: number
-  }
-  readonly promptFeedback?: { readonly blockReason?: string }
+    readonly promptTokenCount?: number;
+    readonly candidatesTokenCount?: number;
+    readonly totalTokenCount?: number;
+  };
+  readonly promptFeedback?: { readonly blockReason?: string };
 }
 
 // ============================================================================
@@ -55,82 +55,82 @@ interface GeminiStreamChunk {
 // ============================================================================
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null
+  typeof v === 'object' && v !== null;
 
 /** 把通用 Message 转为 Gemini content（{role, parts}）。 */
 const messageToContent = (msg: {
-  readonly role: string
-  readonly content: unknown
+  readonly role: string;
+  readonly content: unknown;
 }): Record<string, unknown> | null => {
-  if (msg.role === "system") return null // system 走 systemInstruction
-  const content = msg.content
+  if (msg.role === 'system') return null; // system 走 systemInstruction
+  const content = msg.content;
   // provider-native 对象透传（已是 Gemini content 格式，含 parts 字段）
-  if (isPlainObject(content) && "parts" in content) {
-    return content as Record<string, unknown>
+  if (isPlainObject(content) && 'parts' in content) {
+    return content as Record<string, unknown>;
   }
   // 文本消息
-  const role = msg.role === "assistant" ? "model" : msg.role === "tool" ? "function" : msg.role
-  return { role, parts: [{ text: content }] }
-}
+  const role = msg.role === 'assistant' ? 'model' : msg.role === 'tool' ? 'function' : msg.role;
+  return { role, parts: [{ text: content }] };
+};
 
 /** 将通用 tools 转为 Gemini functionDeclarations。 */
 const buildGeminiTools = (tools: ReadonlyArray<unknown>): unknown[] => {
-  const decls: unknown[] = []
+  const decls: unknown[] = [];
   for (const t of tools) {
     const tool = t as {
-      readonly type?: string
+      readonly type?: string;
       readonly function?: {
-        readonly name?: string
-        readonly description?: string
-        readonly parameters?: unknown
-      }
-      readonly name?: string
-      readonly description?: string
-      readonly input_schema?: unknown
-      readonly parameters?: unknown
-    }
+        readonly name?: string;
+        readonly description?: string;
+        readonly parameters?: unknown;
+      };
+      readonly name?: string;
+      readonly description?: string;
+      readonly input_schema?: unknown;
+      readonly parameters?: unknown;
+    };
     // OpenAI Chat 格式：{type:"function", function:{name, description, parameters}}
-    if (tool.type === "function" && tool.function) {
+    if (tool.type === 'function' && tool.function) {
       decls.push({
-        name: tool.function.name ?? "",
-        description: tool.function.description ?? "",
+        name: tool.function.name ?? '',
+        description: tool.function.description ?? '',
         parameters: tool.function.parameters,
-      })
-      continue
+      });
+      continue;
     }
     // Anthropic 格式：{name, description, input_schema}
-    if (typeof tool.name === "string") {
+    if (typeof tool.name === 'string') {
       decls.push({
         name: tool.name,
-        description: tool.description ?? "",
+        description: tool.description ?? '',
         parameters: tool.input_schema ?? tool.parameters,
-      })
-      continue
+      });
+      continue;
     }
     // 已是 Gemini 格式 → 透传
-    decls.push(t)
+    decls.push(t);
   }
-  return decls
-}
+  return decls;
+};
 
 /** Gemini finishReason → 通用 stopReason。 */
 const mapFinishReason = (reason: string | undefined): string => {
   switch (reason) {
-    case "STOP":
-      return "stop"
-    case "MAX_TOKENS":
-      return "length"
-    case "SAFETY":
-    case "RECITATION":
-    case "OTHER":
-      return "content_filter"
+    case 'STOP':
+      return 'stop';
+    case 'MAX_TOKENS':
+      return 'length';
+    case 'SAFETY':
+    case 'RECITATION':
+    case 'OTHER':
+      return 'content_filter';
     case undefined:
-    case "":
-      return ""
+    case '':
+      return '';
     default:
-      return reason.toLowerCase()
+      return reason.toLowerCase();
   }
-}
+};
 
 // ============================================================================
 // Protocol 工厂
@@ -145,35 +145,35 @@ const mapFinishReason = (reason: string | undefined): string => {
  */
 export const makeGeminiProtocol = (): Protocol => {
   return {
-    type: "gemini",
+    type: 'gemini',
 
     formatRequest: (req) => {
-      const contents: unknown[] = []
+      const contents: unknown[] = [];
       for (const msg of req.messages) {
-        const c = messageToContent(msg)
-        if (c !== null) contents.push(c)
+        const c = messageToContent(msg);
+        if (c !== null) contents.push(c);
       }
-      const body: Record<string, unknown> = { contents, stream: req.stream }
+      const body: Record<string, unknown> = { contents, stream: req.stream };
       if (req.systemPrompt) {
-        body.systemInstruction = { parts: [{ text: req.systemPrompt }] }
+        body.systemInstruction = { parts: [{ text: req.systemPrompt }] };
       }
       body.generationConfig = {
         maxOutputTokens: req.maxTokens,
         temperature: req.temperature,
-      }
+      };
       if (req.tools.length > 0) {
-        body.tools = [{ functionDeclarations: buildGeminiTools(req.tools) }]
+        body.tools = [{ functionDeclarations: buildGeminiTools(req.tools) }];
       }
-      return body
+      return body;
     },
 
     parseStreamChunk: (chunk) => {
-      const partials: Partial<ProviderResponse>[] = []
+      const partials: Partial<ProviderResponse>[] = [];
       // 先对原始 unknown 做 isPlainObject 守卫，再 cast 为具体接口。
       // 若对 cast 后的变量做守卫，会得到 `GeminiStreamChunk & Record<string, unknown>`
       // 交集，导致 c.usageMetadata / c.candidates 等嵌套属性被解析为 {} 而丢失字段类型。
-      if (!isPlainObject(chunk)) return partials
-      const c = chunk as unknown as GeminiStreamChunk
+      if (!isPlainObject(chunk)) return partials;
+      const c = chunk as unknown as GeminiStreamChunk;
 
       // ── usage metadata ──
       if (c.usageMetadata) {
@@ -182,76 +182,78 @@ export const makeGeminiProtocol = (): Protocol => {
             inputTokens: c.usageMetadata.promptTokenCount ?? 0,
             outputTokens: c.usageMetadata.candidatesTokenCount ?? 0,
           },
-        })
+        });
       }
 
       // ── prompt 被安全过滤阻断 ──
       if (c.promptFeedback?.blockReason) {
-        partials.push({ stopReason: "content_filter" })
-        return partials
+        partials.push({ stopReason: 'content_filter' });
+        return partials;
       }
 
       // ── 候选内容 ──
-      const candidate = c.candidates?.[0]
-      if (!candidate) return partials
+      const candidate = c.candidates?.[0];
+      if (!candidate) return partials;
 
-      const parts = candidate.content?.parts
+      const parts = candidate.content?.parts;
       if (parts) {
-        const toolCalls: ToolCall[] = []
+        const toolCalls: ToolCall[] = [];
         for (const part of parts) {
           // 文本
-          if (typeof part.text === "string" && part.text) {
-            partials.push({ text: part.text })
+          if (typeof part.text === 'string' && part.text) {
+            partials.push({ text: part.text });
           }
           // 推理（thought/thoughtSummary，Gemini 2.0+ thinking 模型）
-          if (typeof part.thoughtSummary?.text === "string") {
-            partials.push({ thinking: part.thoughtSummary.text })
+          if (typeof part.thoughtSummary?.text === 'string') {
+            partials.push({ thinking: part.thoughtSummary.text });
           }
           // 工具调用（functionCall 是完整对象，无需累积）
           if (part.functionCall) {
-            const fc = part.functionCall
-            const args = isPlainObject(fc.args) ? fc.args : {}
+            const fc = part.functionCall;
+            const args = isPlainObject(fc.args) ? fc.args : {};
             toolCalls.push({
-              id: fc.name ?? "", // Gemini 无独立 tool call id，用 name 作 id
-              name: fc.name ?? "",
+              id: fc.name ?? '', // Gemini 无独立 tool call id，用 name 作 id
+              name: fc.name ?? '',
               arguments: args as Record<string, unknown>,
-            })
+            });
           }
         }
         if (toolCalls.length > 0) {
-          partials.push({ toolCalls })
+          partials.push({ toolCalls });
         }
       }
 
       // ── finish reason ──
       if (candidate.finishReason) {
-        const stopReason = mapFinishReason(candidate.finishReason)
+        const stopReason = mapFinishReason(candidate.finishReason);
         // 有 toolCalls 优先标记为 tool_calls
-        const hasToolCalls = partials.some((p) => p.toolCalls && p.toolCalls.length > 0)
+        const hasToolCalls = partials.some((p) => p.toolCalls && p.toolCalls.length > 0);
         partials.push({
-          stopReason: hasToolCalls && stopReason === "stop" ? "tool_calls" : stopReason,
-        })
+          stopReason: hasToolCalls && stopReason === 'stop' ? 'tool_calls' : stopReason,
+        });
       }
 
-      return partials
+      return partials;
     },
 
     parseToolCall: (raw) => {
       // Gemini functionCall part: { functionCall: { name, args } }
-      const part = raw as { readonly functionCall?: { readonly name?: string; readonly args?: unknown } }
-      const fc = part.functionCall ?? {}
-      const args = isPlainObject(fc.args) ? fc.args : {}
+      const part = raw as {
+        readonly functionCall?: { readonly name?: string; readonly args?: unknown };
+      };
+      const fc = part.functionCall ?? {};
+      const args = isPlainObject(fc.args) ? fc.args : {};
       return [
         {
-          id: fc.name ?? "",
-          name: fc.name ?? "",
+          id: fc.name ?? '',
+          name: fc.name ?? '',
           arguments: args as Record<string, unknown>,
         },
-      ]
+      ];
     },
 
     supportsStreaming: true,
     supportsToolCalls: true,
     supportsImages: true,
-  }
-}
+  };
+};

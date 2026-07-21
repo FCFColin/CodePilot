@@ -11,8 +11,8 @@
 //
 // 不破坏现有扩展接口：ide-bridge 独立模块，由 extension.ts 在 activate() 中可选启动
 
-import * as vscode from "vscode";
-import { log, uuid } from "./utils";
+import * as vscode from 'vscode';
+import { log, uuid } from './utils';
 
 // ============================================================================
 // 协议类型（与 @codepilot/core/ide/types.ts 对齐，此处独立定义避免依赖 core 包）
@@ -36,10 +36,10 @@ interface IdeSelection {
 }
 
 type IdeBridgeRequest =
-  | { method: "getSelection"; id: string }
-  | { method: "applyDiff"; id: string; params: { filePath: string; diff: string } }
-  | { method: "openFile"; id: string; params: { filePath: string; line?: number } }
-  | { method: "closeDiffTabs"; id: string };
+  | { method: 'getSelection'; id: string }
+  | { method: 'applyDiff'; id: string; params: { filePath: string; diff: string } }
+  | { method: 'openFile'; id: string; params: { filePath: string; line?: number } }
+  | { method: 'closeDiffTabs'; id: string };
 
 interface IdeBridgeResponse {
   id: string;
@@ -49,9 +49,9 @@ interface IdeBridgeResponse {
 }
 
 type IdeBridgeEvent =
-  | { event: "selectionChanged"; payload: IdeSelection | null }
-  | { event: "ideConnected"; payload: { ideType: string } }
-  | { event: "ideDisconnected" };
+  | { event: 'selectionChanged'; payload: IdeSelection | null }
+  | { event: 'ideConnected'; payload: { ideType: string } }
+  | { event: 'ideDisconnected' };
 
 // ============================================================================
 // 配置
@@ -108,7 +108,7 @@ export class IdeBridgeClient {
     }
     if (this.socket) {
       try {
-        this.socket.close(1000, "Client stopping");
+        this.socket.close(1000, 'Client stopping');
       } catch {
         // ignore
       }
@@ -133,38 +133,38 @@ export class IdeBridgeClient {
     if (!this.started) return;
 
     const url = `ws://127.0.0.1:${this.port}/ide?ideType=vscode`;
-    log("ide-bridge", `connecting to ${url}`);
+    log('ide-bridge', `connecting to ${url}`);
 
     try {
       // VSCode (Electron) + Node.js 22+ 内置 WebSocket
       this.socket = new WebSocket(url);
     } catch (err) {
-      log("ide-bridge", `WebSocket constructor failed: ${String(err)}`);
+      log('ide-bridge', `WebSocket constructor failed: ${String(err)}`);
       this.scheduleReconnect();
       return;
     }
 
-    this.socket.addEventListener("open", () => {
-      log("ide-bridge", "connected to CodePilot CLI");
+    this.socket.addEventListener('open', () => {
+      log('ide-bridge', 'connected to CodePilot CLI');
       this.reconnectAttempts = 0;
       this.registerSelectionListener();
       // 连接后立即推送一次当前选区
       void this.pushCurrentSelection();
     });
 
-    this.socket.addEventListener("message", (event: MessageEvent) => {
+    this.socket.addEventListener('message', (event: MessageEvent) => {
       this.handleMessage(event.data as string);
     });
 
-    this.socket.addEventListener("close", () => {
-      log("ide-bridge", "disconnected from CodePilot CLI");
+    this.socket.addEventListener('close', () => {
+      log('ide-bridge', 'disconnected from CodePilot CLI');
       this.socket = null;
       this.scheduleReconnect();
     });
 
-    this.socket.addEventListener("error", () => {
+    this.socket.addEventListener('error', () => {
       // error 事件后通常会跟 close 事件，此处不重复处理
-      log("ide-bridge", "WebSocket error");
+      log('ide-bridge', 'WebSocket error');
     });
   }
 
@@ -175,7 +175,7 @@ export class IdeBridgeClient {
 
     this.reconnectAttempts++;
     if (MAX_RECONNECT_ATTEMPTS > 0 && this.reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
-      log("ide-bridge", `max reconnect attempts (${MAX_RECONNECT_ATTEMPTS}) reached, giving up`);
+      log('ide-bridge', `max reconnect attempts (${MAX_RECONNECT_ATTEMPTS}) reached, giving up`);
       return;
     }
 
@@ -197,11 +197,11 @@ export class IdeBridgeClient {
     } catch {
       return;
     }
-    if (!msg || typeof msg !== "object") return;
+    if (!msg || typeof msg !== 'object') return;
 
     const m = msg as { id?: string; method?: string; event?: string };
     // 请求（有 id + method）
-    if (typeof m.id === "string" && typeof m.method === "string") {
+    if (typeof m.id === 'string' && typeof m.method === 'string') {
       void this.handleRequest(msg as IdeBridgeRequest);
     }
     // 事件（有 event 字段）—— CLI → IDE 方向通常不发事件，此处忽略
@@ -212,16 +212,16 @@ export class IdeBridgeClient {
     try {
       let result: unknown = null;
       switch (req.method) {
-        case "getSelection":
+        case 'getSelection':
           result = this.getCurrentSelection();
           break;
-        case "applyDiff":
+        case 'applyDiff':
           await this.applyDiff(req.params.filePath, req.params.diff);
           break;
-        case "openFile":
+        case 'openFile':
           await this.openFile(req.params.filePath, req.params.line);
           break;
-        case "closeDiffTabs":
+        case 'closeDiffTabs':
           await this.closeDiffTabs();
           break;
         default:
@@ -251,7 +251,7 @@ export class IdeBridgeClient {
     try {
       this.socket.send(JSON.stringify(msg));
     } catch (err) {
-      log("ide-bridge", `send failed: ${String(err)}`);
+      log('ide-bridge', `send failed: ${String(err)}`);
     }
   }
 
@@ -282,7 +282,7 @@ export class IdeBridgeClient {
   /** 推送当前选区（连接建立后 + 选区变化时调用）。 */
   private async pushCurrentSelection(): Promise<void> {
     const sel = this.getCurrentSelection();
-    this.sendEvent({ event: "selectionChanged", payload: sel });
+    this.sendEvent({ event: 'selectionChanged', payload: sel });
   }
 
   /** 注册 VSCode 选区变化监听器。 */
@@ -294,7 +294,7 @@ export class IdeBridgeClient {
       const editor = e.textEditor;
       const selection = editor.selection;
       if (selection.isEmpty) {
-        this.sendEvent({ event: "selectionChanged", payload: null });
+        this.sendEvent({ event: 'selectionChanged', payload: null });
         return;
       }
       const text = editor.document.getText(selection);
@@ -307,7 +307,7 @@ export class IdeBridgeClient {
         text,
         languageId: editor.document.languageId,
       };
-      this.sendEvent({ event: "selectionChanged", payload: ideSelection });
+      this.sendEvent({ event: 'selectionChanged', payload: ideSelection });
     });
     this.disposables.push(disposable);
   }
@@ -325,18 +325,15 @@ export class IdeBridgeClient {
     if (doc) {
       // 文件已打开：用 WorkspaceEdit 替换全部内容
       const edit = new vscode.WorkspaceEdit();
-      const fullRange = new vscode.Range(
-        doc.positionAt(0),
-        doc.positionAt(doc.getText().length),
-      );
+      const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
       edit.replace(uri, fullRange, content);
       const ok = await vscode.workspace.applyEdit(edit);
       if (!ok) throw new Error(`Failed to apply edit to ${filePath}`);
       await doc.save();
     } else {
       // 文件未打开：直接写磁盘
-      const fs = await import("node:fs/promises");
-      await fs.writeFile(filePath, content, "utf8");
+      const fs = await import('node:fs/promises');
+      await fs.writeFile(filePath, content, 'utf8');
     }
   }
 
@@ -344,9 +341,8 @@ export class IdeBridgeClient {
   private async openFile(filePath: string, line?: number): Promise<void> {
     const uri = vscode.Uri.file(filePath);
     const doc = await vscode.workspace.openTextDocument(uri);
-    const options: vscode.TextDocumentShowOptions = line !== undefined
-      ? { selection: new vscode.Range(line, 0, line, 0) }
-      : {};
+    const options: vscode.TextDocumentShowOptions =
+      line !== undefined ? { selection: new vscode.Range(line, 0, line, 0) } : {};
     await vscode.window.showTextDocument(doc, options);
   }
 
@@ -358,7 +354,7 @@ export class IdeBridgeClient {
       for (const tab of group.tabs) {
         const label = tab.label;
         // diff tab 的 label 通常是 "file1 ↔ file2" 或类似格式
-        if (label.includes("↔") || label.includes("Diff")) {
+        if (label.includes('↔') || label.includes('Diff')) {
           await vscode.window.tabGroups.close(tab);
         }
       }

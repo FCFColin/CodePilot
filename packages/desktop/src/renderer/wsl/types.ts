@@ -10,25 +10,20 @@
 // ─── 发行版状态 ────────────────────────────────────────────────────────
 
 /** WSL 发行版运行状态 (与 desktop servers.ts WslDistroState 对齐)。 */
-export type WslDistroState =
-  | "Running"
-  | "Stopped"
-  | "Installing"
-  | "Converting"
-  | "Unknown"
+export type WslDistroState = 'Running' | 'Stopped' | 'Installing' | 'Converting' | 'Unknown';
 
 // ─── 发行版信息 ────────────────────────────────────────────────────────
 
 /** WSL 发行版信息 (与 desktop servers.ts WslDistro 对齐)。 */
 export interface WslDistro {
   /** 发行版名称 (如 "Ubuntu")。 */
-  readonly name: string
+  readonly name: string;
   /** 运行状态。 */
-  readonly state: WslDistroState
+  readonly state: WslDistroState;
   /** WSL 版本 (1 或 2)。 */
-  readonly version: number
+  readonly version: number;
   /** 是否为默认发行版。 */
-  readonly defaultDistro: boolean
+  readonly defaultDistro: boolean;
 }
 
 // ─── 检测结果 ──────────────────────────────────────────────────────────
@@ -36,21 +31,21 @@ export interface WslDistro {
 /** WSL 检测结果 (与 desktop runtime.ts WslDetectionResult 对齐)。 */
 export interface WslDetectionResult {
   /** WSL 是否已安装。 */
-  readonly installed: boolean
+  readonly installed: boolean;
   /** 当前平台是否为 Windows。 */
-  readonly isWindows: boolean
+  readonly isWindows: boolean;
   /** wsl.exe 绝对路径。 */
-  readonly exePath: string | null
+  readonly exePath: string | null;
   /** 检测错误信息。 */
-  readonly error?: string
+  readonly error?: string;
 }
 
 // ─── 操作结果 ──────────────────────────────────────────────────────────
 
 /** WSL 启动/停止操作结果。 */
 export interface WslOperationResult {
-  readonly ok: boolean
-  readonly error?: string
+  readonly ok: boolean;
+  readonly error?: string;
 }
 
 // ─── 平台 API 抽象 ────────────────────────────────────────────────────
@@ -65,11 +60,11 @@ export interface WslOperationResult {
  */
 export interface PlatformWslAPI {
   /** 检测 WSL 是否安装。 */
-  readonly detect: () => Promise<WslDetectionResult>
+  readonly detect: () => Promise<WslDetectionResult>;
   /** 列出所有 WSL 发行版。 */
-  readonly list: () => Promise<WslDistro[]>
+  readonly list: () => Promise<WslDistro[]>;
   /** 启动指定发行版。 */
-  readonly start: (name: string) => Promise<WslOperationResult>
+  readonly start: (name: string) => Promise<WslOperationResult>;
   /** 停止指定发行版。 */
-  readonly stop: (name: string) => Promise<WslOperationResult>
+  readonly stop: (name: string) => Promise<WslOperationResult>;
 }

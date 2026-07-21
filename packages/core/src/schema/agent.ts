@@ -6,22 +6,22 @@
 // - 与 agent/types.ts 并存: types.ts 提供 readonly interface (Snapshot),
 //   本文件提供 Schema.Class (带解码器), 供 IPC / 持久化 / 跨进程序列化使用
 // - AgentEvent 为判别联合, 用 Schema.Union + 各变体 Schema.Class 自动生成 _tag
-import { Schema } from "effect"
+import { Schema } from 'effect';
 
 // ============================================================================
 // Agent 标识与角色
 // ============================================================================
 
 /** AgentId branded string (对应 agent/types.ts AgentId)。 */
-export const AgentId = Schema.String.pipe(Schema.brand("AgentId"))
-export type AgentId = Schema.Schema.Type<typeof AgentId>
+export const AgentId = Schema.String.pipe(Schema.brand('AgentId'));
+export type AgentId = Schema.Schema.Type<typeof AgentId>;
 
 /** Agent 模式名 (对应 agent/types.ts AgentModeName)。 */
-export const AgentModeName = Schema.Literal("code", "plan", "ask")
-export type AgentModeName = Schema.Schema.Type<typeof AgentModeName>
+export const AgentModeName = Schema.Literal('code', 'plan', 'ask');
+export type AgentModeName = Schema.Schema.Type<typeof AgentModeName>;
 
 /** Agent 角色 (对应 agent/types.ts AgentRole)。 */
-export class AgentRole extends Schema.Class<AgentRole>("AgentRole")({
+export class AgentRole extends Schema.Class<AgentRole>('AgentRole')({
   name: AgentModeName,
   description: Schema.String,
   only_readonly: Schema.Boolean,
@@ -33,14 +33,14 @@ export class AgentRole extends Schema.Class<AgentRole>("AgentRole")({
 // ============================================================================
 
 /** Agent 视角的工具调用 (对应 agent/types.ts ToolCall)。 */
-export class AgentToolCall extends Schema.Class<AgentToolCall>("AgentToolCall")({
+export class AgentToolCall extends Schema.Class<AgentToolCall>('AgentToolCall')({
   id: Schema.String,
   name: Schema.String,
   arguments: Schema.Unknown,
 }) {}
 
 /** 工具调用结果 (对应 agent/types.ts ToolResult)。 */
-export class ToolResult extends Schema.Class<ToolResult>("ToolResult")({
+export class ToolResult extends Schema.Class<ToolResult>('ToolResult')({
   tool_call_id: Schema.String,
   name: Schema.String,
   content: Schema.String,
@@ -52,12 +52,12 @@ export class ToolResult extends Schema.Class<ToolResult>("ToolResult")({
 // Provider 响应 (对应 agent/types.ts ProviderResponse)
 // ============================================================================
 
-export class ProviderUsage extends Schema.Class<ProviderUsage>("ProviderUsage")({
+export class ProviderUsage extends Schema.Class<ProviderUsage>('ProviderUsage')({
   input_tokens: Schema.Int,
   output_tokens: Schema.Int,
 }) {}
 
-export class ProviderResponse extends Schema.Class<ProviderResponse>("ProviderResponse")({
+export class ProviderResponse extends Schema.Class<ProviderResponse>('ProviderResponse')({
   text: Schema.String,
   thinking: Schema.String,
   tool_calls: Schema.Array(AgentToolCall),
@@ -65,7 +65,7 @@ export class ProviderResponse extends Schema.Class<ProviderResponse>("ProviderRe
   usage: ProviderUsage,
 }) {}
 
-export class ProviderCallResult extends Schema.Class<ProviderCallResult>("ProviderCallResult")({
+export class ProviderCallResult extends Schema.Class<ProviderCallResult>('ProviderCallResult')({
   response: Schema.optional(ProviderResponse),
   error_msg: Schema.optional(Schema.String),
   loop_detected: Schema.Boolean,
@@ -75,7 +75,7 @@ export class ProviderCallResult extends Schema.Class<ProviderCallResult>("Provid
 // AgentRequest (对应 agent/types.ts AgentRequest)
 // ============================================================================
 
-export class AgentRequest extends Schema.Class<AgentRequest>("AgentRequest")({
+export class AgentRequest extends Schema.Class<AgentRequest>('AgentRequest')({
   user_input: Schema.String,
   session_id: Schema.String,
   mode: Schema.optional(AgentModeName),
@@ -88,46 +88,46 @@ export class AgentRequest extends Schema.Class<AgentRequest>("AgentRequest")({
 // 各变体用 Schema.taggedClass 风格, 通过 type 字段判别
 // ============================================================================
 
-export class TextDeltaEvent extends Schema.Class<TextDeltaEvent>("TextDeltaEvent")({
-  type: Schema.Literal("text_delta"),
+export class TextDeltaEvent extends Schema.Class<TextDeltaEvent>('TextDeltaEvent')({
+  type: Schema.Literal('text_delta'),
   text: Schema.String,
 }) {}
 
-export class ThinkingDeltaEvent extends Schema.Class<ThinkingDeltaEvent>("ThinkingDeltaEvent")({
-  type: Schema.Literal("thinking_delta"),
+export class ThinkingDeltaEvent extends Schema.Class<ThinkingDeltaEvent>('ThinkingDeltaEvent')({
+  type: Schema.Literal('thinking_delta'),
   text: Schema.String,
 }) {}
 
-export class ToolCallEvent extends Schema.Class<ToolCallEvent>("ToolCallEvent")({
-  type: Schema.Literal("tool_call"),
+export class ToolCallEvent extends Schema.Class<ToolCallEvent>('ToolCallEvent')({
+  type: Schema.Literal('tool_call'),
   name: Schema.String,
   arguments: Schema.Unknown,
 }) {}
 
-export class ToolResultEvent extends Schema.Class<ToolResultEvent>("ToolResultEvent")({
-  type: Schema.Literal("tool_result"),
+export class ToolResultEvent extends Schema.Class<ToolResultEvent>('ToolResultEvent')({
+  type: Schema.Literal('tool_result'),
   name: Schema.String,
   result: Schema.String,
   success: Schema.Boolean,
 }) {}
 
-export class UsageEvent extends Schema.Class<UsageEvent>("UsageEvent")({
-  type: Schema.Literal("usage"),
+export class UsageEvent extends Schema.Class<UsageEvent>('UsageEvent')({
+  type: Schema.Literal('usage'),
   input_tokens: Schema.Int,
   output_tokens: Schema.Int,
 }) {}
 
-export class ErrorEvent extends Schema.Class<ErrorEvent>("ErrorEvent")({
-  type: Schema.Literal("error"),
+export class ErrorEvent extends Schema.Class<ErrorEvent>('ErrorEvent')({
+  type: Schema.Literal('error'),
   error: Schema.String,
 }) {}
 
-export class TurnEndEvent extends Schema.Class<TurnEndEvent>("TurnEndEvent")({
-  type: Schema.Literal("turn_end"),
+export class TurnEndEvent extends Schema.Class<TurnEndEvent>('TurnEndEvent')({
+  type: Schema.Literal('turn_end'),
 }) {}
 
-export class GoalAchievedEvent extends Schema.Class<GoalAchievedEvent>("GoalAchievedEvent")({
-  type: Schema.Literal("goal_achieved"),
+export class GoalAchievedEvent extends Schema.Class<GoalAchievedEvent>('GoalAchievedEvent')({
+  type: Schema.Literal('goal_achieved'),
   text: Schema.String,
 }) {}
 
@@ -141,14 +141,14 @@ export const AgentEvent = Schema.Union(
   ErrorEvent,
   TurnEndEvent,
   GoalAchievedEvent,
-)
-export type AgentEvent = Schema.Schema.Type<typeof AgentEvent>
+);
+export type AgentEvent = Schema.Schema.Type<typeof AgentEvent>;
 
 // ============================================================================
 // ModeConfig (对应 agent/types.ts ModeConfig)
 // ============================================================================
 
-export class ModeConfig extends Schema.Class<ModeConfig>("ModeConfig")({
+export class ModeConfig extends Schema.Class<ModeConfig>('ModeConfig')({
   name: AgentModeName,
   system_prompt: Schema.String,
   only_readonly: Schema.Boolean,

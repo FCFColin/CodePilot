@@ -7,7 +7,7 @@
 //
 // 参考：https://code.visualstudio.com/api/references/vscode-api
 
-declare module "vscode" {
+declare module 'vscode' {
   // ------------------------------------------------------------------------
   // 基础类型
   // ------------------------------------------------------------------------
@@ -49,8 +49,16 @@ declare module "vscode" {
     /** 扩展全局存储目录。 */
     readonly globalStorageUri: Uri;
     /** 持久化键值存储。 */
-    readonly workspaceState: { get<T>(key: string): T | undefined; get<T>(key: string, defaultValue: T): T; update(key: string, value: unknown): Thenable<void> };
-    readonly globalState: { get<T>(key: string): T | undefined; get<T>(key: string, defaultValue: T): T; update(key: string, value: unknown): Thenable<void> };
+    readonly workspaceState: {
+      get<T>(key: string): T | undefined;
+      get<T>(key: string, defaultValue: T): T;
+      update(key: string, value: unknown): Thenable<void>;
+    };
+    readonly globalState: {
+      get<T>(key: string): T | undefined;
+      get<T>(key: string, defaultValue: T): T;
+      update(key: string, value: unknown): Thenable<void>;
+    };
   }
 
   // ------------------------------------------------------------------------
@@ -59,7 +67,11 @@ declare module "vscode" {
 
   export namespace commands {
     /** 注册命令并返回 Disposable。 */
-    export function registerCommand(command: string, callback: (...args: unknown[]) => unknown, thisArg?: unknown): Disposable;
+    export function registerCommand(
+      command: string,
+      callback: (...args: unknown[]) => unknown,
+      thisArg?: unknown,
+    ): Disposable;
     /** 执行命令。 */
     export function executeCommand<T = unknown>(command: string, ...rest: unknown[]): Thenable<T>;
   }
@@ -237,34 +249,68 @@ declare module "vscode" {
     readonly all: ReadonlyArray<TabGroup>;
     readonly activeTabGroup: TabGroup;
     close(tab: Tab | undefined): Thenable<boolean>;
-    close(other: "all"): Thenable<boolean>;
+    close(other: 'all'): Thenable<boolean>;
   }
 
   export namespace window {
     /** 创建状态栏项。 */
-    export function createStatusBarItem(id: string, alignment: StatusBarAlignment, priority?: number): StatusBarItem;
+    export function createStatusBarItem(
+      id: string,
+      alignment: StatusBarAlignment,
+      priority?: number,
+    ): StatusBarItem;
     /** 创建终端。 */
     export function createTerminal(name?: string): Terminal;
     /** 创建 Webview 面板。 */
-    export function createWebviewPanel(viewType: string, title: string, showOptions: ViewColumn | { viewColumn: ViewColumn; preserveFocus?: boolean }, options?: WebviewPanelOptions): WebviewPanel;
+    export function createWebviewPanel(
+      viewType: string,
+      title: string,
+      showOptions: ViewColumn | { viewColumn: ViewColumn; preserveFocus?: boolean },
+      options?: WebviewPanelOptions,
+    ): WebviewPanel;
     /** 显示错误消息。 */
-    export function showErrorMessage(message: string, ...items: string[]): Thenable<string | undefined>;
+    export function showErrorMessage(
+      message: string,
+      ...items: string[]
+    ): Thenable<string | undefined>;
     /** 显示信息消息。 */
-    export function showInformationMessage(message: string, ...items: string[]): Thenable<string | undefined>;
+    export function showInformationMessage(
+      message: string,
+      ...items: string[]
+    ): Thenable<string | undefined>;
     /** 显示警告消息。 */
-    export function showWarningMessage(message: string, ...items: string[]): Thenable<string | undefined>;
+    export function showWarningMessage(
+      message: string,
+      ...items: string[]
+    ): Thenable<string | undefined>;
     /** 显示输入框。 */
-    export function showInputBox(options?: { prompt?: string; value?: string; password?: boolean; placeHolder?: string }): Thenable<string | undefined>;
+    export function showInputBox(options?: {
+      prompt?: string;
+      value?: string;
+      password?: boolean;
+      placeHolder?: string;
+    }): Thenable<string | undefined>;
     /** 带进度的异步任务。 */
-    export function withProgress<R>(options: ProgressOptions, task: (progress: Progress<{ message?: string; increment?: number }>, token: CancellationToken) => Thenable<R>): Thenable<R>;
+    export function withProgress<R>(
+      options: ProgressOptions,
+      task: (
+        progress: Progress<{ message?: string; increment?: number }>,
+        token: CancellationToken,
+      ) => Thenable<R>,
+    ): Thenable<R>;
     /** 当前活动终端。 */
     export const activeTerminal: Terminal | undefined;
     /** 当前活动文本编辑器（Task P1-8 ide-bridge 使用）。 */
     export const activeTextEditor: TextEditor | undefined;
     /** 监听选区变化（Task P1-8 ide-bridge 使用）。 */
-    export function onDidChangeTextEditorSelection(listener: (e: TextEditorSelectionChangeEvent) => void): Disposable;
+    export function onDidChangeTextEditorSelection(
+      listener: (e: TextEditorSelectionChangeEvent) => void,
+    ): Disposable;
     /** 在编辑器中显示文档（Task P1-8 ide-bridge 使用）。 */
-    export function showTextDocument(document: TextDocument, options?: TextDocumentShowOptions): Thenable<TextEditor>;
+    export function showTextDocument(
+      document: TextDocument,
+      options?: TextDocumentShowOptions,
+    ): Thenable<TextEditor>;
     /** Tab 组管理器（Task P1-8 ide-bridge 使用）。 */
     export const tabGroups: TabGroups;
   }
@@ -347,7 +393,12 @@ declare module "vscode" {
 
   /** Chat 请求处理器签名。 */
   export interface ChatRequestHandler {
-    (request: ChatRequest, context: ChatContext, stream: ChatResponseStream, token: CancellationToken): Thenable<ChatResult>;
+    (
+      request: ChatRequest,
+      context: ChatContext,
+      stream: ChatResponseStream,
+      token: CancellationToken,
+    ): Thenable<ChatResult>;
   }
 
   /** Chat 结果。 */
@@ -362,7 +413,12 @@ declare module "vscode" {
     /** 设置参与者图标路径。 */
     iconPath?: Uri | { light: Uri; dark: Uri };
     /** 设置 followup 提示生成器。 */
-    followupProvider?: (request: ChatRequest, context: ChatContext, result: ChatResult, token: CancellationToken) => Thenable<ReadonlyArray<{ prompt: string; command?: string }>>;
+    followupProvider?: (
+      request: ChatRequest,
+      context: ChatContext,
+      result: ChatResult,
+      token: CancellationToken,
+    ) => Thenable<ReadonlyArray<{ prompt: string; command?: string }>>;
     dispose(): void;
   }
 
@@ -376,8 +432,14 @@ declare module "vscode" {
   // ------------------------------------------------------------------------
 
   export interface Thenable<T> {
-    then<TResult>(onfulfilled?: (value: T) => TResult | Thenable<TResult>, onrejected?: (reason: unknown) => TResult | Thenable<TResult>): Thenable<TResult>;
-    then<TResult>(onfulfilled?: (value: T) => TResult | Thenable<TResult>, onrejected?: (reason: unknown) => void): Thenable<TResult>;
+    then<TResult>(
+      onfulfilled?: (value: T) => TResult | Thenable<TResult>,
+      onrejected?: (reason: unknown) => TResult | Thenable<TResult>,
+    ): Thenable<TResult>;
+    then<TResult>(
+      onfulfilled?: (value: T) => TResult | Thenable<TResult>,
+      onrejected?: (reason: unknown) => void,
+    ): Thenable<TResult>;
   }
 }
 
@@ -401,10 +463,10 @@ declare const WebSocket: {
 /** WebSocket 实例（最小接口，仅 ide-bridge.ts 用到的子集）。 */
 interface WebSocket {
   readonly readyState: number;
-  addEventListener(type: "open", listener: () => void): void;
-  addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
-  addEventListener(type: "close", listener: () => void): void;
-  addEventListener(type: "error", listener: () => void): void;
+  addEventListener(type: 'open', listener: () => void): void;
+  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+  addEventListener(type: 'close', listener: () => void): void;
+  addEventListener(type: 'error', listener: () => void): void;
   send(data: string): void;
   close(code?: number, reason?: string): void;
 }

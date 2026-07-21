@@ -17,10 +17,10 @@
 // ─── 发行版名称校验 ────────────────────────────────────────────────────
 
 /** 合法发行版名称字符集: 字母/数字/连字符/下划线/点。 */
-const DISTRO_NAME_REGEX = /^[A-Za-z0-9._-]+$/
+const DISTRO_NAME_REGEX = /^[A-Za-z0-9._-]+$/;
 
 /** 发行版名称最大长度 (防 DoS)。 */
-const MAX_DISTRO_NAME_LENGTH = 64
+const MAX_DISTRO_NAME_LENGTH = 64;
 
 /**
  * 校验 WSL 发行版名称合法性。
@@ -32,9 +32,9 @@ const MAX_DISTRO_NAME_LENGTH = 64
  */
 export function isValidDistroName(name: string): boolean {
   if (!name || name.length === 0 || name.length > MAX_DISTRO_NAME_LENGTH) {
-    return false
+    return false;
   }
-  return DISTRO_NAME_REGEX.test(name)
+  return DISTRO_NAME_REGEX.test(name);
 }
 
 // ─── 命令参数白名单 ────────────────────────────────────────────────────
@@ -44,22 +44,22 @@ export function isValidDistroName(name: string): boolean {
  * 任何不在白名单内的参数将被拒绝。
  */
 const ALLOWED_WSL_FLAGS = new Set([
-  "--list",
-    "--verbose",
-    "-v",
-    "--status",
-    "--terminate",
-    "-t",
-    "--distribution",
-    "-d",
-    "--exec",
-    "-e",
-    "--user",
-    "-u",
-    "--shutdown",
-    "--version",
-    "--install",
-])
+  '--list',
+  '--verbose',
+  '-v',
+  '--status',
+  '--terminate',
+  '-t',
+  '--distribution',
+  '-d',
+  '--exec',
+  '-e',
+  '--user',
+  '-u',
+  '--shutdown',
+  '--version',
+  '--install',
+]);
 
 /**
  * 校验 wsl.exe 参数是否在白名单内。
@@ -70,14 +70,14 @@ const ALLOWED_WSL_FLAGS = new Set([
 export function areWslArgsAllowed(args: readonly string[]): boolean {
   for (const arg of args) {
     // flag 参数 (以 -- 或 - 开头) 必须在白名单内
-    if (arg.startsWith("--") || arg.startsWith("-")) {
+    if (arg.startsWith('--') || arg.startsWith('-')) {
       if (!ALLOWED_WSL_FLAGS.has(arg)) {
-        return false
+        return false;
       }
     }
     // 非 flag 参数 (如发行版名称 / 命令) 由调用方单独校验
   }
-  return true
+  return true;
 }
 
 // ─── Sidecar 命令白名单 ────────────────────────────────────────────────
@@ -86,14 +86,7 @@ export function areWslArgsAllowed(args: readonly string[]): boolean {
  * WSL 内 sidecar 允许启动的可执行文件白名单。
  * 限制为已知安全的运行时/解释器, 防止任意命令执行。
  */
-const ALLOWED_SIDECAR_COMMANDS = new Set([
-  "node",
-    "bun",
-    "python3",
-    "python",
-    "bash",
-    "sh",
-])
+const ALLOWED_SIDECAR_COMMANDS = new Set(['node', 'bun', 'python3', 'python', 'bash', 'sh']);
 
 /**
  * 校验 WSL sidecar 命令是否允许执行。
@@ -103,16 +96,16 @@ const ALLOWED_SIDECAR_COMMANDS = new Set([
  */
 export function isSidecarCommandAllowed(command: string): boolean {
   // 提取 basename (防止路径绕过)
-  const basename = command.split(/[\\/]/).pop() ?? command
-  return ALLOWED_SIDECAR_COMMANDS.has(basename)
+  const basename = command.split(/[\\/]/).pop() ?? command;
+  return ALLOWED_SIDECAR_COMMANDS.has(basename);
 }
 
 // ─── 策略结果 ──────────────────────────────────────────────────────────
 
 /** 策略校验结果。 */
 export interface PolicyCheckResult {
-  readonly allowed: boolean
-  readonly reason?: string
+  readonly allowed: boolean;
+  readonly reason?: string;
 }
 
 /**
@@ -126,9 +119,9 @@ export function checkDistroOperation(distroName: string): PolicyCheckResult {
     return {
       allowed: false,
       reason: `Invalid distro name: "${distroName}" (only alphanumeric, ., -, _ allowed, max ${MAX_DISTRO_NAME_LENGTH} chars)`,
-    }
+    };
   }
-  return { allowed: true }
+  return { allowed: true };
 }
 
 /**
@@ -138,19 +131,16 @@ export function checkDistroOperation(distroName: string): PolicyCheckResult {
  * @param distroName   可选发行版名称 (启动/停止时提供)
  * @returns 校验结果
  */
-export function checkWslCommand(
-  args: readonly string[],
-  distroName?: string,
-): PolicyCheckResult {
+export function checkWslCommand(args: readonly string[], distroName?: string): PolicyCheckResult {
   if (!areWslArgsAllowed(args)) {
     return {
       allowed: false,
-      reason: "Command contains disallowed WSL flags",
-    }
+      reason: 'Command contains disallowed WSL flags',
+    };
   }
   if (distroName !== undefined) {
-    const distroCheck = checkDistroOperation(distroName)
-    if (!distroCheck.allowed) return distroCheck
+    const distroCheck = checkDistroOperation(distroName);
+    if (!distroCheck.allowed) return distroCheck;
   }
-  return { allowed: true }
+  return { allowed: true };
 }

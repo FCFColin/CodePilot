@@ -14,28 +14,31 @@
  *
  * 全盘 Effect-TS：Context.Tag + Service 模式。
  */
-import { Context, Effect, Layer, Ref } from "effect"
-import { Schema } from "effect"
-import type { SlashCommand, CommandContext } from "./types"
+import { Context, Effect, Layer, Ref } from 'effect';
+import { Schema } from 'effect';
+import type { SlashCommand, CommandContext } from './types';
 
 // ============================================================================
 // 错误类型
 // ============================================================================
 
-export class CommandRegistryError extends Schema.TaggedError<CommandRegistryError>()("CommandRegistryError", {
-  message: Schema.String,
-  commandName: Schema.optional(Schema.String),
-}) {}
+export class CommandRegistryError extends Schema.TaggedError<CommandRegistryError>()(
+  'CommandRegistryError',
+  {
+    message: Schema.String,
+    commandName: Schema.optional(Schema.String),
+  },
+) {}
 
 // ============================================================================
 // 扩展的 SlashCommand（支持权限声明 + 插件来源）
 // ============================================================================
 
 export interface RegisteredCommand extends SlashCommand {
-  readonly source?: string
-  readonly requiredPermission?: string
-  readonly hidden?: boolean
-  readonly namespace?: string
+  readonly source?: string;
+  readonly requiredPermission?: string;
+  readonly hidden?: boolean;
+  readonly namespace?: string;
 }
 
 // ============================================================================
@@ -43,21 +46,23 @@ export interface RegisteredCommand extends SlashCommand {
 // ============================================================================
 
 export interface CommandRegistryInterface {
-  readonly register: (command: RegisteredCommand) => Effect.Effect<void, CommandRegistryError>
-  readonly unregister: (name: string) => Effect.Effect<boolean, CommandRegistryError>
-  readonly get: (name: string) => Effect.Effect<RegisteredCommand | undefined>
-  readonly list: (includeHidden?: boolean) => Effect.Effect<ReadonlyArray<RegisteredCommand>>
-  readonly listByNamespace: (namespace: string) => Effect.Effect<ReadonlyArray<RegisteredCommand>>
-  readonly dispatch: (input: string, ctx: CommandContext) => Effect.Effect<boolean>
-  readonly registerAll: (commands: ReadonlyArray<RegisteredCommand>) => Effect.Effect<void, CommandRegistryError>
-  readonly clearNonBuiltin: () => Effect.Effect<void>
+  readonly register: (command: RegisteredCommand) => Effect.Effect<void, CommandRegistryError>;
+  readonly unregister: (name: string) => Effect.Effect<boolean, CommandRegistryError>;
+  readonly get: (name: string) => Effect.Effect<RegisteredCommand | undefined>;
+  readonly list: (includeHidden?: boolean) => Effect.Effect<ReadonlyArray<RegisteredCommand>>;
+  readonly listByNamespace: (namespace: string) => Effect.Effect<ReadonlyArray<RegisteredCommand>>;
+  readonly dispatch: (input: string, ctx: CommandContext) => Effect.Effect<boolean>;
+  readonly registerAll: (
+    commands: ReadonlyArray<RegisteredCommand>,
+  ) => Effect.Effect<void, CommandRegistryError>;
+  readonly clearNonBuiltin: () => Effect.Effect<void>;
 }
 
 // ============================================================================
 // CommandRegistryService — Context.Tag
 // ============================================================================
 
-export class CommandRegistryService extends Context.Tag("CommandRegistryService")<
+export class CommandRegistryService extends Context.Tag('CommandRegistryService')<
   CommandRegistryService,
   CommandRegistryInterface
 >() {}
@@ -72,81 +77,81 @@ export function makeCommandRegistryLive(
   return Layer.effect(
     CommandRegistryService,
     Effect.gen(function* () {
-      const commands = yield* Ref.make<Map<string, RegisteredCommand>>(new Map())
+      const commands = yield* Ref.make<Map<string, RegisteredCommand>>(new Map());
 
       for (const cmd of builtinCommands) {
         yield* Ref.update(commands, (m) => {
-          const next = new Map(m)
-          next.set(cmd.name, { ...cmd, source: "builtin" })
-          return next
-        })
+          const next = new Map(m);
+          next.set(cmd.name, { ...cmd, source: 'builtin' });
+          return next;
+        });
       }
 
       const register = (command: RegisteredCommand): Effect.Effect<void, CommandRegistryError> =>
         Effect.gen(function* () {
           if (command.namespace) {
-            const fullName = `${command.namespace}:${command.name}`
+            const fullName = `${command.namespace}:${command.name}`;
             yield* Ref.update(commands, (m) => {
-              const next = new Map(m)
-              next.set(fullName, command)
-              return next
-            })
+              const next = new Map(m);
+              next.set(fullName, command);
+              return next;
+            });
           } else {
             yield* Ref.update(commands, (m) => {
-              const next = new Map(m)
-              next.set(command.name, command)
-              return next
-            })
+              const next = new Map(m);
+              next.set(command.name, command);
+              return next;
+            });
           }
-        })
+        });
 
       const unregister = (name: string): Effect.Effect<boolean, CommandRegistryError> =>
         Effect.gen(function* () {
-          const current = yield* Ref.get(commands)
-          if (!current.has(name)) return false
+          const current = yield* Ref.get(commands);
+          if (!current.has(name)) return false;
           yield* Ref.update(commands, (m) => {
-            const next = new Map(m)
-            next.delete(name)
-            return next
-          })
-          return true
-        })
+            const next = new Map(m);
+            next.delete(name);
+            return next;
+          });
+          return true;
+        });
 
       const get = (name: string): Effect.Effect<RegisteredCommand | undefined> =>
         Effect.gen(function* () {
-          const current = yield* Ref.get(commands)
-          return current.get(name)
-        })
+          const current = yield* Ref.get(commands);
+          return current.get(name);
+        });
 
       const list = (includeHidden?: boolean): Effect.Effect<ReadonlyArray<RegisteredCommand>> =>
         Effect.gen(function* () {
-          const current = yield* Ref.get(commands)
-          return Array.from(current.values()).filter((cmd) =>
-            includeHidden ? true : !cmd.hidden,
-          )
-        })
+          const current = yield* Ref.get(commands);
+          return Array.from(current.values()).filter((cmd) => (includeHidden ? true : !cmd.hidden));
+        });
 
-      const listByNamespace = (namespace: string): Effect.Effect<ReadonlyArray<RegisteredCommand>> =>
+      const listByNamespace = (
+        namespace: string,
+      ): Effect.Effect<ReadonlyArray<RegisteredCommand>> =>
         Effect.gen(function* () {
-          const current = yield* Ref.get(commands)
-          return Array.from(current.values()).filter((cmd) => cmd.namespace === namespace)
-        })
+          const current = yield* Ref.get(commands);
+          return Array.from(current.values()).filter((cmd) => cmd.namespace === namespace);
+        });
 
       const dispatch = (input: string, ctx: CommandContext): Effect.Effect<boolean> =>
         Effect.gen(function* () {
-          if (!input.startsWith("/")) return false
+          if (!input.startsWith('/')) return false;
 
-          const trimmed = input.trim()
-          const spaceIdx = trimmed.indexOf(" ")
-          const cmdName = spaceIdx === -1 ? trimmed.slice(1) : trimmed.slice(1, spaceIdx)
-          const args = spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1)
+          const trimmed = input.trim();
+          const spaceIdx = trimmed.indexOf(' ');
+          const cmdName = spaceIdx === -1 ? trimmed.slice(1) : trimmed.slice(1, spaceIdx);
+          const args = spaceIdx === -1 ? '' : trimmed.slice(spaceIdx + 1);
 
-          const current = yield* Ref.get(commands)
-          const cmd = current.get(cmdName)
+          const current = yield* Ref.get(commands);
+          const cmd = current.get(cmdName);
           if (!cmd) {
-            ctx.write(`未知命令: /${cmdName}\n`)
-            ctx.write("输入 /help 查看可用命令\n")
-            return true
+            ctx.write(`未知命令: /${cmdName}\n`);
+            ctx.write('输入 /help 查看可用命令\n');
+            return true;
           }
 
           if (cmd.requiredPermission) {
@@ -154,37 +159,41 @@ export function makeCommandRegistryLive(
           }
 
           try {
-            const result = cmd.handler(args, ctx)
+            const result = cmd.handler(args, ctx);
             if (result instanceof Promise) {
-              yield* Effect.promise(() => result.catch((e: unknown) => {
-                ctx.write(`命令错误: ${e instanceof Error ? e.message : String(e)}\n`)
-              }))
+              yield* Effect.promise(() =>
+                result.catch((e: unknown) => {
+                  ctx.write(`命令错误: ${e instanceof Error ? e.message : String(e)}\n`);
+                }),
+              );
             }
           } catch (e) {
-            ctx.write(`命令错误: ${e instanceof Error ? e.message : String(e)}\n`)
+            ctx.write(`命令错误: ${e instanceof Error ? e.message : String(e)}\n`);
           }
-          return true
-        })
+          return true;
+        });
 
-      const registerAll = (cmds: ReadonlyArray<RegisteredCommand>): Effect.Effect<void, CommandRegistryError> =>
+      const registerAll = (
+        cmds: ReadonlyArray<RegisteredCommand>,
+      ): Effect.Effect<void, CommandRegistryError> =>
         Effect.gen(function* () {
           for (const cmd of cmds) {
-            yield* register(cmd)
+            yield* register(cmd);
           }
-        })
+        });
 
       const clearNonBuiltin = (): Effect.Effect<void> =>
         Effect.gen(function* () {
           yield* Ref.update(commands, (m) => {
-            const next = new Map<string, RegisteredCommand>()
+            const next = new Map<string, RegisteredCommand>();
             for (const [name, cmd] of m) {
-              if (cmd.source === "builtin") {
-                next.set(name, cmd)
+              if (cmd.source === 'builtin') {
+                next.set(name, cmd);
               }
             }
-            return next
-          })
-        })
+            return next;
+          });
+        });
 
       return CommandRegistryService.of({
         register,
@@ -195,9 +204,9 @@ export function makeCommandRegistryLive(
         dispatch,
         registerAll,
         clearNonBuiltin,
-      })
+      });
     }),
-  )
+  );
 }
 
-export const CommandRegistryLive = makeCommandRegistryLive([])
+export const CommandRegistryLive = makeCommandRegistryLive([]);

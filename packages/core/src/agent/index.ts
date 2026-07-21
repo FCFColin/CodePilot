@@ -11,12 +11,7 @@
 // - ./plan-mode-v2: PlanRecord / savePlan — import from @codepilot/core/agent/plan-mode-v2 if needed
 
 // ── from ./types ──
-export {
-  AgentEvent,
-  AgentLoopError,
-  type UICallback,
-  type ToolCall,
-} from "./types"
+export { AgentEvent, AgentLoopError, type UICallback, type ToolCall } from './types';
 
 // ── from ./loop ──
 export {
@@ -25,7 +20,7 @@ export {
   type ToolRegistry,
   type ToolDefinition,
   makeAgentLoopLive,
-} from "./loop"
+} from './loop';
 
 // ── from ../session/store (re-export) ──
 export {
@@ -37,17 +32,13 @@ export {
   type SessionInfo,
   type SessionMessage,
   type SessionStoreInterface,
-} from "../session/store"
+} from '../session/store';
 
 // ── from ./event-bus ──
-export {
-  AgentEventBus,
-  AgentEventBusLive,
-  AgentEventBusTestLive,
-} from "./event-bus"
+export { AgentEventBus, AgentEventBusLive, AgentEventBusTestLive } from './event-bus';
 
 // ── from ./agent-registry (internal consumer: subagent/teammate.ts) ──
-export { type AgentDefinition } from "./agent-registry"
+export { type AgentDefinition } from './agent-registry';
 
 // ── from ./tool-registry-adapter ──
 // Task 1.8 (codebase-deep-slim-v2): V1 makeToolRegistryAdapter 已删除。

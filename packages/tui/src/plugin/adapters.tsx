@@ -8,9 +8,7 @@
 // - 不重新实现 store, 只做接口适配 (Humble Object 模式)
 // - 不破坏 store 现有 API, 仅暴露只读视图给插件
 
-import type {
-  KeymapState,
-} from "../keymap"
+import type { KeymapState } from '../keymap';
 import type {
   DialogState,
   KvState,
@@ -19,7 +17,7 @@ import type {
   ThemeMode,
   ThemeState,
   ToastState,
-} from "../store"
+} from '../store';
 import type {
   CodepilotTuiAppApi,
   CodepilotTuiDialogApi,
@@ -34,24 +32,24 @@ import type {
   CodepilotTuiSlotPlugin,
   CodepilotTuiThemeApi,
   CodepilotTuiToastApi,
-} from "./api"
-import { createCommandShim } from "./command-shim"
-import type { CodepilotTuiSlots } from "./slots"
+} from './api';
+import { createCommandShim } from './command-shim';
+import type { CodepilotTuiSlots } from './slots';
 
 // ---------------------------------------------------------------------------
 // AdapterInput — 所有依赖 (显式注入, 便于测试)
 // ---------------------------------------------------------------------------
 
 export interface CodepilotTuiAdapterInput {
-  readonly appVersion: string
-  readonly keymap: KeymapState
-  readonly dialog: DialogState
-  readonly toast: ToastState
-  readonly route: RouteState
-  readonly theme: ThemeState
-  readonly kv: KvState
-  readonly routes: CodepilotTuiPluginRoutes
-  readonly slots: CodepilotTuiSlots
+  readonly appVersion: string;
+  readonly keymap: KeymapState;
+  readonly dialog: DialogState;
+  readonly toast: ToastState;
+  readonly route: RouteState;
+  readonly theme: ThemeState;
+  readonly kv: KvState;
+  readonly routes: CodepilotTuiPluginRoutes;
+  readonly slots: CodepilotTuiSlots;
 }
 
 // ---------------------------------------------------------------------------
@@ -61,7 +59,7 @@ export interface CodepilotTuiAdapterInput {
 function appApi(version: string): CodepilotTuiAppApi {
   return {
     version: () => version,
-  }
+  };
 }
 
 function themeApi(theme: ThemeState): CodepilotTuiThemeApi {
@@ -69,7 +67,7 @@ function themeApi(theme: ThemeState): CodepilotTuiThemeApi {
     current: () => theme.mode(),
     set: (mode: ThemeMode) => theme.setMode(mode),
     locked: () => theme.locked(),
-  }
+  };
 }
 
 function toastApi(toast: ToastState): CodepilotTuiToastApi {
@@ -82,7 +80,7 @@ function toastApi(toast: ToastState): CodepilotTuiToastApi {
         duration: input.duration,
       }),
     dismiss: (id) => toast.dismiss(id),
-  }
+  };
 }
 
 function dialogApi(dialog: DialogState): CodepilotTuiDialogApi {
@@ -90,14 +88,14 @@ function dialogApi(dialog: DialogState): CodepilotTuiDialogApi {
     replace: (render) => dialog.replace(render),
     clear: () => dialog.clear(),
     open: () => dialog.current() !== undefined,
-  }
+  };
 }
 
 function kvApi(kv: KvState): CodepilotTuiKvApi {
   return {
     get: (key, fallback) => kv.get(key, fallback),
     set: (key, value) => kv.set(key, value),
-  }
+  };
 }
 
 function keymapApi(keymap: KeymapState): CodepilotTuiKeymapApi {
@@ -106,7 +104,7 @@ function keymapApi(keymap: KeymapState): CodepilotTuiKeymapApi {
     dispatchCommand: (name) => keymap.dispatchCommand(name),
     pushMode: (mode) => keymap.pushMode(mode),
     mode: () => keymap.mode(),
-  }
+  };
 }
 
 function routeApi(route: RouteState, routes: CodepilotTuiPluginRoutes): CodepilotTuiRouteApi {
@@ -114,14 +112,16 @@ function routeApi(route: RouteState, routes: CodepilotTuiPluginRoutes): Codepilo
     current: () => route.data(),
     navigate: (r: Route) => route.navigate(r),
     register: (list: ReadonlyArray<CodepilotTuiRouteDefinition>) => routes.register(list),
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
 // createTuiApiAdapters — 构造 Omit<TuiPluginApi, "lifecycle">
 // ---------------------------------------------------------------------------
 
-export function createTuiApiAdapters(input: CodepilotTuiAdapterInput): Omit<CodepilotTuiPluginApi, "lifecycle"> {
+export function createTuiApiAdapters(
+  input: CodepilotTuiAdapterInput,
+): Omit<CodepilotTuiPluginApi, 'lifecycle'> {
   return {
     app: appApi(input.appVersion),
     theme: themeApi(input.theme),
@@ -136,7 +136,7 @@ export function createTuiApiAdapters(input: CodepilotTuiAdapterInput): Omit<Code
         plugin: CodepilotTuiSlotPlugin<Name>,
       ): (() => void) => input.slots.register(plugin),
     },
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -144,29 +144,29 @@ export function createTuiApiAdapters(input: CodepilotTuiAdapterInput): Omit<Code
 // ---------------------------------------------------------------------------
 
 export function createTuiApi(input: CodepilotTuiAdapterInput): CodepilotTuiPluginApi {
-  const adapters = createTuiApiAdapters(input)
+  const adapters = createTuiApiAdapters(input);
 
-  const abortController = new AbortController()
-  const disposeCallbacks: Array<() => void> = []
+  const abortController = new AbortController();
+  const disposeCallbacks: Array<() => void> = [];
 
   const lifecycle: CodepilotTuiLifecycleApi = {
     signal: abortController.signal,
     onDispose: (cb) => {
-      disposeCallbacks.push(cb)
+      disposeCallbacks.push(cb);
     },
-  }
+  };
 
   // 把 abort + dispose 回调绑到 lifecycle
   // 注意: 实际触发由 host 在 unload/dispose 时调用 (见 runtime.ts)
   // 这里只暴露 signal + onDispose; host 通过 lifecycle.signal.aborted 判断
-  void lifecycle
+  void lifecycle;
 
   return {
     ...adapters,
     lifecycle: {
       signal: abortController.signal,
       onDispose: (cb) => {
-        disposeCallbacks.push(cb)
+        disposeCallbacks.push(cb);
       },
     },
     // 内部存储, 让 runtime 能拿到 (但 TuiPluginApi 接口本身不暴露这些)
@@ -175,52 +175,52 @@ export function createTuiApi(input: CodepilotTuiAdapterInput): CodepilotTuiPlugi
       __abortController: abortController,
       __disposeCallbacks: disposeCallbacks,
     } as object),
-  } as CodepilotTuiPluginApi
+  } as CodepilotTuiPluginApi;
 }
 
 // ---------------------------------------------------------------------------
 // 触发 lifecycle dispose (供 runtime 调用, 不在公开 API 中)
 // ---------------------------------------------------------------------------
 
-const DISPOSE_SYMBOL = Symbol("codepilot.tui.plugin.dispose")
+const DISPOSE_SYMBOL = Symbol('codepilot.tui.plugin.dispose');
 
 export interface CodepilotTuiPluginApiInternal extends CodepilotTuiPluginApi {
-  readonly [DISPOSE_SYMBOL]: () => void
+  readonly [DISPOSE_SYMBOL]: () => void;
 }
 
 /** 包装 api, 附加 dispose 触发器 (runtime 在卸载插件时调用) */
 export function attachDisposeTrigger(api: CodepilotTuiPluginApi): CodepilotTuiPluginApiInternal {
   // 找到 createTuiApi 注入的内部状态
-  const ctrl = (api as unknown as { __abortController?: AbortController }).__abortController
-  const cbs = (api as unknown as { __disposeCallbacks?: Array<() => void> }).__disposeCallbacks
+  const ctrl = (api as unknown as { __abortController?: AbortController }).__abortController;
+  const cbs = (api as unknown as { __disposeCallbacks?: Array<() => void> }).__disposeCallbacks;
 
   const trigger = (): void => {
-    ctrl?.abort()
+    ctrl?.abort();
     if (cbs) {
       // 反向调用
       for (let i = cbs.length - 1; i >= 0; i--) {
         try {
-          cbs[i]!()
+          cbs[i]!();
         } catch {
           /* ignore */
         }
       }
-      cbs.length = 0
+      cbs.length = 0;
     }
-  }
+  };
 
   return new Proxy(api as CodepilotTuiPluginApiInternal, {
     get(target, prop, receiver) {
-      if (prop === DISPOSE_SYMBOL) return trigger
-      return Reflect.get(target, prop, receiver)
+      if (prop === DISPOSE_SYMBOL) return trigger;
+      return Reflect.get(target, prop, receiver);
     },
-  })
+  });
 }
 
 /** 触发 api 的内部 dispose (静默 noop 若未附加) */
 export function triggerApiDispose(api: CodepilotTuiPluginApi): void {
-  const internal = api as CodepilotTuiPluginApiInternal
-  if (typeof internal[DISPOSE_SYMBOL] === "function") {
-    internal[DISPOSE_SYMBOL]()
+  const internal = api as CodepilotTuiPluginApiInternal;
+  if (typeof internal[DISPOSE_SYMBOL] === 'function') {
+    internal[DISPOSE_SYMBOL]();
   }
 }

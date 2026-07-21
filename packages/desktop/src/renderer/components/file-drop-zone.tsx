@@ -18,16 +18,16 @@
 // 约束:
 //   - 不修改 app.tsx; 装配由主智能体统一处理
 
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, type JSX } from 'solid-js';
 
 /** FileDropZone 组件属性。 */
 export interface FileDropZoneProps {
   /** 文件拖放完成回调 (拖入非空文件列表时触发)。 */
-  readonly onFiles: (files: File[]) => void
+  readonly onFiles: (files: File[]) => void;
   /** 区域内容 (如输入框 / 附件列表)。 */
-  readonly children?: JSX.Element
+  readonly children?: JSX.Element;
   /** 是否禁用拖放 (默认 false)。 */
-  readonly disabled?: boolean
+  readonly disabled?: boolean;
 }
 
 /**
@@ -42,19 +42,19 @@ export interface FileDropZoneProps {
 export function extractFilesFromDataTransfer(
   dataTransfer: DataTransfer | null | undefined,
 ): File[] {
-  if (!dataTransfer) return []
-  const fromFiles = dataTransfer.files
+  if (!dataTransfer) return [];
+  const fromFiles = dataTransfer.files;
   if (fromFiles && fromFiles.length > 0) {
-    return Array.from(fromFiles)
+    return Array.from(fromFiles);
   }
-  const items = dataTransfer.items
+  const items = dataTransfer.items;
   if (items && items.length > 0) {
     return Array.from(items)
-      .filter((item) => item.kind === "file")
+      .filter((item) => item.kind === 'file')
       .map((item) => item.getAsFile())
-      .filter((f: File | null): f is File => f !== null)
+      .filter((f: File | null): f is File => f !== null);
   }
-  return []
+  return [];
 }
 
 /**
@@ -71,47 +71,47 @@ export function extractFilesFromDataTransfer(
  */
 export function FileDropZone(props: FileDropZoneProps): JSX.Element {
   // dragenter/dragleave 冒泡计数 (避免子元素间切换误清除高亮)
-  const [dragCounter, setDragCounter] = createSignal(0)
-  const isOver = (): boolean => dragCounter() > 0 && !props.disabled
+  const [dragCounter, setDragCounter] = createSignal(0);
+  const isOver = (): boolean => dragCounter() > 0 && !props.disabled;
 
   const handleDragEnter = (e: DragEvent): void => {
-    if (props.disabled) return
-    if (!hasFiles(e)) return
-    e.preventDefault()
-    setDragCounter((c) => c + 1)
-  }
+    if (props.disabled) return;
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setDragCounter((c) => c + 1);
+  };
 
   const handleDragOver = (e: DragEvent): void => {
-    if (props.disabled) return
-    if (!hasFiles(e)) return
+    if (props.disabled) return;
+    if (!hasFiles(e)) return;
     // 必须 preventDefault 才能允许 drop
-    e.preventDefault()
+    e.preventDefault();
     if (e.dataTransfer) {
-      e.dataTransfer.dropEffect = "copy"
+      e.dataTransfer.dropEffect = 'copy';
     }
-  }
+  };
 
   const handleDragLeave = (e: DragEvent): void => {
-    if (props.disabled) return
-    if (!hasFiles(e)) return
-    e.preventDefault()
-    setDragCounter((c) => Math.max(0, c - 1))
-  }
+    if (props.disabled) return;
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setDragCounter((c) => Math.max(0, c - 1));
+  };
 
   const handleDrop = (e: DragEvent): void => {
-    if (props.disabled) return
-    e.preventDefault()
-    setDragCounter(0)
-    const files = extractFilesFromDataTransfer(e.dataTransfer)
+    if (props.disabled) return;
+    e.preventDefault();
+    setDragCounter(0);
+    const files = extractFilesFromDataTransfer(e.dataTransfer);
     if (files.length > 0) {
-      props.onFiles(files)
+      props.onFiles(files);
     }
-  }
+  };
 
   return (
     <div
       class="file-drop-zone"
-      classList={{ "file-drop-zone--over": isOver(), "file-drop-zone--disabled": !!props.disabled }}
+      classList={{ 'file-drop-zone--over': isOver(), 'file-drop-zone--disabled': !!props.disabled }}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -124,16 +124,16 @@ export function FileDropZone(props: FileDropZoneProps): JSX.Element {
         </div>
       ) : null}
     </div>
-  )
+  );
 }
 
 /** 判断拖放事件是否携带文件 (非文件拖放如内部元素排序不响应)。 */
 function hasFiles(e: DragEvent): boolean {
-  const dt = e.dataTransfer
-  if (!dt) return false
+  const dt = e.dataTransfer;
+  if (!dt) return false;
   // types 数组含 "Files" 表示拖入的是文件
   if (dt.types && dt.types.length > 0) {
-    return Array.from(dt.types).includes("Files")
+    return Array.from(dt.types).includes('Files');
   }
-  return false
+  return false;
 }

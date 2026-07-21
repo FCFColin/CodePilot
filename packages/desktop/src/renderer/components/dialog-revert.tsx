@@ -19,24 +19,21 @@
 // 约束:
 //   - 不修改 app.tsx; 装配由主智能体统一处理
 
-import { Dialog } from "@kobalte/core/dialog"
-import { RadioGroup } from "@kobalte/core/radio-group"
-import { createSignal, For, Show, type JSX } from "solid-js"
-import {
-  formatCheckpointLabel,
-  type RevertCheckpoint,
-} from "./dialog-utils"
+import { Dialog } from '@kobalte/core/dialog';
+import { RadioGroup } from '@kobalte/core/radio-group';
+import { createSignal, For, Show, type JSX } from 'solid-js';
+import { formatCheckpointLabel, type RevertCheckpoint } from './dialog-utils';
 
 /** RevertDialog 组件属性。 */
 export interface RevertDialogProps {
   /** 当前会话 ID (用于标题显示)。 */
-  readonly sessionId: string
+  readonly sessionId: string;
   /** 历史检查点列表 (按时间升序, 最新在后)。 */
-  readonly checkpoints: readonly RevertCheckpoint[]
+  readonly checkpoints: readonly RevertCheckpoint[];
   /** 确认回滚 — 传入选中的检查点 ID, 调用方据此执行 core revert。 */
-  readonly onConfirm: (checkpointId: string) => void
+  readonly onConfirm: (checkpointId: string) => void;
   /** 关闭对话框 (ESC / 取消按钮 / 外部点击时触发)。 */
-  readonly onClose: () => void
+  readonly onClose: () => void;
 }
 
 /**
@@ -65,26 +62,24 @@ export interface RevertDialogProps {
 export function RevertDialog(props: RevertDialogProps): JSX.Element {
   // 默认选中最新检查点 (列表最后一项); 空列表时 undefined
   const defaultSelectedId = (): string | undefined => {
-    const list = props.checkpoints
-    return list.length > 0 ? list[list.length - 1]!.id : undefined
-  }
+    const list = props.checkpoints;
+    return list.length > 0 ? list[list.length - 1]!.id : undefined;
+  };
 
-  const [selected, setSelected] = createSignal<string | undefined>(
-    defaultSelectedId(),
-  )
+  const [selected, setSelected] = createSignal<string | undefined>(defaultSelectedId());
 
   const handleConfirm = (): void => {
-    const id = selected()
+    const id = selected();
     if (id !== undefined) {
-      props.onConfirm(id)
+      props.onConfirm(id);
     }
-  }
+  };
 
   return (
     <Dialog
       defaultOpen
       onOpenChange={(isOpen) => {
-        if (!isOpen) props.onClose()
+        if (!isOpen) props.onClose();
       }}
     >
       <Dialog.Portal>
@@ -104,17 +99,14 @@ export function RevertDialog(props: RevertDialogProps): JSX.Element {
             }
           >
             <RadioGroup
-              value={selected() ?? ""}
+              value={selected() ?? ''}
               onChange={setSelected}
               class="revert-dialog__list"
               aria-label="选择检查点"
             >
               <For each={props.checkpoints}>
                 {(cp) => (
-                  <RadioGroup.Item
-                    value={cp.id}
-                    class="revert-dialog__item"
-                  >
+                  <RadioGroup.Item value={cp.id} class="revert-dialog__item">
                     <RadioGroup.ItemInput />
                     <RadioGroup.ItemControl class="revert-dialog__item-control" />
                     <RadioGroup.ItemLabel class="revert-dialog__item-label">
@@ -146,5 +138,5 @@ export function RevertDialog(props: RevertDialogProps): JSX.Element {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog>
-  )
+  );
 }

@@ -6,7 +6,7 @@
 // 供任何需要基于 LLMRequest 字段做缓存键的 provider 使用（如 prompt cache、
 // response cache、idempotency key）。
 
-import type { LLMRequest } from "../../types"
+import type { LLMRequest } from '../../types';
 
 // ============================================================================
 // 通用 cache key 计算
@@ -17,22 +17,18 @@ import type { LLMRequest } from "../../types"
  * 不引入外部依赖，覆盖 plain object / array / primitive 场景。
  */
 const stableStringify = (value: unknown): string => {
-  if (value === null || value === undefined) return ""
-  if (typeof value !== "object") return JSON.stringify(value)
+  if (value === null || value === undefined) return '';
+  if (typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) {
-    return "[" + value.map(stableStringify).join(",") + "]"
+    return '[' + value.map(stableStringify).join(',') + ']';
   }
   const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
-  )
+  );
   return (
-    "{" +
-    entries
-      .map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`)
-      .join(",") +
-    "}"
-  )
-}
+    '{' + entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',') + '}'
+  );
+};
 
 /**
  * 简单的 FNV-1a 32 位无符号 hash。
@@ -41,13 +37,13 @@ const stableStringify = (value: unknown): string => {
  * 不需密码学强度，只需同输入同输出。
  */
 const fnv1a = (s: string): string => {
-  let h = 0x811c9dc5
+  let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i)
-    h = Math.imul(h, 0x01000193)
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
   }
-  return (h >>> 0).toString(16).padStart(8, "0")
-}
+  return (h >>> 0).toString(16).padStart(8, '0');
+};
 
 /**
  * 基于 LLMRequest 关键字段计算稳定的 cache key。
@@ -64,14 +60,14 @@ const fnv1a = (s: string): string => {
  */
 export function computeCacheKey(request: LLMRequest): string {
   const payload = {
-    model: request.model.provider + "/" + request.model.model,
+    model: request.model.provider + '/' + request.model.model,
     messages: request.messages,
     systemPrompt: request.systemPrompt,
     tools: request.tools,
     maxTokens: request.maxTokens,
     temperature: request.temperature,
-  }
-  return "llm-" + fnv1a(stableStringify(payload))
+  };
+  return 'llm-' + fnv1a(stableStringify(payload));
 }
 
 // ============================================================================
@@ -114,15 +110,15 @@ export function computeCacheKey(request: LLMRequest): string {
  */
 export interface CacheSafeParams {
   /** Model 标识，`"provider/model"` 格式（与 computeCacheKey 内部拼接一致）。 */
-  readonly model: string
+  readonly model: string;
   /** System prompt 全文 —— cache 前缀的一部分。 */
-  readonly systemPrompt: string
+  readonly systemPrompt: string;
   /** Tool schema 数组（顺序敏感，顺序变化 → cache miss）。 */
-  readonly tools: ReadonlyArray<unknown>
+  readonly tools: ReadonlyArray<unknown>;
   /** Temperature —— 同值才命中。未提供时不参与 cache key。 */
-  readonly temperature?: number
+  readonly temperature?: number;
   /** Max output tokens —— 理论上不影响 Anthropic prompt cache，但 computeCacheKey 含此字段。 */
-  readonly maxTokens?: number
+  readonly maxTokens?: number;
 }
 
 /**
@@ -133,12 +129,12 @@ export interface CacheSafeParams {
  */
 export function extractCacheSafeParams(request: LLMRequest): CacheSafeParams {
   return {
-    model: request.model.provider + "/" + request.model.model,
+    model: request.model.provider + '/' + request.model.model,
     systemPrompt: request.systemPrompt,
     tools: request.tools,
     temperature: request.temperature,
     maxTokens: request.maxTokens,
-  }
+  };
 }
 
 /**
@@ -162,8 +158,8 @@ export function computeCacheKeyFromSafeParams(params: CacheSafeParams): string {
     tools: params.tools,
     temperature: params.temperature,
     maxTokens: params.maxTokens,
-  }
-  return "llm-cache-" + fnv1a(stableStringify(payload))
+  };
+  return 'llm-cache-' + fnv1a(stableStringify(payload));
 }
 
 /**
@@ -178,13 +174,10 @@ export function computeCacheKeyFromSafeParams(params: CacheSafeParams): string {
  *
  * 返回新的 LLMRequest（不修改入参）。
  */
-export function applyCacheSafeParams(
-  request: LLMRequest,
-  params: CacheSafeParams,
-): LLMRequest {
-  const slashIdx = params.model.indexOf("/")
-  const provider = slashIdx >= 0 ? params.model.slice(0, slashIdx) : params.model
-  const model = slashIdx >= 0 ? params.model.slice(slashIdx + 1) : ""
+export function applyCacheSafeParams(request: LLMRequest, params: CacheSafeParams): LLMRequest {
+  const slashIdx = params.model.indexOf('/');
+  const provider = slashIdx >= 0 ? params.model.slice(0, slashIdx) : params.model;
+  const model = slashIdx >= 0 ? params.model.slice(slashIdx + 1) : '';
   return {
     ...request,
     model: { provider, model },
@@ -192,7 +185,7 @@ export function applyCacheSafeParams(
     tools: [...params.tools],
     temperature: params.temperature ?? request.temperature,
     maxTokens: params.maxTokens ?? request.maxTokens,
-  }
+  };
 }
 
 // ============================================================================
@@ -201,8 +194,8 @@ export function applyCacheSafeParams(
 
 /** Breakpoint 计数器，cap 为 provider 允许的最大 breakpoint 数。 */
 export interface Breakpoints {
-  remaining: number
-  dropped: number
+  remaining: number;
+  dropped: number;
 }
 
 /**
@@ -212,7 +205,7 @@ export interface Breakpoints {
  * 超出部分丢弃。`remaining` 跟踪剩余配额，`dropped` 记录被丢弃的断点数。
  */
 export function newBreakpoints(cap: number): Breakpoints {
-  return { remaining: cap, dropped: 0 }
+  return { remaining: cap, dropped: 0 };
 }
 
 /**
@@ -222,8 +215,6 @@ export function newBreakpoints(cap: number): Breakpoints {
  * Anthropic 把 < 1h 的 TTL 视为默认 5m，
  * 故只暴露 5m（默认）/ 1h 两档。
  */
-export function ttlBucket(
-  ttlSeconds: number | undefined,
-): "1h" | undefined {
-  return ttlSeconds !== undefined && ttlSeconds >= 3600 ? "1h" : undefined
+export function ttlBucket(ttlSeconds: number | undefined): '1h' | undefined {
+  return ttlSeconds !== undefined && ttlSeconds >= 3600 ? '1h' : undefined;
 }

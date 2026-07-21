@@ -8,28 +8,28 @@
 //
 // 纯函数模块, 无副作用, 直接供组件与测试复用。
 
-import type { FileSuggestion } from "../hooks/file-suggestions"
-import type { CommandSlashEntry } from "../keymap"
+import type { FileSuggestion } from '../hooks/file-suggestions';
+import type { CommandSlashEntry } from '../keymap';
 
 // ---------------------------------------------------------------------------
 // 类型
 // ---------------------------------------------------------------------------
 
-export type SuggestionKind = "command" | "file" | "skill"
+export type SuggestionKind = 'command' | 'file' | 'skill';
 
 export interface UnifiedSuggestion {
-  readonly kind: SuggestionKind
+  readonly kind: SuggestionKind;
   /** 显示文本 (如 "/sessions" / "package.json" / ":build") */
-  readonly display: string
-  readonly description?: string
-  readonly icon: string
-  readonly aliases?: ReadonlyArray<string>
-  readonly onSelect?: () => void
+  readonly display: string;
+  readonly description?: string;
+  readonly icon: string;
+  readonly aliases?: ReadonlyArray<string>;
+  readonly onSelect?: () => void;
 }
 
 export interface SuggestionSource {
-  readonly kind: SuggestionKind
-  readonly suggestions: ReadonlyArray<UnifiedSuggestion>
+  readonly kind: SuggestionKind;
+  readonly suggestions: ReadonlyArray<UnifiedSuggestion>;
 }
 
 // ---------------------------------------------------------------------------
@@ -37,21 +37,21 @@ export interface SuggestionSource {
 // ---------------------------------------------------------------------------
 
 /** 统一建议默认最大显示数 */
-export const UNIFIED_SUGGESTION_MAX_VISIBLE = 20
+export const UNIFIED_SUGGESTION_MAX_VISIBLE = 20;
 
 /** 低于此分数的建议不显示 */
-export const UNIFIED_SUGGESTION_MIN_SCORE = 0
+export const UNIFIED_SUGGESTION_MIN_SCORE = 0;
 
 // ---------------------------------------------------------------------------
 // 模糊评分 (与 CommandPalette.fuzzyScore / PromptAutocomplete.scoreCandidate 协同)
 // ---------------------------------------------------------------------------
 
 function isSubsequence(query: string, target: string): boolean {
-  let qi = 0
+  let qi = 0;
   for (let ti = 0; ti < target.length && qi < query.length; ti++) {
-    if (target[ti] === query[qi]) qi++
+    if (target[ti] === query[qi]) qi++;
   }
-  return qi === query.length
+  return qi === query.length;
 }
 
 /**
@@ -61,26 +61,26 @@ function isSubsequence(query: string, target: string): boolean {
  * - 不匹配返回 -1
  */
 export function scoreUnified(query: string, suggestion: UnifiedSuggestion): number {
-  if (!query) return 0
-  const q = query.toLowerCase()
-  const display = suggestion.display.toLowerCase()
-  if (display === q) return 100
-  if (display.startsWith(q)) return 75
-  if (display.includes(q)) return 50
+  if (!query) return 0;
+  const q = query.toLowerCase();
+  const display = suggestion.display.toLowerCase();
+  if (display === q) return 100;
+  if (display.startsWith(q)) return 75;
+  if (display.includes(q)) return 50;
 
   for (const alias of suggestion.aliases ?? []) {
-    const a = alias.toLowerCase()
-    if (a === q) return 80
-    if (a.startsWith(q)) return 55
-    if (a.includes(q)) return 30
+    const a = alias.toLowerCase();
+    if (a === q) return 80;
+    if (a.startsWith(q)) return 55;
+    if (a.includes(q)) return 30;
   }
 
   if (suggestion.description) {
-    const desc = suggestion.description.toLowerCase()
-    if (desc.includes(q)) return 20
+    const desc = suggestion.description.toLowerCase();
+    if (desc.includes(q)) return 20;
   }
 
-  return isSubsequence(q, display) ? 15 : -1
+  return isSubsequence(q, display) ? 15 : -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -89,12 +89,12 @@ export function scoreUnified(query: string, suggestion: UnifiedSuggestion): numb
 
 /** 去重键: kind + display (小写), 同类同显示文本视为重复。 */
 function dedupeKey(s: UnifiedSuggestion): string {
-  return `${s.kind}:${s.display.toLowerCase()}`
+  return `${s.kind}:${s.display.toLowerCase()}`;
 }
 
 export interface UnifyOptions {
-  readonly maxVisible?: number
-  readonly minScore?: number
+  readonly maxVisible?: number;
+  readonly minScore?: number;
 }
 
 /**
@@ -106,17 +106,17 @@ export function unifySuggestions(
   query: string,
   opts: UnifyOptions = {},
 ): UnifiedSuggestion[] {
-  const maxVisible = opts.maxVisible ?? UNIFIED_SUGGESTION_MAX_VISIBLE
-  const minScore = opts.minScore ?? UNIFIED_SUGGESTION_MIN_SCORE
-  const seen = new Set<string>()
-  const merged: UnifiedSuggestion[] = []
+  const maxVisible = opts.maxVisible ?? UNIFIED_SUGGESTION_MAX_VISIBLE;
+  const minScore = opts.minScore ?? UNIFIED_SUGGESTION_MIN_SCORE;
+  const seen = new Set<string>();
+  const merged: UnifiedSuggestion[] = [];
 
   for (const src of sources) {
     for (const s of src.suggestions) {
-      const key = dedupeKey(s)
-      if (seen.has(key)) continue
-      seen.add(key)
-      merged.push(s)
+      const key = dedupeKey(s);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(s);
     }
   }
 
@@ -125,53 +125,53 @@ export function unifySuggestions(
     .filter((x) => x.score >= minScore)
     .sort((a, b) => b.score - a.score || a.s.display.localeCompare(b.s.display))
     .slice(0, maxVisible)
-    .map((x) => x.s)
+    .map((x) => x.s);
 }
 
 // ---------------------------------------------------------------------------
 // 源适配器: 将各源数据结构转为 UnifiedSuggestion[]
 // ---------------------------------------------------------------------------
 
-const COMMAND_ICON = "⌘"
-const FILE_ICON_FALLBACK = "📄"
-const SKILL_ICON = "⚡"
+const COMMAND_ICON = '⌘';
+const FILE_ICON_FALLBACK = '📄';
+const SKILL_ICON = '⚡';
 
 /** 从 slash 命令 (CommandSlashEntry) 转换。 */
 export function fromSlashCommands(cmds: ReadonlyArray<CommandSlashEntry>): UnifiedSuggestion[] {
   return cmds.map((c) => ({
-    kind: "command" as const,
+    kind: 'command' as const,
     display: c.display,
     description: c.description,
     icon: COMMAND_ICON,
     aliases: c.aliases,
     onSelect: c.onSelect,
-  }))
+  }));
 }
 
 /** 从文件建议 (FileSuggestion) 转换。 */
 export function fromFiles(files: ReadonlyArray<FileSuggestion>): UnifiedSuggestion[] {
   return files.map((f) => ({
-    kind: "file" as const,
+    kind: 'file' as const,
     display: f.name,
-    description: f.type === "dir" ? "目录" : f.path,
+    description: f.type === 'dir' ? '目录' : f.path,
     icon: f.icon || FILE_ICON_FALLBACK,
-  }))
+  }));
 }
 
 /** Skill 建议输入结构 */
 export interface SkillEntry {
-  readonly name: string
-  readonly description?: string
-  readonly onSelect?: () => void
+  readonly name: string;
+  readonly description?: string;
+  readonly onSelect?: () => void;
 }
 
 /** 从 skill 列表转换; display 自动补 ":" 前缀。 */
 export function fromSkills(skills: ReadonlyArray<SkillEntry>): UnifiedSuggestion[] {
   return skills.map((sk) => ({
-    kind: "skill" as const,
-    display: sk.name.startsWith(":") ? sk.name : `:${sk.name}`,
+    kind: 'skill' as const,
+    display: sk.name.startsWith(':') ? sk.name : `:${sk.name}`,
     description: sk.description,
     icon: SKILL_ICON,
     onSelect: sk.onSelect,
-  }))
+  }));
 }

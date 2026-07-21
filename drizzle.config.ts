@@ -1,10 +1,10 @@
-import type { Config } from "drizzle-kit"
+import type { Config } from 'drizzle-kit';
 
 export default {
-  schema: "./packages/db/src/schema.ts",
-  out: "./drizzle",
-  dialect: "sqlite",
+  schema: './packages/db/src/schema.ts',
+  out: './drizzle',
+  dialect: 'sqlite',
   dbCredentials: {
-    url: "file:./codepilot.db",
+    url: 'file:./codepilot.db',
   },
-} satisfies Config
+} satisfies Config;

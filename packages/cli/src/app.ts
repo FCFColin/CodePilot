@@ -6,9 +6,9 @@
 // + 7 Service + LocationRegistry + Security + Audit）。
 // CLI 仅保留特有装配：LLM Provider + AgentLoop + AgentEventBus + display。
 
-import { Effect, Layer } from "effect"
-import { load as yamlLoad } from "js-yaml"
-import { readFile as fsReadFile } from "node:fs/promises"
+import { Effect, Layer } from 'effect';
+import { load as yamlLoad } from 'js-yaml';
+import { readFile as fsReadFile } from 'node:fs/promises';
 import {
   createAppBase,
   resolveDbUrl,
@@ -17,39 +17,40 @@ import {
   LocationRegistry,
   makeToolRegistryFromV2,
   ToolExecutorServiceLive,
+  ToolRegistryLive,
   SkillError,
-} from "@codepilot/core"
+} from '@codepilot/core';
 // apiKey 统一为 string
-const { makeAgentLoopLive, AgentEventBusLive } = agent
-type AgentLoopService = agent.AgentLoopService
-type AgentSessionStore = agent.SessionStore
-type AgentBus = agent.AgentEventBus
-type ToolRegistry = agent.ToolRegistry
-type ToolDefinition = agent.ToolDefinition
-type UICallback = agent.UICallback
-type Provider = agent.Provider
-import { type ProviderConfig, type ProviderType } from "@codepilot/llm"
-import { createStreamingDisplay } from "./streaming-display"
+const { makeAgentLoopLive, AgentEventBusLive } = agent;
+type AgentLoopService = agent.AgentLoopService;
+type AgentSessionStore = agent.SessionStore;
+type AgentBus = agent.AgentEventBus;
+type ToolRegistry = agent.ToolRegistry;
+type ToolDefinition = agent.ToolDefinition;
+type UICallback = agent.UICallback;
+type Provider = agent.Provider;
+import { type ProviderConfig, type ProviderType } from '@codepilot/llm';
+import { createStreamingDisplay } from './streaming-display';
 
 // ============================================================================
 // AppConfig — 应用配置
 // ============================================================================
 
 export interface AppConfig {
-  readonly providerType: ProviderType
-// apiKey 明文 (SecretStr 在安全边界处处理)
-readonly apiKey: string
-  readonly model: string
-  readonly providerName: string
-  readonly baseUrl?: string
-  readonly workspace?: string
-  readonly verbose?: boolean
-  readonly maxToolCallsPerTurn?: number
-  readonly maxIterations?: number
+  readonly providerType: ProviderType;
+  // apiKey 明文 (SecretStr 在安全边界处处理)
+  readonly apiKey: string;
+  readonly model: string;
+  readonly providerName: string;
+  readonly baseUrl?: string;
+  readonly workspace?: string;
+  readonly verbose?: boolean;
+  readonly maxToolCallsPerTurn?: number;
+  readonly maxIterations?: number;
   /** 自动模式：跳过权限检查 */
-  readonly autoMode?: boolean
+  readonly autoMode?: boolean;
   /** 是否启用自动压缩 */
-  readonly enableCompaction?: boolean
+  readonly enableCompaction?: boolean;
 }
 
 // ============================================================================
@@ -57,10 +58,10 @@ readonly apiKey: string
 // ============================================================================
 
 export interface AppRuntime {
-  readonly config: AppConfig
-  readonly layer: Layer.Layer<AgentLoopService | AgentSessionStore | AgentBus, unknown, never>
-  readonly display: UICallback
-  readonly toolRegistry: ToolRegistry
+  readonly config: AppConfig;
+  readonly layer: Layer.Layer<AgentLoopService | AgentSessionStore | AgentBus, unknown, never>;
+  readonly display: UICallback;
+  readonly toolRegistry: ToolRegistry;
 }
 
 // ============================================================================
@@ -74,12 +75,12 @@ export interface AppRuntime {
  */
 const cliYamlParse = (text: string): unknown => {
   try {
-    const result = yamlLoad(text)
-    return result && typeof result === "object" ? result : {}
+    const result = yamlLoad(text);
+    return result && typeof result === 'object' ? result : {};
   } catch {
-    return {}
+    return {};
   }
-}
+};
 
 /**
  * 文件读取 Effect（CLI 端，使用 node:fs/promises + SkillError）。
@@ -88,10 +89,9 @@ const cliYamlParse = (text: string): unknown => {
  */
 const cliReadFile = (path: string): Effect.Effect<string, SkillError> =>
   Effect.tryPromise({
-    try: () => fsReadFile(path, "utf-8"),
-    catch: (e) =>
-      SkillError.load(path, `Failed to read skill file ${path}: ${String(e)}`),
-  })
+    try: () => fsReadFile(path, 'utf-8'),
+    catch: (e) => SkillError.load(path, `Failed to read skill file ${path}: ${String(e)}`),
+  });
 
 // ============================================================================
 // buildProviderLayer — 构造 SessionRunnerLLM（P2-3: 直接走 V2 LLMClient 路径）
@@ -109,16 +109,16 @@ const cliReadFile = (path: string): Effect.Effect<string, SkillError> =>
 async function buildProviderLayer(config: AppConfig): Promise<Provider> {
   const providerConfig: ProviderConfig = {
     type: config.providerType,
-// apiKey 明文传递给 ProviderConfig
-apiKey: config.apiKey,
+    // apiKey 明文传递给 ProviderConfig
+    apiKey: config.apiKey,
     baseUrl: config.baseUrl,
-  }
+  };
   return await Effect.runPromise(
     makeRunnerProvider(providerConfig, {
       model: config.model,
       provider: config.providerName,
     }),
-  )
+  );
 }
 
 // ============================================================================
@@ -143,25 +143,25 @@ apiKey: config.apiKey,
  */
 export async function createApp(config: AppConfig): Promise<AppRuntime> {
   // 1. CLI 特有: LLM Provider 适配器
-  const provider = await buildProviderLayer(config)
+  const provider = await buildProviderLayer(config);
 
   // 2. CLI 特有: 流式显示
   const display = createStreamingDisplay({
     verbose: config.verbose,
     noColor: !process.stdout.isTTY,
-  })
+  });
 
   // 3. createAppBase 统一装配（全部工具+服务）
   //    传入 CLI 特有配置：subAgentProvider + skill 回调（js-yaml）+ workspaceRoot
   const baseLayer = await createAppBase({
-    dbUrl: resolveDbUrl("codepilot.db"),
+    dbUrl: resolveDbUrl('codepilot.db'),
     skipMigrations: false,
     workspaceRoot: config.workspace ?? process.cwd(),
     securityWorkspaceRoot: config.workspace ?? process.cwd(),
     subAgentProvider: provider,
     skillReadFile: cliReadFile,
     skillYamlParse: cliYamlParse,
-  })
+  });
 
   // 4. 提取完整同步 ToolRegistry（供 AgentLoop 使用）
   // Task 1.8 (codebase-deep-slim-v2): 原 extractFullToolRegistry 辅助函数已删除，
@@ -169,23 +169,25 @@ export async function createApp(config: AppConfig): Promise<AppRuntime> {
   // 显式 ToolRegistry 类型注解避免 as any 导致 Promise<unknown> 推断。
   const toolRegistry: ToolRegistry = await Effect.runPromise(
     Effect.gen(function* () {
-      const registry = yield* LocationRegistry
-      const tools = yield* registry.list()
-      return makeToolRegistryFromV2(tools)
+      const registry = yield* LocationRegistry;
+      const tools = yield* registry.list();
+      return makeToolRegistryFromV2(tools);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     }).pipe(Effect.provide(baseLayer as any)) as any,
-  )
+  );
 
   // 5. CLI 特有: AgentLoop Layer（SecurityLive/TelemetryNoopLive 已由 createAppBase 装配）
   const agentLayer = makeAgentLoopLive({
     provider,
     toolRegistry,
     uiCallback: display,
+    modelId: config.model,
     maxToolCallsPerTurn: config.maxToolCallsPerTurn,
     maxIterations: config.maxIterations,
     autoMode: config.autoMode,
     enableCompaction: config.enableCompaction,
-  })
+    workdir: config.workspace,
+  });
 
   // 6. mergeAll: baseLayer + agentLayer + AgentEventBusLive
   // Task 1.5 (codebase-deep-slim-v2): 注入 ToolExecutorServiceLive 激活 V2 路径
@@ -194,53 +196,52 @@ export async function createApp(config: AppConfig): Promise<AppRuntime> {
   // 生产路径不再 fallback 到 V1 def.execute。
   const fullLayer = Layer.mergeAll(
     baseLayer,
-    agentLayer,
+    Layer.provide(agentLayer, Layer.mergeAll(baseLayer, AgentEventBusLive)),
     AgentEventBusLive,
-    ToolExecutorServiceLive,
-  ) as unknown as Layer.Layer<AgentLoopService | AgentSessionStore | AgentBus, unknown, never>
+    Layer.provide(ToolExecutorServiceLive, ToolRegistryLive),
+  ) as unknown as Layer.Layer<AgentLoopService | AgentSessionStore | AgentBus, unknown, never>;
 
-  return { config, layer: fullLayer, display, toolRegistry }
+  return { config, layer: fullLayer, display, toolRegistry };
 }
 
 // ============================================================================
 // 辅助：从 CliArgs 构造 AppConfig
 // ============================================================================
 
-import type { CliArgs } from "./args"
+import type { CliArgs } from './args';
 
 export function configFromArgs(args: CliArgs): AppConfig {
-  const providerName = args.provider ??
-    process.env.CODEPILOT_PROVIDER ??
-    "anthropic"
+  const providerName = args.provider ?? process.env.CODEPILOT_PROVIDER ?? 'anthropic';
   // 已知 ProviderType 直接使用，其余映射为 openai-compat（如 openai/sensenova/deepseek 等）
   const KNOWN_PROVIDER_TYPES: ReadonlySet<string> = new Set([
-    "anthropic", "openai-compat", "google-ai", "grok", "openrouter",
-  ])
+    'anthropic',
+    'openai-compat',
+    'google-ai',
+    'grok',
+    'openrouter',
+  ]);
   const providerType: ProviderType = KNOWN_PROVIDER_TYPES.has(providerName)
     ? (providerName as ProviderType)
-    : "openai-compat"
+    : 'openai-compat';
   const apiKey =
     args.apiKey ??
     process.env.CODEPILOT_API_KEY ??
     process.env.ANTHROPIC_API_KEY ??
     process.env.OPENAI_API_KEY ??
-    ""
+    '';
 
   // 根据 provider 设置默认 baseUrl 和 model
-  const defaults = PROVIDER_DEFAULTS[providerName] ?? PROVIDER_DEFAULTS["openai-compat"]!
+  const defaults = PROVIDER_DEFAULTS[providerName] ?? PROVIDER_DEFAULTS['openai-compat']!;
   const baseUrl =
     process.env.CODEPILOT_BASE_URL ??
     process.env[`${providerName.toUpperCase()}_BASE_URL`] ??
-    defaults.baseUrl
-  const model =
-    args.model ??
-    process.env.CODEPILOT_MODEL ??
-    defaults.model
+    defaults.baseUrl;
+  const model = args.model ?? process.env.CODEPILOT_MODEL ?? defaults.model;
 
   return {
     providerType,
-// 命令行/环境变量读取的明文 apiKey
-apiKey: apiKey,
+    // 命令行/环境变量读取的明文 apiKey
+    apiKey: apiKey,
     model,
     providerName,
     baseUrl,
@@ -248,7 +249,7 @@ apiKey: apiKey,
     verbose: args.verbose,
     autoMode: args.auto ?? args.noApprove,
     enableCompaction: !args.noCompaction,
-  }
+  };
 }
 
 // ============================================================================
@@ -257,19 +258,19 @@ apiKey: apiKey,
 
 const PROVIDER_DEFAULTS: Record<string, { readonly baseUrl: string; readonly model: string }> = {
   anthropic: {
-    baseUrl: "https://api.anthropic.com",
-    model: "claude-3-5-sonnet-20241022",
+    baseUrl: 'https://api.anthropic.com',
+    model: 'claude-3-5-sonnet-20241022',
   },
-  "openai-compat": {
-    baseUrl: process.env.OPENAI_BASE_URL ?? "https://api.openai.com",
-    model: "gpt-4o",
+  'openai-compat': {
+    baseUrl: process.env.OPENAI_BASE_URL ?? 'https://api.openai.com',
+    model: 'gpt-4o',
   },
   sensenova: {
-    baseUrl: "https://token.sensenova.cn",
-    model: "sensenova-6.7-flash-lite",
+    baseUrl: 'https://token.sensenova.cn',
+    model: 'sensenova-6.7-flash-lite',
   },
   openai: {
-    baseUrl: "https://api.openai.com",
-    model: "gpt-4o",
+    baseUrl: 'https://api.openai.com',
+    model: 'gpt-4o',
   },
-}
+};

@@ -1,6 +1,6 @@
 // Layer assembly entry - Effect-TS Layer centralized export
-import { Layer } from "effect"
-import { TelemetryNoopLive } from "../telemetry"
+import { Layer } from 'effect';
+import { TelemetryNoopLive } from '../telemetry';
 
 /**
  * buildAppBaseLayer - base Layer merge (Telemetry only).
@@ -8,5 +8,5 @@ import { TelemetryNoopLive } from "../telemetry"
  * Task 2.3: ConfigService/LoggerService thin wrapper Tags removed; business code uses ConfigManager / Effect built-in logging.
  */
 export function buildAppBaseLayer() {
-  return Layer.mergeAll(TelemetryNoopLive)
+  return Layer.mergeAll(TelemetryNoopLive);
 }

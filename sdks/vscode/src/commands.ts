@@ -6,13 +6,13 @@
 // 管理由 extension.ts 中的控制器实现（通过 CommandDeps 注入），避免与
 // extension.ts 形成循环依赖。
 
-import * as vscode from "vscode";
+import * as vscode from 'vscode';
 
 /** 命令 ID 常量（与 package.json contributes.commands 对齐）。 */
-export const CMD_START = "codepilot.start";
-export const CMD_STOP = "codepilot.stop";
-export const CMD_SEND_TO_TERMINAL = "codepilot.sendToTerminal";
-export const CMD_OPEN_WEBVIEW = "codepilot.openWebview";
+export const CMD_START = 'codepilot.start';
+export const CMD_STOP = 'codepilot.stop';
+export const CMD_SEND_TO_TERMINAL = 'codepilot.sendToTerminal';
+export const CMD_OPEN_WEBVIEW = 'codepilot.openWebview';
 
 /**
  * 命令依赖：由 extension.ts 控制器实现并注入。

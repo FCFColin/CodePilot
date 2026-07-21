@@ -8,17 +8,17 @@
 //   导致 tables-session.ts 求值时 createdAtColumn 处于 TDZ 抛出 ReferenceError。
 //   schema-helpers.ts 头部注释已明确记录 "无循环" 设计约束。
 
-import { and, asc, eq } from "drizzle-orm"
-import { randomUUID } from "node:crypto"
-import { sessionInput } from "./tables-session"
-import type { Database } from "./schema"
+import { and, asc, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { sessionInput } from './tables-session';
+import type { Database } from './schema';
 
 // ─── 类型导出 ──────────────────────────────────────────────────
 
-export type SessionInputRow = typeof sessionInput.$inferSelect
-export type SessionInputInsert = typeof sessionInput.$inferInsert
-export type SessionInputType = "user" | "steer" | "queue"
-export type SessionInputStatus = "pending" | "promoted" | "dropped"
+export type SessionInputRow = typeof sessionInput.$inferSelect;
+export type SessionInputInsert = typeof sessionInput.$inferInsert;
+export type SessionInputType = 'user' | 'steer' | 'queue';
+export type SessionInputStatus = 'pending' | 'promoted' | 'dropped';
 
 // ─── CRUD helpers ──────────────────────────────────────────────
 
@@ -35,18 +35,18 @@ export async function createSessionInput(
   db: Database,
   input: { sessionId: string; inputType: SessionInputType; content: string },
 ): Promise<SessionInputRow> {
-  const now = Date.now()
+  const now = Date.now();
   const row: SessionInputInsert = {
     id: randomUUID(),
     sessionId: input.sessionId,
     inputType: input.inputType,
     content: input.content,
-    status: "pending",
+    status: 'pending',
     createdAt: now,
     promotedAt: null,
-  }
-  await db.insert(sessionInput).values(row).run()
-  return row as SessionInputRow
+  };
+  await db.insert(sessionInput).values(row).run();
+  return row as SessionInputRow;
 }
 
 /**
@@ -58,13 +58,12 @@ export async function getSessionInputPending(
   db: Database,
   sessionId: string,
 ): Promise<SessionInputRow[]> {
-  return db.select().from(sessionInput)
-    .where(and(
-      eq(sessionInput.sessionId, sessionId),
-      eq(sessionInput.status, "pending"),
-    ))
+  return db
+    .select()
+    .from(sessionInput)
+    .where(and(eq(sessionInput.sessionId, sessionId), eq(sessionInput.status, 'pending')))
     .orderBy(asc(sessionInput.createdAt))
-    .all()
+    .all();
 }
 
 /**
@@ -73,10 +72,11 @@ export async function getSessionInputPending(
  * 对应 spec: markSessionInputPromoted(id)
  */
 export async function markSessionInputPromoted(db: Database, id: string): Promise<void> {
-  await db.update(sessionInput)
-    .set({ status: "promoted", promotedAt: Date.now() })
+  await db
+    .update(sessionInput)
+    .set({ status: 'promoted', promotedAt: Date.now() })
     .where(eq(sessionInput.id, id))
-    .run()
+    .run();
 }
 
 /**
@@ -85,10 +85,7 @@ export async function markSessionInputPromoted(db: Database, id: string): Promis
  * 对应 spec: markSessionInputDropped(id)
  */
 export async function markSessionInputDropped(db: Database, id: string): Promise<void> {
-  await db.update(sessionInput)
-    .set({ status: "dropped" })
-    .where(eq(sessionInput.id, id))
-    .run()
+  await db.update(sessionInput).set({ status: 'dropped' }).where(eq(sessionInput.id, id)).run();
 }
 
 /**
@@ -100,8 +97,10 @@ export async function listSessionInputBySession(
   db: Database,
   sessionId: string,
 ): Promise<SessionInputRow[]> {
-  return db.select().from(sessionInput)
+  return db
+    .select()
+    .from(sessionInput)
     .where(eq(sessionInput.sessionId, sessionId))
     .orderBy(asc(sessionInput.createdAt))
-    .all()
+    .all();
 }

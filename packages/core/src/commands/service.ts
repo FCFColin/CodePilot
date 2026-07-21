@@ -1,5 +1,5 @@
-import { Context, Effect } from "effect"
-import type { CommandDef, CommandError, CommandResult } from "./types"
+import { Context, Effect } from 'effect';
+import type { CommandDef, CommandError, CommandResult } from './types';
 
 /**
  * CommandService — 命令注册中心 Service。
@@ -17,13 +17,13 @@ import type { CommandDef, CommandError, CommandResult } from "./types"
  */
 export interface CommandServiceInterface {
   /** 注册命令。同名覆盖。 */
-  readonly register: (cmd: CommandDef) => Effect.Effect<void, CommandError>
+  readonly register: (cmd: CommandDef) => Effect.Effect<void, CommandError>;
   /** 注销命令。不存在则 no-op。 */
-  readonly unregister: (name: string) => Effect.Effect<void, CommandError>
+  readonly unregister: (name: string) => Effect.Effect<void, CommandError>;
   /** 按名称或别名查找命令（未找到失败 CommandNotFoundError）。 */
-  readonly get: (name: string) => Effect.Effect<CommandDef, CommandError>
+  readonly get: (name: string) => Effect.Effect<CommandDef, CommandError>;
   /** 列出所有已注册命令。 */
-  readonly list: () => Effect.Effect<ReadonlyArray<CommandDef>, CommandError>
+  readonly list: () => Effect.Effect<ReadonlyArray<CommandDef>, CommandError>;
   /**
    * 分发并执行命令。`name` 可以是命令名或别名。args 为 slash 后的原始字符串。
    * handler 内部错误被包装为 CommandExecutionError。
@@ -33,10 +33,10 @@ export interface CommandServiceInterface {
   readonly dispatch: (
     name: string,
     args?: string,
-  ) => Effect.Effect<CommandResult, CommandError, any>
+  ) => Effect.Effect<CommandResult, CommandError, any>;
 }
 
-export class CommandService extends Context.Tag("CommandService")<
+export class CommandService extends Context.Tag('CommandService')<
   CommandService,
   CommandServiceInterface
 >() {}

@@ -19,35 +19,35 @@
 // - 不做 symlink 解析与去重（简化，由调用方按需处理）
 // - Fs 通过 ClaudeDiscoveryFs 接口注入（默认 node:fs/promises）
 // - 发现结果可直接喂给 SkillService.scanDirectory 的 listMarkdown 回调
-import { Effect, Schema } from "effect"
-import { promises as fs, type Dirent } from "node:fs"
-import path from "node:path"
-import { ClaudeMdError, type ClaudeMdFs, nodeClaudeMdFs } from "./claudemd-loader"
+import { Effect, Schema } from 'effect';
+import { promises as fs, type Dirent } from 'node:fs';
+import path from 'node:path';
+import { ClaudeMdError, type ClaudeMdFs, nodeClaudeMdFs } from './claudemd-loader';
 
 // ============================================================================
 // 错误类型
 // ============================================================================
 
 /** Claude 自动发现错误。复用 ClaudeMdError 语义（同属 Claude 协议兼容模块）。 */
-export { ClaudeMdError as ClaudeDiscoveryError }
+export { ClaudeMdError as ClaudeDiscoveryError };
 
 // ============================================================================
 // 数据模型
 // ============================================================================
 
 /** 发现来源：skills 目录（推荐）或 commands 目录（遗留）。 */
-export type ClaudeDiscoverySource = "skills" | "commands"
+export type ClaudeDiscoverySource = 'skills' | 'commands';
 
 /** 自动发现的 skill/command 条目。 */
 export interface DiscoveredClaudeEntry {
   /** 技能名（skills: 目录名；commands: 带命名空间的相对路径） */
-  readonly name: string
+  readonly name: string;
   /** SKILL.md / .md 文件绝对路径 */
-  readonly filePath: string
+  readonly filePath: string;
   /** 技能根目录（SKILL.md 所在目录，用于解析相对资源） */
-  readonly skillDir: string
+  readonly skillDir: string;
   /** 来源 */
-  readonly source: ClaudeDiscoverySource
+  readonly source: ClaudeDiscoverySource;
 }
 
 // ============================================================================
@@ -58,7 +58,7 @@ export interface ClaudeDiscoveryFs extends ClaudeMdFs {
   /** 读取目录条目（含类型信息），失败时返回空数组（目录不存在等）。 */
   readonly readdirWithTypes: (
     dirPath: string,
-  ) => Effect.Effect<ReadonlyArray<Dirent>, ClaudeMdError>
+  ) => Effect.Effect<ReadonlyArray<Dirent>, ClaudeMdError>;
 }
 
 /** 默认 node:fs/promises 适配器。 */
@@ -69,7 +69,7 @@ export const nodeClaudeDiscoveryFs: ClaudeDiscoveryFs = {
       try: () => fs.readdir(dirPath, { withFileTypes: true }),
       catch: (e) => new ClaudeMdError({ message: `读取目录失败: ${dirPath}`, cause: e }),
     }),
-}
+};
 
 // ============================================================================
 // 配置
@@ -77,15 +77,15 @@ export const nodeClaudeDiscoveryFs: ClaudeDiscoveryFs = {
 
 export interface ClaudeDiscoveryOptions {
   /** 项目根目录，默认 process.cwd() */
-  readonly cwd?: string
+  readonly cwd?: string;
   /** Fs 适配器，默认 nodeClaudeDiscoveryFs */
-  readonly fs?: ClaudeDiscoveryFs
+  readonly fs?: ClaudeDiscoveryFs;
   /** skills 目录名，默认 "skills" */
-  readonly skillsDirName?: string
+  readonly skillsDirName?: string;
   /** commands 目录名，默认 "commands" */
-  readonly commandsDirName?: string
+  readonly commandsDirName?: string;
   /** .claude 父目录名，默认 ".claude" */
-  readonly claudeDirName?: string
+  readonly claudeDirName?: string;
 }
 
 // ============================================================================
@@ -108,35 +108,34 @@ export function scanClaudeSkills(
   fsImpl: ClaudeDiscoveryFs = nodeClaudeDiscoveryFs,
 ): Effect.Effect<ReadonlyArray<DiscoveredClaudeEntry>, ClaudeMdError> {
   return Effect.gen(function* () {
-    const entries = yield* fsImpl.readdirWithTypes(skillsDir).pipe(
-      Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<Dirent>)),
-    )
+    const entries = yield* fsImpl
+      .readdirWithTypes(skillsDir)
+      .pipe(Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<Dirent>)));
 
-    const result: DiscoveredClaudeEntry[] = []
-    for (const entry of Array.from(entries).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    )) {
+    const result: DiscoveredClaudeEntry[] = [];
+    for (const entry of Array.from(entries).sort((a, b) => a.name.localeCompare(b.name))) {
       // 仅目录格式（含符号链接，由 stat 判定）
-      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
 
-      const skillDirPath = path.join(skillsDir, entry.name)
-      const skillFilePath = path.join(skillDirPath, "SKILL.md")
+      const skillDirPath = path.join(skillsDir, entry.name);
+      const skillFilePath = path.join(skillDirPath, 'SKILL.md');
 
       // 验证 SKILL.md 可读（不存在则跳过）
-      const readable = yield* fsImpl
-        .readFile(skillFilePath)
-        .pipe(Effect.map(() => true), Effect.catchAll(() => Effect.succeed(false)))
-      if (!readable) continue
+      const readable = yield* fsImpl.readFile(skillFilePath).pipe(
+        Effect.map(() => true),
+        Effect.catchAll(() => Effect.succeed(false)),
+      );
+      if (!readable) continue;
 
       result.push({
         name: entry.name,
         filePath: skillFilePath,
         skillDir: skillDirPath,
-        source: "skills",
-      })
+        source: 'skills',
+      });
     }
-    return result
-  })
+    return result;
+  });
 }
 
 // ============================================================================
@@ -159,11 +158,11 @@ export function scanClaudeCommands(
   fsImpl: ClaudeDiscoveryFs = nodeClaudeDiscoveryFs,
 ): Effect.Effect<ReadonlyArray<DiscoveredClaudeEntry>, ClaudeMdError> {
   return Effect.gen(function* () {
-    const result: DiscoveredClaudeEntry[] = []
-    const visited = new Set<string>()
-    yield* walkCommandsDir(commandsDir, commandsDir, fsImpl, visited, result)
-    return result
-  })
+    const result: DiscoveredClaudeEntry[] = [];
+    const visited = new Set<string>();
+    yield* walkCommandsDir(commandsDir, commandsDir, fsImpl, visited, result);
+    return result;
+  });
 }
 
 /**
@@ -183,52 +182,50 @@ function walkCommandsDir(
   result: DiscoveredClaudeEntry[],
 ): Effect.Effect<void, ClaudeMdError> {
   return Effect.gen(function* () {
-    const normalized = normalizeDirPath(currentDir)
-    if (visited.has(normalized)) return
-    visited.add(normalized)
+    const normalized = normalizeDirPath(currentDir);
+    if (visited.has(normalized)) return;
+    visited.add(normalized);
 
-    const entries = yield* fsImpl.readdirWithTypes(currentDir).pipe(
-      Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<Dirent>)),
-    )
+    const entries = yield* fsImpl
+      .readdirWithTypes(currentDir)
+      .pipe(Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<Dirent>)));
 
     // 先收集本目录的 .md 文件，应用 SKILL.md 优先规则
-    const mdFiles: { name: string; filePath: string }[] = []
-    const subdirs: string[] = []
+    const mdFiles: { name: string; filePath: string }[] = [];
+    const subdirs: string[] = [];
 
-    for (const entry of Array.from(entries).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    )) {
-      const entryPath = path.join(currentDir, entry.name)
+    for (const entry of Array.from(entries).sort((a, b) => a.name.localeCompare(b.name))) {
+      const entryPath = path.join(currentDir, entry.name);
       if (entry.isDirectory() || entry.isSymbolicLink()) {
-        subdirs.push(entryPath)
-      } else if (entry.isFile() && entry.name.toLowerCase() === "skill.md") {
-        mdFiles.push({ name: entry.name, filePath: entryPath })
-      } else if (entry.isFile() && entry.name.endsWith(".md")) {
-        mdFiles.push({ name: entry.name, filePath: entryPath })
+        subdirs.push(entryPath);
+      } else if (entry.isFile() && entry.name.toLowerCase() === 'skill.md') {
+        mdFiles.push({ name: entry.name, filePath: entryPath });
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        mdFiles.push({ name: entry.name, filePath: entryPath });
       }
     }
 
     // 应用 SKILL.md 优先：同目录有 SKILL.md 则仅保留它
-    const filtered = applySkillFileTransform(mdFiles)
+    const filtered = applySkillFileTransform(mdFiles);
 
     for (const f of filtered) {
-      const isSkill = path.basename(f.filePath).toLowerCase() === "skill.md"
+      const isSkill = path.basename(f.filePath).toLowerCase() === 'skill.md';
       const name = isSkill
         ? buildSkillCommandName(f.filePath, baseDir)
-        : buildRegularCommandName(f.filePath, baseDir)
+        : buildRegularCommandName(f.filePath, baseDir);
       result.push({
         name,
         filePath: f.filePath,
         skillDir: isSkill ? path.dirname(f.filePath) : path.dirname(f.filePath),
-        source: "commands",
-      })
+        source: 'commands',
+      });
     }
 
     // 递归子目录
     for (const sub of subdirs) {
-      yield* walkCommandsDir(sub, baseDir, fsImpl, visited, result)
+      yield* walkCommandsDir(sub, baseDir, fsImpl, visited, result);
     }
-  })
+  });
 }
 
 /**
@@ -238,26 +235,24 @@ function walkCommandsDir(
 function applySkillFileTransform(
   files: ReadonlyArray<{ name: string; filePath: string }>,
 ): ReadonlyArray<{ name: string; filePath: string }> {
-  const byDir = new Map<string, { name: string; filePath: string }[]>()
+  const byDir = new Map<string, { name: string; filePath: string }[]>();
   for (const f of files) {
-    const dir = path.dirname(f.filePath)
-    const arr = byDir.get(dir) ?? []
-    arr.push(f)
-    byDir.set(dir, arr)
+    const dir = path.dirname(f.filePath);
+    const arr = byDir.get(dir) ?? [];
+    arr.push(f);
+    byDir.set(dir, arr);
   }
 
-  const result: { name: string; filePath: string }[] = []
+  const result: { name: string; filePath: string }[] = [];
   for (const arr of byDir.values()) {
-    const skillFiles = arr.filter(
-      (f) => path.basename(f.filePath).toLowerCase() === "skill.md",
-    )
+    const skillFiles = arr.filter((f) => path.basename(f.filePath).toLowerCase() === 'skill.md');
     if (skillFiles.length > 0) {
-      result.push(skillFiles[0]!)
+      result.push(skillFiles[0]!);
     } else {
-      result.push(...arr)
+      result.push(...arr);
     }
   }
-  return result
+  return result;
 }
 
 // ============================================================================
@@ -266,30 +261,28 @@ function applySkillFileTransform(
 
 /** SKILL.md 格式命令名 = 父目录名 + 命名空间。 */
 function buildSkillCommandName(filePath: string, baseDir: string): string {
-  const skillDir = path.dirname(filePath)
-  const parentOfSkillDir = path.dirname(skillDir)
-  const commandBaseName = path.basename(skillDir)
-  const namespace = buildNamespace(parentOfSkillDir, baseDir)
-  return namespace ? `${namespace}:${commandBaseName}` : commandBaseName
+  const skillDir = path.dirname(filePath);
+  const parentOfSkillDir = path.dirname(skillDir);
+  const commandBaseName = path.basename(skillDir);
+  const namespace = buildNamespace(parentOfSkillDir, baseDir);
+  return namespace ? `${namespace}:${commandBaseName}` : commandBaseName;
 }
 
 /** 普通 .md 文件命令名 = 文件名去 .md + 命名空间。 */
 function buildRegularCommandName(filePath: string, baseDir: string): string {
-  const fileName = path.basename(filePath)
-  const fileDir = path.dirname(filePath)
-  const commandBaseName = fileName.replace(/\.md$/, "")
-  const namespace = buildNamespace(fileDir, baseDir)
-  return namespace ? `${namespace}:${commandBaseName}` : commandBaseName
+  const fileName = path.basename(filePath);
+  const fileDir = path.dirname(filePath);
+  const commandBaseName = fileName.replace(/\.md$/, '');
+  const namespace = buildNamespace(fileDir, baseDir);
+  return namespace ? `${namespace}:${commandBaseName}` : commandBaseName;
 }
 
 /** 构建命名空间：相对 baseDir 的路径，分隔符 → ':'。 */
 function buildNamespace(targetDir: string, baseDir: string): string {
-  const normalizedBase = baseDir.endsWith(path.sep)
-    ? baseDir.slice(0, -1)
-    : baseDir
-  if (targetDir === normalizedBase) return ""
-  const rel = path.relative(normalizedBase, targetDir)
-  return rel ? rel.split(path.sep).join(":") : ""
+  const normalizedBase = baseDir.endsWith(path.sep) ? baseDir.slice(0, -1) : baseDir;
+  if (targetDir === normalizedBase) return '';
+  const rel = path.relative(normalizedBase, targetDir);
+  return rel ? rel.split(path.sep).join(':') : '';
 }
 
 // ============================================================================
@@ -308,23 +301,23 @@ export function scanClaudeDirectories(
   options: ClaudeDiscoveryOptions = {},
 ): Effect.Effect<ReadonlyArray<DiscoveredClaudeEntry>, ClaudeMdError> {
   return Effect.gen(function* () {
-    const cwd = options.cwd ?? process.cwd()
-    const fsImpl = options.fs ?? nodeClaudeDiscoveryFs
-    const claudeDirName = options.claudeDirName ?? ".claude"
-    const skillsDirName = options.skillsDirName ?? "skills"
-    const commandsDirName = options.commandsDirName ?? "commands"
+    const cwd = options.cwd ?? process.cwd();
+    const fsImpl = options.fs ?? nodeClaudeDiscoveryFs;
+    const claudeDirName = options.claudeDirName ?? '.claude';
+    const skillsDirName = options.skillsDirName ?? 'skills';
+    const commandsDirName = options.commandsDirName ?? 'commands';
 
-    const claudeDir = path.join(cwd, claudeDirName)
-    const skillsDir = path.join(claudeDir, skillsDirName)
-    const commandsDir = path.join(claudeDir, commandsDirName)
+    const claudeDir = path.join(cwd, claudeDirName);
+    const skillsDir = path.join(claudeDir, skillsDirName);
+    const commandsDir = path.join(claudeDir, commandsDirName);
 
     const [skills, commands] = yield* Effect.all([
       scanClaudeSkills(skillsDir, fsImpl),
       scanClaudeCommands(commandsDir, fsImpl),
-    ])
+    ]);
 
-    return [...skills, ...commands]
-  })
+    return [...skills, ...commands];
+  });
 }
 
 // ============================================================================
@@ -333,11 +326,11 @@ export function scanClaudeDirectories(
 
 /** 规范化目录路径用于循环检测。 */
 function normalizeDirPath(p: string): string {
-  let normalized = path.resolve(p).replace(/\\/g, "/")
+  let normalized = path.resolve(p).replace(/\\/g, '/');
   if (/^[A-Z]:\//.test(normalized)) {
-    normalized = normalized[0]!.toLowerCase() + normalized.slice(1)
+    normalized = normalized[0]!.toLowerCase() + normalized.slice(1);
   }
-  return normalized
+  return normalized;
 }
 
 /**
@@ -353,5 +346,5 @@ function normalizeDirPath(p: string): string {
 export function discoveredToMarkdownList(
   entries: ReadonlyArray<DiscoveredClaudeEntry>,
 ): ReadonlyArray<string> {
-  return entries.map((e) => e.filePath)
+  return entries.map((e) => e.filePath);
 }

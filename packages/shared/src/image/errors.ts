@@ -9,10 +9,10 @@
 /** 图像缩放失败（无法在纯 TS 中处理）。 */
 export class ImageResizeError extends Error {
   constructor(opts: { message: string; cause?: unknown }) {
-    super(opts.message)
-    this.name = "ImageResizeError"
+    super(opts.message);
+    this.name = 'ImageResizeError';
     if (opts.cause !== undefined) {
-      ;(this as { cause?: unknown }).cause = opts.cause
+      (this as { cause?: unknown }).cause = opts.cause;
     }
   }
 }
@@ -20,13 +20,13 @@ export class ImageResizeError extends Error {
 /** 图像存储失败（IO 错误）。 */
 export class ImageStoreError extends Error {
   constructor(opts: { message: string; path?: string; cause?: unknown }) {
-    super(opts.message)
-    this.name = "ImageStoreError"
+    super(opts.message);
+    this.name = 'ImageStoreError';
     if (opts.path !== undefined) {
-      ;(this as { path?: string }).path = opts.path
+      (this as { path?: string }).path = opts.path;
     }
     if (opts.cause !== undefined) {
-      ;(this as { cause?: unknown }).cause = opts.cause
+      (this as { cause?: unknown }).cause = opts.cause;
     }
   }
 }
@@ -34,13 +34,13 @@ export class ImageStoreError extends Error {
 /** 剪贴板读取失败。 */
 export class ClipboardReadError extends Error {
   constructor(opts: { message: string; platform?: string; cause?: unknown }) {
-    super(opts.message)
-    this.name = "ClipboardReadError"
+    super(opts.message);
+    this.name = 'ClipboardReadError';
     if (opts.platform !== undefined) {
-      ;(this as { platform?: string }).platform = opts.platform
+      (this as { platform?: string }).platform = opts.platform;
     }
     if (opts.cause !== undefined) {
-      ;(this as { cause?: unknown }).cause = opts.cause
+      (this as { cause?: unknown }).cause = opts.cause;
     }
   }
 }

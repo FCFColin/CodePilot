@@ -15,17 +15,17 @@
 // ID 类型（plain string，避免 brand 导致的赋值兼容性问题）
 // ============================================================================
 
-export type SessionId = string
-export type MessageId = string
-export type ToolCallId = string
+export type SessionId = string;
+export type MessageId = string;
+export type ToolCallId = string;
 
 // ============================================================================
 // 消息 / 工具调用 / Agent 状态枚举
 // ============================================================================
 
-export type MessageRole = "user" | "assistant" | "system" | "tool"
+export type MessageRole = 'user' | 'assistant' | 'system' | 'tool';
 
-export type ToolCallStatus = "pending" | "running" | "completed" | "failed"
+export type ToolCallStatus = 'pending' | 'running' | 'completed' | 'failed';
 
 /**
  * Agent 状态（并集：tui 8 态 ⊇ desktop 3 态）。
@@ -33,27 +33,27 @@ export type ToolCallStatus = "pending" | "running" | "completed" | "failed"
  * desktop 仅使用简化 3 态（idle/streaming/error），取 tui 的超集。
  */
 export type AgentStatus =
-  | "idle"
-  | "thinking"
-  | "streaming"
-  | "tool_calling"
-  | "tool_executing"
-  | "waiting_approval"
-  | "error"
-  | "cancelled"
+  | 'idle'
+  | 'thinking'
+  | 'streaming'
+  | 'tool_calling'
+  | 'tool_executing'
+  | 'waiting_approval'
+  | 'error'
+  | 'cancelled';
 
 /**
  * 流式状态（并集：desktop 6 态 ⊇ tui 5 态，desktop 多 "connecting"）。
  */
-export type StreamStatus = "idle" | "connecting" | "streaming" | "done" | "error" | "aborted"
+export type StreamStatus = 'idle' | 'connecting' | 'streaming' | 'done' | 'error' | 'aborted';
 
 // ============================================================================
 // UI 设计令牌
 // ============================================================================
 
-export type Size = "xs" | "sm" | "md" | "lg" | "xl"
+export type Size = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 /**
  * 严重级别（并集：tui 5 态 ⊇ desktop 4 态，tui 多 "debug"）。
  */
-export type SeverityLevel = "info" | "success" | "warning" | "error" | "debug"
+export type SeverityLevel = 'info' | 'success' | 'warning' | 'error' | 'debug';

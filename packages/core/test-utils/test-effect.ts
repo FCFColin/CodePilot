@@ -1,4 +1,4 @@
-import { Clock, Console, Effect, Layer, Ref } from "effect"
+import { Clock, Console, Effect, Layer, Ref } from 'effect';
 
 /**
  * 测试辅助：Effect TestClock + 捕获式 Console 工厂。
@@ -23,33 +23,32 @@ import { Clock, Console, Effect, Layer, Ref } from "effect"
 
 /** 捕获到的 Console 输出行。 */
 export interface CapturedLog {
-  readonly level: "log" | "info" | "warn" | "error" | "debug" | "trace"
-  readonly text: string
+  readonly level: 'log' | 'info' | 'warn' | 'error' | 'debug' | 'trace';
+  readonly text: string;
 }
 
 /** 捕获式 Console 句柄：包含 Console 实现和读取接口。 */
 export interface CapturingConsole {
-  readonly console: Console.Console
+  readonly console: Console.Console;
   /** 读取已捕获的行（按 level 过滤可选）。 */
-  readonly getLines: Effect.Effect<ReadonlyArray<CapturedLog>>
+  readonly getLines: Effect.Effect<ReadonlyArray<CapturedLog>>;
   /** 读取已捕获的纯文本行（按时间顺序，level 标注前缀）。 */
-  readonly getTextLines: Effect.Effect<ReadonlyArray<string>>
+  readonly getTextLines: Effect.Effect<ReadonlyArray<string>>;
   /** 清空已捕获的行。 */
-  readonly clear: Effect.Effect<void>
+  readonly clear: Effect.Effect<void>;
 }
 
 const formatArg = (a: unknown): string => {
-  if (typeof a === "string") return a
-  if (a instanceof Error) return a.message
+  if (typeof a === 'string') return a;
+  if (a instanceof Error) return a.message;
   try {
-    return JSON.stringify(a)
+    return JSON.stringify(a);
   } catch {
-    return String(a)
+    return String(a);
   }
-}
+};
 
-const formatArgs = (args: ReadonlyArray<unknown>): string =>
-  args.map(formatArg).join(" ")
+const formatArgs = (args: ReadonlyArray<unknown>): string => args.map(formatArg).join(' ');
 
 /**
  * 构造捕获式 Console 实例。所有 log/info/warn/error/debug/trace 调用都被
@@ -57,37 +56,34 @@ const formatArgs = (args: ReadonlyArray<unknown>): string =>
  * table/time*）为 no-op。
  */
 export const makeCapturingConsole = Effect.gen(function* () {
-  const linesRef = yield* Ref.make<ReadonlyArray<CapturedLog>>([])
+  const linesRef = yield* Ref.make<ReadonlyArray<CapturedLog>>([]);
 
   const capture =
-    (level: CapturedLog["level"]) =>
+    (level: CapturedLog['level']) =>
     (...args: ReadonlyArray<unknown>): Effect.Effect<void> =>
-      Ref.update(linesRef, (lines) => [
-        ...lines,
-        { level, text: formatArgs(args) } as CapturedLog,
-      ])
+      Ref.update(linesRef, (lines) => [...lines, { level, text: formatArgs(args) } as CapturedLog]);
 
   const console: Console.Console = {
     [Console.TypeId]: Console.TypeId,
     assert: (condition, ...args) =>
-      condition ? Effect.void : capture("error")("Assertion failed:", ...args),
+      condition ? Effect.void : capture('error')('Assertion failed:', ...args),
     clear: Ref.update(linesRef, () => []),
     count: () => Effect.void,
     countReset: () => Effect.void,
-    debug: capture("debug"),
+    debug: capture('debug'),
     dir: () => Effect.void,
-    dirxml: capture("debug"),
-    error: capture("error"),
+    dirxml: capture('debug'),
+    error: capture('error'),
     group: () => Effect.void,
     groupEnd: Effect.void,
-    info: capture("info"),
-    log: capture("log"),
+    info: capture('info'),
+    log: capture('log'),
     table: () => Effect.void,
     time: () => Effect.void,
     timeEnd: () => Effect.void,
     timeLog: () => Effect.void,
-    trace: capture("trace"),
-    warn: capture("warn"),
+    trace: capture('trace'),
+    warn: capture('warn'),
     unsafe: {
       assert: () => {},
       clear: () => {},
@@ -109,17 +105,17 @@ export const makeCapturingConsole = Effect.gen(function* () {
       trace: () => {},
       warn: () => {},
     },
-  }
+  };
 
-  const getLines: Effect.Effect<ReadonlyArray<CapturedLog>> = Ref.get(linesRef)
+  const getLines: Effect.Effect<ReadonlyArray<CapturedLog>> = Ref.get(linesRef);
   const getTextLines: Effect.Effect<ReadonlyArray<string>> = Effect.gen(function* () {
-    const lines = yield* Ref.get(linesRef)
-    return lines.map((l) => `[${l.level}] ${l.text}`)
-  })
-  const clear: Effect.Effect<void> = Ref.update(linesRef, () => [])
+    const lines = yield* Ref.get(linesRef);
+    return lines.map((l) => `[${l.level}] ${l.text}`);
+  });
+  const clear: Effect.Effect<void> = Ref.update(linesRef, () => []);
 
-  return { console, getLines, getTextLines, clear } satisfies CapturingConsole
-})
+  return { console, getLines, getTextLines, clear } satisfies CapturingConsole;
+});
 
 // ---------------------------------------------------------------------------
 // 固定 Clock
@@ -130,7 +126,7 @@ export const makeCapturingConsole = Effect.gen(function* () {
  * 固定值，sleep 立即返回。
  */
 export const makeFixedClock = (timeMillis: number = 0): Clock.Clock => {
-  const nanos = BigInt(timeMillis) * 1_000_000n
+  const nanos = BigInt(timeMillis) * 1_000_000n;
   return {
     [Clock.ClockTypeId]: Clock.ClockTypeId,
     currentTimeMillis: Effect.succeed(timeMillis),
@@ -140,8 +136,8 @@ export const makeFixedClock = (timeMillis: number = 0): Clock.Clock => {
       currentTimeMillis: () => timeMillis,
       currentTimeNanos: () => nanos,
     },
-  } as unknown as Clock.Clock
-}
+  } as unknown as Clock.Clock;
+};
 
 // ---------------------------------------------------------------------------
 // TestLayer：捕获式 Console + 固定 Clock
@@ -160,8 +156,8 @@ export const makeFixedClock = (timeMillis: number = 0): Clock.Clock => {
  * Effect.provideService 显式注入到测试 Effect。
  */
 export interface TestServices {
-  readonly console: Console.Console
-  readonly clock: Clock.Clock
+  readonly console: Console.Console;
+  readonly clock: Clock.Clock;
 }
 
 /**
@@ -179,14 +175,14 @@ export async function runTest<A, E>(
   effect: Effect.Effect<A, E, Console.Console | Clock.Clock>,
   opts: { readonly timeMillis?: number } = {},
 ): Promise<{
-  readonly value: A
-  readonly logs: ReadonlyArray<CapturedLog>
-  readonly textLines: ReadonlyArray<string>
+  readonly value: A;
+  readonly logs: ReadonlyArray<CapturedLog>;
+  readonly textLines: ReadonlyArray<string>;
 }> {
   const handler = await Effect.runPromise(
     Effect.gen(function* () {
-      const cc = yield* makeCapturingConsole
-      const clock = makeFixedClock(opts.timeMillis ?? 0)
+      const cc = yield* makeCapturingConsole;
+      const clock = makeFixedClock(opts.timeMillis ?? 0);
       // Console & Clock 是 Effect 的 default services（DefaultServices），
       // 不能用 Effect.provideService 覆盖（default service 优先于 context）。
       // 必须用 Console.withConsole / Effect.withClock 这些专用 override 函数。
@@ -195,13 +191,13 @@ export async function runTest<A, E>(
       const value = yield* Console.withConsole(
         Effect.withClock(effect as unknown as Effect.Effect<A, E, never>, clock),
         cc.console,
-      )
-      const logs = yield* cc.getLines
-      const textLines = yield* cc.getTextLines
-      return { value, logs, textLines }
+      );
+      const logs = yield* cc.getLines;
+      const textLines = yield* cc.getTextLines;
+      return { value, logs, textLines };
     }),
-  )
-  return handler
+  );
+  return handler;
 }
 
 /**
@@ -211,28 +207,28 @@ export async function runTestExpectFailure<A, E>(
   effect: Effect.Effect<A, E, Console.Console | Clock.Clock>,
   opts: { readonly timeMillis?: number } = {},
 ): Promise<{
-  readonly error: E
-  readonly logs: ReadonlyArray<CapturedLog>
-  readonly textLines: ReadonlyArray<string>
+  readonly error: E;
+  readonly logs: ReadonlyArray<CapturedLog>;
+  readonly textLines: ReadonlyArray<string>;
 }> {
   try {
     const result = await runTest(
       Effect.either(effect) as Effect.Effect<
-        { readonly _tag: "Right"; readonly right: A } | { readonly _tag: "Left"; readonly left: E },
+        { readonly _tag: 'Right'; readonly right: A } | { readonly _tag: 'Left'; readonly left: E },
         never,
         Console.Console | Clock.Clock
       >,
       opts,
-    )
-    if (result.value._tag === "Left") {
+    );
+    if (result.value._tag === 'Left') {
       return {
-        error: (result.value as { readonly _tag: "Left"; readonly left: E }).left,
+        error: (result.value as { readonly _tag: 'Left'; readonly left: E }).left,
         logs: result.logs,
         textLines: result.textLines,
-      }
+      };
     }
-    throw new Error("Expected effect to fail, but it succeeded")
+    throw new Error('Expected effect to fail, but it succeeded');
   } catch (e) {
-    throw e
+    throw e;
   }
 }

@@ -13,8 +13,8 @@
 //
 // : FiberRef + Effect.locally, 无运行时副作用。
 
-import { randomUUID } from "node:crypto"
-import { Effect, FiberRef } from "effect"
+import { randomUUID } from 'node:crypto';
+import { Effect, FiberRef } from 'effect';
 
 // ============================================================================
 // FiberRef 定义 — fiber-local 状态, 自动向子 fiber 传播
@@ -26,7 +26,7 @@ import { Effect, FiberRef } from "effect"
  * 通过 withRequestId 设置, 子 fiber 自动继承。未设置时为空串。
  * 对应 audit_log.request_id 列 (db/schema.ts:509)。
  */
-export const requestIdRef: FiberRef.FiberRef<string> = FiberRef.unsafeMake("")
+export const requestIdRef: FiberRef.FiberRef<string> = FiberRef.unsafeMake('');
 
 /**
  * 当前 trace ID 的 FiberRef。
@@ -35,7 +35,7 @@ export const requestIdRef: FiberRef.FiberRef<string> = FiberRef.unsafeMake("")
  * 未来可拆分为独立 trace span (一次用户请求 = 一个 trace, 多个 requestId)。
  * 对应 audit_log.trace_id 列 (db/schema.ts:511)。
  */
-export const traceIdRef: FiberRef.FiberRef<string> = FiberRef.unsafeMake("")
+export const traceIdRef: FiberRef.FiberRef<string> = FiberRef.unsafeMake('');
 
 // ============================================================================
 // W3C TraceContext — 跨进程 trace 传播 (Task P6-6)
@@ -49,9 +49,9 @@ export const traceIdRef: FiberRef.FiberRef<string> = FiberRef.unsafeMake("")
  * - sampled: 2 hex 字符 (1 字节), 采样标志 ("01" 采样 / "00" 未采样)
  */
 export interface TraceContext {
-  readonly traceId: string
-  readonly spanId: string
-  readonly sampled: string
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly sampled: string;
 }
 
 /**
@@ -60,7 +60,8 @@ export interface TraceContext {
  * 通过 withTraceContext 设置, 子 fiber 自动继承。未设置时为 null。
  * 用于跨进程 trace 串联 (main → sidecar) 的进程内传播。
  */
-export const traceContextRef: FiberRef.FiberRef<TraceContext | null> = FiberRef.unsafeMake<TraceContext | null>(null)
+export const traceContextRef: FiberRef.FiberRef<TraceContext | null> =
+  FiberRef.unsafeMake<TraceContext | null>(null);
 
 // ============================================================================
 // withRequestId — 为 effect 生成并设置 requestId/traceId
@@ -80,18 +81,12 @@ export const traceContextRef: FiberRef.FiberRef<TraceContext | null> = FiberRef.
  *
  * @returns effect 的结果, requestId 在 effect 执行期间有效 (执行后恢复原值)
  */
-export const withRequestId = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> => {
-  const id = randomUUID()
+export const withRequestId = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
+  const id = randomUUID();
   // Effect.locally 是 data-first 签名: Effect.locally(self, fiberRef, value)
   // 先设 traceIdRef (内层), 再设 requestIdRef (外层), 两者共享同一 id。
-  return Effect.locally(
-    Effect.locally(effect, traceIdRef, id),
-    requestIdRef,
-    id,
-  )
-}
+  return Effect.locally(Effect.locally(effect, traceIdRef, id), requestIdRef, id);
+};
 
 // ============================================================================
 // setRequestId — 为当前 fiber 持久设置 requestId/traceId (跨 Stream 消费)
@@ -111,19 +106,19 @@ export const withRequestId = <A, E, R>(
  */
 export const setRequestId = (): Effect.Effect<void, never, never> =>
   Effect.gen(function* () {
-    const id = randomUUID()
-    yield* FiberRef.set(requestIdRef, id)
-    yield* FiberRef.set(traceIdRef, id)
+    const id = randomUUID();
+    yield* FiberRef.set(requestIdRef, id);
+    yield* FiberRef.set(traceIdRef, id);
     // Bridge: 初始化 W3C TraceContext (traceId = requestId 去横线 = 32 hex,
     // spanId 新生成, sampled=01)。使 setRequestId 入口的进程内 trace 与
     // 跨进程 traceparent 传播统一。
     const tctx: TraceContext = {
-      traceId: id.replace(/-/g, ""),
-      spanId: randomUUID().replace(/-/g, "").slice(0, 16),
-      sampled: "01",
-    }
-    yield* FiberRef.set(traceContextRef, tctx)
-  })
+      traceId: id.replace(/-/g, ''),
+      spanId: randomUUID().replace(/-/g, '').slice(0, 16),
+      sampled: '01',
+    };
+    yield* FiberRef.set(traceContextRef, tctx);
+  });
 
 // ============================================================================
 // getRequestId / getTraceId — 读取当前 FiberRef
@@ -136,26 +131,24 @@ export const setRequestId = (): Effect.Effect<void, never, never> =>
  * audit_log 写入路径应调用本函数填充 request_id 列;
  * 若返回空串, 调用方可即时生成一个 (randomUUID) 兜底。
  */
-export const getRequestId = (): Effect.Effect<string, never, never> =>
-  FiberRef.get(requestIdRef)
+export const getRequestId = (): Effect.Effect<string, never, never> => FiberRef.get(requestIdRef);
 
 /**
  * 读取当前 traceId (从 FiberRef)。
  *
  * 当前实现与 requestId 相同 (单一 correlation ID)。
  */
-export const getTraceId = (): Effect.Effect<string, never, never> =>
-  FiberRef.get(traceIdRef)
+export const getTraceId = (): Effect.Effect<string, never, never> => FiberRef.get(traceIdRef);
 
 // ============================================================================
 // W3C TraceContext 生成 / 解析 / 传播 (Task P6-6)
 // ============================================================================
 
 /** 生成 16 hex spanId (取 randomUUID 去横线后的前 16 字符)。 */
-const generateSpanId = (): string => randomUUID().replace(/-/g, "").slice(0, 16)
+const generateSpanId = (): string => randomUUID().replace(/-/g, '').slice(0, 16);
 
 /** 生成 32 hex traceId (randomUUID 去横线)。 */
-const generateTraceId = (): string => randomUUID().replace(/-/g, "")
+const generateTraceId = (): string => randomUUID().replace(/-/g, '');
 
 /**
  * 生成新的 W3C TraceContext。
@@ -166,24 +159,24 @@ const generateTraceId = (): string => randomUUID().replace(/-/g, "")
  * @param existing 父 span 的 TraceContext, 沿用其 traceId; 传 null 等同无 existing
  */
 export const generateTraceContext = (existing: TraceContext | null = null): TraceContext => {
-  const spanId = generateSpanId()
+  const spanId = generateSpanId();
   if (existing) {
-    return { traceId: existing.traceId, spanId, sampled: existing.sampled }
+    return { traceId: existing.traceId, spanId, sampled: existing.sampled };
   }
-  return { traceId: generateTraceId(), spanId, sampled: "01" }
-}
+  return { traceId: generateTraceId(), spanId, sampled: '01' };
+};
 
 /**
  * 生成 W3C traceparent header 值: `00-{traceId}-{spanId}-{flags}`。
  */
 export const generateTraceParent = (ctx: TraceContext): string =>
-  `00-${ctx.traceId}-${ctx.spanId}-${ctx.sampled}`
+  `00-${ctx.traceId}-${ctx.spanId}-${ctx.sampled}`;
 
-const HEX32 = /^[0-9a-f]{32}$/
-const HEX16 = /^[0-9a-f]{16}$/
-const HEX2 = /^[0-9a-f]{2}$/
-const ZERO_TRACE_ID = "00000000000000000000000000000000"
-const ZERO_SPAN_ID = "0000000000000000"
+const HEX32 = /^[0-9a-f]{32}$/;
+const HEX16 = /^[0-9a-f]{16}$/;
+const HEX2 = /^[0-9a-f]{2}$/;
+const ZERO_TRACE_ID = '00000000000000000000000000000000';
+const ZERO_SPAN_ID = '0000000000000000';
 
 /**
  * 从 HTTP headers 解析 W3C traceparent (大小写不敏感)。
@@ -201,21 +194,21 @@ const ZERO_SPAN_ID = "0000000000000000"
 export const extractTraceContext = (
   headers: Record<string, string | undefined>,
 ): TraceContext | null => {
-  const key = Object.keys(headers).find((k) => k.toLowerCase() === "traceparent")
-  const tp = key ? headers[key] : undefined
-  if (!tp) return null
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === 'traceparent');
+  const tp = key ? headers[key] : undefined;
+  if (!tp) return null;
 
-  const parts = tp.split("-")
-  if (parts.length !== 4) return null
-  const [version, traceId, spanId, flags] = parts
-  if (version !== "00") return null
-  if (!HEX32.test(traceId)) return null
-  if (!HEX16.test(spanId)) return null
-  if (!HEX2.test(flags)) return null
-  if (traceId === ZERO_TRACE_ID) return null
-  if (spanId === ZERO_SPAN_ID) return null
-  return { traceId, spanId, sampled: flags }
-}
+  const parts = tp.split('-');
+  if (parts.length !== 4) return null;
+  const [version, traceId, spanId, flags] = parts;
+  if (version !== '00') return null;
+  if (!HEX32.test(traceId)) return null;
+  if (!HEX16.test(spanId)) return null;
+  if (!HEX2.test(flags)) return null;
+  if (traceId === ZERO_TRACE_ID) return null;
+  if (spanId === ZERO_SPAN_ID) return null;
+  return { traceId, spanId, sampled: flags };
+};
 
 /**
  * 在 effect 执行期间设置 TraceContext (FiberRef.locally 作用域)。
@@ -230,7 +223,7 @@ export const extractTraceContext = (
 export const withTraceContext = <A, E, R>(
   ctx: TraceContext,
   effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> => Effect.locally(effect, traceContextRef, ctx)
+): Effect.Effect<A, E, R> => Effect.locally(effect, traceContextRef, ctx);
 
 /**
  * 读取当前 TraceContext (从 FiberRef)。
@@ -238,4 +231,4 @@ export const withTraceContext = <A, E, R>(
  * 未在 withTraceContext 包裹内调用 (且未通过 setRequestId 桥接初始化) 时返回 null。
  */
 export const getTraceContext = (): Effect.Effect<TraceContext | null, never, never> =>
-  FiberRef.get(traceContextRef)
+  FiberRef.get(traceContextRef);

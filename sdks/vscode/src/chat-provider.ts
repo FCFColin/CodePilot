@@ -12,12 +12,12 @@
 // - /explain：在 prompt 前追加"解释选中代码"指令
 // - /fix：在 prompt 前追加"修复问题"指令
 
-import * as vscode from "vscode";
-import { CodePilotClient } from "./client";
-import { AgentEvent, SidecarEvent, isAgentEvent } from "./protocol";
+import * as vscode from 'vscode';
+import { CodePilotClient } from './client';
+import { AgentEvent, SidecarEvent, isAgentEvent } from './protocol';
 
 /** Chat 参与者 ID（与 package.json chatParticipants.id 一致）。 */
-export const CHAT_PARTICIPANT_ID = "codepilot.chat";
+export const CHAT_PARTICIPANT_ID = 'codepilot.chat';
 
 /**
  * 注册 CodePilot Chat 参与者。
@@ -28,15 +28,15 @@ export const CHAT_PARTICIPANT_ID = "codepilot.chat";
 export function registerChatParticipant(client: CodePilotClient): vscode.ChatParticipant {
   const handler: vscode.ChatRequestHandler = async (request, context, stream, token) => {
     // sidecar 未就绪时给出明确提示
-    if (client.getStatus() !== "running") {
-      stream.markdown("⚠️ CodePilot sidecar is not running. Run **CodePilot: Start** first.");
-      return { errorDetails: { message: "sidecar not running" } };
+    if (client.getStatus() !== 'running') {
+      stream.markdown('⚠️ CodePilot sidecar is not running. Run **CodePilot: Start** first.');
+      return { errorDetails: { message: 'sidecar not running' } };
     }
 
     // 组装 prompt（叠加子命令前缀）
     const prompt = buildPrompt(request);
     if (prompt.length === 0) {
-      stream.markdown("Please enter a message for CodePilot.");
+      stream.markdown('Please enter a message for CodePilot.');
       return {};
     }
 
@@ -64,7 +64,7 @@ export function registerChatParticipant(client: CodePilotClient): vscode.ChatPar
     }
 
     if (cancelled) {
-      return { errorDetails: { message: "request cancelled by user" } };
+      return { errorDetails: { message: 'request cancelled by user' } };
     }
     return {};
   };
@@ -82,7 +82,7 @@ function buildPrompt(request: vscode.ChatRequest): string {
   if (commandPrefix) parts.push(commandPrefix);
   if (referencesText) parts.push(referencesText);
   if (request.prompt) parts.push(request.prompt);
-  return parts.join("\n\n");
+  return parts.join('\n\n');
 }
 
 /**
@@ -90,12 +90,12 @@ function buildPrompt(request: vscode.ChatRequest): string {
  */
 function commandToPrefix(command?: string): string {
   switch (command) {
-    case "explain":
-      return "Explain the following code: highlight purpose, key logic, and potential issues.";
-    case "fix":
-      return "Fix the issues in the following code. Explain each change briefly.";
+    case 'explain':
+      return 'Explain the following code: highlight purpose, key logic, and potential issues.';
+    case 'fix':
+      return 'Fix the issues in the following code. Explain each change briefly.';
     default:
-      return "";
+      return '';
   }
 }
 
@@ -103,14 +103,14 @@ function commandToPrefix(command?: string): string {
  * 渲染 Chat 引用为文本上下文。
  */
 function renderReferences(references: ReadonlyArray<vscode.ChatPromptReference>): string {
-  if (!references || references.length === 0) return "";
-  const lines: string[] = ["<context>"];
+  if (!references || references.length === 0) return '';
+  const lines: string[] = ['<context>'];
   for (const ref of references) {
-    const value = typeof ref.value === "string" ? ref.value : safeStringify(ref.value);
+    const value = typeof ref.value === 'string' ? ref.value : safeStringify(ref.value);
     lines.push(`### ${ref.name}\n\`\`\`\n${value}\n\`\`\``);
   }
-  lines.push("</context>");
-  return lines.join("\n");
+  lines.push('</context>');
+  return lines.join('\n');
 }
 
 /**
@@ -121,43 +121,45 @@ function handleEvent(
   stream: vscode.ChatResponseStream,
   _token: vscode.CancellationToken,
 ): void {
-  if (event.event === "agent:error") {
+  if (event.event === 'agent:error') {
     const payload = event.payload as { message?: string } | undefined;
-    stream.markdown(`\n\n❌ ${escapeMarkdown(payload?.message ?? "agent error")}`);
+    stream.markdown(`\n\n❌ ${escapeMarkdown(payload?.message ?? 'agent error')}`);
     return;
   }
-  if (event.event === "error") {
+  if (event.event === 'error') {
     const payload = event.payload as { message?: string; stack?: string } | undefined;
-    stream.markdown(`\n\n❌ sidecar error: ${escapeMarkdown(payload?.message ?? "unknown")}`);
+    stream.markdown(`\n\n❌ sidecar error: ${escapeMarkdown(payload?.message ?? 'unknown')}`);
     return;
   }
-  if (event.event !== "agent:delta") return;
+  if (event.event !== 'agent:delta') return;
   if (!isAgentEvent(event.payload)) return;
 
   const agentEvent = event.payload as AgentEvent;
   switch (agentEvent.type) {
-    case "text_delta":
+    case 'text_delta':
       stream.text(agentEvent.text);
       break;
-    case "thinking_delta":
+    case 'thinking_delta':
       // 思考过程以引用块呈现，避免污染主回复
       stream.markdown(`\n> ${escapeMarkdown(agentEvent.text)}\n`);
       break;
-    case "tool_call":
+    case 'tool_call':
       stream.markdown(`\n\n🔧 **Tool**: \`${escapeMarkdown(agentEvent.name)}\`\n`);
       break;
-    case "tool_result":
+    case 'tool_result':
       stream.markdown(
-        `\n<details><summary>${agentEvent.success ? "✅" : "❌"} ${escapeMarkdown(agentEvent.name)} result</summary>\n\n\`\`\`\n${escapeMarkdown(agentEvent.result)}\n\`\`\`\n</details>\n`,
+        `\n<details><summary>${agentEvent.success ? '✅' : '❌'} ${escapeMarkdown(agentEvent.name)} result</summary>\n\n\`\`\`\n${escapeMarkdown(agentEvent.result)}\n\`\`\`\n</details>\n`,
       );
       break;
-    case "tool_error":
-      stream.markdown(`\n\n❌ tool \`${escapeMarkdown(agentEvent.name)}\` error: ${escapeMarkdown(agentEvent.error)}`);
+    case 'tool_error':
+      stream.markdown(
+        `\n\n❌ tool \`${escapeMarkdown(agentEvent.name)}\` error: ${escapeMarkdown(agentEvent.error)}`,
+      );
       break;
-    case "error":
+    case 'error':
       stream.markdown(`\n\n❌ ${escapeMarkdown(agentEvent.error)}`);
       break;
-    case "usage":
+    case 'usage':
       stream.markdown(
         `\n\n<sub>tokens: ↑${agentEvent.inputTokens} ↓${agentEvent.outputTokens}</sub>`,
       );
@@ -202,7 +204,7 @@ function waitForStreamEnd(client: CodePilotClient, token: vscode.CancellationTok
 
     // 监听流结束事件
     unsubscribe = client.onEvent((event) => {
-      if (event.event === "agent:end" || event.event === "agent:error") {
+      if (event.event === 'agent:end' || event.event === 'agent:error') {
         finish();
       }
     });
@@ -215,12 +217,12 @@ function waitForStreamEnd(client: CodePilotClient, token: vscode.CancellationTok
 
 /** 转义 Markdown 特殊字符（用于在流中安全展示用户/sidecar 内容）。 */
 function escapeMarkdown(text: string): string {
-  return text.replace(/([\\`*_{}[\]()#+\-.!|>~])/g, "\\$1");
+  return text.replace(/([\\`*_{}[\]()#+\-.!|>~])/g, '\\$1');
 }
 
 /** 安全序列化为字符串。 */
 function safeStringify(value: unknown): string {
-  if (typeof value === "string") return value;
+  if (typeof value === 'string') return value;
   try {
     return JSON.stringify(value, null, 2);
   } catch {

@@ -1,104 +1,102 @@
-/**
- * web_browser tool — 浏览器自动化（基于 Playwright）。
- *
- * 支持操作: navigate, click, fill, screenshot, get_text, evaluate, close
- *
- * 依赖：playwright-core（动态 import，不安装时不报错但工具不可用）
- */
-// @ts-nocheck — playwright 是可选依赖，类型声明不可用；所有 Effect.tryPromise 使用 any 绕过
-import { Effect, Ref } from "effect"
-import { WebBrowserInput, toInputSchema } from "../schema"
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "@codepilot/tool"
-import { decodeInput as makeDecoder } from "../utils"
-import { PinnedDnsService } from "@codepilot/security"
-import type { ToolV2 } from "@codepilot/tool"
-import { toolDefinitionToV2 } from "./registry/v2-bridge"
+/** web_browser tool — 浏览器自动化（playwright-core）。Actions: navigate/click/fill/screenshot/get_text/evaluate/close */
+import { Effect, Ref } from 'effect';
+import type { Browser, Page } from 'playwright-core';
+// fix-launcher-rendering: 懒加载 playwright-core.
+// 静态 import 会让 Vite 把 playwright-core + chromium-bidi bundle 进 sidecar-entry.js,
+// 但 chromium-bidi 是 ESM-only 且未安装, 运行时 require 失败导致 sidecar 崩溃.
+// 改为运行时动态 import, 仅在 web_browser 工具实际被调用时才加载.
+let chromiumMod: typeof import('playwright-core') | undefined;
+async function getChromium(): Promise<typeof import('playwright-core')['chromium']> {
+  if (!chromiumMod) {
+    chromiumMod = await import('playwright-core');
+  }
+  return chromiumMod.chromium;
+}
+import { WebBrowserInput, toInputSchema } from '../schema';
+import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { decodeInput as makeDecoder } from '../utils';
+import { PinnedDnsService } from '@codepilot/security';
+import { toolDefinitionToV2 } from './registry/v2-bridge';
 
-export const name = "web_browser"
+export const name = 'web_browser';
 
-export const description = `Browser automation tool based on Playwright. Actions: navigate(url), click(selector), fill(selector, value), screenshot(), get_text(selector), evaluate(script), close(). URLs are validated for SSRF protection. Browser instance is reused across calls. Requires 'playwright' or 'playwright-core' to be installed.`
+export const description = `Browser automation tool based on Playwright. Actions: navigate(url), click(selector), fill(selector, value), screenshot(), get_text(selector), evaluate(script), close(). URLs are validated for SSRF protection. Browser instance is reused across calls. Requires 'playwright-core' to be installed.`;
 
-const decodeInput = makeDecoder(name, WebBrowserInput)
+const decodeInput = makeDecoder(name, WebBrowserInput);
 
-const DEFAULT_TIMEOUT_MS = 10_000
-const MAX_SCREENSHOT_BYTES = 512 * 1024
+const DEFAULT_TIMEOUT_MS = 10_000;
+const MAX_SCREENSHOT_BYTES = 512 * 1024;
+const ALLOWED_PORTS: ReadonlySet<number> = new Set([80, 443, 8080, 3000, 8000]);
 
 interface BrowserSession {
-  readonly browser: any
-  readonly page: any
-  readonly createdAt: number
+  readonly browser: Browser;
+  readonly page: Page;
+  readonly createdAt: number;
 }
 
-let sessionRef: Ref.Ref<BrowserSession | null> | undefined
+let sessionRef: Ref.Ref<BrowserSession | null> | undefined;
 
 const getSessionRef = (): Ref.Ref<BrowserSession | null> => {
   if (!sessionRef) {
-    sessionRef = Ref.unsafeMake<BrowserSession | null>(null)
+    sessionRef = Ref.unsafeMake<BrowserSession | null>(null);
   }
-  return sessionRef
+  return sessionRef;
+};
+
+function fmtErr(op: string, e: unknown): ToolError {
+  return ToolError.execution(name, `${op} failed: ${e instanceof Error ? e.message : String(e)}`);
 }
 
-async function loadPlaywright(): Promise<any | null> {
-  try {
-    const pw = await import("playwright-core")
-    return pw
-  } catch {
-    try {
-      const pw = await import("playwright")
-      return pw
-    } catch {
-      return null
-    }
-  }
+/** 包裹 page method：统一 tryPromise + 错误格式化。 */
+function withPage<T>(
+  page: Page,
+  op: string,
+  fn: (p: Page) => Promise<T>,
+): Effect.Effect<T, ToolError, never> {
+  return Effect.tryPromise({ try: () => fn(page), catch: (e) => fmtErr(op, e) });
 }
 
 function ensureSession(): Effect.Effect<BrowserSession, ToolError, PinnedDnsService> {
   return Effect.gen(function* () {
-    const ref = getSessionRef()
-    const existing = yield* Ref.get(ref)
-    if (existing) return existing
-
-    const pw: any = yield* Effect.tryPromise({ try: loadPlaywright, catch: () => new Error("playwright not available") })
-    if (!pw) {
-      return yield* Effect.fail(
-        ToolError.execution(name, "Playwright is not installed."),
-      )
-    }
-
-    const browser: any = yield* Effect.tryPromise({
-      try: () => pw.chromium.launch({ headless: true }),
-      catch: (e) => new Error(`Failed to launch browser: ${e instanceof Error ? e.message : String(e)}`),
-    })
-
-    const page: any = yield* Effect.tryPromise({
+    const ref = getSessionRef();
+    const existing = yield* Ref.get(ref);
+    if (existing) return existing;
+    const chromium = yield* Effect.tryPromise({
+      try: () => getChromium(),
+      catch: (e) => fmtErr('Load playwright-core', e),
+    });
+    const browser = yield* Effect.tryPromise({
+      try: () => chromium.launch({ headless: true }),
+      catch: (e) => fmtErr('Launch browser', e),
+    });
+    const page = yield* Effect.tryPromise({
       try: () => browser.newPage(),
-      catch: (e) => new Error(`Failed to create page: ${e instanceof Error ? e.message : String(e)}`),
-    })
-
-    const session: BrowserSession = { browser, page, createdAt: Date.now() }
-    yield* Ref.set(ref, session)
-    return session
-  })
+      catch: (e) => fmtErr('Create page', e),
+    });
+    const session: BrowserSession = { browser, page, createdAt: Date.now() };
+    yield* Ref.set(ref, session);
+    return session;
+  });
 }
 
 function validateUrl(url: string): Effect.Effect<void, ToolError, PinnedDnsService> {
   return Effect.gen(function* () {
-    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
       return yield* Effect.fail(
         ToolError.validation(name, `URL must start with http:// or https:// (got: ${url})`),
-      )
+      );
     }
-    let parsed: URL
+    let parsed: URL;
     try {
-      parsed = new URL(url)
+      parsed = new URL(url);
     } catch {
-      return yield* Effect.fail(ToolError.validation(name, `Invalid URL: ${url}`))
+      return yield* Effect.fail(ToolError.validation(name, `Invalid URL: ${url}`));
     }
-    const port = parsed.port ? parseInt(parsed.port, 10) : parsed.protocol === "https:" ? 443 : 80
-    if (port !== 80 && port !== 443 && port !== 8080 && port !== 3000 && port !== 8000) {
-      return yield* Effect.fail(ToolError.validation(name, `Disallowed port: ${port}`))
+    const port = parsed.port ? parseInt(parsed.port, 10) : parsed.protocol === 'https:' ? 443 : 80;
+    if (!ALLOWED_PORTS.has(port)) {
+      return yield* Effect.fail(ToolError.validation(name, `Disallowed port: ${port}`));
     }
-  })
+  });
 }
 
 export function execute(
@@ -106,102 +104,112 @@ export function execute(
   _ctx: ToolContext,
 ): Effect.Effect<ToolResult, ToolError, PinnedDnsService> {
   return Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput)
-    const action = input.action
-    const timeout = input.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    const input = yield* decodeInput(rawInput);
+    const action = input.action;
+    const timeout = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-    if (action === "close") {
-      const ref = getSessionRef()
-      const session = yield* Ref.get(ref)
+    if (action === 'close') {
+      const ref = getSessionRef();
+      const session = yield* Ref.get(ref);
       if (session) {
-        yield* Effect.tryPromise({ try: () => session.browser.close(), catch: () => {} })
-        yield* Ref.set(ref, null)
+        yield* Effect.ignore(
+          Effect.tryPromise({
+            try: () => session.browser.close(),
+            catch: (e) => fmtErr('Browser close', e),
+          }),
+        );
+        yield* Ref.set(ref, null);
       }
-      return textResult("Browser closed.", { metadata: { action: "close" } })
+      return textResult('Browser closed.', { metadata: { action: 'close' } });
     }
 
-    const session = yield* ensureSession()
-    const { page } = session
+    const session = yield* ensureSession();
+    const { page } = session;
 
     switch (action) {
-      case "navigate": {
-        const url = input.url
-        if (!url) return yield* Effect.fail(ToolError.validation(name, "url is required for navigate"))
-        yield* validateUrl(url)
-        yield* Effect.tryPromise({
-          try: () => page.goto(url, { timeout, waitUntil: "domcontentloaded" }),
-          catch: (e) => new Error(`Navigation failed: ${e instanceof Error ? e.message : String(e)}`),
-        })
-        const title: string = yield* Effect.tryPromise({
-          try: () => page.title(),
-          catch: () => "(unknown)",
-        })
-        return textResult(`Navigated to ${url}\nTitle: ${title}`, { metadata: { action: "navigate", url, title } })
+      case 'navigate': {
+        const url = input.url;
+        if (!url)
+          return yield* Effect.fail(ToolError.validation(name, 'url is required for navigate'));
+        yield* validateUrl(url);
+        yield* withPage(page, 'Navigation', (p) =>
+          p.goto(url, { timeout, waitUntil: 'domcontentloaded' }),
+        );
+        const title: string = yield* withPage(page, 'Title', (p) => p.title());
+        return textResult(`Navigated to ${url}\nTitle: ${title}`, {
+          metadata: { action: 'navigate', url, title },
+        });
       }
 
-      case "click": {
-        const selector = input.selector
-        if (!selector) return yield* Effect.fail(ToolError.validation(name, "selector is required for click"))
-        yield* Effect.tryPromise({
-          try: () => page.click(selector, { timeout }),
-          catch: (e) => new Error(`Click failed: ${e instanceof Error ? e.message : String(e)}`),
-        })
-        return textResult(`Clicked: ${selector}`, { metadata: { action: "click", selector } })
+      case 'click': {
+        const selector = input.selector;
+        if (!selector)
+          return yield* Effect.fail(ToolError.validation(name, 'selector is required for click'));
+        yield* withPage(page, 'Click', (p) => p.click(selector, { timeout }));
+        return textResult(`Clicked: ${selector}`, { metadata: { action: 'click', selector } });
       }
 
-      case "fill": {
-        const selector = input.selector
-        const value = input.value
+      case 'fill': {
+        const selector = input.selector;
+        const value = input.value;
         if (!selector || value === undefined) {
-          return yield* Effect.fail(ToolError.validation(name, "selector and value are required for fill"))
+          return yield* Effect.fail(
+            ToolError.validation(name, 'selector and value are required for fill'),
+          );
         }
-        yield* Effect.tryPromise({
-          try: () => page.fill(selector, value, { timeout }),
-          catch: (e) => new Error(`Fill failed: ${e instanceof Error ? e.message : String(e)}`),
-        })
-        return textResult(`Filled '${selector}' with '${value}'`, { metadata: { action: "fill", selector, valueLength: String(value).length } })
+        yield* withPage(page, 'Fill', (p) => p.fill(selector, value, { timeout }));
+        return textResult(`Filled '${selector}' with '${value}'`, {
+          metadata: { action: 'fill', selector, valueLength: String(value).length },
+        });
       }
 
-      case "screenshot": {
-        const screenshotBuf: Buffer = yield* Effect.tryPromise({
-          try: () => page.screenshot({ type: "png", fullPage: false }),
-          catch: (e) => new Error(`Screenshot failed: ${e instanceof Error ? e.message : String(e)}`),
-        })
-        const base64 = screenshotBuf.toString("base64")
-        const trimmed = base64.length > MAX_SCREENSHOT_BYTES
-          ? base64.slice(0, MAX_SCREENSHOT_BYTES) + "...[truncated]"
-          : base64
-        return textResult(`Screenshot captured (${base64.length} bytes base64):\n${trimmed.slice(0, 200)}...`, {
-          metadata: { action: "screenshot", bytes: base64.length },
-          content: [{ type: "file", data: base64, mime: "image/png", name: "screenshot.png" }],
-        })
+      case 'screenshot': {
+        const buf = yield* withPage(page, 'Screenshot', (p) =>
+          p.screenshot({ type: 'png', fullPage: false }),
+        );
+        const base64 = buf.toString('base64');
+        const trimmed =
+          base64.length > MAX_SCREENSHOT_BYTES
+            ? base64.slice(0, MAX_SCREENSHOT_BYTES) + '...[truncated]'
+            : base64;
+        return textResult(
+          `Screenshot captured (${base64.length} bytes base64):\n${trimmed.slice(0, 200)}...`,
+          {
+            metadata: { action: 'screenshot', bytes: base64.length },
+            content: [{ type: 'file', data: base64, mime: 'image/png', name: 'screenshot.png' }],
+          },
+        );
       }
 
-      case "get_text": {
-        const selector = input.selector
-        if (!selector) return yield* Effect.fail(ToolError.validation(name, "selector is required for get_text"))
-        const text: string | null = yield* Effect.tryPromise({
-          try: () => page.textContent(selector, { timeout }),
-          catch: (e) => new Error(`get_text failed: ${e instanceof Error ? e.message : String(e)}`),
-        })
-        return textResult(text ?? "(empty)", { metadata: { action: "get_text", selector, textLength: text?.length ?? 0 } })
+      case 'get_text': {
+        const selector = input.selector;
+        if (!selector)
+          return yield* Effect.fail(
+            ToolError.validation(name, 'selector is required for get_text'),
+          );
+        const text: string | null = yield* withPage(page, 'get_text', (p) =>
+          p.textContent(selector, { timeout }),
+        );
+        return textResult(text ?? '(empty)', {
+          metadata: { action: 'get_text', selector, textLength: text?.length ?? 0 },
+        });
       }
 
-      case "evaluate": {
-        const script = input.script
-        if (!script) return yield* Effect.fail(ToolError.validation(name, "script is required for evaluate"))
-        const result: unknown = yield* Effect.tryPromise({
-          try: () => page.evaluate(script),
-          catch: (e) => new Error(`Evaluate failed: ${e instanceof Error ? e.message : String(e)}`),
-        })
-        const resultStr = typeof result === "string" ? result : JSON.stringify(result, null, 2)
-        return textResult(resultStr || "(undefined)", { metadata: { action: "evaluate", scriptLength: script.length } })
+      case 'evaluate': {
+        const script = input.script;
+        if (!script)
+          return yield* Effect.fail(ToolError.validation(name, 'script is required for evaluate'));
+        const result: unknown = yield* withPage(page, 'Evaluate', (p) => p.evaluate(script));
+        const resultStr = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+        return textResult(resultStr || '(undefined)', {
+          metadata: { action: 'evaluate', scriptLength: script.length },
+        });
       }
 
       default:
-        return yield* Effect.fail(ToolError.validation(name, `Unknown action: ${action}`))
+        return yield* Effect.fail(ToolError.validation(name, `Unknown action: ${action}`));
     }
-  })
+  });
 }
 
 export const WebBrowserTool: ToolDefinition = {
@@ -211,26 +219,13 @@ export const WebBrowserTool: ToolDefinition = {
   execute,
   maxResultSizeChars: 50_000,
   isReadOnly: (input: unknown) => {
-    const action = (input as { action?: string })?.action
-    return action === "screenshot" || action === "get_text"
+    const action = (input as { action?: string })?.action;
+    return action === 'screenshot' || action === 'get_text';
   },
   isConcurrencySafe: () => false,
-}
+};
 
-// ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
-// ============================================================================
+// V2 Tool Definition（Task 16: toolDefinitionToV2 适配）
 
-/**
- * web_browser 工具 V2 实例（opaque ToolV2）。
- *
- * 已实现：基于 Playwright（动态 import）的真实浏览器自动化包装器，V2 包装通过
- * toolDefinitionToV2 复用现有 execute 逻辑，无 NotImplementedError 占位。
- *
- * 实际限制说明：
- * - playwright 为可选依赖（动态 import），未安装时工具调用返回明确错误；
- *   文件顶部 `@ts-nocheck` 抑制类型声明缺失错误。
- * - 未集成 ManagedFiles（screenshot output 已由 MAX_SCREENSHOT_BYTES 截断至 512KB 预览，
- *   实际图像数据位于 content 字段而非 output 字符串）。
- */
-export const WebBrowserToolV2 = toolDefinitionToV2(WebBrowserTool, WebBrowserInput)
+/** web_browser V2 实例：playwright-core 直接 import，无动态 fallback。 */
+export const WebBrowserToolV2 = toolDefinitionToV2(WebBrowserTool, WebBrowserInput);

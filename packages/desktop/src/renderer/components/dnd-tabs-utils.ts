@@ -15,9 +15,9 @@
 /** Tab 项 (DndTabs 渲染所需的最小字段)。 */
 export interface DndTabItem {
   /** Tab 唯一 id (拖放排序标识)。 */
-  readonly id: string
+  readonly id: string;
   /** 显示标题。 */
-  readonly title: string
+  readonly title: string;
 }
 
 /**
@@ -35,25 +35,16 @@ export interface DndTabItem {
  *   reorderArray(["A","B","C","D"], 3, 0) // ["D","A","B","C"]  (D 拖到首位)
  *   reorderArray(["A","B","C","D"], 0, 1) // ["B","A","C","D"]  (A 右移一位)
  */
-export function reorderArray<T>(
-  items: readonly T[],
-  fromIndex: number,
-  toIndex: number,
-): T[] {
-  if (items.length === 0) return [...items]
-  if (fromIndex === toIndex) return [...items]
-  if (
-    fromIndex < 0 ||
-    fromIndex >= items.length ||
-    toIndex < 0 ||
-    toIndex >= items.length
-  ) {
-    return [...items]
+export function reorderArray<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
+  if (items.length === 0) return [...items];
+  if (fromIndex === toIndex) return [...items];
+  if (fromIndex < 0 || fromIndex >= items.length || toIndex < 0 || toIndex >= items.length) {
+    return [...items];
   }
-  const next = [...items]
-  const [moved] = next.splice(fromIndex, 1)
-  next.splice(toIndex, 0, moved!)
-  return next
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved!);
+  return next;
 }
 
 /**
@@ -63,16 +54,12 @@ export function reorderArray<T>(
  * - from !== to (同一位置无需重排)
  * - length > 0
  */
-export function isValidReorder(
-  fromIndex: number,
-  toIndex: number,
-  length: number,
-): boolean {
-  if (length <= 0) return false
-  if (fromIndex === toIndex) return false
-  if (fromIndex < 0 || fromIndex >= length) return false
-  if (toIndex < 0 || toIndex >= length) return false
-  return true
+export function isValidReorder(fromIndex: number, toIndex: number, length: number): boolean {
+  if (length <= 0) return false;
+  if (fromIndex === toIndex) return false;
+  if (fromIndex < 0 || fromIndex >= length) return false;
+  if (toIndex < 0 || toIndex >= length) return false;
+  return true;
 }
 
 /**
@@ -81,8 +68,8 @@ export function isValidReorder(
  * - 负数夹紧到 0, 越界夹紧到 length-1
  */
 export function clampIndex(index: number, length: number): number {
-  if (length <= 0) return 0
-  if (index < 0) return 0
-  if (index >= length) return length - 1
-  return index
+  if (length <= 0) return 0;
+  if (index < 0) return 0;
+  if (index >= length) return length - 1;
+  return index;
 }

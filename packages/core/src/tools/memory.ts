@@ -1,10 +1,10 @@
-import { Effect } from "effect"
-import { MemoryService } from "../memory"
-import { MemoryInput } from "../schema"
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "@codepilot/tool"
-import { decodeInput as makeDecoder } from "../utils"
-import type { ToolV2 } from "@codepilot/tool"
-import { toolDefinitionToV2 } from "./registry/v2-bridge"
+import { Effect } from 'effect';
+import { MemoryService } from '../memory';
+import { MemoryInput } from '../schema';
+import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { decodeInput as makeDecoder } from '../utils';
+import type { ToolV2 } from '@codepilot/tool';
+import { toolDefinitionToV2 } from './registry/v2-bridge';
 
 /**
  * memory tool — 跨会话持久记忆操作（迁移自 Python memory/manager.py）。
@@ -29,16 +29,16 @@ import { toolDefinitionToV2 } from "./registry/v2-bridge"
  * 依赖: MemoryService（持久化由 Layer 实现，Drizzle SQLite memories 表）
  */
 
-export const name = "memory"
+export const name = 'memory';
 
-type MemoryInputType = typeof MemoryInput.Type
+type MemoryInputType = typeof MemoryInput.Type;
 
-export const description = `Persist and query cross-session memory. Actions: add (key+content, optional scope/tags), get (by key), list (optional scope filter), delete (by key), clear (all or by scope), render (all memory as text). Scopes: project (workspace-scoped, default) or general (global). Memory survives process restarts.`
+export const description = `Persist and query cross-session memory. Actions: add (key+content, optional scope/tags), get (by key), list (optional scope filter), delete (by key), clear (all or by scope), render (all memory as text). Scopes: project (workspace-scoped, default) or general (global). Memory survives process restarts.`;
 
-const decodeInput = makeDecoder(name, MemoryInput)
+const decodeInput = makeDecoder(name, MemoryInput);
 
 export interface MemoryToolDeps {
-  readonly memory: typeof MemoryService.Service
+  readonly memory: typeof MemoryService.Service;
 }
 
 /**
@@ -51,20 +51,20 @@ export const makeMemoryTool = (deps: MemoryToolDeps): ToolDefinition => ({
   description,
   execute: (rawInput: unknown, _ctx: ToolContext): Effect.Effect<ToolResult, ToolError> =>
     Effect.gen(function* () {
-      const input = yield* decodeInput(rawInput)
-      const mem = deps.memory
+      const input = yield* decodeInput(rawInput);
+      const mem = deps.memory;
 
       switch (input.action) {
-        case "add": {
+        case 'add': {
           if (!input.key || !input.key.trim()) {
             return yield* Effect.fail(
               ToolError.validation(name, "action=add requires 'key' parameter"),
-            )
+            );
           }
           if (!input.content || !input.content.trim()) {
             return yield* Effect.fail(
               ToolError.validation(name, "action=add requires 'content' parameter"),
-            )
+            );
           }
           yield* mem
             .add(input.key, input.content, {
@@ -75,17 +75,17 @@ export const makeMemoryTool = (deps: MemoryToolDeps): ToolDefinition => ({
               Effect.mapError((err) =>
                 ToolError.execution(name, `Memory add failed: ${err.message}`, err),
               ),
-            )
-          return textResult(`Memory saved: ${input.key} (scope=${input.scope ?? "project"})`, {
-            metadata: { action: "add", key: input.key, scope: input.scope ?? "project" },
-          })
+            );
+          return textResult(`Memory saved: ${input.key} (scope=${input.scope ?? 'project'})`, {
+            metadata: { action: 'add', key: input.key, scope: input.scope ?? 'project' },
+          });
         }
 
-        case "get": {
+        case 'get': {
           if (!input.key) {
             return yield* Effect.fail(
               ToolError.validation(name, "action=get requires 'key' parameter"),
-            )
+            );
           }
           const entry = yield* mem
             .get(input.key)
@@ -93,92 +93,101 @@ export const makeMemoryTool = (deps: MemoryToolDeps): ToolDefinition => ({
               Effect.mapError((err) =>
                 ToolError.execution(name, `Memory get failed: ${err.message}`, err),
               ),
-            )
+            );
           if (!entry) {
             return textResult(`Memory not found: ${input.key}`, {
               isError: true,
-              metadata: { action: "get", key: input.key, found: false },
-            })
+              metadata: { action: 'get', key: input.key, found: false },
+            });
           }
           const output =
             `Key: ${entry.key}\n` +
             `Scope: ${entry.scope}\n` +
             `Created: ${entry.createdAt}\n` +
             `Updated: ${entry.updatedAt}\n` +
-            `Tags: ${entry.tags.join(", ") || "(none)"}\n\n` +
-            `--- Content ---\n${entry.content}`
+            `Tags: ${entry.tags.join(', ') || '(none)'}\n\n` +
+            `--- Content ---\n${entry.content}`;
           return textResult(output, {
             metadata: {
-              action: "get",
+              action: 'get',
               key: entry.key,
               scope: entry.scope,
               contentLength: entry.content.length,
             },
-          })
+          });
         }
 
-        case "list": {
+        case 'list': {
           const entries = yield* mem
             .list(input.scope ? { scope: input.scope } : undefined)
             .pipe(
               Effect.mapError((err) =>
                 ToolError.execution(name, `Memory list failed: ${err.message}`, err),
               ),
-            )
+            );
           if (entries.length === 0) {
-            return textResult("Memory store is empty.", {
-              metadata: { action: "list", count: 0 },
-            })
+            return textResult('Memory store is empty.', {
+              metadata: { action: 'list', count: 0 },
+            });
           }
           const lines = entries.map(
             (e) =>
-              `  - [${e.scope}] ${e.key}: ${e.content.slice(0, 80)}${e.content.length > 80 ? "..." : ""}`,
-          )
-          return textResult(`Memory (${entries.length} entries):\n${lines.join("\n")}`, {
-            metadata: { action: "list", count: entries.length },
-          })
+              `  - [${e.scope}] ${e.key}: ${e.content.slice(0, 80)}${e.content.length > 80 ? '...' : ''}`,
+          );
+          return textResult(`Memory (${entries.length} entries):\n${lines.join('\n')}`, {
+            metadata: { action: 'list', count: entries.length },
+          });
         }
 
-        case "delete": {
+        case 'delete': {
           if (!input.key) {
             return yield* Effect.fail(
               ToolError.validation(name, "action=delete requires 'key' parameter"),
-            )
+            );
           }
-          yield* mem.delete(input.key).pipe(
-            Effect.mapError((err) =>
-              ToolError.execution(name, `Memory delete failed: ${err.message}`, err),
-            ),
-          )
+          yield* mem
+            .delete(input.key)
+            .pipe(
+              Effect.mapError((err) =>
+                ToolError.execution(name, `Memory delete failed: ${err.message}`, err),
+              ),
+            );
           return textResult(`Memory deleted: ${input.key}`, {
-            metadata: { action: "delete", key: input.key },
-          })
+            metadata: { action: 'delete', key: input.key },
+          });
         }
 
-        case "clear": {
-          yield* mem.clear(input.scope ? { scope: input.scope } : undefined).pipe(
-            Effect.mapError((err) =>
-              ToolError.execution(name, `Memory clear failed: ${err.message}`, err),
-            ),
-          )
-          return textResult(`Memory cleared${input.scope ? ` (scope=${input.scope})` : " (all scopes)"}`, {
-            metadata: { action: "clear", scope: input.scope },
-          })
+        case 'clear': {
+          yield* mem
+            .clear(input.scope ? { scope: input.scope } : undefined)
+            .pipe(
+              Effect.mapError((err) =>
+                ToolError.execution(name, `Memory clear failed: ${err.message}`, err),
+              ),
+            );
+          return textResult(
+            `Memory cleared${input.scope ? ` (scope=${input.scope})` : ' (all scopes)'}`,
+            {
+              metadata: { action: 'clear', scope: input.scope },
+            },
+          );
         }
 
-        case "render": {
-          const text = yield* mem.renderAllText().pipe(
-            Effect.mapError((err) =>
-              ToolError.execution(name, `Memory render failed: ${err.message}`, err),
-            ),
-          )
-          return textResult(text || "(no memory entries)", {
-            metadata: { action: "render", length: text.length },
-          })
+        case 'render': {
+          const text = yield* mem
+            .renderAllText()
+            .pipe(
+              Effect.mapError((err) =>
+                ToolError.execution(name, `Memory render failed: ${err.message}`, err),
+              ),
+            );
+          return textResult(text || '(no memory entries)', {
+            metadata: { action: 'render', length: text.length },
+          });
         }
       }
     }),
-})
+});
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
@@ -194,4 +203,4 @@ export const makeMemoryTool = (deps: MemoryToolDeps): ToolDefinition => ({
  * 未集成 ManagedFiles（memory output 为列表/文本，不会超阈值）。
  */
 export const makeMemoryToolV2 = (deps: MemoryToolDeps): ToolV2<typeof MemoryInput.Type, unknown> =>
-  toolDefinitionToV2(makeMemoryTool(deps), MemoryInput)
+  toolDefinitionToV2(makeMemoryTool(deps), MemoryInput);

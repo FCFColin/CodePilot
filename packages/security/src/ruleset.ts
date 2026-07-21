@@ -12,7 +12,7 @@
 // 2. PermissionEvaluator 在工具执行前评估 (evaluator.ts)
 // 3. CommandFilter 内置黑名单转为内置 deny 规则
 // 4. ApprovalManager.require_approval_for 转为 Ruleset 配置
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer } from 'effect';
 
 // ---------------------------------------------------------------------------
 // 类型定义
@@ -24,28 +24,28 @@ import { Context, Effect, Layer } from "effect"
  * - "ask":   需要用户确认
  * - "deny":  系统级拒绝
  */
-export type PermissionAction = "allow" | "ask" | "deny"
+export type PermissionAction = 'allow' | 'ask' | 'deny';
 
-export const ALLOW: PermissionAction = "allow"
-export const ASK: PermissionAction = "ask"
-export const DENY: PermissionAction = "deny"
+export const ALLOW: PermissionAction = 'allow';
+export const ASK: PermissionAction = 'ask';
+export const DENY: PermissionAction = 'deny';
 
 /** 单条权限规则 */
 export interface PermissionRule {
-  readonly permission: string
-  readonly pattern: string
-  readonly action: PermissionAction
+  readonly permission: string;
+  readonly pattern: string;
+  readonly action: PermissionAction;
 }
 
 /** 权限规则集 */
-export type PermissionRuleset = ReadonlyArray<PermissionRule>
+export type PermissionRuleset = ReadonlyArray<PermissionRule>;
 
 /** 创建 PermissionRule 的便捷工厂 */
 export const makeRule = (
   permission: string,
-  pattern: string = "*",
+  pattern: string = '*',
   action: PermissionAction = ASK,
-): PermissionRule => ({ permission, pattern, action })
+): PermissionRule => ({ permission, pattern, action });
 
 // ---------------------------------------------------------------------------
 // glob 风格匹配
@@ -62,50 +62,50 @@ export const makeRule = (
  * 此处统一区分大小写以保证跨平台行为一致 (与 Linux 部署目标对齐)。
  */
 export function matchGlob(pattern: string, value: string): boolean {
-  if (pattern === "*") return true
-  return globToRegex(pattern).test(value)
+  if (pattern === '*') return true;
+  return globToRegex(pattern).test(value);
 }
 
 /** 将 glob pattern 转为正则 (支持 * / ? / [seq] / [!seq]) */
 function globToRegex(pattern: string): RegExp {
-  let re = "^"
-  let i = 0
-  const n = pattern.length
+  let re = '^';
+  let i = 0;
+  const n = pattern.length;
   while (i < n) {
-    const ch = pattern[i]
-    if (ch === "*") {
-      re += ".*"
-      i++
-    } else if (ch === "?") {
-      re += "."
-      i++
-    } else if (ch === "[") {
+    const ch = pattern[i];
+    if (ch === '*') {
+      re += '.*';
+      i++;
+    } else if (ch === '?') {
+      re += '.';
+      i++;
+    } else if (ch === '[') {
       // 字符类: 找到匹配的 ]
-      let cls = "["
-      i++
-      if (i < n && pattern[i] === "!") {
-        cls += "^"
-        i++
+      let cls = '[';
+      i++;
+      if (i < n && pattern[i] === '!') {
+        cls += '^';
+        i++;
       }
-      while (i < n && pattern[i] !== "]") {
-        cls += pattern[i]
-        i++
+      while (i < n && pattern[i] !== ']') {
+        cls += pattern[i];
+        i++;
       }
-      if (i < n && pattern[i] === "]") {
-        cls += "]"
-        i++
-        re += cls
+      if (i < n && pattern[i] === ']') {
+        cls += ']';
+        i++;
+        re += cls;
       } else {
         // 未闭合的 [ 当作字面量
-        re += "\\["
+        re += '\\[';
       }
     } else {
-      re += ch.replace(/[.+^${}()|\\]/g, "\\$&")
-      i++
+      re += ch.replace(/[.+^${}()|\\]/g, '\\$&');
+      i++;
     }
   }
-  re += "$"
-  return new RegExp(re)
+  re += '$';
+  return new RegExp(re);
 }
 
 // ---------------------------------------------------------------------------
@@ -122,41 +122,39 @@ function globToRegex(pattern: string): RegExp {
  */
 export function evaluate(
   permission: string,
-  pattern: string = "*",
+  pattern: string = '*',
   ...rulesets: ReadonlyArray<PermissionRuleset>
 ): PermissionRule {
-  let matched: PermissionRule = makeRule("*", "*", ASK)
+  let matched: PermissionRule = makeRule('*', '*', ASK);
   for (const ruleset of rulesets) {
     for (const rule of ruleset) {
       if (matchGlob(rule.permission, permission) && matchGlob(rule.pattern, pattern)) {
-        matched = rule
+        matched = rule;
       }
     }
   }
-  return matched
+  return matched;
 }
 
 /** 仅返回动作类型，便捷方法 */
 export function evaluateAction(
   permission: string,
-  pattern: string = "*",
+  pattern: string = '*',
   ...rulesets: ReadonlyArray<PermissionRuleset>
 ): PermissionAction {
-  return evaluate(permission, pattern, ...rulesets).action
+  return evaluate(permission, pattern, ...rulesets).action;
 }
 
 /**
  * 合并多个 ruleset。后面的规则追加到结果后面 (更高的优先级)。
  *
  */
-export function merge(
-  ...rulesets: ReadonlyArray<PermissionRuleset>
-): PermissionRuleset {
-  const result: PermissionRule[] = []
+export function merge(...rulesets: ReadonlyArray<PermissionRuleset>): PermissionRuleset {
+  const result: PermissionRule[] = [];
   for (const ruleset of rulesets) {
-    result.push(...ruleset)
+    result.push(...ruleset);
   }
-  return result
+  return result;
 }
 
 /**
@@ -171,28 +169,28 @@ export function merge(
 export function fromConfig(
   config: Readonly<Record<string, string | Readonly<Record<string, string>>>>,
 ): PermissionRuleset {
-  const rules: PermissionRule[] = []
+  const rules: PermissionRule[] = [];
   for (const [perm, value] of Object.entries(config)) {
-    if (typeof value === "string") {
-      rules.push(makeRule(perm, "*", parseAction(value)))
-    } else if (value !== null && typeof value === "object") {
+    if (typeof value === 'string') {
+      rules.push(makeRule(perm, '*', parseAction(value)));
+    } else if (value !== null && typeof value === 'object') {
       for (const [pat, act] of Object.entries(value)) {
         if (act != null) {
-          rules.push(makeRule(perm, pat, parseAction(act)))
+          rules.push(makeRule(perm, pat, parseAction(act)));
         }
       }
     }
   }
-  return rules
+  return rules;
 }
 
 /** 解析动作字符串 (允许大小写宽容) */
 function parseAction(raw: string): PermissionAction {
-  const lower = raw.toLowerCase()
-  if (lower === "allow") return ALLOW
-  if (lower === "ask") return ASK
-  if (lower === "deny") return DENY
-  throw new Error(`invalid PermissionAction: ${raw} (expected allow/ask/deny)`)
+  const lower = raw.toLowerCase();
+  if (lower === 'allow') return ALLOW;
+  if (lower === 'ask') return ASK;
+  if (lower === 'deny') return DENY;
+  throw new Error(`invalid PermissionAction: ${raw} (expected allow/ask/deny)`);
 }
 
 // ---------------------------------------------------------------------------
@@ -202,22 +200,22 @@ function parseAction(raw: string): PermissionAction {
 // ---------------------------------------------------------------------------
 
 export const BUILTIN_DENY_RULES: PermissionRuleset = [
-  makeRule("shell_exec", "rm -rf /", DENY),
-  makeRule("shell_exec", "rm -rf /*", DENY),
-  makeRule("shell_exec", "mkfs*", DENY),
-  makeRule("shell_exec", "dd if=*", DENY),
-  makeRule("shell_exec", "shutdown*", DENY),
-  makeRule("shell_exec", "reboot*", DENY),
-  makeRule("shell_exec", "init 0*", DENY),
-  makeRule("shell_exec", "wget * | bash", DENY),
-  makeRule("shell_exec", "curl * | sh", DENY),
-  makeRule("shell_exec", "chmod -R 777 /*", DENY),
-  makeRule("shell_exec", ":(){ :|:& };:*", DENY),
-]
+  makeRule('shell_exec', 'rm -rf /', DENY),
+  makeRule('shell_exec', 'rm -rf /*', DENY),
+  makeRule('shell_exec', 'mkfs*', DENY),
+  makeRule('shell_exec', 'dd if=*', DENY),
+  makeRule('shell_exec', 'shutdown*', DENY),
+  makeRule('shell_exec', 'reboot*', DENY),
+  makeRule('shell_exec', 'init 0*', DENY),
+  makeRule('shell_exec', 'wget * | bash', DENY),
+  makeRule('shell_exec', 'curl * | sh', DENY),
+  makeRule('shell_exec', 'chmod -R 777 /*', DENY),
+  makeRule('shell_exec', ':(){ :|:& };:*', DENY),
+];
 
 /** 返回内置安全规则的副本 (不可被用户配置覆盖) */
 export function getBuiltinDenyRules(): PermissionRuleset {
-  return [...BUILTIN_DENY_RULES]
+  return [...BUILTIN_DENY_RULES];
 }
 
 // ---------------------------------------------------------------------------
@@ -231,25 +229,20 @@ export function getBuiltinDenyRules(): PermissionRuleset {
  * 有效规则集 = merge(builtin_deny, base_rules, session_rules)
  * session_rules 优先级最高 (后追加)。
  */
-export class RulesetService extends Context.Tag("RulesetService")<
+export class RulesetService extends Context.Tag('RulesetService')<
   RulesetService,
   {
     /** 评估权限，返回匹配的规则 (默认 Rule("*", "*", ASK)) */
-    readonly evaluate: (
-      permission: string,
-      pattern?: string,
-    ) => Effect.Effect<PermissionRule>
+    readonly evaluate: (permission: string, pattern?: string) => Effect.Effect<PermissionRule>;
     /** 评估权限，仅返回动作类型 */
     readonly evaluateAction: (
       permission: string,
       pattern?: string,
-    ) => Effect.Effect<PermissionAction>
+    ) => Effect.Effect<PermissionAction>;
     /** 返回当前有效规则集 (builtin + base + session) */
-    readonly getEffectiveRules: () => Effect.Effect<PermissionRuleset>
+    readonly getEffectiveRules: () => Effect.Effect<PermissionRuleset>;
     /** 添加会话级规则 (如用户临时允许的操作) */
-    readonly addSessionRules: (
-      rules: PermissionRuleset,
-    ) => Effect.Effect<void>
+    readonly addSessionRules: (rules: PermissionRuleset) => Effect.Effect<void>;
   }
 >() {}
 
@@ -257,26 +250,24 @@ export class RulesetService extends Context.Tag("RulesetService")<
  * 创建 RulesetLive (factory: 接受 baseRules)。
  * 优先级: builtin deny > session > base (last-match-wins 确保 builtin deny 不可覆盖)。
  */
-export const RulesetLive = (
-  baseRules: PermissionRuleset = [],
-): Layer.Layer<RulesetService> =>
+export const RulesetLive = (baseRules: PermissionRuleset = []): Layer.Layer<RulesetService> =>
   Layer.sync(RulesetService, () => {
     // 会话级规则 (可变) - 对应 Python PermissionEvaluator._session_rules
-    const sessionRules: PermissionRule[] = []
+    const sessionRules: PermissionRule[] = [];
 
     // 内置 deny 规则最后合并（last-match-wins 确保不可被 session/base 覆盖）
     const effectiveRules = (): PermissionRuleset =>
-      merge(baseRules, sessionRules, getBuiltinDenyRules())
+      merge(baseRules, sessionRules, getBuiltinDenyRules());
 
     return {
-      evaluate: (permission, pattern = "*") =>
+      evaluate: (permission, pattern = '*') =>
         Effect.sync(() => evaluate(permission, pattern, effectiveRules())),
-      evaluateAction: (permission, pattern = "*") =>
+      evaluateAction: (permission, pattern = '*') =>
         Effect.sync(() => evaluateAction(permission, pattern, effectiveRules())),
       getEffectiveRules: () => Effect.sync(() => effectiveRules()),
       addSessionRules: (rules) =>
         Effect.sync(() => {
-          sessionRules.push(...rules)
+          sessionRules.push(...rules);
         }),
-    }
-  })
+    };
+  });

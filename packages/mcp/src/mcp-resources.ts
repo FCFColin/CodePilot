@@ -1,4 +1,4 @@
-﻿﻿import { Effect } from "effect"
+﻿import { Effect } from 'effect';
 import {
   ListMcpResourcesInput,
   McpAuthInput,
@@ -10,8 +10,8 @@ import {
   ToolResult,
   textResult,
   decodeInput as makeDecoder,
-} from "@codepilot/tool"
-import { McpClientService } from "./client"
+} from '@codepilot/tool';
+import { McpClientService } from './client';
 
 /**
  * MCP resource tools — 列出/读取 MCP 资源 + 认证管理。
@@ -27,34 +27,34 @@ import { McpClientService } from "./client"
 // list_mcp_resources
 // ---------------------------------------------------------------------------
 
-export const listName = "list_mcp_resources"
+export const listName = 'list_mcp_resources';
 
-export const listDescription = `List resources exposed by MCP servers. Pass an optional 'server' name to scope to one server; omit to list resources across all connected servers. Resources are addressable via read_mcp_resource.`
+export const listDescription = `List resources exposed by MCP servers. Pass an optional 'server' name to scope to one server; omit to list resources across all connected servers. Resources are addressable via read_mcp_resource.`;
 
-const decodeList = makeDecoder(listName, ListMcpResourcesInput)
+const decodeList = makeDecoder(listName, ListMcpResourcesInput);
 
 function executeList(
   rawInput: unknown,
   _ctx: ToolContext,
 ): Effect.Effect<ToolResult, ToolError, McpClientService> {
   return Effect.gen(function* () {
-    const input = yield* decodeList(rawInput)
-    const mcpOpt = yield* Effect.serviceOption(McpClientService)
-    if (mcpOpt._tag === "None") {
+    const input = yield* decodeList(rawInput);
+    const mcpOpt = yield* Effect.serviceOption(McpClientService);
+    if (mcpOpt._tag === 'None') {
       return textResult(
-        `MCP resources listing unavailable: McpClientService not configured.${input.server ? ` (requested server: ${input.server})` : ""}`,
+        `MCP resources listing unavailable: McpClientService not configured.${input.server ? ` (requested server: ${input.server})` : ''}`,
         { metadata: { available: false, server: input.server } },
-      )
+      );
     }
     // McpClientService 资源列举 API 待扩展；当前返回工具列表作为降级
     const tools = yield* mcpOpt.value
       .listAllTools()
-      .pipe(Effect.catchAll(() => Effect.succeed([])))
+      .pipe(Effect.catchAll(() => Effect.succeed([])));
     return textResult(
-      `MCP resources (skeleton): ${tools.length} tool(s) available${input.server ? ` on '${input.server}'` : ""}.\nResource listing API not yet wired; tool inventory returned as fallback.`,
+      `MCP resources (skeleton): ${tools.length} tool(s) available${input.server ? ` on '${input.server}'` : ''}.\nResource listing API not yet wired; tool inventory returned as fallback.`,
       { metadata: { available: true, server: input.server, toolCount: tools.length } },
-    )
-  })
+    );
+  });
 }
 
 export const ListMcpResourcesTool: ToolDefinition = {
@@ -63,36 +63,36 @@ export const ListMcpResourcesTool: ToolDefinition = {
   inputSchema: toInputSchema(ListMcpResourcesInput),
   execute: executeList,
   maxResultSizeChars: 10000,
-}
+};
 
 // ---------------------------------------------------------------------------
 // read_mcp_resource
 // ---------------------------------------------------------------------------
 
-export const readName = "read_mcp_resource"
+export const readName = 'read_mcp_resource';
 
-export const readDescription = `Read a specific MCP resource by URI from the given server. Requires 'server' and 'uri'. Returns the resource content as text.`
+export const readDescription = `Read a specific MCP resource by URI from the given server. Requires 'server' and 'uri'. Returns the resource content as text.`;
 
-const decodeRead = makeDecoder(readName, ReadMcpResourceInput)
+const decodeRead = makeDecoder(readName, ReadMcpResourceInput);
 
 function executeRead(
   rawInput: unknown,
   _ctx: ToolContext,
 ): Effect.Effect<ToolResult, ToolError, McpClientService> {
   return Effect.gen(function* () {
-    const input = yield* decodeRead(rawInput)
-    const mcpOpt = yield* Effect.serviceOption(McpClientService)
-    if (mcpOpt._tag === "None") {
+    const input = yield* decodeRead(rawInput);
+    const mcpOpt = yield* Effect.serviceOption(McpClientService);
+    if (mcpOpt._tag === 'None') {
       return textResult(
         `MCP resource read unavailable: McpClientService not configured (server='${input.server}', uri='${input.uri}').`,
         { isError: true, metadata: { available: false, server: input.server, uri: input.uri } },
-      )
+      );
     }
     return textResult(
       `MCP resource read (skeleton): server='${input.server}' uri='${input.uri}'.\nResource read API not yet wired; no content returned.`,
       { metadata: { available: true, server: input.server, uri: input.uri } },
-    )
-  })
+    );
+  });
 }
 
 export const ReadMcpResourceTool: ToolDefinition = {
@@ -101,45 +101,51 @@ export const ReadMcpResourceTool: ToolDefinition = {
   inputSchema: toInputSchema(ReadMcpResourceInput),
   execute: executeRead,
   maxResultSizeChars: 30000,
-}
+};
 
 // ---------------------------------------------------------------------------
 // mcp_auth
 // ---------------------------------------------------------------------------
 
-export const authName = "mcp_auth"
+export const authName = 'mcp_auth';
 
-export const authDescription = `Manage OAuth authentication for an MCP server. Actions: login (start OAuth flow), logout (revoke token), status (check auth state). Requires 'server' and 'action'.`
+export const authDescription = `Manage OAuth authentication for an MCP server. Actions: login (start OAuth flow), logout (revoke token), status (check auth state). Requires 'server' and 'action'.`;
 
-const decodeAuth = makeDecoder(authName, McpAuthInput)
+const decodeAuth = makeDecoder(authName, McpAuthInput);
 
 function executeAuth(
   rawInput: unknown,
   _ctx: ToolContext,
 ): Effect.Effect<ToolResult, ToolError, McpClientService> {
   return Effect.gen(function* () {
-    const input = yield* decodeAuth(rawInput)
-    const mcpOpt = yield* Effect.serviceOption(McpClientService)
-    if (mcpOpt._tag === "None") {
+    const input = yield* decodeAuth(rawInput);
+    const mcpOpt = yield* Effect.serviceOption(McpClientService);
+    if (mcpOpt._tag === 'None') {
       return textResult(
         `MCP auth unavailable: McpClientService not configured (server='${input.server}', action='${input.action}').`,
         { metadata: { available: false, server: input.server, action: input.action } },
-      )
+      );
     }
     const config = yield* mcpOpt.value
       .getStatus()
-      .pipe(Effect.catchAll(() => Effect.succeed(undefined)))
+      .pipe(Effect.catchAll(() => Effect.succeed(undefined)));
     if (!config) {
-      return textResult(
-        `MCP auth: server '${input.server}' is not configured.`,
-        { metadata: { available: true, server: input.server, action: input.action, configured: false } },
-      )
+      return textResult(`MCP auth: server '${input.server}' is not configured.`, {
+        metadata: {
+          available: true,
+          server: input.server,
+          action: input.action,
+          configured: false,
+        },
+      });
     }
     return textResult(
       `MCP auth (skeleton): server='${input.server}' action='${input.action}'.\nOAuth flow management not yet wired; intent recorded only.`,
-      { metadata: { available: true, server: input.server, action: input.action, configured: true } },
-    )
-  })
+      {
+        metadata: { available: true, server: input.server, action: input.action, configured: true },
+      },
+    );
+  });
 }
 
 export const McpAuthTool: ToolDefinition = {
@@ -148,4 +154,4 @@ export const McpAuthTool: ToolDefinition = {
   inputSchema: toInputSchema(McpAuthInput),
   execute: executeAuth,
   maxResultSizeChars: 5000,
-}
+};

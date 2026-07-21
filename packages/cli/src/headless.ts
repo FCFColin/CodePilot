@@ -20,37 +20,37 @@
  * - 1: 执行错误
  * - 2: 配置错误
  */
-import { Effect, Stream } from "effect"
-import type { AppRuntime } from "./app"
-import { agent } from "@codepilot/core"
-const { AgentLoopService, SessionStore } = agent
+import { Effect, Stream } from 'effect';
+import type { AppRuntime } from './app';
+import { agent } from '@codepilot/core';
+const { AgentLoopService, SessionStore } = agent;
 
 type AnyAgentEvent = {
-  readonly type: string
-  readonly text?: string
-  readonly name?: string
-  readonly arguments?: Readonly<Record<string, unknown>>
-  readonly result?: string
-  readonly success?: boolean
-  readonly inputTokens?: number
-  readonly outputTokens?: number
-  readonly error?: string
-}
+  readonly type: string;
+  readonly text?: string;
+  readonly name?: string;
+  readonly arguments?: Readonly<Record<string, unknown>>;
+  readonly result?: string;
+  readonly success?: boolean;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly error?: string;
+};
 
 // ============================================================================
 // 类型
 // ============================================================================
 
-export type OutputFormat = "text" | "json" | "stream-json"
+export type OutputFormat = 'text' | 'json' | 'stream-json';
 
 export interface HeadlessOptions {
-  readonly prompt: string
-  readonly outputFormat: OutputFormat
-  readonly sessionId?: string
+  readonly prompt: string;
+  readonly outputFormat: OutputFormat;
+  readonly sessionId?: string;
   /** 是否允许工具调用（false 时仅文本回复） */
-  readonly allowTools?: boolean
+  readonly allowTools?: boolean;
   /** 最大迭代次数（headless 默认 1） */
-  readonly maxIterations?: number
+  readonly maxIterations?: number;
 }
 
 // ============================================================================
@@ -58,63 +58,67 @@ export interface HeadlessOptions {
 // ============================================================================
 
 export async function runHeadless(app: AppRuntime, options: HeadlessOptions): Promise<void> {
-  const { prompt, outputFormat, maxIterations = 1 } = options
+  const { prompt, outputFormat, maxIterations = 1 } = options;
 
   const program = Effect.gen(function* () {
-    const store = yield* SessionStore
-    let sid: string
+    const store = yield* SessionStore;
+    let sid: string;
     if (options.sessionId) {
-      const existing = yield* store.get(options.sessionId as any)
-      sid = existing?.id ?? (yield* store.create())
+      const existing = yield* store.get(options.sessionId as any);
+      sid = existing?.id ?? (yield* store.create());
     } else {
-      sid = yield* store.create()
+      sid = yield* store.create();
     }
 
-    const svc = yield* AgentLoopService
-    const stream = yield* svc.run({ userInput: prompt, sessionId: sid })
+    const svc = yield* AgentLoopService;
+    const stream = yield* svc.run({ userInput: prompt, sessionId: sid });
 
-    if (outputFormat === "stream-json") {
+    if (outputFormat === 'stream-json') {
       // NDJSON 流式输出：每个 AgentEvent 一行 JSON
       yield* Stream.runForEach(stream as Stream.Stream<AnyAgentEvent>, (event: AnyAgentEvent) =>
         Effect.sync(() => {
-          process.stdout.write(JSON.stringify(event) + "\n")
+          process.stdout.write(JSON.stringify(event) + '\n');
         }),
-      )
-    } else if (outputFormat === "json") {
+      );
+    } else if (outputFormat === 'json') {
       // 完整 JSON 输出：收集所有事件后一次性输出
-      const events: AnyAgentEvent[] = []
+      const events: AnyAgentEvent[] = [];
       yield* Stream.runForEach(stream as Stream.Stream<AnyAgentEvent>, (event: AnyAgentEvent) =>
-        Effect.sync(() => { events.push(event) }),
-      )
-      process.stdout.write(JSON.stringify({ sessionId: sid, events }, null, 2) + "\n")
+        Effect.sync(() => {
+          events.push(event);
+        }),
+      );
+      process.stdout.write(JSON.stringify({ sessionId: sid, events }, null, 2) + '\n');
     } else {
       // text 模式：仅输出文本内容（text_delta + error）
       yield* Stream.runForEach(stream as Stream.Stream<AnyAgentEvent>, (event: AnyAgentEvent) =>
         Effect.sync(() => {
           switch (event.type) {
-            case "text_delta":
-              process.stdout.write(event.text ?? "")
-              break
-            case "tool_call":
-              process.stderr.write(`\n[工具调用: ${event.name}]\n`)
-              break
-            case "tool_result":
-              process.stderr.write(`[工具结果: ${event.success ? "成功" : "失败"}]\n`)
-              break
-            case "error":
-              process.stderr.write(`\n[错误: ${event.error}]\n`)
-              break
-            case "usage":
-              process.stderr.write(`\n[Token: input=${event.inputTokens ?? 0}, output=${event.outputTokens ?? 0}]\n`)
-              break
+            case 'text_delta':
+              process.stdout.write(event.text ?? '');
+              break;
+            case 'tool_call':
+              process.stderr.write(`\n[工具调用: ${event.name}]\n`);
+              break;
+            case 'tool_result':
+              process.stderr.write(`[工具结果: ${event.success ? '成功' : '失败'}]\n`);
+              break;
+            case 'error':
+              process.stderr.write(`\n[错误: ${event.error}]\n`);
+              break;
+            case 'usage':
+              process.stderr.write(
+                `\n[Token: input=${event.inputTokens ?? 0}, output=${event.outputTokens ?? 0}]\n`,
+              );
+              break;
           }
         }),
-      )
-      process.stdout.write("\n")
+      );
+      process.stdout.write('\n');
     }
-  })
+  });
 
-  await Effect.runPromise(Effect.provide(program as Effect.Effect<void, never, never>, app.layer))
+  await Effect.runPromise(Effect.provide(program as Effect.Effect<void, never, never>, app.layer));
 }
 
 // ============================================================================
@@ -124,12 +128,14 @@ export async function runHeadless(app: AppRuntime, options: HeadlessOptions): Pr
 /** 从 stdin 读取所有内容（管道模式） */
 export function readStdin(): Promise<string> {
   return new Promise((resolve, reject) => {
-    let data = ""
-    process.stdin.setEncoding("utf-8")
-    process.stdin.on("data", (chunk) => { data += chunk })
-    process.stdin.on("end", () => resolve(data.trim()))
-    process.stdin.on("error", reject)
-  })
+    let data = '';
+    process.stdin.setEncoding('utf-8');
+    process.stdin.on('data', (chunk) => {
+      data += chunk;
+    });
+    process.stdin.on('end', () => resolve(data.trim()));
+    process.stdin.on('error', reject);
+  });
 }
 
 // ============================================================================
@@ -138,5 +144,5 @@ export function readStdin(): Promise<string> {
 
 /** 检测 stdin 是否有数据可读（管道模式） */
 export function isStdinPiped(): boolean {
-  return !process.stdin.isTTY
+  return !process.stdin.isTTY;
 }

@@ -7,50 +7,50 @@
 // matchGlobCaseInsensitive — 不区分大小写（适用于 Windows 命令黑名单）
 
 function globToRegex(pattern: string, caseInsensitive: boolean): RegExp {
-  let re = "^"
-  let i = 0
-  const n = pattern.length
+  let re = '^';
+  let i = 0;
+  const n = pattern.length;
   while (i < n) {
-    const ch = pattern[i]
-    if (ch === "*") {
-      re += ".*"
-      i++
-    } else if (ch === "?") {
-      re += "."
-      i++
-    } else if (ch === "[") {
-      let cls = "["
-      i++
-      if (i < n && pattern[i] === "!") {
-        cls += "^"
-        i++
+    const ch = pattern[i];
+    if (ch === '*') {
+      re += '.*';
+      i++;
+    } else if (ch === '?') {
+      re += '.';
+      i++;
+    } else if (ch === '[') {
+      let cls = '[';
+      i++;
+      if (i < n && pattern[i] === '!') {
+        cls += '^';
+        i++;
       }
-      while (i < n && pattern[i] !== "]") {
-        cls += pattern[i]
-        i++
+      while (i < n && pattern[i] !== ']') {
+        cls += pattern[i];
+        i++;
       }
-      if (i < n && pattern[i] === "]") {
-        cls += "]"
-        i++
-        re += cls
+      if (i < n && pattern[i] === ']') {
+        cls += ']';
+        i++;
+        re += cls;
       } else {
-        re += "\\["
+        re += '\\[';
       }
     } else {
-      re += ch.replace(/[.+^${}()|\\]/g, "\\$&")
-      i++
+      re += ch.replace(/[.+^${}()|\\]/g, '\\$&');
+      i++;
     }
   }
-  re += "$"
-  return new RegExp(re, caseInsensitive ? "i" : undefined)
+  re += '$';
+  return new RegExp(re, caseInsensitive ? 'i' : undefined);
 }
 
 export function matchGlob(pattern: string, value: string): boolean {
-  if (pattern === "*") return true
-  return globToRegex(pattern, false).test(value)
+  if (pattern === '*') return true;
+  return globToRegex(pattern, false).test(value);
 }
 
 export function matchGlobCaseInsensitive(pattern: string, value: string): boolean {
-  if (pattern === "*") return true
-  return globToRegex(pattern, true).test(value)
+  if (pattern === '*') return true;
+  return globToRegex(pattern, true).test(value);
 }

@@ -17,45 +17,43 @@
 // 降级容忍: 当 expected="ffi" 但实际 mode="fallback" 时判 PASS
 // （node:ffi 在 Node 26 仍为 Stability:1-Experimental，可能因 flag/平台缺失降级）。
 
-import { detectRenderer } from "../src/renderer-detector"
+import { detectRenderer } from '../src/renderer-detector';
 
 async function main(): Promise<void> {
-  const expected = process.argv[2] ?? "any"
-  const info = await detectRenderer()
+  const expected = process.argv[2] ?? 'any';
+  const info = await detectRenderer();
 
-  const isBun = typeof process.versions.bun === "string"
-  const runtime = isBun
-    ? `bun ${process.versions.bun}`
-    : `node ${process.versions.node}`
+  const isBun = typeof process.versions.bun === 'string';
+  const runtime = isBun ? `bun ${process.versions.bun}` : `node ${process.versions.node}`;
 
-  console.log(`[renderer] mode=${info.mode} available=${info.available} runtime=${runtime}`)
+  console.log(`[renderer] mode=${info.mode} available=${info.available} runtime=${runtime}`);
   if (info.reason) {
-    console.log(`[renderer] reason=${info.reason}`)
+    console.log(`[renderer] reason=${info.reason}`);
   }
 
-  if (expected === "any") {
-    console.log(`[renderer] PASS (any mode accepted, got ${info.mode})`)
-    return
+  if (expected === 'any') {
+    console.log(`[renderer] PASS (any mode accepted, got ${info.mode})`);
+    return;
   }
 
   // ffi 降级容忍: node:ffi 实验性，未加 --experimental-ffi 或平台不支持时降级为 fallback
-  if (expected === "ffi" && info.mode === "fallback") {
+  if (expected === 'ffi' && info.mode === 'fallback') {
     console.log(
       `[renderer] PASS (ffi degraded to fallback — node:ffi requires --experimental-ffi, ADR-023)`,
-    )
-    return
+    );
+    return;
   }
 
   if (info.mode === expected) {
-    console.log(`[renderer] PASS (mode=${info.mode})`)
-    return
+    console.log(`[renderer] PASS (mode=${info.mode})`);
+    return;
   }
 
-  console.error(`[renderer] FAIL: expected ${expected}, got ${info.mode}`)
-  process.exit(1)
+  console.error(`[renderer] FAIL: expected ${expected}, got ${info.mode}`);
+  process.exit(1);
 }
 
 main().catch((e: unknown) => {
-  console.error(`[renderer] ERROR: ${e instanceof Error ? e.message : String(e)}`)
-  process.exit(1)
-})
+  console.error(`[renderer] ERROR: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
+});

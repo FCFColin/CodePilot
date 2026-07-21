@@ -13,7 +13,7 @@ import type {
   SessionId,
   MessageId,
   ToolCallId,
-} from "./ui-types"
+} from './ui-types';
 
 // ============================================================================
 // 消息类型（统一 Desktop Message 和 TUI ChatMessage）
@@ -22,30 +22,30 @@ import type {
 /** 聊天消息（统一 Desktop Message 和 TUI ChatMessage）。 */
 export interface ChatMessage {
   /** 消息唯一 ID。 */
-  readonly id: MessageId
+  readonly id: MessageId;
   /** 消息角色。 */
-  readonly role: MessageRole
+  readonly role: MessageRole;
   /** 消息文本内容。 */
-  readonly content: string
+  readonly content: string;
   /** 思考过程（assistant 可选，对齐 OpenCode reasoning）。 */
-  readonly thinking?: string
+  readonly thinking?: string;
   /** 工具调用列表。 */
-  readonly toolCalls?: ReadonlyArray<ToolCallInfo>
+  readonly toolCalls?: ReadonlyArray<ToolCallInfo>;
   /** 时间戳（Unix ms）。 */
-  readonly timestamp: number
+  readonly timestamp: number;
   /** 是否正在流式输出。 */
-  readonly isStreaming?: boolean
+  readonly isStreaming?: boolean;
   /** Token 用量（assistant 可选）。 */
-  readonly usage?: TokenUsage
+  readonly usage?: TokenUsage;
   /** 错误信息（streaming 失败时）。 */
-  readonly error?: string
+  readonly error?: string;
 }
 
 /** Token 用量。 */
 export interface TokenUsage {
-  readonly inputTokens: number
-  readonly outputTokens: number
-  readonly totalTokens?: number
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly totalTokens?: number;
 }
 
 // ============================================================================
@@ -55,19 +55,19 @@ export interface TokenUsage {
 /** 工具调用信息（对齐 Desktop ToolCallInfo + TUI 渲染需求）。 */
 export interface ToolCallInfo {
   /** 工具调用唯一 ID。 */
-  readonly id: ToolCallId
+  readonly id: ToolCallId;
   /** 工具名称。 */
-  readonly name: string
+  readonly name: string;
   /** 工具参数。 */
-  readonly args: Record<string, unknown>
+  readonly args: Record<string, unknown>;
   /** 执行状态。 */
-  readonly status: ToolCallStatus
+  readonly status: ToolCallStatus;
   /** 执行输出。 */
-  readonly output?: string
+  readonly output?: string;
   /** 执行耗时（ms）。 */
-  readonly durationMs?: number
+  readonly durationMs?: number;
   /** 错误信息（status=failed 时）。 */
-  readonly error?: string
+  readonly error?: string;
 }
 
 // ============================================================================
@@ -77,17 +77,17 @@ export interface ToolCallInfo {
 /** Agent 上下文值（对齐 Desktop AgentContextValue）。 */
 export interface AgentContextValue {
   /** 所有消息（user + assistant）。 */
-  readonly messages: () => ReadonlyArray<ChatMessage>
+  readonly messages: () => ReadonlyArray<ChatMessage>;
   /** Agent 状态。 */
-  readonly status: () => AgentStatus
+  readonly status: () => AgentStatus;
   /** 是否正在流式输出。 */
-  readonly isStreaming: () => boolean
+  readonly isStreaming: () => boolean;
   /** 错误信息（无错误时为 null）。 */
-  readonly error: () => string | null
+  readonly error: () => string | null;
   /** 发送消息：追加 user 消息并触发流式 AI 回复。 */
-  readonly send: (prompt: string) => Promise<void>
+  readonly send: (prompt: string) => Promise<void>;
   /** 中止当前流式输出。 */
-  readonly abort?: () => void
+  readonly abort?: () => void;
 }
 
 // ============================================================================
@@ -96,11 +96,11 @@ export interface AgentContextValue {
 
 /** 会话摘要信息。 */
 export interface SessionSummary {
-  readonly id: SessionId
-  readonly title: string
-  readonly messageCount: number
-  readonly lastActivity: number
-  readonly status: "active" | "archived"
+  readonly id: SessionId;
+  readonly title: string;
+  readonly messageCount: number;
+  readonly lastActivity: number;
+  readonly status: 'active' | 'archived';
 }
 
 // ============================================================================
@@ -108,15 +108,15 @@ export interface SessionSummary {
 // ============================================================================
 
 /** 文件变更类型。 */
-export type FileChangeType = "created" | "modified" | "deleted"
+export type FileChangeType = 'created' | 'modified' | 'deleted';
 
 /** 文件变更。 */
 export interface FileChange {
-  readonly path: string
-  readonly type: FileChangeType
-  readonly additions: number
-  readonly deletions: number
-  readonly diff?: string
+  readonly path: string;
+  readonly type: FileChangeType;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly diff?: string;
 }
 
 // ============================================================================
@@ -126,18 +126,18 @@ export interface FileChange {
 /** Markdown 渲染选项。 */
 export interface MarkdownRenderOptions {
   /** 是否启用代码高亮。 */
-  readonly highlight?: boolean
+  readonly highlight?: boolean;
   /** 是否启用流式模式。 */
-  readonly streaming?: boolean
+  readonly streaming?: boolean;
   /** 主题模式。 */
-  readonly theme?: "dark" | "light"
+  readonly theme?: 'dark' | 'light';
   /** 是否启用数学公式渲染。 */
-  readonly math?: boolean
+  readonly math?: boolean;
 }
 
 /** 代码块信息。 */
 export interface CodeBlock {
-  readonly language: string
-  readonly code: string
-  readonly highlighted?: string
+  readonly language: string;
+  readonly code: string;
+  readonly highlighted?: string;
 }

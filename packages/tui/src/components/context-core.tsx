@@ -1,198 +1,127 @@
-import { createSignal } from "solid-js"
-import { createSimpleContext } from "./helper"
+// context-core.tsx — SolidJS Context Providers (core set)
+// Task 4.5 削减: 原 14 个 Provider中, 删除 9 个零消费空壳, 保留 5 个实际被消费的 Provider.
+// 保留的类型 (TuiTerminalEnvironment/TuiStartup/ClipboardState/Args/TuiConfig/PluginRuntime/SDKState)
+// 仅用于 AppProps / tui-config-storage, 不再提供 Provider/Hook.
+// 删除的 Provider: Epilogue/TuiTerminalEnvironment/TuiStartup/Clipboard/Args/KV/TuiConfig/PluginRuntime/SDK
+
+import { createSimpleContext } from './helper';
 import {
   createExitState,
-  createKvState,
   createToastState,
   createRouteState,
   type Route,
-} from "../store"
-import type { KeymapState } from "../keymap"
+} from '../store';
+import type { KeymapState } from '../keymap';
 
 // 1. ExitProvider
 export const { use: useExit, provider: ExitProvider } = createSimpleContext({
-  name: "Exit",
+  name: 'Exit',
   init: (props: { exit?: (reason?: unknown) => void }) => {
-    const state = createExitState()
+    const state = createExitState();
     return {
       reason: state.reason,
       exit: (reason?: unknown) => {
-        state.exit(reason)
-        props.exit?.(reason)
+        state.exit(reason);
+        props.exit?.(reason);
       },
-    }
+    };
   },
-})
-
-// 2. EpilogueProvider
-export const { use: useEpilogue, provider: EpilogueProvider } = createSimpleContext({
-  name: "Epilogue",
-  init: (props: { set?: (value: string) => void }) => {
-    const [epilogue, setEpilogue] = createSignal<string | undefined>(undefined)
-    return {
-      get: epilogue,
-      set: (value: string) => {
-        setEpilogue(value)
-        props.set?.(value)
-      },
-    }
-  },
-})
+});
 
 // 3. TuiPathsProvider
 export interface TuiPaths {
-  readonly cwd: string
-  readonly home: string
-  readonly state: string
-  readonly worktree: string
+  readonly cwd: string;
+  readonly home: string;
+  readonly state: string;
+  readonly worktree: string;
 }
 
 export const { use: useTuiPaths, provider: TuiPathsProvider } = createSimpleContext({
-  name: "TuiPaths",
+  name: 'TuiPaths',
   init: (props: { value: TuiPaths }) => props.value,
-})
+});
 
-// 4. TuiTerminalEnvironmentProvider
+// 4. TuiTerminalEnvironment (type only, Provider deleted Task 4.5: 0 consumers)
 export interface TuiTerminalEnvironment {
-  readonly platform: NodeJS.Platform
-  readonly multiplexer?: "tmux" | "screen"
-  readonly displayServer?: "wayland" | "x11"
+  readonly platform: NodeJS.Platform;
+  readonly multiplexer?: 'tmux' | 'screen';
+  readonly displayServer?: 'wayland' | 'x11';
 }
 
-export const { use: useTuiTerminalEnvironment, provider: TuiTerminalEnvironmentProvider } = createSimpleContext({
-  name: "TuiTerminalEnvironment",
-  init: (props: { value: TuiTerminalEnvironment }) => props.value,
-})
-
-// 5. TuiStartupProvider
+// 5. TuiStartup (type only, Provider deleted Task 4.5: 0 consumers)
 export interface TuiStartup {
-  readonly initialRoute?: Route
-  readonly skipInitialLoading: boolean
+  readonly initialRoute?: Route;
+  readonly skipInitialLoading: boolean;
 }
 
-export const { use: useTuiStartup, provider: TuiStartupProvider } = createSimpleContext({
-  name: "TuiStartup",
-  init: (props: { value: TuiStartup }) => ({
-    initialRoute: props.value.initialRoute,
-    skipInitialLoading: props.value.skipInitialLoading,
-  }),
-})
-
-// 6. ClipboardProvider
+// 6. ClipboardState (type only, Provider deleted Task 4.5: 0 consumers)
 export interface ClipboardState {
-  readonly write: (text: string) => Promise<void>
-  readonly read?: () => Promise<string>
+  readonly write: (text: string) => Promise<void>;
+  readonly read?: () => Promise<string>;
 }
-
-export const { use: useClipboard, provider: ClipboardProvider } = createSimpleContext({
-  name: "Clipboard",
-  init: () => {
-    const [buffer, setBuffer] = createSignal<string>("")
-    return {
-      buffer,
-      write: async (text: string) => {
-        setBuffer(text)
-      },
-      read: async () => buffer(),
-    }
-  },
-})
 
 // 7. OpencodeKeymapProvider
-export const { use: useOpencodeKeymap, provider: OpencodeKeymapProvider } = createSimpleContext<{
-  keymap: KeymapState
-}, { keymap: KeymapState }>({
-  name: "OpencodeKeymap",
+export const { use: useOpencodeKeymap, provider: OpencodeKeymapProvider } = createSimpleContext<
+  {
+    keymap: KeymapState;
+  },
+  { keymap: KeymapState }
+>({
+  name: 'OpencodeKeymap',
   init: (props) => ({ keymap: props.keymap }),
-})
+});
 
-// 8. ArgsProvider
+// 8. Args (type only, Provider deleted Task 4.5: 0 consumers)
 export interface Args {
-  readonly agent?: string
-  readonly model?: string
-  readonly sessionID?: string
-  readonly continue?: boolean
-  readonly fork?: boolean
+  readonly agent?: string;
+  readonly model?: string;
+  readonly sessionID?: string;
+  readonly continue?: boolean;
+  readonly fork?: boolean;
 }
-
-export const { use: useArgs, provider: ArgsProvider } = createSimpleContext<Args, Args>({
-  name: "Args",
-  init: (props) => ({
-    agent: props.agent,
-    model: props.model,
-    sessionID: props.sessionID,
-    continue: props.continue,
-    fork: props.fork,
-  }),
-})
-
-// 9. KVProvider
-export const { use: useKV, provider: KVProvider } = createSimpleContext({
-  name: "KV",
-  init: () => createKvState(),
-})
 
 // 10. ToastProvider
 export const { use: useToast, provider: ToastProvider } = createSimpleContext({
-  name: "Toast",
+  name: 'Toast',
   init: () => createToastState(),
-})
+});
 
 // 11. RouteProvider
 export const { use: useRoute, provider: RouteProvider } = createSimpleContext({
-  name: "Route",
+  name: 'Route',
   init: (props: { initialRoute?: Route }) => createRouteState(props.initialRoute),
-})
+});
 
-// 12. TuiConfigProvider
+// 12. TuiConfig + DEFAULT_TUI_CONFIG (type kept; Provider deleted Task 4.5: 0 consumers)
+// Type + const are still used by tui-config-storage.ts
 export interface TuiConfig {
-  readonly mouse: boolean
-  readonly leader_timeout: number
+  readonly mouse: boolean;
+  readonly leader_timeout: number;
   readonly keybinds: {
-    readonly gather: (name: string, commands: readonly string[]) => readonly { command: string; keys: string }[]
-  }
+    readonly gather: (
+      name: string,
+      commands: readonly string[],
+    ) => readonly { command: string; keys: string }[];
+  };
 }
 
 export const DEFAULT_TUI_CONFIG: TuiConfig = {
   mouse: false,
   leader_timeout: 750,
   keybinds: {
-    gather: (_name, commands) =>
-      commands.map((command) => ({ command, keys: "<unbound>" })),
+    gather: (_name, commands) => commands.map((command) => ({ command, keys: '<unbound>' })),
   },
-}
+};
 
-export const { use: useTuiConfig, provider: TuiConfigProvider } = createSimpleContext({
-  name: "TuiConfig",
-  init: (props: { config?: Partial<TuiConfig> }) => ({ ...DEFAULT_TUI_CONFIG, ...props.config }),
-})
-
-// 13. PluginRuntimeProvider
+// 13. PluginRuntime (type only, Provider deleted Task 4.5: 0 consumers)
 export interface PluginRuntime {
-  readonly Slot: (props: { name: string }) => unknown
-  readonly routes: Map<string, (params: unknown) => unknown>
+  readonly Slot: (props: { name: string }) => unknown;
+  readonly routes: Map<string, (params: unknown) => unknown>;
 }
 
-export const { use: usePluginRuntime, provider: PluginRuntimeProvider } = createSimpleContext<{ value: PluginRuntime }, { value: PluginRuntime }>({
-  name: "PluginRuntime",
-  init: (props) => ({
-    value: props.value,
-    Slot: props.value.Slot,
-    routes: props.value.routes,
-  }),
-})
-
-// 14. SDKProvider
+// 14. SDKState (type only, Provider deleted Task 4.5: 0 consumers)
 export interface SDKState {
-  readonly url: string
-  readonly directory?: string
-  readonly client?: unknown
+  readonly url: string;
+  readonly directory?: string;
+  readonly client?: unknown;
 }
-
-export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
-  name: "SDK",
-  init: (props: { url?: string; directory?: string }) => ({
-    url: props.url ?? "http://localhost:0",
-    directory: props.directory,
-  }),
-})

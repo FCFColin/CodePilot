@@ -7,16 +7,16 @@
 //   tables-tool.ts     — tool / tool_call
 //   tables-misc.ts     — auth / config / memory / knowledge / audit / telemetry / workspace / scheduler / repomap / context / event / saved_permission
 
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { workspace } from "./tables-misc"
+import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { workspace } from './tables-misc';
 
 // ─── 时间戳列 (从 schema-helpers 导入, 避免循环依赖) ─────────────
 
-export { createdAtColumn, updatedAtColumn } from "./schema-helpers"
+export { createdAtColumn, updatedAtColumn } from './schema-helpers';
 
 // ─── Re-export 所有表 ───────────────────────────────────────────
 
-export { workspace } from "./tables-misc"
+export { workspace } from './tables-misc';
 export {
   session,
   sessionMessage,
@@ -25,9 +25,9 @@ export {
   sessionInput,
   sessionInputEvent,
   sessionContextSnapshot,
-} from "./tables-session"
-export { provider, providerModel } from "./tables-provider"
-export { tool, toolCall } from "./tables-tool"
+} from './tables-session';
+export { provider, providerModel } from './tables-provider';
+export { tool, toolCall } from './tables-tool';
 export {
   authToken,
   authPermission,
@@ -45,13 +45,21 @@ export {
   contextSnapshot,
   event,
   savedPermission,
-} from "./tables-misc"
+} from './tables-misc';
 
 // ─── Schema 汇总 ────────────────────────────────────────────────
 
-import { session, sessionMessage, sessionFile, sessionPermission, sessionInput, sessionInputEvent, sessionContextSnapshot } from "./tables-session"
-import { provider, providerModel } from "./tables-provider"
-import { tool, toolCall } from "./tables-tool"
+import {
+  session,
+  sessionMessage,
+  sessionFile,
+  sessionPermission,
+  sessionInput,
+  sessionInputEvent,
+  sessionContextSnapshot,
+} from './tables-session';
+import { provider, providerModel } from './tables-provider';
+import { tool, toolCall } from './tables-tool';
 import {
   authToken,
   authPermission,
@@ -69,7 +77,7 @@ import {
   contextSnapshot,
   event,
   savedPermission,
-} from "./tables-misc"
+} from './tables-misc';
 
 export const schema = {
   session,
@@ -100,9 +108,9 @@ export const schema = {
   contextSnapshot,
   event,
   savedPermission,
-}
+};
 
-export type Schema = typeof schema
+export type Schema = typeof schema;
 
-import { drizzle } from "drizzle-orm/libsql"
-export type Database = ReturnType<typeof drizzle<typeof schema>>
+import { drizzle } from 'drizzle-orm/libsql';
+export type Database = ReturnType<typeof drizzle<typeof schema>>;

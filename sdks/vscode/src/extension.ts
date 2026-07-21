@@ -13,19 +13,19 @@
 // deactivate() 职责：
 // - 杀死 sidecar 子进程，停止 IDE bridge，释放资源
 
-import * as vscode from "vscode";
-import { CodePilotClient, createClientFromConfig } from "./client";
-import { CommandDeps, registerCommands } from "./commands";
-import { registerChatParticipant } from "./chat-provider";
-import { StatusBarManager } from "./statusBar";
-import { WebviewPanelManager } from "./webview";
-import { createIdeBridge, IdeBridgeClient } from "./ide-bridge";
+import * as vscode from 'vscode';
+import { CodePilotClient, createClientFromConfig } from './client';
+import { CommandDeps, registerCommands } from './commands';
+import { registerChatParticipant } from './chat-provider';
+import { StatusBarManager } from './statusBar';
+import { WebviewPanelManager } from './webview';
+import { createIdeBridge, IdeBridgeClient } from './ide-bridge';
 import {
   CONFIG_SECTION,
   ensureBinaryInstalled,
   findCodepilotBinary,
   resolveWorkspaceCwd,
-} from "./utils";
+} from './utils';
 
 /**
  * CodePilot 扩展控制器。
@@ -52,8 +52,8 @@ class CodePilotController implements CommandDeps {
   /** 启动 sidecar：定位二进制 → 创建 client → start → 注册 chat 参与者。 */
   async start(): Promise<void> {
     // 已在运行：幂等返回
-    if (this.client && this.client.getStatus() === "running") {
-      void vscode.window.showInformationMessage("CodePilot is already running.");
+    if (this.client && this.client.getStatus() === 'running') {
+      void vscode.window.showInformationMessage('CodePilot is already running.');
       return;
     }
 
@@ -75,14 +75,14 @@ class CodePilotController implements CommandDeps {
       this.webview.updateStatus(status);
     });
 
-    this.statusBar.setStatus("starting");
+    this.statusBar.setStatus('starting');
     try {
       await this.client.start();
       // 注册 chat 参与者（仅运行后注册，避免未就绪时收到请求）
       if (!this.chatParticipant) {
         this.chatParticipant = registerChatParticipant(this.client);
       }
-      void vscode.window.showInformationMessage("CodePilot sidecar started.");
+      void vscode.window.showInformationMessage('CodePilot sidecar started.');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       void vscode.window.showErrorMessage(`CodePilot failed to start: ${message}`);
@@ -92,30 +92,30 @@ class CodePilotController implements CommandDeps {
   /** 停止 sidecar。 */
   async stop(): Promise<void> {
     if (!this.client) {
-      void vscode.window.showInformationMessage("CodePilot is not running.");
+      void vscode.window.showInformationMessage('CodePilot is not running.');
       return;
     }
     await this.client.stop();
     this.client = null;
-    void vscode.window.showInformationMessage("CodePilot sidecar stopped.");
+    void vscode.window.showInformationMessage('CodePilot sidecar stopped.');
   }
 
   /** 弹出输入框，将用户输入发送到集成终端。 */
   async sendToTerminal(): Promise<void> {
     const text = await vscode.window.showInputBox({
-      prompt: "Enter a command to send to the terminal",
-      placeHolder: "e.g. codepilot --version",
+      prompt: 'Enter a command to send to the terminal',
+      placeHolder: 'e.g. codepilot --version',
     });
     if (!text) return;
 
-    const terminal = vscode.window.activeTerminal ?? vscode.window.createTerminal("CodePilot");
+    const terminal = vscode.window.activeTerminal ?? vscode.window.createTerminal('CodePilot');
     terminal.show();
     terminal.sendText(text);
   }
 
   /** 打开 Webview 面板。 */
   openWebview(): void {
-    const status = this.client?.getStatus() ?? "pending";
+    const status = this.client?.getStatus() ?? 'pending';
     this.webview.show(status);
   }
 
@@ -174,7 +174,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // 自动启动
   const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
-  const autoStart = config.get<boolean>("autoStart", false);
+  const autoStart = config.get<boolean>('autoStart', false);
   if (autoStart) {
     // 不阻塞 activate；后台启动
     void controller.start();

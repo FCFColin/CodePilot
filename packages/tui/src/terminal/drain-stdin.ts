@@ -13,7 +13,7 @@
 // 生命周期: 用 Effect.scoped 在 TUI 退出时自动 drain
 //   (调用方在 Effect.scoped 中使用, scope 退出时 finalizer 自动调用 drain)
 
-import { Effect, Scope, Duration, Option } from "effect"
+import { Effect, Scope, Duration, Option } from 'effect';
 
 // ---------------------------------------------------------------------------
 // DrainStdin 接口
@@ -21,9 +21,9 @@ import { Effect, Scope, Duration, Option } from "effect"
 
 export interface DrainStdin {
   /** 退出时清理残留字节 (同步读取所有可用字节) */
-  readonly drain: () => Effect.Effect<readonly Uint8Array[]>
+  readonly drain: () => Effect.Effect<readonly Uint8Array[]>;
   /** 带超时的 drain (异步等待 'readable' 事件, 防止 stdin 阻塞) */
-  readonly drainWithTimeout: (ms: number) => Effect.Effect<readonly Uint8Array[]>
+  readonly drainWithTimeout: (ms: number) => Effect.Effect<readonly Uint8Array[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -42,103 +42,101 @@ export interface DrainStdin {
  * 注意: 若 stdin 已被销毁或非 TTY (测试环境), drain 返回 []。
  */
 export function makeDrainStdin(opts: {
-  stdin?: NodeJS.ReadStream
+  stdin?: NodeJS.ReadStream;
 }): Effect.Effect<DrainStdin, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const stdin = opts.stdin ?? process.stdin
+    const stdin = opts.stdin ?? process.stdin;
 
     // 同步读取所有可用字节
     const drainSync = (): Uint8Array[] => {
       // stdin 可能已销毁或非可读状态
       const s = stdin as unknown as {
-        readableLength?: number
-        read?: (size?: number) => Buffer | null
-        destroyed?: boolean
-        readable?: boolean
-      }
-      if (s.destroyed === true || s.readable === false) return []
-      if (typeof s.read !== "function") return []
-      if (!s.readableLength || s.readableLength === 0) return []
+        readableLength?: number;
+        read?: (size?: number) => Buffer | null;
+        destroyed?: boolean;
+        readable?: boolean;
+      };
+      if (s.destroyed === true || s.readable === false) return [];
+      if (typeof s.read !== 'function') return [];
+      if (!s.readableLength || s.readableLength === 0) return [];
 
-      const chunks: Uint8Array[] = []
+      const chunks: Uint8Array[] = [];
       while (s.readableLength! > 0) {
-        const chunk = s.read!()
-        if (chunk === null) break
+        const chunk = s.read!();
+        if (chunk === null) break;
         // Buffer → Uint8Array (零拷贝: 共享底层 ArrayBuffer)
-        chunks.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
+        chunks.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
       }
-      return chunks
-    }
+      return chunks;
+    };
 
     // 异步 drain: 同步读取 + 等待 'readable' 事件 (带超时)
     const drainAsync = (ms: number): Effect.Effect<readonly Uint8Array[]> => {
       // 先同步 drain 当前可用字节
-      const initialChunks = drainSync()
+      const initialChunks = drainSync();
 
       // 若 stdin 无更多数据到达 (非 flowing / 已 ended), 直接返回
       const s = stdin as unknown as {
-        readableFlowing?: boolean | null
-        readableEnded?: boolean
-        destroyed?: boolean
-      }
+        readableFlowing?: boolean | null;
+        readableEnded?: boolean;
+        destroyed?: boolean;
+      };
       if (s.destroyed === true || s.readableEnded === true) {
-        return Effect.succeed(initialChunks)
+        return Effect.succeed(initialChunks);
       }
 
       // 异步等待 'readable' 事件, 带超时
       return Effect.async<readonly Uint8Array[]>((resume) => {
-        const collected: Uint8Array[] = [...initialChunks]
+        const collected: Uint8Array[] = [...initialChunks];
 
         const onReadable = () => {
-          const more = drainSync()
-          collected.push(...more)
-        }
+          const more = drainSync();
+          collected.push(...more);
+        };
 
         const s2 = stdin as unknown as {
-          on?: (event: string, cb: () => void) => void
-          off?: (event: string, cb: () => void) => void
-        }
+          on?: (event: string, cb: () => void) => void;
+          off?: (event: string, cb: () => void) => void;
+        };
 
-        s2.on?.("readable", onReadable)
+        s2.on?.('readable', onReadable);
 
         // 超时后完成, 返回已收集的字节
         const timer = setTimeout(() => {
-          s2.off?.("readable", onReadable)
-          resume(Effect.succeed(collected))
-        }, ms)
+          s2.off?.('readable', onReadable);
+          resume(Effect.succeed(collected));
+        }, ms);
 
         // 返回取消逻辑
         return Effect.sync(() => {
-          clearTimeout(timer)
-          s2.off?.("readable", onReadable)
-        })
+          clearTimeout(timer);
+          s2.off?.('readable', onReadable);
+        });
       }).pipe(
         // Effect.timeoutOption 兜底: 若 async 回调未在 ms 内完成, 强制返回已收集的字节
         // timeoutOption 返回 Option<readonly Uint8Array[]>, None 表示超时
         Effect.timeoutOption(Duration.millis(ms)),
-        Effect.map((opt) =>
-          Option.getOrElse(opt, () => initialChunks as readonly Uint8Array[]),
-        ),
-      )
-    }
+        Effect.map((opt) => Option.getOrElse(opt, () => initialChunks as readonly Uint8Array[])),
+      );
+    };
 
     const manager: DrainStdin = {
       drain: () => Effect.sync(() => drainSync() as readonly Uint8Array[]),
 
       drainWithTimeout: (ms) => drainAsync(ms),
-    }
+    };
 
     // 注册 finalizer: scope 退出时自动 drain
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         try {
-          drainSync()
+          drainSync();
         } catch {
           // 静默失败: stdin 可能已销毁
         }
       }),
-    )
+    );
 
-    return manager
-  })
+    return manager;
+  });
 }

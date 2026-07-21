@@ -10,21 +10,21 @@
 // - 超时通过 Effect.timeoutOption 控制（与 registry.ts runHook 一致）
 // - 错误用 HookError.execution 表达；命令不存在（ENOENT）单独识别
 
-import { spawn } from "node:child_process"
-import { Effect } from "effect"
-import type { HookError, HookInput, ShellType } from "./types"
-import { HookError as HookErrorCtor } from "./types"
+import { spawn } from 'node:child_process';
+import { Effect } from 'effect';
+import type { HookError, HookInput, ShellType } from './types';
+import { HookError as HookErrorCtor } from './types';
 
 // ============================================================================
 // 常量
 // ============================================================================
 
 /** Windows 平台标识（用于选择默认 shell）。 */
-const IS_WINDOWS = process.platform === "win32"
+const IS_WINDOWS = process.platform === 'win32';
 
 /** 根据平台选择默认 shell 类型。 */
 export function defaultShellType(): ShellType {
-  return IS_WINDOWS ? "powershell" : "bash"
+  return IS_WINDOWS ? 'powershell' : 'bash';
 }
 
 // ============================================================================
@@ -33,14 +33,14 @@ export function defaultShellType(): ShellType {
 
 /** Shell 命令执行结果。 */
 export interface ShellExecResult {
-  readonly stdout: string
-  readonly stderr: string
-  readonly code: number | null
-  readonly timedOut: boolean
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly code: number | null;
+  readonly timedOut: boolean;
   /** 命令不存在（ENOENT）时为 true。 */
-  readonly notFound: boolean
+  readonly notFound: boolean;
   /** 使用的 shell 类型。 */
-  readonly shell: ShellType
+  readonly shell: ShellType;
 }
 
 // ============================================================================
@@ -64,9 +64,9 @@ export function interpolateCommand(template: string, input: HookInput): string {
   return template
     .replace(/\$EVENT\b/g, input.event)
     .replace(/\$DOMAIN\b/g, input.domain)
-    .replace(/\$TOOL_NAME\b/g, input.toolName ?? "")
-    .replace(/\$PATH\b/g, input.path ?? "")
-    .replace(/\$RESULT\b/g, input.result ?? "")
+    .replace(/\$TOOL_NAME\b/g, input.toolName ?? '')
+    .replace(/\$PATH\b/g, input.path ?? '')
+    .replace(/\$RESULT\b/g, input.result ?? '');
 }
 
 // ============================================================================
@@ -83,10 +83,10 @@ function buildShellArgs(
   shell: ShellType,
   command: string,
 ): readonly [string, ReadonlyArray<string>] {
-  if (shell === "powershell") {
-    return ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command]]
+  if (shell === 'powershell') {
+    return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]];
   }
-  return ["bash", ["-c", command]]
+  return ['bash', ['-c', command]];
 }
 
 /**
@@ -103,29 +103,29 @@ export function shellExec(
   timeoutMs: number,
 ): Effect.Effect<ShellExecResult, never, never> {
   return Effect.async<ShellExecResult, never>((resume) => {
-    const [cmd, args] = buildShellArgs(shell, command)
+    const [cmd, args] = buildShellArgs(shell, command);
     const child = spawn(cmd, args as string[], {
       timeout: timeoutMs,
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ['ignore', 'pipe', 'pipe'],
       shell: false,
-    })
+    });
 
-    let stdout = ""
-    let stderr = ""
-    let timedOut = false
-    let notFound = false
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let notFound = false;
 
-    child.stdout?.on("data", (chunk: Buffer | string) => {
-      stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8")
-    })
-    child.stderr?.on("data", (chunk: Buffer | string) => {
-      stderr += typeof chunk === "string" ? chunk : chunk.toString("utf8")
-    })
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      stdout += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      stderr += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    });
 
-    child.on("error", (err: NodeJS.ErrnoException & { code?: string | number }) => {
-      if (err.code === "ENOENT") {
-        notFound = true
+    child.on('error', (err: NodeJS.ErrnoException & { code?: string | number }) => {
+      if (err.code === 'ENOENT') {
+        notFound = true;
       }
       resume(
         Effect.succeed({
@@ -136,12 +136,12 @@ export function shellExec(
           notFound,
           shell,
         } satisfies ShellExecResult),
-      )
-    })
+      );
+    });
 
-    child.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
-      if (signal === "SIGTERM" || signal === "SIGKILL") {
-        timedOut = true
+    child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
+      if (signal === 'SIGTERM' || signal === 'SIGKILL') {
+        timedOut = true;
       }
       resume(
         Effect.succeed({
@@ -152,17 +152,17 @@ export function shellExec(
           notFound,
           shell,
         } satisfies ShellExecResult),
-      )
-    })
+      );
+    });
 
     return Effect.sync(() => {
       try {
-        child.kill("SIGTERM")
+        child.kill('SIGTERM');
       } catch {
         // ignore kill errors
       }
-    })
-  })
+    });
+  });
 }
 
 // ============================================================================
@@ -172,21 +172,21 @@ export function shellExec(
 /** Shell hook 执行结果（成功/失败 + 输出文本，便于工厂函数构造 HookResult）。 */
 export interface ShellHookOutcome {
   /** 是否成功（exit code === 0 且未超时且未 notFound）。 */
-  readonly success: boolean
+  readonly success: boolean;
   /** 输出文本（stdout + stderr 合并，截断到 4KB）。 */
-  readonly output: string
+  readonly output: string;
   /** 是否因超时失败。 */
-  readonly timedOut: boolean
+  readonly timedOut: boolean;
   /** 是否因命令不存在失败。 */
-  readonly notFound: boolean
+  readonly notFound: boolean;
 }
 
 /** 输出截断阈值（4KB，避免污染日志）。 */
-const OUTPUT_MAX_BYTES = 4096
+const OUTPUT_MAX_BYTES = 4096;
 
 function truncate(text: string): string {
-  if (text.length <= OUTPUT_MAX_BYTES) return text
-  return text.slice(0, OUTPUT_MAX_BYTES) + "...[truncated]"
+  if (text.length <= OUTPUT_MAX_BYTES) return text;
+  return text.slice(0, OUTPUT_MAX_BYTES) + '...[truncated]';
 }
 
 /**
@@ -205,20 +205,17 @@ export function runShellHook(
   timeoutMs: number,
 ): Effect.Effect<ShellHookOutcome, never, never> {
   return Effect.gen(function* () {
-    const command = interpolateCommand(commandTemplate, input)
-    const result = yield* shellExec(command, shell, timeoutMs)
-    const combined = truncate(
-      [result.stdout, result.stderr].filter(Boolean).join("\n"),
-    )
-    const success =
-      result.code === 0 && !result.timedOut && !result.notFound
+    const command = interpolateCommand(commandTemplate, input);
+    const result = yield* shellExec(command, shell, timeoutMs);
+    const combined = truncate([result.stdout, result.stderr].filter(Boolean).join('\n'));
+    const success = result.code === 0 && !result.timedOut && !result.notFound;
     return {
       success,
       output: combined,
       timedOut: result.timedOut,
       notFound: result.notFound,
-    } satisfies ShellHookOutcome
-  })
+    } satisfies ShellHookOutcome;
+  });
 }
 
 // ============================================================================
@@ -227,8 +224,5 @@ export function runShellHook(
 
 /** 构造 shell 命令缺失错误。 */
 export function shellCommandMissingError(hookName: string): HookError {
-  return HookErrorCtor.registration(
-    hookName,
-    `Shell hook "${hookName}" missing "command" field`,
-  )
+  return HookErrorCtor.registration(hookName, `Shell hook "${hookName}" missing "command" field`);
 }

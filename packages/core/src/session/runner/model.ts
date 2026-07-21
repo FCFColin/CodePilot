@@ -12,7 +12,7 @@
  * - Live 实现用 Layer.effect（非 Layer.succeed，含闭包副作用）
  * - 错误通道类型显式声明
  */
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Schema } from 'effect';
 
 // ============================================================================
 // Model / CatalogModel 类型
@@ -20,29 +20,29 @@ import { Context, Effect, Layer, Schema } from "effect"
 
 /** 已解析的可执行模型（fromCatalogModel + withVariant 产出）。 */
 export interface Model {
-  readonly provider: string
-  readonly id: string
-  readonly variant?: string
-  readonly api: string
-  readonly contextLimit: number
-  readonly outputLimit: number
+  readonly provider: string;
+  readonly id: string;
+  readonly variant?: string;
+  readonly api: string;
+  readonly contextLimit: number;
+  readonly outputLimit: number;
 }
 
 /** 模型变体（覆盖 headers / body）。 */
 export interface ModelVariant {
-  readonly id: string
-  readonly headers?: Readonly<Record<string, string>>
-  readonly body?: Readonly<Record<string, unknown>>
+  readonly id: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: Readonly<Record<string, unknown>>;
 }
 
 /** 目录中的模型条目（makeSessionRunnerModelLive 输入）。 */
 export interface CatalogModel {
-  readonly id: string
-  readonly provider: string
-  readonly api: string
-  readonly contextLimit: number
-  readonly outputLimit: number
-  readonly variants: ReadonlyArray<ModelVariant>
+  readonly id: string;
+  readonly provider: string;
+  readonly api: string;
+  readonly contextLimit: number;
+  readonly outputLimit: number;
+  readonly variants: ReadonlyArray<ModelVariant>;
 }
 
 // ============================================================================
@@ -51,7 +51,7 @@ export interface CatalogModel {
 
 /** Session 未选择模型（modelId 为空）。 */
 export class ModelNotSelectedError extends Schema.TaggedError<ModelNotSelectedError>()(
-  "SessionRunnerModel.ModelNotSelectedError",
+  'SessionRunnerModel.ModelNotSelectedError',
   {
     sessionId: Schema.String,
     message: Schema.String,
@@ -60,7 +60,7 @@ export class ModelNotSelectedError extends Schema.TaggedError<ModelNotSelectedEr
 
 /** 模型在目录中不可用（modelId 非空但未找到）。 */
 export class ModelUnavailableError extends Schema.TaggedError<ModelUnavailableError>()(
-  "SessionRunnerModel.ModelUnavailableError",
+  'SessionRunnerModel.ModelUnavailableError',
   {
     modelId: Schema.String,
     message: Schema.String,
@@ -69,7 +69,7 @@ export class ModelUnavailableError extends Schema.TaggedError<ModelUnavailableEr
 
 /** 请求的 variant 在模型中不可用。 */
 export class VariantUnavailableError extends Schema.TaggedError<VariantUnavailableError>()(
-  "SessionRunnerModel.VariantUnavailableError",
+  'SessionRunnerModel.VariantUnavailableError',
   {
     modelId: Schema.String,
     variant: Schema.String,
@@ -79,7 +79,7 @@ export class VariantUnavailableError extends Schema.TaggedError<VariantUnavailab
 
 /** 模型的 API 类型不被支持。 */
 export class UnsupportedApiError extends Schema.TaggedError<UnsupportedApiError>()(
-  "SessionRunnerModel.UnsupportedApiError",
+  'SessionRunnerModel.UnsupportedApiError',
   {
     modelId: Schema.String,
     api: Schema.String,
@@ -89,17 +89,14 @@ export class UnsupportedApiError extends Schema.TaggedError<UnsupportedApiError>
 
 /** SessionRunnerModel 错误联合。 */
 export type SessionRunnerModelError =
-  | ModelNotSelectedError
-  | ModelUnavailableError
-  | VariantUnavailableError
-  | UnsupportedApiError
+  ModelNotSelectedError | ModelUnavailableError | VariantUnavailableError | UnsupportedApiError;
 
 // ============================================================================
 // 支持的 API 列表
 // ============================================================================
 
 /** 当前支持的 LLM API 协议类型。 */
-const SUPPORTED_APIS: ReadonlyArray<string> = ["anthropic", "openai", "openai-compat"]
+const SUPPORTED_APIS: ReadonlyArray<string> = ['anthropic', 'openai', 'openai-compat'];
 
 // ============================================================================
 // SessionRunnerModel Service
@@ -114,17 +111,17 @@ const SUPPORTED_APIS: ReadonlyArray<string> = ["anthropic", "openai", "openai-co
  *   未找到 → VariantUnavailableError。
  * - `supported`: 返回 api 是否在 SUPPORTED_APIS 中（错误通道声明但本切片不失败）。
  */
-export class SessionRunnerModel extends Context.Tag("SessionRunnerModel")<
+export class SessionRunnerModel extends Context.Tag('SessionRunnerModel')<
   SessionRunnerModel,
   {
     readonly fromCatalogModel: (
       modelId: string,
-    ) => Effect.Effect<Model, ModelNotSelectedError | ModelUnavailableError>
+    ) => Effect.Effect<Model, ModelNotSelectedError | ModelUnavailableError>;
     readonly withVariant: (
       model: Model,
       variant: string,
-    ) => Effect.Effect<Model, VariantUnavailableError>
-    readonly supported: (api: string) => Effect.Effect<boolean, UnsupportedApiError>
+    ) => Effect.Effect<Model, VariantUnavailableError>;
+    readonly supported: (api: string) => Effect.Effect<boolean, UnsupportedApiError>;
   }
 >() {}
 
@@ -154,19 +151,19 @@ export function makeSessionRunnerModelLive(
           if (!modelId) {
             return yield* Effect.fail(
               new ModelNotSelectedError({
-                sessionId: "",
-                message: "No model is selected for this session",
+                sessionId: '',
+                message: 'No model is selected for this session',
               }),
-            )
+            );
           }
-          const entry = catalog.find((m) => m.id === modelId)
+          const entry = catalog.find((m) => m.id === modelId);
           if (!entry) {
             return yield* Effect.fail(
               new ModelUnavailableError({
                 modelId,
                 message: `Model unavailable: ${modelId}`,
               }),
-            )
+            );
           }
           return {
             provider: entry.provider,
@@ -174,17 +171,17 @@ export function makeSessionRunnerModelLive(
             api: entry.api,
             contextLimit: entry.contextLimit,
             outputLimit: entry.outputLimit,
-          } as Model
-        })
+          } as Model;
+        });
 
       const withVariant = (
         model: Model,
         variant: string,
       ): Effect.Effect<Model, VariantUnavailableError> =>
         Effect.gen(function* () {
-          if (variant === "default" || variant === undefined) return model
-          const entry = catalog.find((m) => m.id === model.id)
-          const found = entry?.variants.find((v) => v.id === variant)
+          if (variant === 'default' || variant === undefined) return model;
+          const entry = catalog.find((m) => m.id === model.id);
+          const found = entry?.variants.find((v) => v.id === variant);
           if (!found) {
             return yield* Effect.fail(
               new VariantUnavailableError({
@@ -192,17 +189,17 @@ export function makeSessionRunnerModelLive(
                 variant,
                 message: `Variant unavailable for ${model.id}: ${variant}`,
               }),
-            )
+            );
           }
-          return { ...model, variant: found.id }
-        })
+          return { ...model, variant: found.id };
+        });
 
       const supported = (api: string): Effect.Effect<boolean, UnsupportedApiError> =>
-        Effect.succeed(SUPPORTED_APIS.includes(api))
+        Effect.succeed(SUPPORTED_APIS.includes(api));
 
-      return SessionRunnerModel.of({ fromCatalogModel, withVariant, supported })
+      return SessionRunnerModel.of({ fromCatalogModel, withVariant, supported });
     }),
-  )
+  );
 }
 
 /**
@@ -210,7 +207,7 @@ export function makeSessionRunnerModelLive(
  *
  * 用于 SessionRunnerLive 装配占位；生产环境应使用 makeSessionRunnerModelLive(catalog)。
  */
-export const SessionRunnerModelTestLive = makeSessionRunnerModelLive([])
+export const SessionRunnerModelTestLive = makeSessionRunnerModelLive([]);
 
 // ============================================================================
 // catalogFromBuiltinModels — 从 BUILTIN_MODELS 构建 CatalogModel[]（P0-4 SubTask 4.5）
@@ -230,17 +227,17 @@ export const SessionRunnerModelTestLive = makeSessionRunnerModelLive([])
  */
 export function catalogFromBuiltinModels(
   models: ReadonlyArray<{
-    readonly name: string
-    readonly provider: string
-    readonly context_window: number
-    readonly max_output_tokens: number
+    readonly name: string;
+    readonly provider: string;
+    readonly context_window: number;
+    readonly max_output_tokens: number;
   }>,
 ): ReadonlyArray<CatalogModel> {
   const apiForProvider = (provider: string): string => {
-    if (provider === "anthropic") return "anthropic"
-    if (provider === "openai") return "openai"
-    return "openai-compat"
-  }
+    if (provider === 'anthropic') return 'anthropic';
+    if (provider === 'openai') return 'openai';
+    return 'openai-compat';
+  };
   return models.map((m) => ({
     id: m.name,
     provider: m.provider,
@@ -248,5 +245,5 @@ export function catalogFromBuiltinModels(
     contextLimit: m.context_window,
     outputLimit: m.max_output_tokens,
     variants: [],
-  }))
+  }));
 }

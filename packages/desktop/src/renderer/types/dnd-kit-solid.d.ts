@@ -11,8 +11,8 @@
 // 类型参照 @dnd-kit/solid 0.5.0 实际用法 (参考实现见本地 .reference/opencode/
 // packages/app/src/components/titlebar-tab-strip.tsx，未入库，见 .gitignore)。
 
-declare module "@dnd-kit/solid" {
-  import type { JSX } from "solid-js"
+declare module '@dnd-kit/solid' {
+  import type { JSX } from 'solid-js';
 
   /**
    * 拖放事件 — onDragStart / onDragEnd 回调参数的最小子集。
@@ -23,54 +23,52 @@ declare module "@dnd-kit/solid" {
    *   - index: 拖动结束时的索引 (目标位置)
    */
   export interface DndDragEvent {
-    readonly canceled?: boolean
+    readonly canceled?: boolean;
     readonly operation?: {
       readonly source?: {
-        readonly id: unknown
-        readonly element?: HTMLElement | null
-        readonly initialIndex?: number
-        readonly index?: number
-      } | null
-    }
+        readonly id: unknown;
+        readonly element?: HTMLElement | null;
+        readonly initialIndex?: number;
+        readonly index?: number;
+      } | null;
+    };
   }
 
   /** DragDropProvider 组件属性。 */
   export interface DragDropProviderProps {
     /** 传感器列表 (如 PointerSensor.configure(...) 的返回值)。 */
-    readonly sensors?: readonly unknown[]
+    readonly sensors?: readonly unknown[];
     /** 修饰符 (如 RestrictToHorizontalAxis, 可选)。 */
-    readonly modifiers?: readonly unknown[]
+    readonly modifiers?: readonly unknown[];
     /** 插件工厂 (在默认插件基础上增删, 可选)。 */
-    readonly plugins?: (
-      defaults: readonly unknown[],
-    ) => readonly unknown[]
-    readonly onDragStart?: (event: DndDragEvent) => void
-    readonly onDragEnd?: (event: DndDragEvent) => void
-    readonly children?: JSX.Element
+    readonly plugins?: (defaults: readonly unknown[]) => readonly unknown[];
+    readonly onDragStart?: (event: DndDragEvent) => void;
+    readonly onDragEnd?: (event: DndDragEvent) => void;
+    readonly children?: JSX.Element;
   }
 
   /**
    * DragDropProvider — 拖放上下文提供者。
    * 包裹可拖放区域, 配合 @dnd-kit/solid/sortable 的 useSortable 使用。
    */
-  export function DragDropProvider(props: DragDropProviderProps): JSX.Element
+  export function DragDropProvider(props: DragDropProviderProps): JSX.Element;
 
   /**
    * PointerSensor — 指针 (鼠标/触摸) 拖动传感器。
    * configure() 返回传感器描述符, 传入 DragDropProvider 的 sensors。
    */
   export const PointerSensor: {
-    configure(options?: unknown): unknown
-  }
+    configure(options?: unknown): unknown;
+  };
 }
 
-declare module "@dnd-kit/solid/sortable" {
+declare module '@dnd-kit/solid/sortable' {
   /** useSortable 配置。 */
   export interface UseSortableOptions {
     /** 可拖元素唯一 id (对应 Tab id)。 */
-    readonly id: string
+    readonly id: string;
     /** 元素在列表中的索引 (拖放重排依据)。 */
-    readonly index: number
+    readonly index: number;
   }
 
   /** useSortable 返回值。 */
@@ -79,16 +77,16 @@ declare module "@dnd-kit/solid/sortable" {
      * 绑定到可拖元素的 ref setter。
      * 用法: <div ref={sortable.ref} />
      */
-    readonly ref: (el: HTMLElement) => void
+    readonly ref: (el: HTMLElement) => void;
     /** 当前元素是否为拖动源 (用于半透明等视觉反馈)。 */
-    readonly isDragSource: () => boolean
+    readonly isDragSource: () => boolean;
   }
 
   /**
    * useSortable — 将元素注册为可排序拖放项。
    * 必须在 DragDropProvider 内部调用。
    */
-  export function useSortable(options: UseSortableOptions): SortableReturn
+  export function useSortable(options: UseSortableOptions): SortableReturn;
 
   /**
    * 类型守卫: 判断拖动源是否为 sortable 项。
@@ -96,5 +94,5 @@ declare module "@dnd-kit/solid/sortable" {
    */
   export function isSortable(
     source: unknown,
-  ): source is { readonly initialIndex: number; readonly index: number }
+  ): source is { readonly initialIndex: number; readonly index: number };
 }

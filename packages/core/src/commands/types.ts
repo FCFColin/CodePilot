@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema } from 'effect';
 
 /**
  * Commands 模块类型定义。
@@ -18,24 +18,24 @@ import { Effect, Schema } from "effect"
  */
 
 /** 有效命令名：ASCII 字母开头，长度 1-63，允许 alnum/underscore/dash。 */
-export const COMMAND_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
+export const COMMAND_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 export function validateCommandName(name: string): boolean {
-  return COMMAND_NAME_PATTERN.test(name)
+  return COMMAND_NAME_PATTERN.test(name);
 }
 
 /** 命令执行结果。`shouldExit=true` 表示 REPL 应退出（/quit）。 */
 export interface CommandResult {
-  readonly shouldExit: boolean
+  readonly shouldExit: boolean;
   /** 给 UI 展示的可选消息；为空时 UI 不输出。 */
-  readonly message?: string
+  readonly message?: string;
 }
 
 /** 命令定义：注册到 CommandService 的最小描述单元。 */
 export interface CommandDef {
-  readonly name: string
-  readonly description: string
-  readonly aliases?: readonly string[]
+  readonly name: string;
+  readonly description: string;
+  readonly aliases?: readonly string[];
   /**
    * 命令处理器。接收原始 args 字符串（slash 后的全部参数），返回
    * Effect<CommandResult, CommandError>。所需依赖通过 Effect context 注入。
@@ -43,15 +43,15 @@ export interface CommandDef {
    * 环境类型为 any，因不同命令依赖不同 Service（LLMProviderRegistry / MemoryService 等），
    * 由调用方在 Effect.provide 时提供所需 Layer。
    */
-  readonly handler: (args: string) => Effect.Effect<CommandResult, CommandError, any>
+  readonly handler: (args: string) => Effect.Effect<CommandResult, CommandError, any>;
 }
 
 /** CommandError 子类型标识。 */
 export type CommandErrorTag =
-  | "CommandNotFoundError"
-  | "CommandExecutionError"
-  | "CommandRegistrationError"
-  | "CommandArgumentError"
+  | 'CommandNotFoundError'
+  | 'CommandExecutionError'
+  | 'CommandRegistrationError'
+  | 'CommandArgumentError';
 
 /**
  * 命令错误变体。每个变体是独立的 Schema.TaggedError 类，
@@ -59,33 +59,42 @@ export type CommandErrorTag =
  * `CommandError` const 提供向后兼容的工厂方法。
  */
 
-export class CommandNotFoundError extends Schema.TaggedError<CommandNotFoundError>()("CommandNotFoundError", {
-  commandName: Schema.optional(Schema.String),
-  message: Schema.String,
-}) {}
+export class CommandNotFoundError extends Schema.TaggedError<CommandNotFoundError>()(
+  'CommandNotFoundError',
+  {
+    commandName: Schema.optional(Schema.String),
+    message: Schema.String,
+  },
+) {}
 
-export class CommandExecutionError extends Schema.TaggedError<CommandExecutionError>()("CommandExecutionError", {
-  commandName: Schema.optional(Schema.String),
-  message: Schema.String,
-  cause: Schema.optional(Schema.Unknown),
-}) {}
+export class CommandExecutionError extends Schema.TaggedError<CommandExecutionError>()(
+  'CommandExecutionError',
+  {
+    commandName: Schema.optional(Schema.String),
+    message: Schema.String,
+    cause: Schema.optional(Schema.Unknown),
+  },
+) {}
 
-export class CommandRegistrationError extends Schema.TaggedError<CommandRegistrationError>()("CommandRegistrationError", {
-  commandName: Schema.optional(Schema.String),
-  message: Schema.String,
-}) {}
+export class CommandRegistrationError extends Schema.TaggedError<CommandRegistrationError>()(
+  'CommandRegistrationError',
+  {
+    commandName: Schema.optional(Schema.String),
+    message: Schema.String,
+  },
+) {}
 
-export class CommandArgumentError extends Schema.TaggedError<CommandArgumentError>()("CommandArgumentError", {
-  commandName: Schema.optional(Schema.String),
-  message: Schema.String,
-}) {}
+export class CommandArgumentError extends Schema.TaggedError<CommandArgumentError>()(
+  'CommandArgumentError',
+  {
+    commandName: Schema.optional(Schema.String),
+    message: Schema.String,
+  },
+) {}
 
 /** 联合类型：所有命令错误变体。 */
 export type CommandError =
-  | CommandNotFoundError
-  | CommandExecutionError
-  | CommandRegistrationError
-  | CommandArgumentError
+  CommandNotFoundError | CommandExecutionError | CommandRegistrationError | CommandArgumentError;
 
 /** 向后兼容的工厂方法——所有现有调用点继续工作。 */
 export const CommandError = {
@@ -97,16 +106,16 @@ export const CommandError = {
     new CommandRegistrationError({ message, commandName: name }),
   argument: (name: string, message: string): CommandArgumentError =>
     new CommandArgumentError({ message, commandName: name }),
-}
+};
 
 /** 便利构造器：退出 REPL。 */
 export const exitResult = (message?: string): CommandResult => ({
   shouldExit: true,
   message,
-})
+});
 
 /** 便利构造器：继续 REPL。 */
 export const continueResult = (message?: string): CommandResult => ({
   shouldExit: false,
   message,
-})
+});

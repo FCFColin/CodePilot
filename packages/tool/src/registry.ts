@@ -1,7 +1,7 @@
-import { Effect, Layer, Ref } from "effect"
-import { ToolRegistryService } from "./service"
-import { toolDefinitionToInfo, type ToolInfo } from "./tool-def"
-import { ToolContext, ToolDefinition, ToolError, validateToolName } from "./types"
+import { Effect, Layer, Ref } from 'effect';
+import { ToolRegistryService } from './service';
+import { toolDefinitionToInfo, type ToolInfo } from './tool-def';
+import { ToolContext, ToolDefinition, ToolError, validateToolName } from './types';
 
 /**
  * ToolRegistryService Live implementation.
@@ -18,7 +18,7 @@ import { ToolContext, ToolDefinition, ToolError, validateToolName } from "./type
 export const ToolRegistryLive = Layer.effect(
   ToolRegistryService,
   Effect.gen(function* () {
-    const toolsRef = yield* Ref.make<Map<string, ToolDefinition>>(new Map())
+    const toolsRef = yield* Ref.make<Map<string, ToolDefinition>>(new Map());
 
     return ToolRegistryService.of({
       register: (tool: ToolDefinition) =>
@@ -26,56 +26,56 @@ export const ToolRegistryLive = Layer.effect(
           if (!validateToolName(tool.name)) {
             return yield* Effect.fail(
               ToolError.registration(tool.name, `Invalid tool name: ${tool.name}`),
-            )
+            );
           }
           yield* Ref.update(toolsRef, (map) => {
-            const next = new Map(map)
-            next.set(tool.name, tool)
-            return next
-          })
+            const next = new Map(map);
+            next.set(tool.name, tool);
+            return next;
+          });
         }),
 
       unregister: (name: string) =>
         Effect.gen(function* () {
           yield* Ref.update(toolsRef, (map) => {
-            if (!map.has(name)) return map
-            const next = new Map(map)
-            next.delete(name)
-            return next
-          })
+            if (!map.has(name)) return map;
+            const next = new Map(map);
+            next.delete(name);
+            return next;
+          });
         }),
 
       get: (name: string) =>
         Effect.gen(function* () {
-          const map = yield* Ref.get(toolsRef)
-          const tool = map.get(name)
+          const map = yield* Ref.get(toolsRef);
+          const tool = map.get(name);
           if (!tool) {
-            return yield* Effect.fail(ToolError.notFound(name))
+            return yield* Effect.fail(ToolError.notFound(name));
           }
-          return tool
+          return tool;
         }),
 
       list: () =>
         Effect.gen(function* () {
-          const map = yield* Ref.get(toolsRef)
-          return Array.from(map.keys())
+          const map = yield* Ref.get(toolsRef);
+          return Array.from(map.keys());
         }),
 
       execute: (name: string, input: unknown, ctx: ToolContext) =>
         Effect.gen(function* () {
-          const map = yield* Ref.get(toolsRef)
-          const tool = map.get(name)
+          const map = yield* Ref.get(toolsRef);
+          const tool = map.get(name);
           if (!tool) {
-            return yield* Effect.fail(ToolError.notFound(name))
+            return yield* Effect.fail(ToolError.notFound(name));
           }
-          return yield* tool.execute(input, ctx)
+          return yield* tool.execute(input, ctx);
         }),
 
       listInfo: () =>
         Effect.gen(function* () {
-          const map = yield* Ref.get(toolsRef)
-          return Array.from(map.values()).map((tool) => toolDefinitionToInfo(tool))
+          const map = yield* Ref.get(toolsRef);
+          return Array.from(map.values()).map((tool) => toolDefinitionToInfo(tool));
         }),
-    })
+    });
   }),
-)
+);

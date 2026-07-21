@@ -14,12 +14,12 @@
 //   - 重复请求去重由 QueryClient 内部基于 in-flight observer 实现
 //     (同一 queryKey 并发请求自动合并为单次)
 
-import type { QueryClient, QueryClientConfig } from "@tanstack/solid-query"
+import type { QueryClient, QueryClientConfig } from '@tanstack/solid-query';
 
 /** 默认 staleTime: 5 分钟 (数据在此窗口内不会重新请求)。 */
-const DEFAULT_STALE_TIME = 5 * 60 * 1000
+const DEFAULT_STALE_TIME = 5 * 60 * 1000;
 /** 默认 retry 次数: 1 (网络抖动重试一次)。 */
-const DEFAULT_RETRY = 1
+const DEFAULT_RETRY = 1;
 
 /**
  * 创建 QueryClient 默认配置 (纯函数, 便于测试)。
@@ -38,7 +38,7 @@ export function createQueryClientOptions(): QueryClientConfig {
         retry: DEFAULT_RETRY,
       },
     },
-  }
+  };
 }
 
 /**
@@ -51,8 +51,8 @@ export function createQueryClientOptions(): QueryClientConfig {
  * (见 app.tsx getQueryClient); 此异步工厂供需要延迟创建的场景使用。
  */
 export async function createQueryClient(): Promise<QueryClient> {
-  const { QueryClient } = await import("@tanstack/solid-query")
-  return new QueryClient(createQueryClientOptions())
+  const { QueryClient } = await import('@tanstack/solid-query');
+  return new QueryClient(createQueryClientOptions());
 }
 
-export type { QueryClient, QueryClientConfig }
+export type { QueryClient, QueryClientConfig };

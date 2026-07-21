@@ -18,31 +18,31 @@
 // 注意: 此模块不直接 import electron, app.isPackaged 由调用方传入,
 //       以保证可在 bun:test 环境中无 electron 加载 (test 只 import logging.ts).
 
-import log from "electron-log"
-import { homedir } from "node:os"
-import { join } from "node:path"
+import log from 'electron-log';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 /** 日志级别 (与 electron-log LogLevel 子集对齐, 排除 silly) */
-export type LogLevel = "error" | "warn" | "info" | "debug" | "verbose"
+export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'verbose';
 
 export interface LoggingOptions {
   /** 全局日志级别, 默认 'info' */
-  level?: LogLevel
+  level?: LogLevel;
   /** 日志目录, 默认 ~/.codepilot/logs */
-  logDir?: string
+  logDir?: string;
   /** 日志文件名 (不含路径), 默认 'main.log' */
-  fileName?: string
+  fileName?: string;
   /** 是否启用控制台输出, 默认 true (main.ts 传 !app.isPackaged) */
-  enableConsole?: boolean
+  enableConsole?: boolean;
   /** 单文件最大字节数, 超过后轮转到 *.old.log, 默认 1MB (设 0 禁用大小轮转) */
-  maxSize?: number
+  maxSize?: number;
 }
 
-const DEFAULT_LOG_DIR = join(homedir(), ".codepilot", "logs")
-const DEFAULT_FILE_NAME = "main.log"
-const DEFAULT_MAX_SIZE = 1024 * 1024 // 1MB
+const DEFAULT_LOG_DIR = join(homedir(), '.codepilot', 'logs');
+const DEFAULT_FILE_NAME = 'main.log';
+const DEFAULT_MAX_SIZE = 1024 * 1024; // 1MB
 
-let configured = false
+let configured = false;
 
 /**
  * 配置 electron-log: 文件输出 + 控制台输出 + 按日期组织 + 大小轮转.
@@ -55,41 +55,41 @@ let configured = false
  * @returns electron-log 实例 (可调用 .info/.warn/.error/.debug/.verbose)
  */
 export function configureLogging(options: LoggingOptions = {}): typeof log {
-  if (configured) return log
-  configured = true
+  if (configured) return log;
+  configured = true;
 
   const {
-    level = "info",
+    level = 'info',
     logDir = DEFAULT_LOG_DIR,
     fileName = DEFAULT_FILE_NAME,
     enableConsole = true,
     maxSize = DEFAULT_MAX_SIZE,
-  } = options
+  } = options;
 
   // 文件 transport: 级别 + 文件名 + 大小轮转 + 按日期路径
-  log.transports.file.level = level
-  log.transports.file.fileName = fileName
-  log.transports.file.maxSize = maxSize
-  const baseName = fileName.replace(/\.log$/i, "")
+  log.transports.file.level = level;
+  log.transports.file.fileName = fileName;
+  log.transports.file.maxSize = maxSize;
+  const baseName = fileName.replace(/\.log$/i, '');
   log.transports.file.resolvePathFn = (variables) => {
-    const date = new Date().toISOString().slice(0, 10)
-    return join(logDir, `${baseName}-${date}.log`)
-  }
+    const date = new Date().toISOString().slice(0, 10);
+    return join(logDir, `${baseName}-${date}.log`);
+  };
 
   // 控制台 transport: 仅在 enableConsole 时启用
-  log.transports.console.level = enableConsole ? level : false
+  log.transports.console.level = enableConsole ? level : false;
 
-  return log
+  return log;
 }
 
 /** 获取已配置的 electron-log 实例 (configureLogging 之前调用返回未配置实例) */
 export function getLogger(): typeof log {
-  return log
+  return log;
 }
 
 /** 重置配置状态 (仅测试使用) */
 export function _resetForTesting(): void {
-  configured = false
+  configured = false;
 }
 
-export { log }
+export { log };

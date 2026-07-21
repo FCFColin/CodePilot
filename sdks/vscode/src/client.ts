@@ -14,8 +14,8 @@
 // - stop(): kill 子进程并清理待处理请求
 // - 进程崩溃时自动重启（最多 maxRestarts 次）
 
-import { ChildProcess, spawn } from "node:child_process";
-import * as vscode from "vscode";
+import { ChildProcess, spawn } from 'node:child_process';
+import * as vscode from 'vscode';
 import {
   AgentRunParams,
   AgentRunResult,
@@ -27,11 +27,11 @@ import {
   isResponse,
   parseMessage,
   serializeMessage,
-} from "./protocol";
-import { log, uuid } from "./utils";
+} from './protocol';
+import { log, uuid } from './utils';
 
 /** 客户端状态。 */
-export type ClientStatus = "pending" | "starting" | "running" | "stopped" | "crashed";
+export type ClientStatus = 'pending' | 'starting' | 'running' | 'stopped' | 'crashed';
 
 /** CodePilotClient 配置。 */
 export interface CodePilotClientOptions {
@@ -76,10 +76,10 @@ export class CodePilotClient {
   private readonly maxRestarts: number;
   private readonly env: NodeJS.ProcessEnv;
 
-  private status: ClientStatus = "pending";
+  private status: ClientStatus = 'pending';
   private child: ChildProcess | null = null;
   private startTimer: NodeJS.Timeout | undefined;
-  private stdoutBuffer = "";
+  private stdoutBuffer = '';
   private readonly pending = new Map<string, PendingRequest>();
   private readonly messageListeners = new Set<(message: SidecarMessage) => void>();
   private readonly eventListeners = new Set<(event: SidecarEvent) => void>();
@@ -103,7 +103,7 @@ export class CodePilotClient {
 
   /** 启动 sidecar 子进程，等待 ready。 */
   async start(): Promise<void> {
-    if (this.status === "running" || this.status === "starting") return;
+    if (this.status === 'running' || this.status === 'starting') return;
     this.intentionalStop = false;
     return this.spawnChild();
   }
@@ -119,12 +119,12 @@ export class CodePilotClient {
       try {
         this.child.kill();
       } catch (err) {
-        log("client", `kill error: ${String(err)}`);
+        log('client', `kill error: ${String(err)}`);
       }
       this.child = null;
     }
-    this.rejectAllPending("sidecar stopped");
-    this.setStatus("stopped");
+    this.rejectAllPending('sidecar stopped');
+    this.setStatus('stopped');
   }
 
   /**
@@ -134,7 +134,7 @@ export class CodePilotClient {
    * @returns 响应 result
    */
   async request<T = unknown>(method: string, params?: unknown): Promise<T> {
-    if (this.status !== "running" || !this.child || !this.child.stdin) {
+    if (this.status !== 'running' || !this.child || !this.child.stdin) {
       throw new Error(`sidecar not running (status=${this.status}), cannot request: ${method}`);
     }
     const id = uuid();
@@ -145,13 +145,17 @@ export class CodePilotClient {
         const entry = this.pending.get(id);
         if (entry) {
           this.pending.delete(id);
-          reject(new Error(`sidecar request timeout: method=${method} id=${id} after ${this.requestTimeoutMs}ms`));
+          reject(
+            new Error(
+              `sidecar request timeout: method=${method} id=${id} after ${this.requestTimeoutMs}ms`,
+            ),
+          );
         }
       }, this.requestTimeoutMs);
 
       this.pending.set(id, { id, method, timer, resolve: resolve as (v: unknown) => void, reject });
 
-      const line = serializeMessage(request) + "\n";
+      const line = serializeMessage(request) + '\n';
       this.child!.stdin!.write(line, (err) => {
         if (err) {
           this.pending.delete(id);
@@ -175,7 +179,7 @@ export class CodePilotClient {
    */
   async sendMessage(text: string, sessionId?: string): Promise<AgentRunResult> {
     const params: AgentRunParams = { userInput: text, sessionId };
-    return this.request<AgentRunResult>("agent:run", params);
+    return this.request<AgentRunResult>('agent:run', params);
   }
 
   /**
@@ -211,17 +215,17 @@ export class CodePilotClient {
 
   private spawnChild(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      this.setStatus("starting");
+      this.setStatus('starting');
 
       let child: ChildProcess;
       try {
-        child = spawn(this.binaryPath, ["sidecar", "--stdio"], {
+        child = spawn(this.binaryPath, ['sidecar', '--stdio'], {
           cwd: this.cwd,
           env: this.env,
-          stdio: ["pipe", "pipe", "pipe"],
+          stdio: ['pipe', 'pipe', 'pipe'],
         });
       } catch (err) {
-        this.setStatus("crashed");
+        this.setStatus('crashed');
         reject(err instanceof Error ? err : new Error(String(err)));
         return;
       }
@@ -229,40 +233,40 @@ export class CodePilotClient {
 
       // 启动超时
       this.startTimer = setTimeout(() => {
-        if (this.status === "starting") {
-          log("client", `startup timeout after ${this.startTimeoutMs}ms`);
+        if (this.status === 'starting') {
+          log('client', `startup timeout after ${this.startTimeoutMs}ms`);
           this.killChild();
-          this.setStatus("crashed");
+          this.setStatus('crashed');
           reject(new Error(`sidecar startup timeout after ${this.startTimeoutMs}ms`));
         }
       }, this.startTimeoutMs);
 
       // stdout：按行解析 NDJSON
-      child.stdout?.setEncoding("utf8");
-      child.stdout?.on("data", (chunk: string) => {
+      child.stdout?.setEncoding('utf8');
+      child.stdout?.on('data', (chunk: string) => {
         this.stdoutBuffer += chunk;
         this.drainStdout();
       });
 
       // stderr：日志透传
-      child.stderr?.setEncoding("utf8");
-      child.stderr?.on("data", (chunk: string) => {
+      child.stderr?.setEncoding('utf8');
+      child.stderr?.on('data', (chunk: string) => {
         process.stderr.write(`[codepilot:sidecar] ${chunk}`);
       });
 
       // 进程退出
-      child.on("exit", (code, signal) => {
+      child.on('exit', (code, signal) => {
         this.handleExit(code, signal, resolve, reject);
       });
 
-      child.on("error", (err) => {
-        log("client", `process error: ${err.message}`);
+      child.on('error', (err) => {
+        log('client', `process error: ${err.message}`);
         if (this.startTimer) {
           clearTimeout(this.startTimer);
           this.startTimer = undefined;
         }
         this.rejectAllPending(`sidecar process error: ${err.message}`);
-        this.setStatus("crashed");
+        this.setStatus('crashed');
         reject(err);
       });
     });
@@ -271,7 +275,7 @@ export class CodePilotClient {
   /** 按 `\n` 切分 stdout 缓冲并逐行解析。 */
   private drainStdout(): void {
     let newlineIndex: number;
-    while ((newlineIndex = this.stdoutBuffer.indexOf("\n")) >= 0) {
+    while ((newlineIndex = this.stdoutBuffer.indexOf('\n')) >= 0) {
       const line = this.stdoutBuffer.slice(0, newlineIndex);
       this.stdoutBuffer = this.stdoutBuffer.slice(newlineIndex + 1);
       const message = parseMessage(line);
@@ -286,7 +290,7 @@ export class CodePilotClient {
       try {
         cb(message);
       } catch (err) {
-        log("client", `message listener error: ${String(err)}`);
+        log('client', `message listener error: ${String(err)}`);
       }
     }
 
@@ -294,19 +298,19 @@ export class CodePilotClient {
       this.resolveResponse(message);
     } else if (isEvent(message)) {
       // ready 事件：启动完成
-      if (message.event === "ready" && this.status === "starting") {
+      if (message.event === 'ready' && this.status === 'starting') {
         if (this.startTimer) {
           clearTimeout(this.startTimer);
           this.startTimer = undefined;
         }
         this.restartCount = 0;
-        this.setStatus("running");
+        this.setStatus('running');
       }
       for (const cb of this.eventListeners) {
         try {
           cb(message);
         } catch (err) {
-          log("client", `event listener error: ${String(err)}`);
+          log('client', `event listener error: ${String(err)}`);
         }
       }
     }
@@ -321,7 +325,7 @@ export class CodePilotClient {
     if (response.ok) {
       entry.resolve(response.result);
     } else {
-      entry.reject(new Error(response.error ?? "sidecar request failed"));
+      entry.reject(new Error(response.error ?? 'sidecar request failed'));
     }
   }
 
@@ -332,32 +336,32 @@ export class CodePilotClient {
     startResolve: () => void,
     startReject: (err: Error) => void,
   ): void {
-    log("client", `process exit: code=${code} signal=${signal}`);
+    log('client', `process exit: code=${code} signal=${signal}`);
     if (this.startTimer) {
       clearTimeout(this.startTimer);
       this.startTimer = undefined;
     }
     this.child = null;
-    this.stdoutBuffer = "";
+    this.stdoutBuffer = '';
     this.rejectAllPending(`sidecar exited (code=${code} signal=${signal})`);
 
     if (this.intentionalStop) {
-      this.setStatus("stopped");
+      this.setStatus('stopped');
       return;
     }
 
     // 启动阶段退出：直接 reject
-    if (this.status === "starting") {
-      this.setStatus("crashed");
+    if (this.status === 'starting') {
+      this.setStatus('crashed');
       startReject(new Error(`sidecar exited before ready (code=${code})`));
       return;
     }
 
     // 运行阶段异常退出：尝试自动重启
-    this.setStatus("crashed");
+    this.setStatus('crashed');
     if (this.restartCount < this.maxRestarts) {
       this.restartCount++;
-      log("client", `auto-restart attempt ${this.restartCount}/${this.maxRestarts}`);
+      log('client', `auto-restart attempt ${this.restartCount}/${this.maxRestarts}`);
       // 异步重启，不阻塞当前 exit 回调
       this.spawnChild()
         .then(() => startResolve())
@@ -391,7 +395,7 @@ export class CodePilotClient {
       try {
         cb(next);
       } catch (err) {
-        log("client", `status listener error: ${String(err)}`);
+        log('client', `status listener error: ${String(err)}`);
       }
     }
   }
@@ -412,7 +416,7 @@ export function createClientFromConfig(
   return new CodePilotClient({
     binaryPath,
     cwd,
-    requestTimeoutMs: config.get<number>("requestTimeoutMs", 30_000),
-    maxRestarts: config.get<number>("maxRestarts", 3),
+    requestTimeoutMs: config.get<number>('requestTimeoutMs', 30_000),
+    maxRestarts: config.get<number>('maxRestarts', 3),
   });
 }

@@ -7,33 +7,94 @@
 //
 // 用途: 提供 TUI 顶层共享状态的 signal, 供 App.tsx 注入到对应 Provider
 
-import { createSignal } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createSignal } from 'solid-js';
+import { createStore } from 'solid-js/store';
 
 // ---------------------------------------------------------------------------
 // 主题状态 (对应 OpenCode context/theme.tsx)
 // ---------------------------------------------------------------------------
 
-export type ThemeMode = "dark" | "light"
+export type ThemeMode = 'dark' | 'light';
 
-export interface ThemeState {
-  readonly mode: () => ThemeMode
-  readonly locked: () => boolean
-  readonly setMode: (mode: ThemeMode) => void
-  readonly lock: () => void
-  readonly unlock: () => void
+/** 最近会话摘要（用于 HomePage，避免引入 core 依赖）。 */
+export interface RecentSession {
+  readonly id: string;
+  readonly title: string;
+  readonly updatedAt: number;
 }
 
-export function createThemeState(initial: ThemeMode = "dark"): ThemeState {
-  const [mode, setMode] = createSignal<ThemeMode>(initial)
-  const [locked, setLocked] = createSignal(false)
+export interface ThemeColors {
+  readonly background: string;
+  readonly backgroundPanel: string;
+  readonly backgroundElement: string;
+  readonly border: string;
+  readonly borderActive: string;
+  readonly text: string;
+  readonly textMuted: string;
+  readonly primary: string;
+  readonly secondary: string;
+  readonly error: string;
+  readonly warning: string;
+  readonly success: string;
+  readonly diffAdded: string;
+  readonly diffRemoved: string;
+}
+
+const darkColors: ThemeColors = {
+  background: '#0a0a0a',
+  backgroundPanel: '#1a1b26',
+  backgroundElement: '#2a2b36',
+  border: '#333344',
+  borderActive: '#555577',
+  text: '#d4d4d4',
+  textMuted: '#6b6b6b',
+  primary: '#7aa2f7',
+  secondary: '#bb9af7',
+  error: '#f7768e',
+  warning: '#e0af68',
+  success: '#9ece6a',
+  diffAdded: '#73daca',
+  diffRemoved: '#f7768e',
+};
+
+const lightColors: ThemeColors = {
+  background: '#ffffff',
+  backgroundPanel: '#f3f4f6',
+  backgroundElement: '#e5e7eb',
+  border: '#e5e7eb',
+  borderActive: '#9ca3af',
+  text: '#1a1a1a',
+  textMuted: '#6b7280',
+  primary: '#7aa2f7',
+  secondary: '#bb9af7',
+  error: '#dc2626',
+  warning: '#d97706',
+  success: '#16a34a',
+  diffAdded: '#059669',
+  diffRemoved: '#dc2626',
+};
+
+export interface ThemeState {
+  readonly mode: () => ThemeMode;
+  readonly colors: () => ThemeColors;
+  readonly locked: () => boolean;
+  readonly setMode: (mode: ThemeMode) => void;
+  readonly lock: () => void;
+  readonly unlock: () => void;
+}
+
+export function createThemeState(initial: ThemeMode = 'dark'): ThemeState {
+  const [mode, setMode] = createSignal<ThemeMode>(initial);
+  const [locked, setLocked] = createSignal(false);
+  const colors = () => (mode() === 'dark' ? darkColors : lightColors);
   return {
     mode,
+    colors,
     locked,
     setMode,
     lock: () => setLocked(true),
     unlock: () => setLocked(false),
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -41,22 +102,22 @@ export function createThemeState(initial: ThemeMode = "dark"): ThemeState {
 // ---------------------------------------------------------------------------
 
 export interface TerminalDimensions {
-  readonly width: () => number
-  readonly height: () => number
-  readonly setSize: (w: number, h: number) => void
+  readonly width: () => number;
+  readonly height: () => number;
+  readonly setSize: (w: number, h: number) => void;
 }
 
 export function createTerminalDimensions(width = 80, height = 24): TerminalDimensions {
-  const [w, setW] = createSignal(width)
-  const [h, setH] = createSignal(height)
+  const [w, setW] = createSignal(width);
+  const [h, setH] = createSignal(height);
   return {
     width: w,
     height: h,
     setSize: (nw, nh) => {
-      setW(nw)
-      setH(nh)
+      setW(nw);
+      setH(nh);
     },
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -64,43 +125,45 @@ export function createTerminalDimensions(width = 80, height = 24): TerminalDimen
 // ---------------------------------------------------------------------------
 
 export type Route =
-  | { type: "home" }
-  | { type: "session"; sessionID: string }
-  | { type: "plugin"; id: string; data?: Record<string, unknown> }
-  | { type: "settings" }
-  | { type: "sessions" }
-  | { type: "help" }
+  | { type: 'home' }
+  | { type: 'session'; sessionID: string }
+  | { type: 'plugin'; id: string; data?: Record<string, unknown> }
+  | { type: 'settings' }
+  | { type: 'sessions' }
+  | { type: 'help' };
 
 export interface RouteState {
-  readonly data: () => Route
-  readonly navigate: (route: Route) => void
+  readonly data: () => Route;
+  readonly navigate: (route: Route) => void;
 }
 
 export function createRouteState(initial?: Route): RouteState {
-  const [store, setStore] = createStore<Route>(initial ?? { type: "home" })
+  const [store, setStore] = createStore<Route>(initial ?? { type: 'home' });
   return {
     data: () => store,
     navigate: (route) => setStore(route),
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
 // KV 持久化标志位 (对应 OpenCode context/kv.tsx)
 // ---------------------------------------------------------------------------
 
-export type KvValue = string | number | boolean | null
+export type KvValue = string | number | boolean | null;
 
 export interface KvState {
-  readonly get: (key: string, defaultValue: KvValue) => KvValue
-  readonly set: (key: string, value: KvValue) => void
+  readonly get: (key: string, defaultValue: KvValue) => KvValue;
+  readonly set: (key: string, value: KvValue) => void;
 }
 
 export function createKvState(initial: Record<string, KvValue> = {}): KvState {
-  const [store, setStore] = createStore<Record<string, KvValue>>({ ...initial })
+  const [store, setStore] = createStore<Record<string, KvValue>>({ ...initial });
   return {
     get: (key, defaultValue) => (store[key] ?? defaultValue) as KvValue,
-    set: (key, value) => { (setStore as (k: string, v: KvValue) => void)(key, value) },
-  }
+    set: (key, value) => {
+      (setStore as (k: string, v: KvValue) => void)(key, value);
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -108,16 +171,16 @@ export function createKvState(initial: Record<string, KvValue> = {}): KvState {
 // ---------------------------------------------------------------------------
 
 export interface ExitState {
-  readonly reason: () => unknown
-  readonly exit: (reason?: unknown) => void
+  readonly reason: () => unknown;
+  readonly exit: (reason?: unknown) => void;
 }
 
 export function createExitState(): ExitState {
-  const [reason, setReason] = createSignal<unknown>(undefined)
+  const [reason, setReason] = createSignal<unknown>(undefined);
   return {
     reason,
     exit: setReason,
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -125,63 +188,68 @@ export function createExitState(): ExitState {
 // ---------------------------------------------------------------------------
 
 export interface DialogState {
-  readonly current: () => (() => unknown) | undefined
-  readonly replace: (render: () => unknown) => void
-  readonly clear: () => void
+  readonly current: () => (() => unknown) | undefined;
+  readonly replace: (render: () => unknown) => void;
+  readonly clear: () => void;
 }
 
 export function createDialogState(): DialogState {
-  const [current, setCurrent] = createSignal<(() => unknown) | undefined>(undefined)
+  const [current, setCurrent] = createSignal<(() => unknown) | undefined>(undefined);
   return {
     current,
     // SolidJS 陷阱: setCurrent(fn) 会调用 fn 获取返回值作为新 state
     // 要存储函数本身, 需包装为 () => fn, 让 SolidJS 调用外层返回内层函数
     replace: (render) => setCurrent(() => render),
     clear: () => setCurrent(() => undefined),
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Toast 状态 (对应 OpenCode ui/toast.tsx)
 // ---------------------------------------------------------------------------
 
-export type ToastVariant = "info" | "success" | "warning" | "error"
+export type ToastVariant = 'info' | 'success' | 'warning' | 'error';
 
 export interface ToastEntry {
-  readonly id: number
-  readonly message: string
-  readonly variant: ToastVariant
-  readonly title?: string
-  readonly duration: number
+  readonly id: number;
+  readonly message: string;
+  readonly variant: ToastVariant;
+  readonly title?: string;
+  readonly duration: number;
 }
 
 export interface ToastState {
-  readonly toasts: () => ReadonlyArray<ToastEntry>
-  readonly show: (input: { message: string; variant?: ToastVariant; title?: string; duration?: number }) => void
-  readonly dismiss: (id: number) => void
-  readonly error: (error: unknown) => void
+  readonly toasts: () => ReadonlyArray<ToastEntry>;
+  readonly show: (input: {
+    message: string;
+    variant?: ToastVariant;
+    title?: string;
+    duration?: number;
+  }) => void;
+  readonly dismiss: (id: number) => void;
+  readonly error: (error: unknown) => void;
 }
 
 export function createToastState(): ToastState {
-  const [toasts, setToasts] = createSignal<ToastEntry[]>([])
-  let nextId = 0
+  const [toasts, setToasts] = createSignal<ToastEntry[]>([]);
+  let nextId = 0;
   return {
     toasts,
-    show: ({ message, variant = "info", title, duration = 3000 }) => {
-      const id = ++nextId
-      setToasts((prev) => [...prev, { id, message, variant, title, duration }])
+    show: ({ message, variant = 'info', title, duration = 3000 }) => {
+      const id = ++nextId;
+      setToasts((prev) => [...prev, { id, message, variant, title, duration }]);
       if (duration > 0) {
         setTimeout(() => {
-          setToasts((prev) => prev.filter((t) => t.id !== id))
-        }, duration)
+          setToasts((prev) => prev.filter((t) => t.id !== id));
+        }, duration);
       }
     },
     dismiss: (id) => setToasts((prev) => prev.filter((t) => t.id !== id)),
     error: (error) => {
-      const message = error instanceof Error ? error.message : String(error)
-      setToasts((prev) => [...prev, { id: ++nextId, message, variant: "error", duration: 5000 }])
+      const message = error instanceof Error ? error.message : String(error);
+      setToasts((prev) => [...prev, { id: ++nextId, message, variant: 'error', duration: 5000 }]);
     },
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -189,26 +257,29 @@ export function createToastState(): ToastState {
 // ---------------------------------------------------------------------------
 
 export interface LocalState {
-  readonly agent: () => string
-  readonly setAgent: (id: string) => void
-  readonly model: () => { providerID: string; modelID: string } | undefined
-  readonly setModel: (m: { providerID: string; modelID: string }) => void
-  readonly permissionMode: () => "auto" | "manual"
-  readonly togglePermission: () => void
+  readonly agent: () => string;
+  readonly setAgent: (id: string) => void;
+  readonly model: () => { providerID: string; modelID: string } | undefined;
+  readonly setModel: (m: { providerID: string; modelID: string }) => void;
+  readonly permissionMode: () => 'auto' | 'manual';
+  readonly togglePermission: () => void;
 }
 
-export function createLocalState(initial?: { agent?: string; model?: { providerID: string; modelID: string } }): LocalState {
-  const [agent, setAgent] = createSignal(initial?.agent ?? "codepilot")
-  const [model, setModel] = createSignal(initial?.model)
-  const [permMode, setPermMode] = createSignal<"auto" | "manual">("manual")
+export function createLocalState(initial?: {
+  agent?: string;
+  model?: { providerID: string; modelID: string };
+}): LocalState {
+  const [agent, setAgent] = createSignal(initial?.agent ?? 'codepilot');
+  const [model, setModel] = createSignal(initial?.model);
+  const [permMode, setPermMode] = createSignal<'auto' | 'manual'>('manual');
   return {
     agent,
     setAgent,
     model,
     setModel,
     permissionMode: permMode,
-    togglePermission: () => setPermMode((p) => (p === "auto" ? "manual" : "auto")),
-  }
+    togglePermission: () => setPermMode((p) => (p === 'auto' ? 'manual' : 'auto')),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -217,16 +288,16 @@ export function createLocalState(initial?: { agent?: string; model?: { providerI
 // ---------------------------------------------------------------------------
 
 export interface GoalState {
-  readonly active: () => boolean
-  readonly description: () => string
-  readonly setActive: (active: boolean) => void
-  readonly setDescription: (desc: string) => void
+  readonly active: () => boolean;
+  readonly description: () => string;
+  readonly setActive: (active: boolean) => void;
+  readonly setDescription: (desc: string) => void;
 }
 
 export function createGoalState(): GoalState {
-  const [active, setActive] = createSignal(false)
-  const [description, setDescription] = createSignal("")
-  return { active, description, setActive, setDescription }
+  const [active, setActive] = createSignal(false);
+  const [description, setDescription] = createSignal('');
+  return { active, description, setActive, setDescription };
 }
 
 // ---------------------------------------------------------------------------
@@ -234,17 +305,21 @@ export function createGoalState(): GoalState {
 // ---------------------------------------------------------------------------
 
 export interface TuiState {
-  readonly theme: ThemeState
-  readonly dimensions: TerminalDimensions
-  readonly route: RouteState
-  readonly kv: KvState
-  readonly exit: ExitState
-  readonly dialog: DialogState
-  readonly toast: ToastState
-  readonly local: LocalState
+  readonly theme: ThemeState;
+  readonly dimensions: TerminalDimensions;
+  readonly route: RouteState;
+  readonly kv: KvState;
+  readonly exit: ExitState;
+  readonly dialog: DialogState;
+  readonly toast: ToastState;
+  readonly local: LocalState;
 }
 
-export function createTuiState(initial?: { themeMode?: ThemeMode; route?: Route }): TuiState {
+export function createTuiState(initial?: {
+  themeMode?: ThemeMode;
+  route?: Route;
+  initialModel?: { providerID: string; modelID: string };
+}): TuiState {
   return {
     theme: createThemeState(initial?.themeMode),
     dimensions: createTerminalDimensions(),
@@ -253,6 +328,6 @@ export function createTuiState(initial?: { themeMode?: ThemeMode; route?: Route 
     exit: createExitState(),
     dialog: createDialogState(),
     toast: createToastState(),
-    local: createLocalState(),
-  }
+    local: createLocalState({ model: initial?.initialModel }),
+  };
 }

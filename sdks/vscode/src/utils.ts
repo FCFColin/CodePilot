@@ -7,30 +7,30 @@
 //
 // 不依赖 vscode 模块的运行时（仅类型引用），便于在 Node 环境复用。
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import type * as vscode from "vscode";
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import type * as vscode from 'vscode';
 
 /** 配置节键名。 */
-export const CONFIG_SECTION = "codepilot";
+export const CONFIG_SECTION = 'codepilot';
 
 /** 默认二进制名。 */
-export const DEFAULT_BINARY_NAME = "codepilot";
+export const DEFAULT_BINARY_NAME = 'codepilot';
 
 /** sidecar 子命令及传输参数。 */
-export const SIDECAR_ARGS = ["sidecar", "--stdio"] as const;
+export const SIDECAR_ARGS = ['sidecar', '--stdio'] as const;
 
 /** Windows 可执行文件后缀候选。 */
-const WINDOWS_EXTS = [".exe", ".cmd", ".bat", ""] as const;
+const WINDOWS_EXTS = ['.exe', '.cmd', '.bat', ''] as const;
 
 /** 非.Windows 路径分隔符候选（PATH 环境变量）。 */
-const PATH_SEP = process.platform === "win32" ? ";" : ":";
+const PATH_SEP = process.platform === 'win32' ? ';' : ':';
 
 /**
  * 判断当前是否 Windows 运行时。
  */
 export function isWindows(): boolean {
-  return process.platform === "win32";
+  return process.platform === 'win32';
 }
 
 /**
@@ -40,10 +40,10 @@ export function isWindows(): boolean {
  * @returns 绝对路径，未找到时返回 null
  */
 export function findInPath(binaryName: string): string | null {
-  const envPath = process.env["PATH"] ?? "";
+  const envPath = process.env['PATH'] ?? '';
   if (envPath.length === 0) return null;
 
-  const exts = isWindows() ? WINDOWS_EXTS : [""];
+  const exts = isWindows() ? WINDOWS_EXTS : [''];
   for (const dir of envPath.split(PATH_SEP)) {
     if (dir.length === 0) continue;
     for (const ext of exts) {
@@ -80,7 +80,7 @@ export function isExecutableFile(filePath: string): boolean {
  * @returns 二进制绝对路径，未找到时返回 null
  */
 export function findCodepilotBinary(config: vscode.WorkspaceConfiguration): string | null {
-  const configured = config.get<string>("binaryPath", "").trim();
+  const configured = config.get<string>('binaryPath', '').trim();
   if (configured.length > 0) {
     // 用户显式指定路径，校验存在性
     if (isExecutableFile(configured)) {
@@ -106,7 +106,7 @@ export async function ensureBinaryInstalled(
     return true;
   }
   await showErrorMessage(
-    "CodePilot binary not found. Install it or set `codepilot.binaryPath` in settings.",
+    'CodePilot binary not found. Install it or set `codepilot.binaryPath` in settings.',
   );
   return false;
 }
@@ -116,7 +116,9 @@ export async function ensureBinaryInstalled(
  *
  * @param workspaceFolders VSCode 工作区文件夹列表
  */
-export function resolveWorkspaceCwd(workspaceFolders: ReadonlyArray<{ uri: { fsPath: string } }> | undefined): string {
+export function resolveWorkspaceCwd(
+  workspaceFolders: ReadonlyArray<{ uri: { fsPath: string } }> | undefined,
+): string {
   if (workspaceFolders && workspaceFolders.length > 0) {
     return workspaceFolders[0]!.uri.fsPath;
   }
@@ -140,13 +142,13 @@ export function log(scope: string, message: string): void {
  */
 export function uuid(): string {
   const cryptoMod = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (cryptoMod && typeof cryptoMod.randomUUID === "function") {
+  if (cryptoMod && typeof cryptoMod.randomUUID === 'function') {
     return cryptoMod.randomUUID();
   }
   // 回退实现（非加密强度，仅用于请求 id 关联）
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
 }

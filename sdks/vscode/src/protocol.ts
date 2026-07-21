@@ -65,21 +65,21 @@ export type SidecarMessage = SidecarResponse | SidecarEvent;
  * 现阶段 VSCode 扩展主要使用 `agent:run`；其余方法列出供未来 UI 扩展使用。
  */
 export type SidecarMethod =
-  | "agent:run" // 流式 AI 回复（立即返回 streamStarted，事件通过 onEvent 推送）
-  | "session:list"
-  | "session:create"
-  | "session:delete"
-  | "session:update"
-  | "session:status:get"
-  | "session:status:subscribe"
-  | "config:get"
-  | "config:set"
-  | "config:reset"
-  | "provider:list"
-  | "provider:test"
-  | "provider:set-default"
-  | "tool:list"
-  | "llm:complete";
+  | 'agent:run' // 流式 AI 回复（立即返回 streamStarted，事件通过 onEvent 推送）
+  | 'session:list'
+  | 'session:create'
+  | 'session:delete'
+  | 'session:update'
+  | 'session:status:get'
+  | 'session:status:subscribe'
+  | 'config:get'
+  | 'config:set'
+  | 'config:reset'
+  | 'provider:list'
+  | 'provider:test'
+  | 'provider:set-default'
+  | 'tool:list'
+  | 'llm:complete';
 
 // ============================================================================
 // 已知事件名
@@ -92,12 +92,12 @@ export type SidecarMethod =
  * sidecar 会发送的所有事件名，便于类型收紧。
  */
 export type SidecarEventName =
-  | "ready" // sidecar 启动完成（payload: { pid, time }）
-  | "error" // sidecar 致命错误（payload: { message, stack? }）
-  | "agent:delta" // AgentEvent 流式事件（payload: AgentEvent）
-  | "agent:end" // AgentEvent 流结束（无 payload）
-  | "agent:error" // AgentLoop 错误（payload: { message: string }）
-  | "session:status:change"; // 会话状态变更（payload: { sessionId, status }）
+  | 'ready' // sidecar 启动完成（payload: { pid, time }）
+  | 'error' // sidecar 致命错误（payload: { message, stack? }）
+  | 'agent:delta' // AgentEvent 流式事件（payload: AgentEvent）
+  | 'agent:end' // AgentEvent 流结束（无 payload）
+  | 'agent:error' // AgentLoop 错误（payload: { message: string }）
+  | 'session:status:change'; // 会话状态变更（payload: { sessionId, status }）
 
 // ============================================================================
 // agent:run 请求/响应
@@ -131,19 +131,30 @@ export interface AgentRunResult {
 
 /** VSCode 扩展消费的 AgentEvent 子集（与 core AgentEvent 形状一致）。 */
 export type AgentEvent =
-  | { readonly type: "text_delta"; readonly text: string }
-  | { readonly type: "text_start" }
-  | { readonly type: "text_end" }
-  | { readonly type: "thinking_delta"; readonly text: string }
-  | { readonly type: "tool_call"; readonly toolCallId: string; readonly name: string; readonly arguments: Readonly<Record<string, unknown>> }
-  | { readonly type: "tool_result"; readonly toolCallId: string; readonly name: string; readonly result: string; readonly success: boolean }
-  | { readonly type: "tool_error"; readonly name: string; readonly error: string }
-  | { readonly type: "usage"; readonly inputTokens: number; readonly outputTokens: number }
-  | { readonly type: "error"; readonly error: string }
-  | { readonly type: "turn_end" }
-  | { readonly type: "goal_achieved"; readonly text: string }
-  | { readonly type: "step_start" }
-  | { readonly type: "step_finish"; readonly reason: string };
+  | { readonly type: 'text_delta'; readonly text: string }
+  | { readonly type: 'text_start' }
+  | { readonly type: 'text_end' }
+  | { readonly type: 'thinking_delta'; readonly text: string }
+  | {
+      readonly type: 'tool_call';
+      readonly toolCallId: string;
+      readonly name: string;
+      readonly arguments: Readonly<Record<string, unknown>>;
+    }
+  | {
+      readonly type: 'tool_result';
+      readonly toolCallId: string;
+      readonly name: string;
+      readonly result: string;
+      readonly success: boolean;
+    }
+  | { readonly type: 'tool_error'; readonly name: string; readonly error: string }
+  | { readonly type: 'usage'; readonly inputTokens: number; readonly outputTokens: number }
+  | { readonly type: 'error'; readonly error: string }
+  | { readonly type: 'turn_end' }
+  | { readonly type: 'goal_achieved'; readonly text: string }
+  | { readonly type: 'step_start' }
+  | { readonly type: 'step_finish'; readonly reason: string };
 
 // ============================================================================
 // NDJSON 序列化辅助
@@ -178,8 +189,8 @@ export function parseMessage(line: string): SidecarMessage | null {
  */
 export function isResponse(message: SidecarMessage): message is SidecarResponse {
   return (
-    typeof (message as { id?: unknown }).id === "string" &&
-    typeof (message as { ok?: unknown }).ok === "boolean"
+    typeof (message as { id?: unknown }).id === 'string' &&
+    typeof (message as { ok?: unknown }).ok === 'boolean'
   );
 }
 
@@ -187,13 +198,13 @@ export function isResponse(message: SidecarMessage): message is SidecarResponse 
  * 判别入站消息是否为事件通知（含字符串 event 字段，无 id）。
  */
 export function isEvent(message: SidecarMessage): message is SidecarEvent {
-  return typeof (message as { event?: unknown }).event === "string";
+  return typeof (message as { event?: unknown }).event === 'string';
 }
 
 /**
  * 类型守卫：事件 payload 是否为 AgentEvent。
  */
 export function isAgentEvent(payload: unknown): payload is AgentEvent {
-  if (typeof payload !== "object" || payload === null) return false;
-  return typeof (payload as { type?: unknown }).type === "string";
+  if (typeof payload !== 'object' || payload === null) return false;
+  return typeof (payload as { type?: unknown }).type === 'string';
 }

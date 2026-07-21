@@ -1,4 +1,4 @@
-import type { Options } from "tsup";
+import type { Options } from 'tsup';
 
 /**
  * tsup 配置工厂: 提供公共默认值 (entry/dts/clean/format/.md loader)
@@ -10,16 +10,16 @@ import type { Options } from "tsup";
  */
 export function createBaseConfig(overrides: Partial<Options> = {}): Options {
   return {
-    entry: ["src/index.ts"],
-    format: ["esm", "cjs"],
+    entry: ['src/index.ts'],
+    format: ['esm', 'cjs'],
     dts: true,
     clean: true,
     esbuildOptions(options) {
       options.loader = {
         ...options.loader,
-        ".md": "text",
+        '.md': 'text',
       };
     },
     ...overrides,
-  }
+  };
 }

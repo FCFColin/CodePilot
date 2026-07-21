@@ -6,13 +6,17 @@
 // - 本模块聚焦: V1 SessionRecord → Markdown / JSON 导出 + 敏感值脱敏 + 自动日志归档
 // - V2 → V1 转换由 v2ToV1Record 辅助函数完成 (复用 SessionStore 的 context/get/stats)
 // - 脱敏函数复用 security/filter.ts 的 redactSensitiveValues (与 Python _redactor 一致)
-import { Effect } from "effect"
-import * as nodeFs from "node:fs/promises"
-import * as nodePath from "node:path"
-import * as nodeOs from "node:os"
-import { SessionStore } from "../agent"
-import { redactSensitiveValues, REDACTED_PLACEHOLDER, SENSITIVE_KEY_PATTERNS } from "@codepilot/security"
-import type { DrizzleDbError } from "@codepilot/db"
+import { Effect } from 'effect';
+import * as nodeFs from 'node:fs/promises';
+import * as nodePath from 'node:path';
+import * as nodeOs from 'node:os';
+import { SessionStore } from '../agent';
+import {
+  redactSensitiveValues,
+  REDACTED_PLACEHOLDER,
+  SENSITIVE_KEY_PATTERNS,
+} from '@codepilot/security';
+import type { DrizzleDbError } from '@codepilot/db';
 import {
   type ExportFormat,
   type MessageRecord,
@@ -21,7 +25,7 @@ import {
   type SessionTokenUsage,
   SESSION_SCHEMA_VERSION,
   SessionError,
-} from "./types"
+} from './types';
 
 // ============================================================================
 // 脱敏辅助函数
@@ -32,7 +36,7 @@ import {
  * 复用 security/filter.ts 的 redactSensitiveValues (与 Python _redactor 一致)。
  */
 function redactText(text: string): string {
-  return redactSensitiveValues(text)
+  return redactSensitiveValues(text);
 }
 
 /**
@@ -43,27 +47,27 @@ function redactText(text: string): string {
  * - 其他类型: 原样返回
  */
 export function redactMessageContent(content: unknown): unknown {
-  if (typeof content === "string") {
-    return redactText(content)
+  if (typeof content === 'string') {
+    return redactText(content);
   }
   if (Array.isArray(content)) {
     return content.map((block) => {
-      if (block !== null && typeof block === "object" && !Array.isArray(block)) {
-        const newBlock: Record<string, unknown> = { ...(block as Record<string, unknown>) }
-        for (const field of ["text", "content", "thinking"] as const) {
-          if (field in newBlock && typeof newBlock[field] === "string") {
-            newBlock[field] = redactText(newBlock[field] as string)
+      if (block !== null && typeof block === 'object' && !Array.isArray(block)) {
+        const newBlock: Record<string, unknown> = { ...(block as Record<string, unknown>) };
+        for (const field of ['text', 'content', 'thinking'] as const) {
+          if (field in newBlock && typeof newBlock[field] === 'string') {
+            newBlock[field] = redactText(newBlock[field] as string);
           }
         }
-        return newBlock
+        return newBlock;
       }
-      if (typeof block === "string") {
-        return redactText(block)
+      if (typeof block === 'string') {
+        return redactText(block);
       }
-      return block
-    })
+      return block;
+    });
   }
-  return content
+  return content;
 }
 
 /**
@@ -74,19 +78,19 @@ export function redactMessageContent(content: unknown): unknown {
  * - str value → 调用 redactText 扫描敏感模式
  */
 export function sanitizeArguments(arguments_: Record<string, unknown>): Record<string, unknown> {
-  const sanitized: Record<string, unknown> = {}
+  const sanitized: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(arguments_)) {
     if (SENSITIVE_KEY_PATTERNS.has(key.toLowerCase())) {
-      sanitized[key] = REDACTED_PLACEHOLDER
-    } else if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-      sanitized[key] = sanitizeArguments(value as Record<string, unknown>)
-    } else if (typeof value === "string") {
-      sanitized[key] = redactText(value)
+      sanitized[key] = REDACTED_PLACEHOLDER;
+    } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      sanitized[key] = sanitizeArguments(value as Record<string, unknown>);
+    } else if (typeof value === 'string') {
+      sanitized[key] = redactText(value);
     } else {
-      sanitized[key] = value
+      sanitized[key] = value;
     }
   }
-  return sanitized
+  return sanitized;
 }
 
 // ============================================================================
@@ -99,116 +103,116 @@ export function sanitizeArguments(arguments_: Record<string, unknown>): Record<s
  * 包含: 标题 + 元数据表格 + 工具调用汇总 + 对话历史。
  */
 export function renderMarkdown(record: SessionRecord): string {
-  const lines: string[] = []
-  const sessionId = record.sessionId ?? ""
-  const startTime = record.startTime ?? ""
-  const endTime = record.endTime ?? "(进行中)"
-  const provider = record.provider ?? ""
-  const model = record.model ?? ""
-  const workspace = record.workspaceRoot ?? ""
-  const tokenUsage = record.tokenUsage ?? { inputTokens: 0, outputTokens: 0, total: 0 }
-  const inputTokens = tokenUsage.inputTokens ?? 0
-  const outputTokens = tokenUsage.outputTokens ?? 0
-  const totalTokens = tokenUsage.total ?? (inputTokens + outputTokens)
-  const messages = record.messages ?? []
-  const toolCalls = record.toolCalls ?? []
+  const lines: string[] = [];
+  const sessionId = record.sessionId ?? '';
+  const startTime = record.startTime ?? '';
+  const endTime = record.endTime ?? '(进行中)';
+  const provider = record.provider ?? '';
+  const model = record.model ?? '';
+  const workspace = record.workspaceRoot ?? '';
+  const tokenUsage = record.tokenUsage ?? { inputTokens: 0, outputTokens: 0, total: 0 };
+  const inputTokens = tokenUsage.inputTokens ?? 0;
+  const outputTokens = tokenUsage.outputTokens ?? 0;
+  const totalTokens = tokenUsage.total ?? inputTokens + outputTokens;
+  const messages = record.messages ?? [];
+  const toolCalls = record.toolCalls ?? [];
 
   // 标题
-  lines.push(`# CodePilot 会话记录 ${sessionId}`)
-  lines.push("")
+  lines.push(`# CodePilot 会话记录 ${sessionId}`);
+  lines.push('');
 
   // 元数据表格
-  lines.push("## 元数据")
-  lines.push("")
-  lines.push("| 字段 | 值 |")
-  lines.push("| --- | --- |")
-  lines.push(`| session_id | \`${sessionId}\` |`)
-  lines.push(`| 开始时间 | ${startTime} |`)
-  lines.push(`| 结束时间 | ${endTime} |`)
-  lines.push(`| provider | ${provider} |`)
-  lines.push(`| model | ${model} |`)
-  lines.push(`| workspace | ${workspace} |`)
-  lines.push(`| input_tokens | ${inputTokens} |`)
-  lines.push(`| output_tokens | ${outputTokens} |`)
-  lines.push(`| total_tokens | ${totalTokens} |`)
-  lines.push("")
+  lines.push('## 元数据');
+  lines.push('');
+  lines.push('| 字段 | 值 |');
+  lines.push('| --- | --- |');
+  lines.push(`| session_id | \`${sessionId}\` |`);
+  lines.push(`| 开始时间 | ${startTime} |`);
+  lines.push(`| 结束时间 | ${endTime} |`);
+  lines.push(`| provider | ${provider} |`);
+  lines.push(`| model | ${model} |`);
+  lines.push(`| workspace | ${workspace} |`);
+  lines.push(`| input_tokens | ${inputTokens} |`);
+  lines.push(`| output_tokens | ${outputTokens} |`);
+  lines.push(`| total_tokens | ${totalTokens} |`);
+  lines.push('');
 
   // 工具调用汇总
   if (toolCalls.length > 0) {
-    lines.push("## 工具调用汇总")
-    lines.push("")
-    lines.push("| # | 工具 | 参数摘要 | 结果摘要 | 耗时(ms) | 时间戳 |")
-    lines.push("| --- | --- | --- | --- | --- | --- |")
+    lines.push('## 工具调用汇总');
+    lines.push('');
+    lines.push('| # | 工具 | 参数摘要 | 结果摘要 | 耗时(ms) | 时间戳 |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
     toolCalls.forEach((tc, i) => {
-      const idx = i + 1
-      const name = tc.toolName ?? ""
-      const duration = tc.durationMs ?? 0
-      const ts = tc.timestamp ?? ""
+      const idx = i + 1;
+      const name = tc.toolName ?? '';
+      const duration = tc.durationMs ?? 0;
+      const ts = tc.timestamp ?? '';
       // 参数摘要: 截断到 200 字符
-      const args = tc.arguments ?? {}
-      let argsStr = ""
+      const args = tc.arguments ?? {};
+      let argsStr = '';
       try {
-        argsStr = Object.keys(args).length > 0 ? JSON.stringify(args) : ""
+        argsStr = Object.keys(args).length > 0 ? JSON.stringify(args) : '';
       } catch {
-        argsStr = ""
+        argsStr = '';
       }
       if (argsStr.length > 200) {
-        argsStr = argsStr.slice(0, 197) + "..."
+        argsStr = argsStr.slice(0, 197) + '...';
       }
       // 结果摘要: 截断到 200 字符
-      let resultStr = tc.result ?? ""
+      let resultStr = tc.result ?? '';
       if (resultStr.length > 200) {
-        resultStr = resultStr.slice(0, 197) + "..."
+        resultStr = resultStr.slice(0, 197) + '...';
       }
       // 转义表格分隔符
-      const escArgs = argsStr.replace(/\|/g, "\\|")
-      const escResult = resultStr.replace(/\|/g, "\\|")
-      lines.push(`| ${idx} | ${name} | ${escArgs} | ${escResult} | ${duration} | ${ts} |`)
-    })
-    lines.push("")
+      const escArgs = argsStr.replace(/\|/g, '\\|');
+      const escResult = resultStr.replace(/\|/g, '\\|');
+      lines.push(`| ${idx} | ${name} | ${escArgs} | ${escResult} | ${duration} | ${ts} |`);
+    });
+    lines.push('');
   }
 
   // 对话历史
-  lines.push("## 对话历史")
-  lines.push("")
+  lines.push('## 对话历史');
+  lines.push('');
   const roleLabels: Record<string, string> = {
-    user: "🧑 User",
-    assistant: "🤖 Assistant",
-    tool: "🔧 Tool",
-    system: "⚙️ System",
-  }
+    user: '🧑 User',
+    assistant: '🤖 Assistant',
+    tool: '🔧 Tool',
+    system: '⚙️ System',
+  };
   for (const msg of messages) {
-    const role = msg.role ?? ""
-    const content = msg.content
-    const roleLabel = roleLabels[role] ?? role
-    lines.push(`### ${roleLabel}`)
-    lines.push("")
+    const role = msg.role ?? '';
+    const content = msg.content;
+    const roleLabel = roleLabels[role] ?? role;
+    lines.push(`### ${roleLabel}`);
+    lines.push('');
 
     // assistant 消息的 thinking 折叠块
-    if (role === "assistant" && msg.thinking) {
-      lines.push("<details><summary>🤔 Thinking</summary>")
-      lines.push("")
-      lines.push(msg.thinking)
-      lines.push("")
-      lines.push("</details>")
-      lines.push("")
+    if (role === 'assistant' && msg.thinking) {
+      lines.push('<details><summary>🤔 Thinking</summary>');
+      lines.push('');
+      lines.push(msg.thinking);
+      lines.push('');
+      lines.push('</details>');
+      lines.push('');
     }
 
     // assistant 消息为空但有 thinking 时, 显示思考提示
-    if (role === "assistant" && (!content || content === "") && msg.thinking) {
-      lines.push("[思考中...]")
-    } else if (role === "tool") {
+    if (role === 'assistant' && (!content || content === '') && msg.thinking) {
+      lines.push('[思考中...]');
+    } else if (role === 'tool') {
       // tool 角色消息用代码块显示
-      lines.push("```")
-      lines.push(String(content ?? ""))
-      lines.push("```")
+      lines.push('```');
+      lines.push(String(content ?? ''));
+      lines.push('```');
     } else {
-      lines.push(String(content ?? ""))
+      lines.push(String(content ?? ''));
     }
-    lines.push("")
+    lines.push('');
   }
 
-  return lines.join("\n")
+  return lines.join('\n');
 }
 
 /**
@@ -217,7 +221,7 @@ export function renderMarkdown(record: SessionRecord): string {
  * 使用 2 空格缩进, ensure_ascii=false (保留 Unicode 字符)。
  */
 export function renderJSON(record: SessionRecord): string {
-  return JSON.stringify(record, null, 2)
+  return JSON.stringify(record, null, 2);
 }
 
 // ============================================================================
@@ -230,7 +234,7 @@ export function renderJSON(record: SessionRecord): string {
  * 替代原 SessionExportService.export 方法 (P1-3 SubTask 3.1 降级后保留的纯函数入口)。
  */
 export function exportSession(record: SessionRecord, format: ExportFormat): string {
-  return format === "json" ? renderJSON(record) : renderMarkdown(record)
+  return format === 'json' ? renderJSON(record) : renderMarkdown(record);
 }
 
 // ============================================================================
@@ -238,8 +242,8 @@ export function exportSession(record: SessionRecord, format: ExportFormat): stri
 // ============================================================================
 
 /** 自动导出日志的默认目录名。 */
-export const DEFAULT_LOG_DIR_NAME = ".codepilot"
-export const DEFAULT_LOG_SUBDIR = "logs"
+export const DEFAULT_LOG_DIR_NAME = '.codepilot';
+export const DEFAULT_LOG_SUBDIR = 'logs';
 
 /**
  * 自动导出 Markdown 格式对话日志到 ~/.codepilot/logs/ 目录。
@@ -257,35 +261,33 @@ export function exportToLogFile(
   options?: { readonly logDir?: string },
 ): Effect.Effect<string, SessionError> {
   return Effect.gen(function* () {
-    const home = nodeOs.homedir()
-    const logDir = options?.logDir ?? nodePath.join(home, DEFAULT_LOG_DIR_NAME, DEFAULT_LOG_SUBDIR)
+    const home = nodeOs.homedir();
+    const logDir = options?.logDir ?? nodePath.join(home, DEFAULT_LOG_DIR_NAME, DEFAULT_LOG_SUBDIR);
 
     try {
       // recursive: true 等价于 Python mkdir(parents=True, exist_ok=True)
       yield* Effect.tryPromise({
         try: async () => {
-          await nodeFs.mkdir(logDir, { recursive: true, mode: 0o700 })
+          await nodeFs.mkdir(logDir, { recursive: true, mode: 0o700 });
         },
-        catch: (e) =>
-          new SessionError({ message: `创建日志目录失败: ${logDir}`, cause: e }),
-      })
+        catch: (e) => new SessionError({ message: `创建日志目录失败: ${logDir}`, cause: e }),
+      });
     } catch {
       // mkdir 失败不致命, 后续写入会再次失败
     }
 
-    const mdContent = renderMarkdown(record)
-    const logPath = nodePath.join(logDir, `codepilot-log-${record.sessionId}.md`)
+    const mdContent = renderMarkdown(record);
+    const logPath = nodePath.join(logDir, `codepilot-log-${record.sessionId}.md`);
 
     yield* Effect.tryPromise({
       try: async () => {
-        await nodeFs.writeFile(logPath, mdContent, { encoding: "utf-8", mode: 0o600 })
+        await nodeFs.writeFile(logPath, mdContent, { encoding: 'utf-8', mode: 0o600 });
       },
-      catch: (e) =>
-        new SessionError({ message: `写入日志文件失败: ${logPath}`, cause: e }),
-    })
+      catch: (e) => new SessionError({ message: `写入日志文件失败: ${logPath}`, cause: e }),
+    });
 
-    return logPath
-  })
+    return logPath;
+  });
 }
 
 // ============================================================================
@@ -306,27 +308,21 @@ export function exportToLogFile(
 export function v2ToV1Record(
   sessionId: string,
   options: {
-    readonly provider?: string
-    readonly model?: string
-    readonly workspaceRoot?: string
+    readonly provider?: string;
+    readonly model?: string;
+    readonly workspaceRoot?: string;
   } = {},
-): Effect.Effect<
-  SessionRecord,
-  SessionError | DrizzleDbError,
-  SessionStore
-> {
+): Effect.Effect<SessionRecord, SessionError | DrizzleDbError, SessionStore> {
   return Effect.gen(function* () {
     // 静态 import: agent/session.ts 不依赖 session/ 模块, 无循环依赖 (T2.J.1 清理过度防御)
-    const store = yield* SessionStore
+    const store = yield* SessionStore;
 
-    const info = yield* store.get(sessionId as never)
+    const info = yield* store.get(sessionId as never);
     if (!info) {
-      return yield* Effect.fail(
-        new SessionError({ message: `会话不存在: ${sessionId}` }),
-      )
+      return yield* Effect.fail(new SessionError({ message: `会话不存在: ${sessionId}` }));
     }
 
-    const messages = yield* store.context(sessionId as never)
+    const messages = yield* store.context(sessionId as never);
 
     // V2 SessionMessage → V1 MessageRecord
     const v1Messages: MessageRecord[] = messages.map((m) => ({
@@ -334,28 +330,28 @@ export function v2ToV1Record(
       content: redactMessageContent(m.content),
       thinking: m.thinking,
       seq: m.seq,
-    }))
+    }));
 
-// V2 SessionInfo.tokens → V1 SessionTokenUsage
-const tokenUsage: SessionTokenUsage = {
+    // V2 SessionInfo.tokens → V1 SessionTokenUsage
+    const tokenUsage: SessionTokenUsage = {
       inputTokens: info.tokens.input,
       outputTokens: info.tokens.output,
       total: info.tokens.input + info.tokens.output + info.tokens.reasoning,
-    }
+    };
 
     const record: SessionRecord = {
       sessionId,
       startTime: new Date(info.createdAt).toISOString(),
       endTime: info.archivedAt ? new Date(info.archivedAt).toISOString() : null,
-      workspaceRoot: options.workspaceRoot ?? "",
+      workspaceRoot: options.workspaceRoot ?? '',
       messages: v1Messages,
       toolCalls: [], // V2 工具调用通过 SessionMessage.toolCalls 暴露, 不再单独存储
       tokenUsage,
-      provider: options.provider ?? "",
-      model: options.model ?? "",
+      provider: options.provider ?? '',
+      model: options.model ?? '',
       schemaVersion: SESSION_SCHEMA_VERSION,
-    }
+    };
 
-    return record
-  })
+    return record;
+  });
 }

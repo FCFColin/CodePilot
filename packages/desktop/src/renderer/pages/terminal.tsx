@@ -14,30 +14,24 @@
 //
 // 路由: /terminal (由 P3-4 统一装配到 app.tsx, 此处仅提供组件)
 
-import {
-  createSignal,
-  onCleanup,
-  onMount,
-  Show,
-  type JSX,
-} from "solid-js"
-import { usePlatform } from "../context"
+import { createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { usePlatform } from '../context';
 
 // ─── xterm.js 最小类型 (避免依赖 @xterm/xterm 类型, 动态 import) ────────
 
 /** xterm.js Terminal 实例最小接口 (仅声明用到的方法)。 */
 interface XtermTerminal {
-  open(element: HTMLElement): void
-  write(data: string): void
-  onData(cb: (data: string) => void): { dispose(): void }
-  onResize(cb: (e: { cols: number; rows: number }) => void): { dispose(): void }
-  dispose(): void
-  resize(cols: number, rows: number): void
+  open(element: HTMLElement): void;
+  write(data: string): void;
+  onData(cb: (data: string) => void): { dispose(): void };
+  onResize(cb: (e: { cols: number; rows: number }) => void): { dispose(): void };
+  dispose(): void;
+  resize(cols: number, rows: number): void;
 }
 
 /** 动态 import 的 @xterm/xterm 模块。 */
 interface XtermModule {
-  Terminal: new (options?: unknown) => XtermTerminal
+  Terminal: new (options?: unknown) => XtermTerminal;
 }
 
 // ─── xterm.js 动态加载 ────────────────────────────────────────────────
@@ -53,23 +47,23 @@ interface XtermModule {
  */
 async function loadXterm(): Promise<XtermModule | null> {
   try {
-    const mod = "@xterm/xterm"
-    const xterm = (await import(/* @vite-ignore */ mod)) as XtermModule
-    return xterm
+    const mod = '@xterm/xterm';
+    const xterm = (await import(/* @vite-ignore */ mod)) as XtermModule;
+    return xterm;
   } catch (err) {
-    console.error("[terminal] failed to load @xterm/xterm:", err)
-    return null
+    console.error('[terminal] failed to load @xterm/xterm:', err);
+    return null;
   }
 }
 
 // ─── TerminalPage 组件 ────────────────────────────────────────────────
 
 /** 加载状态。 */
-type LoadState = "loading" | "ready" | "error"
+type LoadState = 'loading' | 'ready' | 'error';
 
 /** 错误信息。 */
 interface TerminalError {
-  readonly message: string
+  readonly message: string;
 }
 
 /**
@@ -87,54 +81,54 @@ interface TerminalError {
  *   - PTY 创建失败: 显示错误信息
  */
 export function TerminalPage(): JSX.Element {
-  const platform = usePlatform()
-  const [state, setState] = createSignal<LoadState>("loading")
-  const [error, setError] = createSignal<TerminalError | null>(null)
+  const platform = usePlatform();
+  const [state, setState] = createSignal<LoadState>('loading');
+  const [error, setError] = createSignal<TerminalError | null>(null);
 
   /** xterm 实例 (onMount 后赋值, onCleanup 前 dispose)。 */
-  let xtermInstance: XtermTerminal | null = null
+  let xtermInstance: XtermTerminal | null = null;
   /** xterm 事件订阅 disposable 列表 (xterm 返回 { dispose() })。 */
-  const xtermDisposables: Array<{ dispose(): void }> = []
+  const xtermDisposables: Array<{ dispose(): void }> = [];
   /** terminal API 订阅 unsubscribe 函数列表 (返回 () => void)。 */
-  const apiUnsubscribers: Array<() => void> = []
+  const apiUnsubscribers: Array<() => void> = [];
   /** PTY sessionId (创建后赋值, kill 时用)。 */
-  let ptySessionId: string | null = null
+  let ptySessionId: string | null = null;
   /** 容器 div ref。 */
-  let containerRef: HTMLDivElement | undefined
+  let containerRef: HTMLDivElement | undefined;
   /** ResizeObserver 实例。 */
-  let resizeObserver: ResizeObserver | null = null
+  let resizeObserver: ResizeObserver | null = null;
 
   onMount(() => {
-    void initTerminal()
-  })
+    void initTerminal();
+  });
 
   onCleanup(() => {
-    cleanup()
-  })
+    cleanup();
+  });
 
   /** 初始化终端: 加载 xterm → 创建 PTY → 桥接。 */
   async function initTerminal(): Promise<void> {
-    const terminalApi = platform.api.terminal
+    const terminalApi = platform.api.terminal;
     if (!terminalApi) {
-      setState("error")
-      setError({ message: "终端不可用: 当前平台不支持 PTY (仅 desktop 提供)" })
-      return
+      setState('error');
+      setError({ message: '终端不可用: 当前平台不支持 PTY (仅 desktop 提供)' });
+      return;
     }
 
     // 1. 动态加载 xterm.js
-    const xtermMod = await loadXterm()
+    const xtermMod = await loadXterm();
     if (!xtermMod) {
-      setState("error")
+      setState('error');
       setError({
-        message: "无法加载 @xterm/xterm — 请运行 bun add @xterm/xterm",
-      })
-      return
+        message: '无法加载 @xterm/xterm — 请运行 bun add @xterm/xterm',
+      });
+      return;
     }
 
     if (!containerRef) {
-      setState("error")
-      setError({ message: "终端容器未就绪" })
-      return
+      setState('error');
+      setError({ message: '终端容器未就绪' });
+      return;
     }
 
     // 2. 创建 xterm 实例并挂载
@@ -144,84 +138,82 @@ export function TerminalPage(): JSX.Element {
         rows: 24,
         cursorBlink: true,
         fontSize: 14,
-        fontFamily: "monospace",
+        fontFamily: 'monospace',
         allowProposedApi: true,
-      })
-      xtermInstance.open(containerRef)
+      });
+      xtermInstance.open(containerRef);
     } catch (err) {
-      setState("error")
+      setState('error');
       setError({
         message: `xterm 初始化失败: ${err instanceof Error ? err.message : String(err)}`,
-      })
-      return
+      });
+      return;
     }
 
     // 3. 创建 PTY 会话
-    ptySessionId = `pty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    ptySessionId = `pty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       await terminalApi.create({
         sessionId: ptySessionId,
         cols: 80,
         rows: 24,
-      })
+      });
     } catch (err) {
-      setState("error")
+      setState('error');
       setError({
         message: `PTY 创建失败: ${err instanceof Error ? err.message : String(err)}`,
-      })
-      return
+      });
+      return;
     }
 
     // 4. 桥接: xterm 输入 → PTY
     xtermDisposables.push(
       xtermInstance.onData((data) => {
         if (ptySessionId) {
-          terminalApi.input(ptySessionId, data)
+          terminalApi.input(ptySessionId, data);
         }
       }),
-    )
+    );
 
     // 5. 桥接: xterm resize → PTY resize
     xtermDisposables.push(
       xtermInstance.onResize((e) => {
         if (ptySessionId) {
-          void terminalApi.resize(ptySessionId, e.cols, e.rows).catch(() => {})
+          void terminalApi.resize(ptySessionId, e.cols, e.rows).catch(() => {});
         }
       }),
-    )
+    );
 
     // 6. 桥接: PTY 数据 → xterm 写入
     apiUnsubscribers.push(
       terminalApi.onData((ev) => {
         if (ev.sessionId === ptySessionId && xtermInstance) {
-          xtermInstance.write(ev.data)
+          xtermInstance.write(ev.data);
         }
       }),
-    )
+    );
 
     // 7. 桥接: PTY 退出 → 显示退出信息
     apiUnsubscribers.push(
       terminalApi.onExit((ev) => {
         if (ev.sessionId === ptySessionId && xtermInstance) {
-          xtermInstance.write(
-            `\r\n\x1b[33m[进程已退出, 退出码 ${ev.exitCode}]\x1b[0m\r\n`,
-          )
+          xtermInstance.write(`\r\n\x1b[33m[进程已退出, 退出码 ${ev.exitCode}]\x1b[0m\r\n`);
         }
       }),
-    )
+    );
 
     // 8. ResizeObserver: 容器尺寸变化时同步 xterm (xterm 自适应)
-    if (typeof ResizeObserver !== "undefined") {
+    if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
         // xterm 内部处理 fit (需 @xterm/addon-fit, 此处简化: 仅触发 resize 事件)
         // PTY resize 由 onResize 回调自动同步
-      })
+      });
       if (containerRef) {
-        resizeObserver.observe(containerRef)
+        resizeObserver.observe(containerRef);
       }
     }
 
-    setState("ready")
+    setState('ready');
   }
 
   /** 清理: kill PTY + dispose xterm + 取消订阅。 */
@@ -229,38 +221,38 @@ export function TerminalPage(): JSX.Element {
     // 取消 xterm 事件订阅
     for (const d of xtermDisposables) {
       try {
-        d.dispose()
+        d.dispose();
       } catch {}
     }
-    xtermDisposables.length = 0
+    xtermDisposables.length = 0;
 
     // 取消 terminal API 订阅
     for (const unsub of apiUnsubscribers) {
       try {
-        unsub()
+        unsub();
       } catch {}
     }
-    apiUnsubscribers.length = 0
+    apiUnsubscribers.length = 0;
 
     // kill PTY
-    const terminalApi = platform.api.terminal
+    const terminalApi = platform.api.terminal;
     if (ptySessionId && terminalApi) {
-      void terminalApi.kill(ptySessionId).catch(() => {})
-      ptySessionId = null
+      void terminalApi.kill(ptySessionId).catch(() => {});
+      ptySessionId = null;
     }
 
     // dispose xterm
     if (xtermInstance) {
       try {
-        xtermInstance.dispose()
+        xtermInstance.dispose();
       } catch {}
-      xtermInstance = null
+      xtermInstance = null;
     }
 
     // 断开 ResizeObserver
     if (resizeObserver) {
-      resizeObserver.disconnect()
-      resizeObserver = null
+      resizeObserver.disconnect();
+      resizeObserver = null;
     }
   }
 
@@ -270,21 +262,21 @@ export function TerminalPage(): JSX.Element {
       <div
         ref={containerRef}
         class="terminal-page__container"
-        style={{ width: "100%", height: "100%" }}
+        style={{ width: '100%', height: '100%' }}
       />
 
       {/* 加载/错误状态叠加显示在容器之上 */}
-      <Show when={state() === "loading"}>
+      <Show when={state() === 'loading'}>
         <div class="terminal-page__loading" role="status">
           <p>正在初始化终端…</p>
         </div>
       </Show>
 
-      <Show when={state() === "error"}>
+      <Show when={state() === 'error'}>
         <div class="terminal-page__error" role="alert">
           <p>⚠ {error()?.message}</p>
         </div>
       </Show>
     </section>
-  )
+  );
 }

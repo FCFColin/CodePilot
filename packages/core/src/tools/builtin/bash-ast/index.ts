@@ -16,13 +16,9 @@ export type {
   ParseResult,
   SafetyResult,
   SemanticCheckResult,
-} from "./api"
+} from './api';
 
-export { PARSE_ABORTED } from "./parser-loader"
-export {
-  parseCommand,
-  parseForSecurityFromAst,
-  analyzeCommandSafety,
-} from "./api"
-export { checkSemantics } from "./walker"
-export { regexBasedSafetyCheck } from "./regex-fallback"
+export { PARSE_ABORTED } from './parser-loader';
+export { parseCommand, parseForSecurityFromAst, analyzeCommandSafety } from './api';
+export { checkSemantics } from './walker';
+export { regexBasedSafetyCheck } from './regex-fallback';

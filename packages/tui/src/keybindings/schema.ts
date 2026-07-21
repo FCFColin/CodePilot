@@ -10,7 +10,7 @@
 // - 使用 effect 3.21.4 的 Schema API ✓
 // - strict mode + ESM ✓
 
-import { Schema } from "effect"
+import { Schema } from 'effect';
 
 // ============================================================================
 // KeyBinding — 单个 keybinding 定义
@@ -32,9 +32,9 @@ export const KeyBinding = Schema.Struct({
   command: Schema.String,
   when: Schema.optional(Schema.String),
   args: Schema.optional(Schema.Unknown),
-})
+});
 
-export type KeyBinding = Schema.Schema.Type<typeof KeyBinding>
+export type KeyBinding = Schema.Schema.Type<typeof KeyBinding>;
 
 // ============================================================================
 // KeyBindingsConfig — keybindings.json 配置文件 Schema
@@ -47,9 +47,9 @@ export type KeyBinding = Schema.Schema.Type<typeof KeyBinding>
  */
 export const KeyBindingsConfig = Schema.Struct({
   bindings: Schema.Array(KeyBinding),
-})
+});
 
-export type KeyBindingsConfig = Schema.Schema.Type<typeof KeyBindingsConfig>
+export type KeyBindingsConfig = Schema.Schema.Type<typeof KeyBindingsConfig>;
 
 // ============================================================================
 // 错误类型 — 全部使用 Schema.TaggedError (AGENTS.md 约束)
@@ -64,7 +64,7 @@ export type KeyBindingsConfig = Schema.Schema.Type<typeof KeyBindingsConfig>
  * - 同 key + 同 when 重复绑定
  */
 export class KeyBindingValidationError extends Schema.TaggedError<KeyBindingValidationError>()(
-  "KeyBindingValidationError",
+  'KeyBindingValidationError',
   {
     message: Schema.String,
     binding: Schema.optional(KeyBinding),
@@ -83,7 +83,7 @@ export class KeyBindingValidationError extends Schema.TaggedError<KeyBindingVali
  * 注意: 文件不存在不算错误 (loadUserBindings 返回空数组, 向后兼容).
  */
 export class KeyBindingsLoadError extends Schema.TaggedError<KeyBindingsLoadError>()(
-  "KeyBindingsLoadError",
+  'KeyBindingsLoadError',
   {
     message: Schema.String,
     path: Schema.optional(Schema.String),
@@ -99,7 +99,7 @@ export class KeyBindingsLoadError extends Schema.TaggedError<KeyBindingsLoadErro
  * - 命令未注册 (resolver 找不到对应 handler)
  */
 export class CommandResolveError extends Schema.TaggedError<CommandResolveError>()(
-  "CommandResolveError",
+  'CommandResolveError',
   {
     message: Schema.String,
     command: Schema.optional(Schema.String),

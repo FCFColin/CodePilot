@@ -10,7 +10,7 @@
 // - HookError 用 Schema.TaggedErrorClass，与 GitError/CommitGenError 一致
 // - P1-8 增强: ShellType (bash/powershell) + HookCondition (if 过滤)
 
-import { Schema, Effect } from "effect"
+import { Schema, Effect } from 'effect';
 
 // ============================================================================
 // HookEvent 枚举（14 种事件，对应 Python HookEvent）
@@ -24,25 +24,25 @@ import { Schema, Effect } from "effect"
  */
 export enum HookEvent {
   // --- 工具调用（2）---
-  ToolCallBefore = "tool_call_before",
-  ToolCallAfter = "tool_call_after",
+  ToolCallBefore = 'tool_call_before',
+  ToolCallAfter = 'tool_call_after',
   // --- 单轮 / 会话（4）---
-  TurnEnd = "turn_end",
-  SessionStart = "session_start",
-  SessionEnd = "session_end",
-  SessionShutdown = "session_shutdown",
+  TurnEnd = 'turn_end',
+  SessionStart = 'session_start',
+  SessionEnd = 'session_end',
+  SessionShutdown = 'session_shutdown',
   // --- 错误（1）---
-  Error = "error",
+  Error = 'error',
   // --- 压缩（2）---
-  PreCompact = "pre_compact",
-  PostCompact = "post_compact",
+  PreCompact = 'pre_compact',
+  PostCompact = 'post_compact',
   // --- 用户输入（1）---
-  UserPromptSubmit = "user_prompt_submit",
+  UserPromptSubmit = 'user_prompt_submit',
   // --- Agent 生命周期（4）---
-  AgentStart = "agent_start",
-  AgentEnd = "agent_end",
-  AgentError = "agent_error",
-  AgentAbort = "agent_abort",
+  AgentStart = 'agent_start',
+  AgentEnd = 'agent_end',
+  AgentError = 'agent_error',
+  AgentAbort = 'agent_abort',
 }
 
 /** 全部 HookEvent 值列表（用于校验）。 */
@@ -61,7 +61,7 @@ export const ALL_HOOK_EVENTS: ReadonlyArray<HookEvent> = Object.freeze([
   HookEvent.AgentEnd,
   HookEvent.AgentError,
   HookEvent.AgentAbort,
-])
+]);
 
 // ============================================================================
 // HookDomain — 8 个 transform 域
@@ -87,26 +87,19 @@ export const ALL_HOOK_EVENTS: ReadonlyArray<HookEvent> = Object.freeze([
  * 8. transform — 通用数据转换（messages/tools/system_prompt，对应 OpenCode v2 transform_* hook）
  */
 export type HookDomain =
-  | "tool"
-  | "session"
-  | "compact"
-  | "turn"
-  | "prompt"
-  | "agent"
-  | "error"
-  | "transform"
+  'tool' | 'session' | 'compact' | 'turn' | 'prompt' | 'agent' | 'error' | 'transform';
 
 /** 全部 HookDomain 列表。 */
 export const ALL_HOOK_DOMAINS: ReadonlyArray<HookDomain> = Object.freeze([
-  "tool",
-  "session",
-  "compact",
-  "turn",
-  "prompt",
-  "agent",
-  "error",
-  "transform",
-])
+  'tool',
+  'session',
+  'compact',
+  'turn',
+  'prompt',
+  'agent',
+  'error',
+  'transform',
+]);
 
 /**
  * 14 事件 → 8 域映射表。
@@ -114,25 +107,25 @@ export const ALL_HOOK_DOMAINS: ReadonlyArray<HookDomain> = Object.freeze([
  * Hook 执行时按此表查找事件所属域，再按域路由到已注册 hook。
  */
 export const EVENT_TO_DOMAIN: Readonly<Record<HookEvent, HookDomain>> = Object.freeze({
-  [HookEvent.ToolCallBefore]: "tool",
-  [HookEvent.ToolCallAfter]: "tool",
-  [HookEvent.SessionStart]: "session",
-  [HookEvent.SessionEnd]: "session",
-  [HookEvent.SessionShutdown]: "session",
-  [HookEvent.PreCompact]: "compact",
-  [HookEvent.PostCompact]: "compact",
-  [HookEvent.TurnEnd]: "turn",
-  [HookEvent.UserPromptSubmit]: "prompt",
-  [HookEvent.AgentStart]: "agent",
-  [HookEvent.AgentEnd]: "agent",
-  [HookEvent.AgentError]: "agent",
-  [HookEvent.AgentAbort]: "agent",
-  [HookEvent.Error]: "error",
-})
+  [HookEvent.ToolCallBefore]: 'tool',
+  [HookEvent.ToolCallAfter]: 'tool',
+  [HookEvent.SessionStart]: 'session',
+  [HookEvent.SessionEnd]: 'session',
+  [HookEvent.SessionShutdown]: 'session',
+  [HookEvent.PreCompact]: 'compact',
+  [HookEvent.PostCompact]: 'compact',
+  [HookEvent.TurnEnd]: 'turn',
+  [HookEvent.UserPromptSubmit]: 'prompt',
+  [HookEvent.AgentStart]: 'agent',
+  [HookEvent.AgentEnd]: 'agent',
+  [HookEvent.AgentError]: 'agent',
+  [HookEvent.AgentAbort]: 'agent',
+  [HookEvent.Error]: 'error',
+});
 
 /** 将事件映射到所属域。未注册事件返回 null。 */
 export function domainOf(event: HookEvent): HookDomain {
-  return EVENT_TO_DOMAIN[event]
+  return EVENT_TO_DOMAIN[event];
 }
 
 // ============================================================================
@@ -147,7 +140,7 @@ export function domainOf(event: HookEvent): HookDomain {
  * - Registration: 注册参数非法（对应 Python validate 失败）
  * - Timeout: hook 执行超时
  */
-export class HookError extends Schema.TaggedError<HookError>()("HookError", {
+export class HookError extends Schema.TaggedError<HookError>()('HookError', {
   message: Schema.String,
   hookName: Schema.optional(Schema.String),
   domain: Schema.optional(Schema.String),
@@ -155,19 +148,19 @@ export class HookError extends Schema.TaggedError<HookError>()("HookError", {
   cause: Schema.optional(Schema.Unknown),
 }) {
   static execution(hookName: string, message: string, cause?: unknown): HookError {
-    return new HookError({ message, hookName, cause })
+    return new HookError({ message, hookName, cause });
   }
   static notFound(name: string): HookError {
-    return new HookError({ message: `Hook not found: ${name}`, hookName: name })
+    return new HookError({ message: `Hook not found: ${name}`, hookName: name });
   }
   static registration(name: string, message: string): HookError {
-    return new HookError({ message, hookName: name })
+    return new HookError({ message, hookName: name });
   }
   static timeout(hookName: string, timeoutMs: number): HookError {
     return new HookError({
       message: `Hook timeout after ${timeoutMs}ms: ${hookName}`,
       hookName,
-    })
+    });
   }
 }
 
@@ -190,48 +183,52 @@ export class HookError extends Schema.TaggedError<HookError>()("HookError", {
  * pass / modify_context 不短路，继续执行后续 hook（modify_context 累积合并 patch）。
  */
 export type HookAction =
-  | { readonly kind: "pass"; readonly output?: string }
-  | { readonly kind: "cancel"; readonly reason?: string; readonly output?: string }
-  | { readonly kind: "modify_input"; readonly input: Record<string, unknown>; readonly output?: string }
+  | { readonly kind: 'pass'; readonly output?: string }
+  | { readonly kind: 'cancel'; readonly reason?: string; readonly output?: string }
   | {
-      readonly kind: "modify_context"
-      readonly patch: Record<string, unknown>
-      readonly output?: string
+      readonly kind: 'modify_input';
+      readonly input: Record<string, unknown>;
+      readonly output?: string;
     }
-  | { readonly kind: "retry"; readonly message: string; readonly output?: string }
-  | { readonly kind: "review_required"; readonly reason: string; readonly output?: string }
+  | {
+      readonly kind: 'modify_context';
+      readonly patch: Record<string, unknown>;
+      readonly output?: string;
+    }
+  | { readonly kind: 'retry'; readonly message: string; readonly output?: string }
+  | { readonly kind: 'review_required'; readonly reason: string; readonly output?: string };
 
 /** 是否触发短路（停止后续 hook 执行）。 */
 export function isShortCircuit(action: HookAction): boolean {
   return (
-    action.kind === "cancel" ||
-    action.kind === "retry" ||
-    action.kind === "modify_input" ||
-    action.kind === "review_required"
-  )
+    action.kind === 'cancel' ||
+    action.kind === 'retry' ||
+    action.kind === 'modify_input' ||
+    action.kind === 'review_required'
+  );
 }
 
 /** 便捷构造器（对应 Python HookResult 各字段组合的常见形态）。 */
 export const HookAction = {
-  pass: (output?: string): HookAction => ({ kind: "pass", output }),
-  cancel: (reason?: string, output?: string): HookAction => ({ kind: "cancel", reason, output }),
+  pass: (output?: string): HookAction => ({ kind: 'pass', output }),
+  cancel: (reason?: string, output?: string): HookAction => ({ kind: 'cancel', reason, output }),
   modifyInput: (input: Record<string, unknown>, output?: string): HookAction => ({
-    kind: "modify_input",
+    kind: 'modify_input',
     input,
     output,
   }),
   modifyContext: (patch: Record<string, unknown>, output?: string): HookAction => ({
-    kind: "modify_context",
+    kind: 'modify_context',
     patch,
     output,
   }),
-  retry: (message: string, output?: string): HookAction => ({ kind: "retry", message, output }),
+  retry: (message: string, output?: string): HookAction => ({ kind: 'retry', message, output }),
   reviewRequired: (reason: string, output?: string): HookAction => ({
-    kind: "review_required",
+    kind: 'review_required',
     reason,
     output,
   }),
-}
+};
 
 // ============================================================================
 // HookResult — hook 执行结果
@@ -250,13 +247,13 @@ export const HookAction = {
  */
 export interface HookResult {
   /** hook 名称（运行时由 Service 填充）。 */
-  readonly hookName: string
+  readonly hookName: string;
   /** 触发事件（运行时由 Service 填充）。 */
-  readonly event: HookEvent
+  readonly event: HookEvent;
   /** 所属域（运行时由 Service 填充）。 */
-  readonly domain: HookDomain
+  readonly domain: HookDomain;
   /** hook 输出的动作（核心字段）。 */
-  readonly action: HookAction
+  readonly action: HookAction;
 }
 
 // ============================================================================
@@ -272,18 +269,18 @@ export interface HookResult {
  * - context: 通用上下文 bag（对应 Python context 的其他字段）
  */
 export interface HookInput {
-  readonly event: HookEvent
-  readonly domain: HookDomain
+  readonly event: HookEvent;
+  readonly domain: HookDomain;
   /** 工具名（仅 tool 域有值，对应 Python context["tool_name"]）。 */
-  readonly toolName?: string
+  readonly toolName?: string;
   /** 文件路径（仅 tool 域有值，对应 Python context["path"]）。 */
-  readonly path?: string
+  readonly path?: string;
   /** 工具参数（tool_call_before 有值，对应 Python context["arguments"]）。 */
-  readonly arguments?: Record<string, unknown>
+  readonly arguments?: Record<string, unknown>;
   /** 工具执行结果文本（tool_call_after 有值，对应 Python context["result"]）。 */
-  readonly result?: string
+  readonly result?: string;
   /** 通用上下文 bag（对应 Python context 的其他字段）。 */
-  readonly context: Readonly<Record<string, unknown>>
+  readonly context: Readonly<Record<string, unknown>>;
 }
 
 // ============================================================================
@@ -291,15 +288,15 @@ export interface HookInput {
 // ============================================================================
 
 /** Hook 名称校验模式（与 ToolName / PluginName 一致）。 */
-export const HOOK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
+export const HOOK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 /** 校验 hook 名称合法性。 */
 export function validateHookName(name: string): boolean {
-  return HOOK_NAME_PATTERN.test(name)
+  return HOOK_NAME_PATTERN.test(name);
 }
 
 /** 默认 hook 优先级（数字小先执行）。 */
-export const DEFAULT_HOOK_PRIORITY = 100
+export const DEFAULT_HOOK_PRIORITY = 100;
 
 // ============================================================================
 // P1-8: ShellType — shell 命令类型
@@ -313,7 +310,7 @@ export const DEFAULT_HOOK_PRIORITY = 100
  *
  * ShellType 仅在 shell hook 时生效；其他类型忽略此字段。
  */
-export type ShellType = "bash" | "powershell"
+export type ShellType = 'bash' | 'powershell';
 
 // ============================================================================
 // P1-8: HookCondition — if 条件过滤
@@ -336,20 +333,20 @@ export type ShellType = "bash" | "powershell"
  */
 export interface HookCondition {
   /** 事件过滤（与 events 互补；为空表示不限）。 */
-  readonly event?: HookEvent | ReadonlyArray<HookEvent>
+  readonly event?: HookEvent | ReadonlyArray<HookEvent>;
   /** 工具名过滤（仅 tool 域有效；字符串相等或数组包含）。 */
-  readonly toolName?: string | ReadonlyArray<string>
+  readonly toolName?: string | ReadonlyArray<string>;
   /**
    * 路径 glob 过滤（仅 tool 域有效；支持 * 和 ** 通配符）。
    * 如 "*.ts" 匹配所有 .ts 文件；"src/**" 匹配 src/ 下所有文件。
    */
-  readonly pathPattern?: string
+  readonly pathPattern?: string;
   /** 自定义断言（运行时函数；不可序列化；返回 false 跳过该 hook）。 */
-  readonly predicate?: (input: HookInput) => boolean
+  readonly predicate?: (input: HookInput) => boolean;
 }
 
 /** 默认 shell 命令超时（毫秒，比普通 hook 更宽松）。 */
-export const DEFAULT_SHELL_HOOK_TIMEOUT_MS = 30_000
+export const DEFAULT_SHELL_HOOK_TIMEOUT_MS = 30_000;
 
 /**
  * Hook 定义（注册接口）。
@@ -375,25 +372,23 @@ export const DEFAULT_SHELL_HOOK_TIMEOUT_MS = 30_000
  * 若同时提供 execute，则 execute 优先（用户自定义执行逻辑）。
  */
 export interface HookDef {
-  readonly name: string
-  readonly domain: HookDomain
-  readonly events?: ReadonlyArray<HookEvent>
-  readonly priority?: number
-  readonly timeoutMs?: number
-  readonly execute: (
-    input: HookInput,
-  ) => Effect.Effect<HookResult, HookError>
+  readonly name: string;
+  readonly domain: HookDomain;
+  readonly events?: ReadonlyArray<HookEvent>;
+  readonly priority?: number;
+  readonly timeoutMs?: number;
+  readonly execute: (input: HookInput) => Effect.Effect<HookResult, HookError>;
   /** P1-8: if 条件过滤（对 events 过滤后的 hook 再次过滤）。 */
-  readonly when?: HookCondition
+  readonly when?: HookCondition;
   /** P1-8: once 语义（仅执行一次）。 */
-  readonly once?: boolean
+  readonly once?: boolean;
   /** P1-8: async 语义（fire-and-forget，不阻塞主流程）。 */
-  readonly async?: boolean
+  readonly async?: boolean;
   /** P1-8: shell 命令字符串（仅 shell hook 时有效）。 */
-  readonly command?: string
+  readonly command?: string;
   /** P1-8: shell 类型（仅 shell hook 时有效，默认按 process.platform 选择）。 */
-  readonly shell?: ShellType
+  readonly shell?: ShellType;
 }
 
 /** 默认 hook 超时（毫秒，对应 PluginManifest.hook_timeout_ms=3000）。 */
-export const DEFAULT_HOOK_TIMEOUT_MS = 3000
+export const DEFAULT_HOOK_TIMEOUT_MS = 3000;

@@ -8,17 +8,15 @@
 //   await Effect.runPromise(host.start({ api, plugins: builtinPlugins }))
 //   <App pluginRuntime={host.runtime} />
 
-export { homePlugin } from "./home"
-export { sidebarPlugin } from "./sidebar"
-export { systemPlugin } from "./system"
+export { homePlugin } from './home';
+export { sidebarPlugin } from './sidebar';
+export { systemPlugin } from './system';
 
-import { homePlugin } from "./home"
-import { sidebarPlugin } from "./sidebar"
-import { systemPlugin } from "./system"
+import { homePlugin } from './home';
+import { sidebarPlugin } from './sidebar';
+import { systemPlugin } from './system';
 
 /** 所有内置 feature 插件 (顺序即加载顺序) */
 export const builtinPlugins: ReadonlyArray<
-  | typeof homePlugin
-  | typeof sidebarPlugin
-  | typeof systemPlugin
-> = [homePlugin, sidebarPlugin, systemPlugin]
+  typeof homePlugin | typeof sidebarPlugin | typeof systemPlugin
+> = [homePlugin, sidebarPlugin, systemPlugin];

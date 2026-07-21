@@ -11,14 +11,14 @@
 // - Framing 负责消息结构转换（wrap / extract）
 // 两者共同构成 provider 的完整消息模型。
 
-import { Schema } from "effect"
-import type { ToolCall } from "../types"
+import { Schema } from 'effect';
+import type { ToolCall } from '../types';
 
 // ============================================================================
 // FramingError — TaggedError
 // ============================================================================
 
-export class FramingError extends Schema.TaggedError<FramingError>()("FramingError", {
+export class FramingError extends Schema.TaggedError<FramingError>()('FramingError', {
   message: Schema.String,
 }) {}
 
@@ -28,25 +28,24 @@ export class FramingError extends Schema.TaggedError<FramingError>()("FramingErr
 
 export interface Framing {
   /** 包装 system prompt（openai: {role:"system"} message；anthropic: top-level string；gemini: systemInstruction） */
-  readonly wrapSystemPrompt: (systemPrompt: string) => unknown
+  readonly wrapSystemPrompt: (systemPrompt: string) => unknown;
   /** 包装用户消息 */
-  readonly wrapUserMessage: (content: string) => unknown
+  readonly wrapUserMessage: (content: string) => unknown;
   /** 包装 assistant 消息（含可选 tool calls） */
-  readonly wrapAssistantMessage: (content: string, toolCalls?: readonly ToolCall[]) => unknown
+  readonly wrapAssistantMessage: (content: string, toolCalls?: readonly ToolCall[]) => unknown;
   /** 包装工具结果 */
-  readonly wrapToolResult: (toolCallId: string, result: unknown) => unknown
+  readonly wrapToolResult: (toolCallId: string, result: unknown) => unknown;
   /** 从消息中提取文本内容 */
-  readonly extractTextContent: (message: unknown) => string
+  readonly extractTextContent: (message: unknown) => string;
   /** 从消息中提取 tool calls */
-  readonly extractToolCalls: (message: unknown) => readonly ToolCall[]
+  readonly extractToolCalls: (message: unknown) => readonly ToolCall[];
 }
 
 // ============================================================================
 // 辅助：从 unknown 安全读取字段
 // ============================================================================
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
 // ============================================================================
 // OpenAI family framing
@@ -55,65 +54,65 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 
 export const openaiFraming: Framing = {
   // OpenAI: system 作为 role="system" 的 message
-  wrapSystemPrompt: (systemPrompt) => ({ role: "system", content: systemPrompt }),
+  wrapSystemPrompt: (systemPrompt) => ({ role: 'system', content: systemPrompt }),
 
-  wrapUserMessage: (content) => ({ role: "user", content }),
+  wrapUserMessage: (content) => ({ role: 'user', content }),
 
   wrapAssistantMessage: (content, toolCalls) => {
     if (toolCalls && toolCalls.length > 0) {
       return {
-        role: "assistant",
+        role: 'assistant',
         content,
         tool_calls: toolCalls.map((tc) => ({
           id: tc.id,
-          type: "function",
+          type: 'function',
           function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
         })),
-      }
+      };
     }
-    return { role: "assistant", content }
+    return { role: 'assistant', content };
   },
 
   // OpenAI: tool 结果是 role="tool" 的 message
   wrapToolResult: (toolCallId, result) => ({
-    role: "tool",
+    role: 'tool',
     tool_call_id: toolCallId,
-    content: typeof result === "string" ? result : JSON.stringify(result),
+    content: typeof result === 'string' ? result : JSON.stringify(result),
   }),
 
   extractTextContent: (message) => {
-    if (!isObject(message)) return ""
-    const content = message.content
-    if (typeof content === "string") return content
+    if (!isObject(message)) return '';
+    const content = message.content;
+    if (typeof content === 'string') return content;
     if (Array.isArray(content)) {
       return content
-        .filter((p): p is { text?: string } => isObject(p) && "text" in p)
-        .map((p) => p.text ?? "")
-        .join("")
+        .filter((p): p is { text?: string } => isObject(p) && 'text' in p)
+        .map((p) => p.text ?? '')
+        .join('');
     }
-    return ""
+    return '';
   },
 
   extractToolCalls: (message) => {
-    if (!isObject(message)) return []
-    const tcs = message.tool_calls
-    if (!Array.isArray(tcs)) return []
+    if (!isObject(message)) return [];
+    const tcs = message.tool_calls;
+    if (!Array.isArray(tcs)) return [];
     return tcs.map((tc) => {
-      const fn = isObject(tc) ? tc.function : undefined
-      const fnObj = isObject(fn) ? fn : {}
-      const name = typeof fnObj.name === "string" ? fnObj.name : ""
-      const argsStr = typeof fnObj.arguments === "string" ? fnObj.arguments : "{}"
-      let args: Record<string, unknown> = {}
+      const fn = isObject(tc) ? tc.function : undefined;
+      const fnObj = isObject(fn) ? fn : {};
+      const name = typeof fnObj.name === 'string' ? fnObj.name : '';
+      const argsStr = typeof fnObj.arguments === 'string' ? fnObj.arguments : '{}';
+      let args: Record<string, unknown> = {};
       try {
-        args = JSON.parse(argsStr) as Record<string, unknown>
+        args = JSON.parse(argsStr) as Record<string, unknown>;
       } catch {
-        args = {}
+        args = {};
       }
-      const id = isObject(tc) && typeof tc.id === "string" ? tc.id : ""
-      return { id, name, arguments: args }
-    })
+      const id = isObject(tc) && typeof tc.id === 'string' ? tc.id : '';
+      return { id, name, arguments: args };
+    });
   },
-}
+};
 
 // ============================================================================
 // Anthropic family framing
@@ -125,65 +124,64 @@ export const anthropicFraming: Framing = {
   wrapSystemPrompt: (systemPrompt) => systemPrompt,
 
   wrapUserMessage: (content) => ({
-    role: "user",
-    content: [{ type: "text", text: content }],
+    role: 'user',
+    content: [{ type: 'text', text: content }],
   }),
 
   wrapAssistantMessage: (content, toolCalls) => {
-    const parts: unknown[] = []
-    if (content) parts.push({ type: "text", text: content })
+    const parts: unknown[] = [];
+    if (content) parts.push({ type: 'text', text: content });
     if (toolCalls) {
       for (const tc of toolCalls) {
         parts.push({
-          type: "tool_use",
+          type: 'tool_use',
           id: tc.id,
           name: tc.name,
           input: tc.arguments,
-        })
+        });
       }
     }
-    return { role: "assistant", content: parts }
+    return { role: 'assistant', content: parts };
   },
 
   // Anthropic: tool 结果放在 role="user" 的 message 中，content 含 tool_result block
   wrapToolResult: (toolCallId, result) => ({
-    role: "user",
+    role: 'user',
     content: [
       {
-        type: "tool_result",
+        type: 'tool_result',
         tool_use_id: toolCallId,
-        content: typeof result === "string" ? result : JSON.stringify(result),
+        content: typeof result === 'string' ? result : JSON.stringify(result),
       },
     ],
   }),
 
   extractTextContent: (message) => {
-    if (!isObject(message)) return ""
-    const content = message.content
-    if (typeof content === "string") return content
+    if (!isObject(message)) return '';
+    const content = message.content;
+    if (typeof content === 'string') return content;
     if (Array.isArray(content)) {
       return content
-        .filter((p): p is { text?: string } => isObject(p) && p.type === "text")
-        .map((p) => p.text ?? "")
-        .join("")
+        .filter((p): p is { text?: string } => isObject(p) && p.type === 'text')
+        .map((p) => p.text ?? '')
+        .join('');
     }
-    return ""
+    return '';
   },
 
   extractToolCalls: (message) => {
-    if (!isObject(message)) return []
-    const content = message.content
-    if (!Array.isArray(content)) return []
+    if (!isObject(message)) return [];
+    const content = message.content;
+    if (!Array.isArray(content)) return [];
     return content
-      .filter((p): p is Record<string, unknown> =>
-        isObject(p) && p.type === "tool_use")
+      .filter((p): p is Record<string, unknown> => isObject(p) && p.type === 'tool_use')
       .map((p) => ({
-        id: typeof p.id === "string" ? p.id : "",
-        name: typeof p.name === "string" ? p.name : "",
+        id: typeof p.id === 'string' ? p.id : '',
+        name: typeof p.name === 'string' ? p.name : '',
         arguments: isObject(p.input) ? p.input : {},
-      }))
+      }));
   },
-}
+};
 
 // ============================================================================
 // Google family framing
@@ -197,32 +195,32 @@ export const geminiFraming: Framing = {
   }),
 
   wrapUserMessage: (content) => ({
-    role: "user",
+    role: 'user',
     parts: [{ text: content }],
   }),
 
   wrapAssistantMessage: (content, toolCalls) => {
-    const parts: unknown[] = []
-    if (content) parts.push({ text: content })
+    const parts: unknown[] = [];
+    if (content) parts.push({ text: content });
     if (toolCalls) {
       for (const tc of toolCalls) {
         parts.push({
           functionCall: { name: tc.name, args: tc.arguments },
-        })
+        });
       }
     }
-    return { role: "model", parts }
+    return { role: 'model', parts };
   },
 
   // Gemini: tool 结果是 role="function" 的 message，含 functionResponse part
   wrapToolResult: (toolCallId, result) => ({
-    role: "function",
+    role: 'function',
     parts: [
       {
         functionResponse: {
           name: toolCallId,
           response: {
-            content: typeof result === "string" ? result : JSON.stringify(result),
+            content: typeof result === 'string' ? result : JSON.stringify(result),
           },
         },
       },
@@ -230,36 +228,37 @@ export const geminiFraming: Framing = {
   }),
 
   extractTextContent: (message) => {
-    if (!isObject(message)) return ""
-    const parts = message.parts
-    if (!Array.isArray(parts)) return ""
+    if (!isObject(message)) return '';
+    const parts = message.parts;
+    if (!Array.isArray(parts)) return '';
     return parts
-      .filter((p): p is { text?: string } => isObject(p) && "text" in p)
-      .map((p) => p.text ?? "")
-      .join("")
+      .filter((p): p is { text?: string } => isObject(p) && 'text' in p)
+      .map((p) => p.text ?? '')
+      .join('');
   },
 
   extractToolCalls: (message) => {
-    if (!isObject(message)) return []
-    const parts = message.parts
-    if (!Array.isArray(parts)) return []
+    if (!isObject(message)) return [];
+    const parts = message.parts;
+    if (!Array.isArray(parts)) return [];
     return parts
-      .filter((p): p is { functionCall?: { name?: string; args?: unknown } } =>
-        isObject(p) && "functionCall" in p)
+      .filter(
+        (p): p is { functionCall?: { name?: string; args?: unknown } } =>
+          isObject(p) && 'functionCall' in p,
+      )
       .map((p) => {
-        const fc = p.functionCall
-        const fcObj = isObject(fc) ? fc : {}
-        const name = typeof fcObj.name === "string" ? fcObj.name : ""
+        const fc = p.functionCall;
+        const fcObj = isObject(fc) ? fc : {};
+        const name = typeof fcObj.name === 'string' ? fcObj.name : '';
         return {
           id: name,
           name,
           arguments: isObject(fcObj.args) ? fcObj.args : {},
-        }
-      })
+        };
+      });
   },
-}
+};
 
 // ============================================================================
 // AWS family framing — 已删除（bedrock 不再支持）
 // ============================================================================
-

@@ -1,8 +1,8 @@
 // sidecar-layer.ts — Sidecar Layer 构建 + ToolRegistry 桥接
 
-import { Context, Effect, Layer, Scope } from "effect"
-import { makeDrizzleDbLive } from "@codepilot/db"
-import { SecurityLive } from "@codepilot/security"
+import { Context, Effect, Layer, Scope } from 'effect';
+import { makeDrizzleDbLive } from '@codepilot/db';
+import { SecurityLive } from '@codepilot/security';
 import {
   agent,
   provider,
@@ -16,45 +16,47 @@ import {
   ConfigManager,
   ConfigManagerLive,
   ConfigOverrideStoreLive,
-  ServerAdapterLive,
+  ServerSessionStoreLive,
+  ServerAgentRunnerLive,
+  ServerConfigStoreLive,
+  ServerProviderRegistryLive,
+  ServerToolRegistryLive,
   SessionStatusLive,
   createAppBase,
   resolveDbUrl,
   type ToolContext,
-} from "@codepilot/core"
+} from '@codepilot/core';
 
-import { makeChatAdapter } from "./llm-adapter"
+import { makeChatAdapter } from './llm-adapter';
 
 // ─── ToolRegistry 桥接 (Effect → 同步) ──────────────────────────
 
 const EMPTY_TOOL_CONTEXT: ToolContext = {
-  sessionID: "",
-  agentID: "",
-  messageID: "",
-  toolCallID: "",
-}
+  sessionID: '',
+  agentID: '',
+  messageID: '',
+  toolCallID: '',
+};
 
 function makeSidecarToolRegistry(): {
-  readonly registry: agent.ToolRegistry
+  readonly registry: agent.ToolRegistry;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  readonly init: (ctx: Context.Context<any>) => Effect.Effect<void, never, never>
+  readonly init: (ctx: Context.Context<any>) => Effect.Effect<void, never, never>;
 } {
-  let cache: ReadonlyArray<agent.ToolDefinition> = []
+  let cache: ReadonlyArray<agent.ToolDefinition> = [];
 
   const registry: agent.ToolRegistry = {
     list: () => cache,
     get: (name) => cache.find((t) => t.name === name),
     filterByPolicy: (opts) =>
-      opts.readonly
-        ? cache.filter((t) => t.isReadOnly?.({}) ?? false)
-        : Array.from(cache),
+      opts.readonly ? cache.filter((t) => t.isReadOnly?.({}) ?? false) : Array.from(cache),
     formatToolsForLLM: () =>
       cache.map((t) => ({
         name: t.name,
         description: t.description,
-        input_schema: t.inputSchema ?? { type: "object", properties: {} },
+        input_schema: t.inputSchema ?? { type: 'object', properties: {} },
       })),
-  }
+  };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const init = (ctx: Context.Context<any>): Effect.Effect<void, never, never> =>
@@ -62,33 +64,31 @@ function makeSidecarToolRegistry(): {
       // Task 1.7 (codebase-deep-slim-v2): 从 LocationRegistry 获取 V2 ToolV2[],
       // 通过 makeToolRegistryFromV2 桥接为 V1 ToolDefinition stub 数组填充 cache。
       // baseLayer (createAppBase) 已装配 V2 Layer 到 LocationRegistry。
-      const locationRegistry = yield* LocationRegistry
-      const v2Tools = yield* locationRegistry.list()
-      const v1Registry = makeToolRegistryFromV2(v2Tools)
-      cache = v1Registry.list()
-      yield* Effect.log(`[sidecar] ToolRegistry bridged: ${cache.length} tools`)
+      const locationRegistry = yield* LocationRegistry;
+      const v2Tools = yield* locationRegistry.list();
+      const v1Registry = makeToolRegistryFromV2(v2Tools);
+      cache = v1Registry.list();
+      yield* Effect.log(`[sidecar] ToolRegistry bridged: ${cache.length} tools`);
     }).pipe(
       Effect.provide(ctx),
-      Effect.catchAllCause((cause) =>
-        Effect.logError("[sidecar] ToolRegistry init failed", cause),
-      ),
-    )
+      Effect.catchAllCause((cause) => Effect.logError('[sidecar] ToolRegistry init failed', cause)),
+    );
 
-  return { registry, init }
+  return { registry, init };
 }
 
-let sidecarToolBundle: ReturnType<typeof makeSidecarToolRegistry> | null = null
+let sidecarToolBundle: ReturnType<typeof makeSidecarToolRegistry> | null = null;
 
 export async function initSidecarToolRegistry(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ctx: Context.Context<any>,
 ): Promise<void> {
-  if (!sidecarToolBundle) return
-  await Effect.runPromise(sidecarToolBundle.init(ctx))
+  if (!sidecarToolBundle) return;
+  await Effect.runPromise(sidecarToolBundle.init(ctx));
 }
 
 function makeSidecarAgentLoopLayer() {
-  sidecarToolBundle = makeSidecarToolRegistry()
+  sidecarToolBundle = makeSidecarToolRegistry();
   return agent.makeAgentLoopLive({
     provider: makeChatAdapter(),
     toolRegistry: sidecarToolBundle.registry,
@@ -96,8 +96,8 @@ function makeSidecarAgentLoopLayer() {
     // "No model is selected for this session" 并使 agent:run 流仅发出 error+turn_end。
     // 与 subagent/coordinator.ts 一致，使用 "deepseek-chat" 作为兜底默认模型；
     // 真实 provider/model 由 LLMProviderRegistry.getActive() 在 stream 时解析。
-    modelId: "deepseek-chat",
-  })
+    modelId: 'deepseek-chat',
+  });
 }
 
 // ─── DB path — 共享 resolveDbUrl (core/runtime.ts) ────────────────
@@ -114,7 +114,7 @@ function makeV2ToolsLayer() {
   return Layer.provideMerge(
     Layer.mergeAll(BuiltinToolsV2Layer, MultiAgentToolsLayer),
     LocationRegistryLive,
-  )
+  );
 }
 
 // ─── Layer 构建 ─────────────────────────────────────────────────
@@ -126,18 +126,43 @@ function makeV2ToolsLayer() {
 //
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function buildSidecarLayer(options?: {
-  readonly dbPath?: string
+  readonly dbPath?: string;
 }): Promise<Layer.Layer<any, any, never>> {
-  const dbUrl = options?.dbPath ? `file:${options.dbPath}` : resolveDbUrl("sidecar.db")
+  const dbUrl = options?.dbPath ? `file:${options.dbPath}` : resolveDbUrl('sidecar.db');
   // createAppBase 统一装配（subAgentProvider 用 makeChatAdapter 延迟解析 LLMProviderRegistry）
   const baseLayer = await createAppBase({
     dbUrl,
     skipMigrations: true,
     subAgentProvider: makeChatAdapter(),
-  })
-  const configLayer = Layer.provide(ConfigManagerLive, ConfigOverrideStoreLive)
-  const agentLoopLayer = makeSidecarAgentLoopLayer()
-  const providerLayer = Layer.provideMerge(provider.LLMProviderRegistryLive, configLayer)
+  });
+  const configLayer = Layer.provide(ConfigManagerLive, ConfigOverrideStoreLive);
+  // P0-5 fix: makeAgentLoopLive requires SessionStore | AgentEventBus | DrizzleDbService.
+  // Wrap with Layer.provide to inject AgentEventBusLive (same as cli/app.ts line 198).
+  const agentLoopLayer = Layer.provide(
+    makeSidecarAgentLoopLayer(),
+    Layer.mergeAll(baseLayer, agent.AgentEventBusLive),
+  );
+  const providerLayer = Layer.provideMerge(provider.LLMProviderRegistryLive, configLayer);
+
+  // P5-2/fix-launcher-rendering: ServerAdapterLive 内部 5 个 sub-Layer 在 build
+  // 阶段各自 yield* 不同的 core Service（SessionStore/AgentLoopService/ConfigManager
+  // /LLMProviderRegistry/LocationRegistry）。Effect 3.21 + electron-vite bundle 下
+  // Layer.mergeAll 不保证按依赖顺序构建，ServerAdapterLive 可能先于 baseLayer /
+  // agentLoopLayer / providerLayer 构建，导致 "Service not found: SessionStore"
+  // 或 "Service not found: AgentLoopService"。
+  //
+  // 方案 B（拆开 ServerAdapterLive）：把 5 个 sub-Layer 各自用 Layer.provide 显式
+  // 注入其构建期依赖，确保每个 sub-Layer 构建时能解析到所需 Service。
+  // Layer.provide(inner, outer) 结果只暴露 inner 的 provides，所以仍需在最终
+  // mergeAll 中包含 baseLayer / agentLoopLayer / providerLayer 来对外暴露这些 Service
+  // （供 AgentLoopService 等消费者使用）。
+  const serverAdapterLayer = Layer.mergeAll(
+    Layer.provide(ServerSessionStoreLive, baseLayer),
+    Layer.provide(ServerAgentRunnerLive, agentLoopLayer),
+    Layer.provide(ServerConfigStoreLive, configLayer),
+    Layer.provide(ServerProviderRegistryLive, providerLayer),
+    Layer.provide(ServerToolRegistryLive, baseLayer),
+  );
 
   // server-decouple-pure-v1: merge ServerAdapterLive，把 core/db Service
   // 桥接到 @codepilot/server 的 Service Tag（供 HTTP handler 消费）。
@@ -151,23 +176,23 @@ export async function buildSidecarLayer(options?: {
     providerLayer,
     agentLoopLayer,
     SessionStatusLive,
-    ServerAdapterLive,
+    serverAdapterLayer,
     // Task 1.7: ToolExecutorServiceLive 构建期强依赖 ToolRegistryService，用 provideMerge 注入 ToolRegistryLive。
     // ToolRegistryService 为空（V2 工具已通过 createAppBase 注册到 LocationRegistry）。
     Layer.provideMerge(ToolExecutorServiceLive, ToolRegistryLive),
-  ) as unknown as Layer.Layer<any, any, never>
+  ) as unknown as Layer.Layer<any, any, never>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function buildTestSidecarLayer(): Layer.Layer<any, any, never> {
   // Task 1.7: V1 BuiltinToolsLayer + ToolRegistryLive 已删除，改用 V2 LocationRegistry
-  const toolsLayer = Layer.provideMerge(BuiltinToolsV2Layer, LocationRegistryLive)
+  const toolsLayer = Layer.provideMerge(BuiltinToolsV2Layer, LocationRegistryLive);
   // P1-21: Layer.provide 会消费内层 provides（ConfigOverrideStore 不向外暴露），
   // 导致 sidecar-rpc.test.ts 的 config:reset 测试找不到 ConfigOverrideStore。
   // 改用 Layer.provideMerge：既把 ConfigOverrideStoreLive 注入 ConfigManagerLive 构建期，
   // 又向外暴露 ConfigOverrideStore（且 ConfigOverrideStoreLive 只构造一次，内外共用同一 Ref）。
-  const configLayer = Layer.provideMerge(ConfigManagerLive, ConfigOverrideStoreLive)
-  const v2ToolsLayer = makeV2ToolsLayer()
+  const configLayer = Layer.provideMerge(ConfigManagerLive, ConfigOverrideStoreLive);
+  const v2ToolsLayer = makeV2ToolsLayer();
 
   // P0-5 修复: makeAgentLoopLive 的 R 通道要求 SessionStore | AgentEventBus | DrizzleDbService。
   // Layer.mergeAll 不自动解析跨 Layer 依赖，必须用 Layer.provide 显式注入：
@@ -179,10 +204,10 @@ export function buildTestSidecarLayer(): Layer.Layer<any, any, never> {
     agent.SessionStoreTestLive,
     agent.AgentEventBusTestLive,
     makeDrizzleDbLive({ skipMigrations: true }),
-  )
+  );
 
   // agentLoopLayer 依赖 baseDepsLayer，用 Layer.provide 显式注入 SessionStore/EventBus/Db
-  const agentLoopLayer = Layer.provide(makeSidecarAgentLoopLayer(), baseDepsLayer)
+  const agentLoopLayer = Layer.provide(makeSidecarAgentLoopLayer(), baseDepsLayer);
 
   return Layer.mergeAll(
     baseDepsLayer,
@@ -202,7 +227,7 @@ export function buildTestSidecarLayer(): Layer.Layer<any, any, never> {
     // ToolRegistryService 为空（V2 工具已通过 BuiltinToolsV2Layer 注册到 LocationRegistry）。
     // SecurityService 在 execute 时从外部环境（SecurityLive）获取。
     Layer.provideMerge(ToolExecutorServiceLive, ToolRegistryLive),
-  ) as unknown as Layer.Layer<any, any, never>
+  ) as unknown as Layer.Layer<any, any, never>;
 }
 
 // ─── 共享 MemoMap — 跨 handler 调用缓存 Layer 构建结果 ────────────
@@ -213,7 +238,7 @@ export function buildTestSidecarLayer(): Layer.Layer<any, any, never> {
 // 通过进程级共享 MemoMap 缓存 Layer 构建结果，确保多次 Effect.provide(ctx)
 // 共享同一份服务实例（SessionStore / ToolRegistry / LLMProviderRegistry 等）。
 
-const sidecarMemoMap = Effect.runSync(Layer.makeMemoMap)
+const sidecarMemoMap = Effect.runSync(Layer.makeMemoMap);
 
 /**
  * 构建 Sidecar Layer 为持久 Context（跨 handler 调用共享服务实例）。
@@ -228,13 +253,13 @@ export async function memoizeSidecarLayer(
 ): Promise<Context.Context<any>> {
   return Effect.runPromise(
     Effect.gen(function* () {
-      const scope = yield* Scope.make()
+      const scope = yield* Scope.make();
       // 注：scope 不显式关闭，与 sidecar 进程生命周期一致。
       // buildWithMemoMap 通过共享 MemoMap 缓存服务实例，跨多次 provide 复用。
-      const ctx = yield* Layer.buildWithMemoMap(layer, sidecarMemoMap, scope)
-      return ctx
+      const ctx = yield* Layer.buildWithMemoMap(layer, sidecarMemoMap, scope);
+      return ctx;
     }),
-  )
+  );
 }
 
 export async function loadSidecarConfig(
@@ -243,10 +268,8 @@ export async function loadSidecarConfig(
 ): Promise<void> {
   await Effect.runPromise(
     Effect.gen(function* () {
-      const cfg = yield* ConfigManager
-      yield* cfg.load({ skipEnvFile: false }).pipe(
-        Effect.catchAll(() => Effect.void),
-      )
+      const cfg = yield* ConfigManager;
+      yield* cfg.load({ skipEnvFile: false }).pipe(Effect.catchAll(() => Effect.void));
     }).pipe(Effect.provide(ctx)),
-  )
+  );
 }

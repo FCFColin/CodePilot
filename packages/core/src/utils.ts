@@ -14,12 +14,12 @@
  * - tool 版 resolveToolPath 接受 ToolContext；core 版已移除（原接受 string workdir），
  *   路径解析逻辑内联到 guardPathWithSandbox。
  */
-import { Effect, Schema } from "effect"
-import { ToolError } from "@codepilot/tool"
-import { resolve, normalize, isAbsolute, relative } from "node:path"
+import { Effect, Schema } from 'effect';
+import { ToolError } from '@codepilot/tool';
+import { resolve, normalize, isAbsolute, relative } from 'node:path';
 
 // re-export isPathTraversal 自 @codepilot/tool（消除重复定义，core 版无独立实现）
-export { isPathTraversal } from "@codepilot/tool"
+export { isPathTraversal } from '@codepilot/tool';
 
 // ============================================================================
 // decodeInput — 从 Effect Schema 构造输入解码器
@@ -42,17 +42,17 @@ export function decodeInput<S extends Schema.Schema<any>>(
   name: string,
   schema: S,
 ): (input: unknown) => Effect.Effect<Schema.Schema.Type<S>, ToolError> {
-  const decode = Schema.decodeUnknownEither(schema)
+  const decode = Schema.decodeUnknownEither(schema);
   return (input: unknown) =>
     Effect.gen(function* () {
-      const result = yield* Effect.either(decode(input))
-      if (result._tag === "Left") {
+      const result = yield* Effect.either(decode(input));
+      if (result._tag === 'Left') {
         return yield* Effect.fail(
           ToolError.validation(name, `输入校验失败: ${String(result.left)}`),
-        )
+        );
       }
-      return result.right
-    })
+      return result.right;
+    });
 }
 
 // ============================================================================
@@ -90,25 +90,26 @@ export function guardPathWithSandbox(
   toolName?: string,
 ): Effect.Effect<string, ToolError> {
   return Effect.gen(function* () {
-    const workdir = typeof ctxOrWorkdir === "string"
-      ? ctxOrWorkdir
-      : (ctxOrWorkdir as { workdir?: string })?.workdir ?? process.cwd()
+    const workdir =
+      typeof ctxOrWorkdir === 'string'
+        ? ctxOrWorkdir
+        : ((ctxOrWorkdir as { workdir?: string })?.workdir ?? process.cwd());
 
     // 内联路径解析逻辑（core 版不再导出 resolveToolPath；
     // tool 版 resolveToolPath 签名不同：接受 ToolContext 而非 string workdir）
-    const resolved = isAbsolute(path) ? normalize(path) : normalize(resolve(workdir, path))
-    const rel = relative(workdir, resolved)
+    const resolved = isAbsolute(path) ? normalize(path) : normalize(resolve(workdir, path));
+    const rel = relative(workdir, resolved);
 
     // 如果相对路径以 .. 开头，说明路径在工作目录外
-    if (rel.startsWith("..") || isAbsolute(rel)) {
+    if (rel.startsWith('..') || isAbsolute(rel)) {
       return yield* Effect.fail(
         ToolError.validation(
-          toolName ?? "path_guard",
+          toolName ?? 'path_guard',
           `路径 "${path}" 超出工作目录范围 "${workdir}"`,
         ),
-      )
+      );
     }
 
-    return resolved
-  })
+    return resolved;
+  });
 }

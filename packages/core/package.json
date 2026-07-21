@@ -33,7 +33,8 @@
   },
   "devDependencies": {
     "@types/node-cron": "^3.0.11",
-    "drizzle-kit": "^0.30.0"
+    "drizzle-kit": "^0.30.0",
+    "playwright-core": "^1.49.0"
   },
   "peerDependencies": {
     "solid-js": "^1.9.3"

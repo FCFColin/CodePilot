@@ -3,15 +3,13 @@
 // 替代旧 renderer/index.tsx (加载 renderer/App.tsx)。
 // 使用 @codepilot/app 的 App 组件 + platform-adapter 提供的 electronPlatformAPI。
 
-import { render } from "solid-js/web"
-import { App } from "./renderer/App"
-import { electronPlatformAPI } from "./renderer/platform-adapter"
-import "./renderer/app.css"
+import { render } from 'solid-js/web';
+import { App } from './renderer/App';
+import { electronPlatformAPI } from './renderer/platform-adapter';
+import './renderer/app.css';
 
-const root = document.getElementById("root")
+const root = document.getElementById('root');
 if (root) {
-  render(
-    () => <App platformAPI={electronPlatformAPI} platformKind="desktop" />,
-    root,
-  )
+  root.innerHTML = '';
+  render(() => <App platformAPI={electronPlatformAPI} platformKind="desktop" />, root);
 }

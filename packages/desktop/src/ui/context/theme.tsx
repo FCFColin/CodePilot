@@ -9,34 +9,28 @@
  * - ui 包使用标准 SolidJS createContext（DOM 环境，供 Desktop 使用）
  */
 
-import {
-  createSignal,
-  createContext,
-  useContext,
-  type ParentProps,
-  type JSX,
-} from "solid-js"
-import { getDefaultTheme, type ThemeDefinition } from "../theme"
-import type { ThemeMode } from "../types"
+import { createSignal, createContext, useContext, type ParentProps, type JSX } from 'solid-js';
+import { getDefaultTheme, type ThemeDefinition } from '../theme';
+import type { ThemeMode } from '../types';
 
 /** 主题上下文值。 */
 export interface ThemeContextValue {
   /** 当前主题模式。 */
-  readonly mode: () => ThemeMode
+  readonly mode: () => ThemeMode;
   /** 当前主题定义（根据 mode 解析）。 */
-  readonly theme: () => ThemeDefinition
+  readonly theme: () => ThemeDefinition;
   /** 直接设置主题模式。 */
-  readonly setMode: (mode: ThemeMode) => void
+  readonly setMode: (mode: ThemeMode) => void;
   /** 在 dark/light 之间切换。 */
-  readonly toggleMode: () => void
+  readonly toggleMode: () => void;
 }
 
-const ThemeContext = createContext<ThemeContextValue>()
+const ThemeContext = createContext<ThemeContextValue>();
 
 /** ThemeContextProvider 属性。 */
 export interface ThemeContextProviderProps extends ParentProps {
   /** 初始主题模式，默认 dark。 */
-  readonly initialMode?: ThemeMode
+  readonly initialMode?: ThemeMode;
 }
 
 /**
@@ -48,25 +42,23 @@ export interface ThemeContextProviderProps extends ParentProps {
  * </ThemeContextProvider>
  */
 export function ThemeContextProvider(props: ThemeContextProviderProps): JSX.Element {
-  const [mode, setMode] = createSignal<ThemeMode>(props.initialMode ?? "dark")
+  const [mode, setMode] = createSignal<ThemeMode>(props.initialMode ?? 'dark');
 
   const value: ThemeContextValue = {
     mode,
     theme: () => getDefaultTheme(mode()),
     setMode,
-    toggleMode: () => setMode((m) => (m === "dark" ? "light" : "dark")),
-  }
+    toggleMode: () => setMode((m) => (m === 'dark' ? 'light' : 'dark')),
+  };
 
-  return (
-    <ThemeContext.Provider value={value}>{props.children}</ThemeContext.Provider>
-  )
+  return <ThemeContext.Provider value={value}>{props.children}</ThemeContext.Provider>;
 }
 
 /** 获取主题上下文值；未在 Provider 内使用时抛错。 */
 export function useThemeContext(): ThemeContextValue {
-  const ctx = useContext(ThemeContext)
+  const ctx = useContext(ThemeContext);
   if (!ctx) {
-    throw new Error("useThemeContext must be used within a ThemeContextProvider")
+    throw new Error('useThemeContext must be used within a ThemeContextProvider');
   }
-  return ctx
+  return ctx;
 }

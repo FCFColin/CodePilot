@@ -7,12 +7,12 @@
 // - render() 由 @opentui/solid 提供, 接收 SolidJS 树 + renderer
 // - dispose 后清理 (Effect.acquireRelease 模式)
 
-import type { CliRenderer } from "@opentui/core"
-import { render as renderSolid } from "@opentui/solid"
-import { Effect, Deferred, Schema } from "effect"
-import { Scope } from "effect"
-import { detectRenderer, getRenderer, type RendererInfo } from "./renderer-detector"
-import { makeTerminalManager, type TerminalManager } from "./terminal/index"
+import type { CliRenderer } from '@opentui/core';
+import { render as renderSolid } from '@opentui/solid';
+import { Effect, Deferred, Schema } from 'effect';
+import { Scope } from 'effect';
+import { detectRenderer, getRenderer, type RendererInfo } from './renderer-detector';
+import { makeTerminalManager, type TerminalManager } from './terminal/index';
 
 // renderSolid(tree, renderer) 返回 Promise<void> (不返回 unmount)
 // 卸载通过 renderer.destroy() 完成 (触发 'destroy' 事件)
@@ -23,31 +23,31 @@ import { makeTerminalManager, type TerminalManager } from "./terminal/index"
 
 export interface TuiRenderConfig {
   /** 目标 FPS (默认 60) */
-  readonly targetFps?: number
+  readonly targetFps?: number;
   /** 是否使用 Kitty Keyboard 协议 (默认 {} 启用) */
-  readonly useKittyKeyboard?: Record<string, unknown> | false
+  readonly useKittyKeyboard?: Record<string, unknown> | false;
   /** 是否使用鼠标 (默认 false) */
-  readonly useMouse?: boolean
+  readonly useMouse?: boolean;
   /** Ctrl+C 是否退出 (Phase 4 骨架: false, 由 keymap 处理) */
-  readonly exitOnCtrlC?: boolean
+  readonly exitOnCtrlC?: boolean;
   /** 是否采集统计 (默认 false, 调试时开启) */
-  readonly gatherStats?: boolean
+  readonly gatherStats?: boolean;
   /** 是否自动聚焦 (默认 false, 由 keymap 控制) */
-  readonly autoFocus?: boolean
+  readonly autoFocus?: boolean;
   /** 错误时是否打开 console (默认 false) */
-  readonly openConsoleOnError?: boolean
+  readonly openConsoleOnError?: boolean;
   /** 外部输出模式 (默认 "passthrough", 与 OpenCode 一致) */
-  readonly externalOutputMode?: "passthrough" | "capture-stdout"
-  /** Task 20: 屏幕模式 (默认 "alternate-screen", 进入 alt-screen 全屏模式; "primary-screen" 保持主屏) */
-  readonly screenMode?: "alternate-screen" | "primary-screen"
+  readonly externalOutputMode?: 'passthrough' | 'capture-stdout';
+  /** 屏幕模式 (默认 "alternate-screen", 进入 alt-screen 全屏模式) */
+  readonly screenMode?: 'alternate-screen' | 'split-footer';
   /** Task 20: 是否启用鼠标文本选择 (默认 false; TerminalManager 仍创建, 由组件树按需调用) */
-  readonly enableMouseSelection?: boolean
+  readonly enableMouseSelection?: boolean;
   /** Task 20: 是否启用 OSC 52 剪贴板 (默认 false; TerminalManager 仍创建, 由组件树按需调用) */
-  readonly enableOsc52?: boolean
+  readonly enableOsc52?: boolean;
   /** Task 20: 是否启用 IME 光标定位 (默认 false; 需要 renderable, 由组件树创建后注入) */
-  readonly enableImeCursor?: boolean
+  readonly enableImeCursor?: boolean;
   /** Task 20: 是否启用 bracketed paste (默认 false; 由 kitty-keyboard 模块管理) */
-  readonly enableBracketedPaste?: boolean
+  readonly enableBracketedPaste?: boolean;
 }
 
 export const DEFAULT_RENDER_CONFIG: Required<TuiRenderConfig> = {
@@ -58,13 +58,13 @@ export const DEFAULT_RENDER_CONFIG: Required<TuiRenderConfig> = {
   gatherStats: false,
   autoFocus: false,
   openConsoleOnError: false,
-  externalOutputMode: "passthrough",
-  screenMode: "alternate-screen",
+  externalOutputMode: 'passthrough',
+  screenMode: 'alternate-screen',
   enableMouseSelection: false,
   enableOsc52: false,
   enableImeCursor: false,
   enableBracketedPaste: false,
-}
+};
 
 // ---------------------------------------------------------------------------
 // 渲染器模式校验 (ADR-023 + T0.6 降级策略)
@@ -86,25 +86,28 @@ export function requireFfiRenderer(): Effect.Effect<RendererInfo, FfiRendererUna
         new FfiRendererUnavailable({
           reason: `Renderer detection failed: ${error instanceof Error ? error.message : String(error)}`,
         }),
-    })
-    if ((info.mode !== "ffi" && info.mode !== "bun-native") || !info.available) {
+    });
+    if ((info.mode !== 'ffi' && info.mode !== 'bun-native') || !info.available) {
       return yield* Effect.fail(
         new FfiRendererUnavailable({
           reason:
             info.reason ??
             `Renderer mode '${info.mode}' is not FFI/bun-native. ADR-023 requires FFI+Zig full path for native rendering; fallback mode available via createTuiRenderer.`,
         }),
-      )
+      );
     }
-    return info
-  })
+    return info;
+  });
 }
 
-export class FfiRendererUnavailable extends Schema.TaggedError<FfiRendererUnavailable>()("FfiRendererUnavailable", {
-  reason: Schema.String,
-}) {
+export class FfiRendererUnavailable extends Schema.TaggedError<FfiRendererUnavailable>()(
+  'FfiRendererUnavailable',
+  {
+    reason: Schema.String,
+  },
+) {
   get message(): string {
-    return this.reason
+    return this.reason;
   }
 }
 
@@ -122,28 +125,30 @@ export class FfiRendererUnavailable extends Schema.TaggedError<FfiRendererUnavai
  * 在测试环境 (无 TTY) 下 fallback 模式可正常工作。
  */
 export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<CliRenderer> {
-  const merged = { ...DEFAULT_RENDER_CONFIG, ...config }
-  const info = await getRenderer()
+  const merged = { ...DEFAULT_RENDER_CONFIG, ...config };
+  const info = await getRenderer();
 
   // T0.6.2: fallback 模式使用基础 ANSI 渲染器（不依赖 FFI/Zig）
-  if (info.mode === "fallback") {
-    const { FallbackRenderer } = await import("./renderers/fallback")
-    const fallback = new FallbackRenderer({ targetFps: merged.targetFps })
-    return fallback as unknown as CliRenderer
+  if (info.mode === 'fallback') {
+    const { FallbackRenderer } = await import('./renderers/fallback');
+    const fallback = new FallbackRenderer({ targetFps: merged.targetFps });
+    return fallback as unknown as CliRenderer;
   }
 
-  if (info.mode !== "ffi" && info.mode !== "bun-native") {
+  if (info.mode !== 'ffi' && info.mode !== 'bun-native') {
     throw new FfiRendererUnavailable({
       reason: info.reason ?? `Unexpected renderer mode: ${info.mode}`,
-    })
+    });
   }
 
   // FFI / Bun-native 路径: 创建 OpenTUI 原生渲染器
-  const opentuiCore = await import("@opentui/core")
-  const createCliRenderer = opentuiCore.createCliRenderer as typeof import("@opentui/core").createCliRenderer
+  const opentuiCore = await import('@opentui/core');
+  const createCliRenderer =
+    opentuiCore.createCliRenderer as typeof import('@opentui/core').createCliRenderer;
 
   return createCliRenderer({
     externalOutputMode: merged.externalOutputMode,
+    screenMode: merged.screenMode,
     targetFps: merged.targetFps,
     gatherStats: merged.gatherStats,
     exitOnCtrlC: merged.exitOnCtrlC,
@@ -151,7 +156,7 @@ export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<C
     autoFocus: merged.autoFocus,
     openConsoleOnError: merged.openConsoleOnError,
     useMouse: merged.useMouse,
-  })
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -168,25 +173,25 @@ export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<C
  */
 export async function renderRoot(tree: () => unknown, renderer: CliRenderer): Promise<void> {
   // T0.6: fallback 模式跳过 @opentui/solid（依赖 native renderer）
-  const maybeMode = (renderer as unknown as { mode?: string }).mode
-  if (maybeMode === "fallback") {
+  const maybeMode = (renderer as unknown as { mode?: string }).mode;
+  if (maybeMode === 'fallback') {
     const fallback = renderer as unknown as {
-      writeLine?: (text: string) => void
-      clearScreen?: () => void
-    }
-    fallback.clearScreen?.()
-    fallback.writeLine?.("CodePilot TUI (fallback mode — limited rendering)")
-    fallback.writeLine?.("Renderer: fallback ANSI (Node < 26, no FFI). See ADR-023 降级策略.")
-    fallback.writeLine?.("Upgrade to Node 26+ or run under Bun for full OpenTUI rendering.")
-    fallback.writeLine?.("")
-    return
+      writeLine?: (text: string) => void;
+      clearScreen?: () => void;
+    };
+    fallback.clearScreen?.();
+    fallback.writeLine?.('CodePilot TUI (fallback mode — limited rendering)');
+    fallback.writeLine?.('Renderer: fallback ANSI (Node < 26, no FFI). See ADR-023 降级策略.');
+    fallback.writeLine?.('Upgrade to Node 26+ or run under Bun for full OpenTUI rendering.');
+    fallback.writeLine?.('');
+    return;
   }
   // @opentui/solid 的 render 返回 Promise<void>
   // 注意: 类型 unknown 因 SolidJS 树类型难以静态推导
   await (renderSolid as (node: () => unknown, renderer: CliRenderer) => Promise<void>)(
     tree,
     renderer,
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -194,14 +199,14 @@ export async function renderRoot(tree: () => unknown, renderer: CliRenderer): Pr
 // ---------------------------------------------------------------------------
 
 export interface TuiRuntime {
-  readonly renderer: CliRenderer
+  readonly renderer: CliRenderer;
   /**
    * Task 20: TerminalManager 聚合 (alt-screen / kitty / osc52 / ime / drain-stdin 等 7 模块)。
    * - ffi / bun-native 模式: 由 makeTerminalManager 创建, finalizer 由 Scope 管理
    * - fallback 模式: null (无 OpenTUI renderer, terminal/ 模块不激活)
    */
-  readonly terminalManager: TerminalManager | null
-  readonly dispose: () => void
+  readonly terminalManager: TerminalManager | null;
+  readonly dispose: () => void;
 }
 
 /**
@@ -231,16 +236,16 @@ export function startTui(
           : new FfiRendererUnavailable({
               reason: error instanceof Error ? error.message : String(error),
             }),
-    })
+    });
 
     // 先注册 dispose finalizer (reverse-order 执行: 最后才 destroy renderer,
     // 确保 altScreen.exit / drainStdin.drain 在 renderer 仍存活时执行)
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        const r = renderer as unknown as { destroy?: () => void }
-        r.destroy?.()
+        const r = renderer as unknown as { destroy?: () => void };
+        r.destroy?.();
       }),
-    )
+    );
 
     // 三态自适应: 检测渲染器模式
     const info = yield* Effect.tryPromise({
@@ -249,36 +254,39 @@ export function startTui(
         new FfiRendererUnavailable({
           reason: `Renderer detection failed: ${error instanceof Error ? error.message : String(error)}`,
         }),
-    })
+    });
 
-    let terminalManager: TerminalManager | null = null
+    let terminalManager: TerminalManager | null = null;
 
     // terminal/ 模块仅在 ffi / bun-native 模式下激活 (fallback 模式无 OpenTUI renderer)
-    if (info.mode === "ffi" || info.mode === "bun-native") {
+    if (info.mode === 'ffi' || info.mode === 'bun-native') {
       // Task 20.3: 创建 TerminalManager (聚合 7 个终端能力模块)
       // finalizer (altScreen.exit / kittyKeyboard.disable / drainStdin.drain) 由 Scope 管理
       terminalManager = yield* makeTerminalManager({
         renderer,
         stdin: process.stdin,
-      })
+      });
 
       // Task 20.2: alt-screen 生命周期管理
       // 默认 screenMode = "alternate-screen" → 进入 alt-screen 全屏模式
       // finalizer (altScreen.exit) 在 scope 退出时自动恢复主屏
-      const merged = { ...DEFAULT_RENDER_CONFIG, ...config }
-      if (merged.screenMode === "alternate-screen") {
-        yield* terminalManager.altScreen.enter()
+      const merged = { ...DEFAULT_RENDER_CONFIG, ...config };
+      if (merged.screenMode === 'alternate-screen') {
+        yield* terminalManager.altScreen.enter();
       }
       // SIGCONT / SIGTSTP 信号绑定由 altScreen.enter() 内部完成 (见 alt-screen.ts)
     }
 
     yield* Effect.tryPromise({
       try: () => renderRoot(treeFactory, renderer),
-      catch: (error) =>
-        new FfiRendererUnavailable({
-          reason: `Render failed: ${error instanceof Error ? error.message : String(error)}`,
-        }),
-    })
+      catch: (error) => {
+        // 透传原始 stack, 便于定位 SolidJS Context 错误的真实触发点
+        const reason = error instanceof Error
+          ? `${error.message}\n[Original Stack]\n${error.stack ?? ''}`
+          : String(error);
+        return new FfiRendererUnavailable({ reason: `Render failed: ${reason}` });
+      },
+    });
 
     return {
       renderer,
@@ -286,11 +294,11 @@ export function startTui(
       dispose: () => {
         // 销毁 renderer (native 触发 'destroy' 事件; fallback 恢复终端状态)
         // 注意: Scope 退出时 finalizer 也会调用 destroy; 此方法供手动 dispose 使用
-        const r = renderer as unknown as { destroy?: () => void }
-        r.destroy?.()
+        const r = renderer as unknown as { destroy?: () => void };
+        r.destroy?.();
       },
-    }
-  })
+    };
+  });
 }
 
 /**
@@ -305,19 +313,19 @@ export function runTui(
   config: TuiRenderConfig = {},
 ): Effect.Effect<{ reason: unknown }, FfiRendererUnavailable, Scope.Scope> {
   return Effect.gen(function* () {
-    const runtime = yield* startTui(treeFactory, config)
-    const shutdown = yield* Deferred.make<unknown>()
+    const runtime = yield* startTui(treeFactory, config);
+    const shutdown = yield* Deferred.make<unknown>();
     // 监听 renderer destroy 事件 (与 OpenCode 一致)
-    const r = runtime.renderer as unknown as { once?: (evt: string, cb: () => void) => void }
-    r.once?.("destroy", () => {
+    const r = runtime.renderer as unknown as { once?: (evt: string, cb: () => void) => void };
+    r.once?.('destroy', () => {
       // effect 3.21: Deferred.succeed 返回 Effect<boolean>, 需在 Effect 上下文中调用
       // 这里在 destroy 回调中, 无法直接 yield*, 用 Effect.runSync 同步触发
-      Effect.runSync(Deferred.succeed(shutdown, undefined))
-    })
+      Effect.runSync(Deferred.succeed(shutdown, undefined));
+    });
 
-    yield* Deferred.await(shutdown)
-    return { reason: undefined }
-  })
+    yield* Deferred.await(shutdown);
+    return { reason: undefined };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -329,32 +337,32 @@ export function runTui(
  * 不调用 native addon, 不渲染到终端。
  */
 export function makeMemoryRenderer(): {
-  renderer: CliRenderer
-  events: () => ReadonlyArray<string>
-  dispose: () => void
+  renderer: CliRenderer;
+  events: () => ReadonlyArray<string>;
+  dispose: () => void;
 } {
-  const events: string[] = []
+  const events: string[] = [];
   const fakeRenderer = {
     isDestroyed: false,
-    console: { toggle: () => events.push("console.toggle") },
+    console: { toggle: () => events.push('console.toggle') },
     setTerminalTitle: (title: string) => events.push(`setTerminalTitle:${title}`),
-    toggleDebugOverlay: () => events.push("toggleDebugOverlay"),
+    toggleDebugOverlay: () => events.push('toggleDebugOverlay'),
     getPalette: async () => ({}),
-    waitForThemeMode: async () => "dark" as const,
-    clearSelection: () => events.push("clearSelection"),
+    waitForThemeMode: async () => 'dark' as const,
+    clearSelection: () => events.push('clearSelection'),
     once: (evt: string, cb: () => void) => {
-      if (evt === "destroy") {
+      if (evt === 'destroy') {
         // 测试用: 不自动触发 destroy
       }
     },
     destroy: () => {
-      ;(fakeRenderer as { isDestroyed: boolean }).isDestroyed = true
-      events.push("destroy")
+      (fakeRenderer as { isDestroyed: boolean }).isDestroyed = true;
+      events.push('destroy');
     },
-  }
+  };
   return {
     renderer: fakeRenderer as unknown as CliRenderer,
     events: () => [...events],
     dispose: () => fakeRenderer.destroy(),
-  }
+  };
 }

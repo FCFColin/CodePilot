@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "dev": "electron-vite dev",
+    "dev:bg": "powershell -NoProfile -ExecutionPolicy Bypass -File \"../../scripts/dev-background.ps1\" -Target desktop",
     "build": "electron-vite build",
     "clean": "rm -rf dist out coverage",
     "preview": "electron-vite preview",

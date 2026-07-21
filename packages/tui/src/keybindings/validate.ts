@@ -9,23 +9,15 @@
 //
 // 参考 keymap/keybindings.ts 的 validateKeys 风格, 但用 Effect + Schema.TaggedError.
 
-import { Effect } from "effect"
-import { KeyBindingValidationError, type KeyBinding } from "./schema"
-import { normalizeKey } from "./match"
+import { Effect } from 'effect';
+import { KeyBindingValidationError, type KeyBinding } from './schema';
+import { normalizeKey } from './match';
 
 // ============================================================================
 // 合法修饰键集合 (与 keymap/VALID_MODIFIERS 一致)
 // ============================================================================
 
-const VALID_MODIFIERS = new Set([
-  "ctrl",
-  "alt",
-  "shift",
-  "meta",
-  "cmd",
-  "super",
-  "leader",
-])
+const VALID_MODIFIERS = new Set(['ctrl', 'alt', 'shift', 'meta', 'cmd', 'super', 'leader']);
 
 // ============================================================================
 // 单个 binding 字段校验
@@ -43,36 +35,36 @@ const VALID_MODIFIERS = new Set([
  */
 function validateBindingFields(binding: KeyBinding): string | undefined {
   // command 校验
-  if (typeof binding.command !== "string" || binding.command.trim().length === 0) {
-    return "command 字段为空或非字符串"
+  if (typeof binding.command !== 'string' || binding.command.trim().length === 0) {
+    return 'command 字段为空或非字符串';
   }
 
   // key 校验
-  if (typeof binding.key !== "string" || binding.key.length === 0) {
-    return "key 字段为空或非字符串"
+  if (typeof binding.key !== 'string' || binding.key.length === 0) {
+    return 'key 字段为空或非字符串';
   }
 
-  const normalized = normalizeKey(binding.key)
-  if (normalized === "<unbound>") return undefined
+  const normalized = normalizeKey(binding.key);
+  if (normalized === '<unbound>') return undefined;
 
   // 分段校验 (支持 "leader>q" 这种 leader 序列)
-  const segments = normalized.split(">")
+  const segments = normalized.split('>');
   for (const seg of segments) {
-    const parts = seg.split("+")
+    const parts = seg.split('+');
     // 修饰键部分 (除最后一段外都应是修饰键)
     for (let i = 0; i < parts.length - 1; i++) {
       if (!VALID_MODIFIERS.has(parts[i]!)) {
-        return `非法修饰键 "${parts[i]}" (合法: ctrl/alt/shift/meta/cmd/super/leader)`
+        return `非法修饰键 "${parts[i]}" (合法: ctrl/alt/shift/meta/cmd/super/leader)`;
       }
     }
     // 主键 (最后一段) 不能为空
-    const mainKey = parts[parts.length - 1]!
+    const mainKey = parts[parts.length - 1]!;
     if (mainKey.length === 0) {
-      return `按键序列 "${seg}" 缺少主键`
+      return `按键序列 "${seg}" 缺少主键`;
     }
   }
 
-  return undefined
+  return undefined;
 }
 
 // ============================================================================
@@ -85,9 +77,9 @@ function validateBindingFields(binding: KeyBinding): string | undefined {
  * 同 normalize(key) + 同 when 视为重复 (when 均为 undefined 也算同).
  */
 function dedupKey(binding: KeyBinding): string {
-  const k = normalizeKey(binding.key)
-  const w = (binding.when ?? "").trim()
-  return `${k}||${w}`
+  const k = normalizeKey(binding.key);
+  const w = (binding.when ?? '').trim();
+  return `${k}||${w}`;
 }
 
 // ============================================================================
@@ -114,37 +106,37 @@ export function validateBindings(
   return Effect.gen(function* () {
     // 1. 字段格式校验
     for (const binding of bindings) {
-      const reason = validateBindingFields(binding)
+      const reason = validateBindingFields(binding);
       if (reason !== undefined) {
         yield* Effect.fail(
           new KeyBindingValidationError({
             message: reason,
             binding,
-            field: reason.includes("command") ? "command" : "key",
+            field: reason.includes('command') ? 'command' : 'key',
           }),
-        )
+        );
       }
     }
 
     // 2. 重复检测 (同 key + 同 when)
-    const seen = new Map<string, KeyBinding>()
+    const seen = new Map<string, KeyBinding>();
     for (const binding of bindings) {
-      const dk = dedupKey(binding)
-      const prev = seen.get(dk)
+      const dk = dedupKey(binding);
+      const prev = seen.get(dk);
       if (prev !== undefined) {
         yield* Effect.fail(
           new KeyBindingValidationError({
-            message: `重复 binding: key="${binding.key}" when="${binding.when ?? ""}" 已绑定 command "${prev.command}"`,
+            message: `重复 binding: key="${binding.key}" when="${binding.when ?? ''}" 已绑定 command "${prev.command}"`,
             binding,
-            field: "key",
+            field: 'key',
           }),
-        )
+        );
       }
-      seen.set(dk, binding)
+      seen.set(dk, binding);
     }
 
-    return bindings
-  })
+    return bindings;
+  });
 }
 
 // ============================================================================
@@ -160,56 +152,52 @@ export function validateBindings(
  * @returns Effect<{ ok: ReadonlyArray<KeyBinding>; errors: ReadonlyArray<KeyBindingValidationError> }, never>
  *          错误通道为 never (错误收集到 errors 数组, 不 fail)
  */
-export function validateBindingsCollecting(
-  bindings: ReadonlyArray<KeyBinding>,
-): Effect.Effect<
+export function validateBindingsCollecting(bindings: ReadonlyArray<KeyBinding>): Effect.Effect<
   {
-    readonly ok: ReadonlyArray<KeyBinding>
-    readonly errors: ReadonlyArray<KeyBindingValidationError>
+    readonly ok: ReadonlyArray<KeyBinding>;
+    readonly errors: ReadonlyArray<KeyBindingValidationError>;
   },
   never
 > {
   return Effect.sync(() => {
-    const errors: KeyBindingValidationError[] = []
+    const errors: KeyBindingValidationError[] = [];
 
     // 字段格式校验
     for (const binding of bindings) {
-      const reason = validateBindingFields(binding)
+      const reason = validateBindingFields(binding);
       if (reason !== undefined) {
         errors.push(
           new KeyBindingValidationError({
             message: reason,
             binding,
-            field: reason.includes("command") ? "command" : "key",
+            field: reason.includes('command') ? 'command' : 'key',
           }),
-        )
+        );
       }
     }
 
     // 重复检测 (仅在字段格式通过的 bindings 间检测, 避免误报)
-    const validBindings = bindings.filter(
-      (b) => validateBindingFields(b) === undefined,
-    )
-    const seen = new Map<string, KeyBinding>()
+    const validBindings = bindings.filter((b) => validateBindingFields(b) === undefined);
+    const seen = new Map<string, KeyBinding>();
     for (const binding of validBindings) {
-      const dk = dedupKey(binding)
-      const prev = seen.get(dk)
+      const dk = dedupKey(binding);
+      const prev = seen.get(dk);
       if (prev !== undefined) {
         errors.push(
           new KeyBindingValidationError({
-            message: `重复 binding: key="${binding.key}" when="${binding.when ?? ""}" 已绑定 command "${prev.command}"`,
+            message: `重复 binding: key="${binding.key}" when="${binding.when ?? ''}" 已绑定 command "${prev.command}"`,
             binding,
-            field: "key",
+            field: 'key',
           }),
-        )
+        );
       } else {
-        seen.set(dk, binding)
+        seen.set(dk, binding);
       }
     }
 
     return {
       ok: validBindings,
       errors,
-    }
-  })
+    };
+  });
 }

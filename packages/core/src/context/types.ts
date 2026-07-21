@@ -1,7 +1,7 @@
 // context 模块类型定义
 // 全盘 Effect-TS（ADR-024）：Schema.Class 用于需持久化的数据，interface 用于运行时契约
-import { Schema, Effect } from "effect"
-import type { PinnedDnsService } from "@codepilot/security"
+import { Schema, Effect } from 'effect';
+import type { PinnedDnsService } from '@codepilot/security';
 
 // ============================================================================
 // 消息与内容块（对应 Python providers.base.Message + Anthropic content blocks）
@@ -9,39 +9,39 @@ import type { PinnedDnsService } from "@codepilot/security"
 
 /** Anthropic 风格内容块（灵活结构，支持 text/tool_use/tool_result/thinking）。 */
 export interface ContentBlock {
-  readonly type: string
-  readonly text?: string
-  readonly name?: string
-  readonly input?: unknown
-  readonly content?: unknown
-  readonly thinking?: string
-  readonly cache_control?: unknown
-  readonly [key: string]: unknown
+  readonly type: string;
+  readonly text?: string;
+  readonly name?: string;
+  readonly input?: unknown;
+  readonly content?: unknown;
+  readonly thinking?: string;
+  readonly cache_control?: unknown;
+  readonly [key: string]: unknown;
 }
 
 /** 消息内容：字符串或内容块数组。 */
-export type MessageContent = string | ReadonlyArray<ContentBlock>
+export type MessageContent = string | ReadonlyArray<ContentBlock>;
 
 /** 对话消息（对应 Python providers.base.Message dataclass）。 */
 export interface Message {
-  readonly role: string
-  readonly content: MessageContent
+  readonly role: string;
+  readonly content: MessageContent;
   /** 内部标记：压缩摘要消息，防止被再次压缩。 */
-  readonly _compressed?: boolean
+  readonly _compressed?: boolean;
 }
 
 // ============================================================================
 // 压缩策略（对应 Python compressor.CompressionStrategy Literal）
 // ============================================================================
 
-export const COMPRESSION_STRATEGIES = ["summary", "truncate", "hybrid", "layered"] as const
-export type CompressionStrategy = (typeof COMPRESSION_STRATEGIES)[number]
+export const COMPRESSION_STRATEGIES = ['summary', 'truncate', 'hybrid', 'layered'] as const;
+export type CompressionStrategy = (typeof COMPRESSION_STRATEGIES)[number];
 
 // ============================================================================
 // 压缩统计（对应 Python types.CompressionStats）— Schema 用于 Drizzle 持久化
 // ============================================================================
 
-export class CompressionStats extends Schema.Class<CompressionStats>("CompressionStats")({
+export class CompressionStats extends Schema.Class<CompressionStats>('CompressionStats')({
   before_tokens: Schema.Int,
   after_tokens: Schema.Int,
   messages_compressed: Schema.Int,
@@ -53,10 +53,10 @@ export class CompressionStats extends Schema.Class<CompressionStats>("Compressio
     before_tokens: 0,
     after_tokens: 0,
     messages_compressed: 0,
-    strategy: "none",
+    strategy: 'none',
     layers_applied: [],
     messages_removed: 0,
-  })
+  });
 }
 
 // ============================================================================
@@ -64,11 +64,11 @@ export class CompressionStats extends Schema.Class<CompressionStats>("Compressio
 // ============================================================================
 
 export interface ContextStats {
-  readonly totalTokens: number
-  readonly maxTokens: number
-  readonly utilization: number
-  readonly messageCount: number
-  readonly compressionCount: number
+  readonly totalTokens: number;
+  readonly maxTokens: number;
+  readonly utilization: number;
+  readonly messageCount: number;
+  readonly compressionCount: number;
 }
 
 // ============================================================================
@@ -76,24 +76,24 @@ export interface ContextStats {
 // ============================================================================
 
 export interface BuildContext {
-  readonly systemPrompt: string
-  readonly messages: ReadonlyArray<Message>
-  readonly compressedSummary: string
-  readonly totalTokens: number
-  readonly maxTokens: number
-  readonly compressionCount: number
+  readonly systemPrompt: string;
+  readonly messages: ReadonlyArray<Message>;
+  readonly compressedSummary: string;
+  readonly totalTokens: number;
+  readonly maxTokens: number;
+  readonly compressionCount: number;
 }
 
 // ============================================================================
 // 错误类型（对应 codepilot_foundation.exceptions）
 // ============================================================================
 
-export class ContextError extends Schema.TaggedError<ContextError>()("ContextError", {
+export class ContextError extends Schema.TaggedError<ContextError>()('ContextError', {
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
-export class TokenizerError extends Schema.TaggedError<TokenizerError>()("TokenizerError", {
+export class TokenizerError extends Schema.TaggedError<TokenizerError>()('TokenizerError', {
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
 }) {}
@@ -104,12 +104,12 @@ export class TokenizerError extends Schema.TaggedError<TokenizerError>()("Tokeni
 
 /** 上下文提供者：贡献一段文本上下文，由 SystemContext 聚合渲染。 */
 export interface SystemContextProvider {
-  readonly name: string
-  readonly description: string
+  readonly name: string;
+  readonly description: string;
   /** 返回渲染后的上下文文本。 */
-  readonly getContent: () => Effect.Effect<string, ContextError, PinnedDnsService>
+  readonly getContent: () => Effect.Effect<string, ContextError, PinnedDnsService>;
   /** 判断是否需要重新加载（默认 True）。 */
-  readonly shouldRefresh?: () => Effect.Effect<boolean, ContextError, PinnedDnsService>
+  readonly shouldRefresh?: () => Effect.Effect<boolean, ContextError, PinnedDnsService>;
 }
 
 // ============================================================================
@@ -117,14 +117,14 @@ export interface SystemContextProvider {
 // ============================================================================
 
 export interface ContextRuntimeConfig {
-  readonly maxTokens: number
-  readonly compressionThreshold: number
-  readonly criticalThreshold: number
-  readonly preserveRecentTurns: number
-  readonly preserveSystemPrompt: boolean
-  readonly compressionStrategy: CompressionStrategy
-  readonly saveFullHistory: boolean
-  readonly historyFile: string
+  readonly maxTokens: number;
+  readonly compressionThreshold: number;
+  readonly criticalThreshold: number;
+  readonly preserveRecentTurns: number;
+  readonly preserveSystemPrompt: boolean;
+  readonly compressionStrategy: CompressionStrategy;
+  readonly saveFullHistory: boolean;
+  readonly historyFile: string;
 }
 
 export const DEFAULT_CONTEXT_CONFIG: ContextRuntimeConfig = {
@@ -133,21 +133,21 @@ export const DEFAULT_CONTEXT_CONFIG: ContextRuntimeConfig = {
   criticalThreshold: 0.85,
   preserveRecentTurns: 4,
   preserveSystemPrompt: true,
-  compressionStrategy: "summary",
+  compressionStrategy: 'summary',
   saveFullHistory: true,
-  historyFile: ".codepilot_history.jsonl",
-}
+  historyFile: '.codepilot_history.jsonl',
+};
 
 // ============================================================================
 // 分层压缩阈值与参数（对应 Python LayeredCompressor 常量）
 // ============================================================================
 
 export const LAYER_THRESHOLDS = {
-  LAYER_0: 0.40,
-  LAYER_1: 0.60,
+  LAYER_0: 0.4,
+  LAYER_1: 0.6,
   LAYER_2: 0.75,
   LAYER_3: 0.88,
-} as const
+} as const;
 
 export const LAYERED_PARAMS = {
   OBSERVATION_HEAD_LINES: 20,
@@ -155,7 +155,7 @@ export const LAYERED_PARAMS = {
   MAX_SINGLE_RESULT_CHARS: 8000,
   PRESERVE_RECENT_TURNS: 10,
   SUMMARIZE_BATCH_SIZE: 21,
-  PRESERVE_TAIL_RATIO: 0.10,
+  PRESERVE_TAIL_RATIO: 0.1,
   /** 角色开销 token 数（OpenAI 经验值约 4 token）。 */
   ROLE_OVERHEAD_TOKENS: 4,
   /** tiktoken 不可用时的字符→token 估算系数。 */
@@ -164,7 +164,7 @@ export const LAYERED_PARAMS = {
   CACHE_MAX_SIZE: 1000,
   /** 单条工具结果截断阈值（字符数）。 */
   MAX_SINGLE_RESULT_TOKENS: 2000,
-} as const
+} as const;
 
 // ============================================================================
 // 消息重要性评估（用于 hybrid/L2 策略判定保留 vs 摘要 vs 截断）
@@ -184,26 +184,17 @@ export const IMPORTANCE_INDICATORS = {
     ipython: 1,
   } as Record<string, number>,
   /** 错误消息关键词（命中则视为重要） */
-  ERROR_KEYWORDS: [
-    "error",
-    "failed",
-    "exception",
-    "traceback",
-    "fatal",
-    "错误",
-    "失败",
-    "异常",
-  ],
+  ERROR_KEYWORDS: ['error', 'failed', 'exception', 'traceback', 'fatal', '错误', '失败', '异常'],
   /** 关键决策关键词（命中则视为重要） */
   DECISION_KEYWORDS: [
-    "decided",
-    "decided to",
-    "conclusion",
-    "next step",
-    "action plan",
-    "决定",
-    "结论",
-    "下一步",
+    'decided',
+    'decided to',
+    'conclusion',
+    'next step',
+    'action plan',
+    '决定',
+    '结论',
+    '下一步',
   ],
   /** L2 分层默认保留消息数（最近 N 条原文） */
   L2_RECENT_RAW_COUNT: 6,
@@ -213,4 +204,4 @@ export const IMPORTANCE_INDICATORS = {
   L2_OLDEST_KEYWORDS_PER_MSG: 3,
   /** hybrid 策略保留的重要消息上限 */
   HYBRID_PRESERVE_IMPORTANT_MAX: 8,
-} as const
+} as const;

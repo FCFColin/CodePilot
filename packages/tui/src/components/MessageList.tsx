@@ -16,14 +16,15 @@ import {
   batch,
   type Accessor,
   type ParentProps,
-} from "solid-js"
-import type { ChatMessage, MessageRole } from "@codepilot/shared"
-export type { ChatMessage, MessageRole }
+} from 'solid-js';
+import type { ChatMessage, MessageRole } from '@codepilot/shared';
+import { useTheme } from './context';
+export type { ChatMessage, MessageRole };
 
 export interface MessageListProps {
-  readonly sessionID: string
+  readonly sessionID: string;
   /** 流式节流回调 (由 ChatPanel 调度) */
-  readonly onStreamThrottle?: () => void
+  readonly onStreamThrottle?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -36,16 +37,17 @@ export interface MessageListProps {
  * pushUserMessage: P2-2.2 新增, 用于 onSendMessage 回调中立即把用户输入推入消息列表.
  */
 export interface StreamController {
-  readonly appendText: (delta: string) => void
-  readonly appendThinking: (delta: string) => void
-  readonly finalize: () => void
-  readonly pushUserMessage: (text: string) => void
-  readonly messages: Accessor<ReadonlyArray<ChatMessage>>
-  readonly streamingText: Accessor<string>
-  readonly streamingThinking: Accessor<string>
+  readonly appendText: (delta: string) => void;
+  readonly appendThinking: (delta: string) => void;
+  readonly finalize: () => void;
+  readonly pushUserMessage: (text: string) => void;
+  readonly loadMessages: (msgs: ReadonlyArray<ChatMessage>) => void;
+  readonly messages: Accessor<ReadonlyArray<ChatMessage>>;
+  readonly streamingText: Accessor<string>;
+  readonly streamingThinking: Accessor<string>;
 }
 
-const StreamContext = createContext<StreamController>()
+export const StreamContext = createContext<StreamController>();
 
 /**
  * StreamProvider: 在外层包裹, 提供 stream controller 给内部 MessageList 消费.
@@ -65,55 +67,59 @@ const StreamContext = createContext<StreamController>()
  *   在 onSendMessage 回调中调用 appendText/finalize/pushUserMessage 驱动 UI 更新.
  */
 export function StreamProvider(props: ParentProps<{ readonly controller?: StreamController }>) {
-  const [messages, setMessages] = createSignal<ChatMessage[]>([])
-  const [streamingText, setStreamingText] = createSignal("")
-  const [streamingThinking, setStreamingThinking] = createSignal("")
+  const [messages, setMessages] = createSignal<ChatMessage[]>([]);
+  const [streamingText, setStreamingText] = createSignal('');
+  const [streamingThinking, setStreamingThinking] = createSignal('');
 
   const internalController: StreamController = {
     messages,
     streamingText,
     streamingThinking,
-    appendText: (delta: string) =>
-      batch(() => setStreamingText((prev) => prev + delta)),
-    appendThinking: (delta: string) =>
-      batch(() => setStreamingThinking((prev) => prev + delta)),
+    appendText: (delta: string) => batch(() => setStreamingText((prev) => prev + delta)),
+    appendThinking: (delta: string) => batch(() => setStreamingThinking((prev) => prev + delta)),
     pushUserMessage: (text: string) =>
       batch(() =>
         setMessages((prev) => [
           ...prev,
           {
             id: `msg-${Date.now()}`,
-            role: "user" as const,
+            role: 'user' as const,
             content: text,
             timestamp: Date.now(),
           },
         ]),
       ),
+    loadMessages: (msgs: ReadonlyArray<ChatMessage>) =>
+      batch(() => {
+        setMessages(msgs.slice());
+        setStreamingText('');
+        setStreamingThinking('');
+      }),
     finalize: () =>
       batch(() => {
-        const text = streamingText()
-        const thinking = streamingThinking()
+        const text = streamingText();
+        const thinking = streamingThinking();
         if (text || thinking) {
           setMessages((prev) => [
             ...prev,
             {
               id: `msg-${Date.now()}`,
-              role: "assistant" as const,
+              role: 'assistant' as const,
               content: text,
               thinking: thinking || undefined,
               timestamp: Date.now(),
             },
-          ])
+          ]);
         }
-        setStreamingText("")
-        setStreamingThinking("")
+        setStreamingText('');
+        setStreamingThinking('');
       }),
-  }
+  };
 
   // P2-2.2: 优先使用外部注入的 controller, 否则使用内部创建的
-  const controller = props.controller ?? internalController
+  const controller = props.controller ?? internalController;
 
-  return <StreamContext.Provider value={controller}>{props.children}</StreamContext.Provider>
+  return <StreamContext.Provider value={controller}>{props.children}</StreamContext.Provider>;
 }
 
 /**
@@ -121,11 +127,11 @@ export function StreamProvider(props: ParentProps<{ readonly controller?: Stream
  * 必须在 <StreamProvider> 内部调用, 否则抛错.
  */
 export function useStreamController(): StreamController {
-  const value = useContext(StreamContext)
+  const value = useContext(StreamContext);
   if (!value) {
-    throw new Error("useStreamController must be used within a <StreamProvider>")
+    throw new Error('useStreamController must be used within a <StreamProvider>');
   }
-  return value
+  return value;
 }
 
 // ---------------------------------------------------------------------------
@@ -134,65 +140,73 @@ export function useStreamController(): StreamController {
 
 export function MessageList(props: MessageListProps) {
   // 优先使用 StreamProvider 注入的 controller; 未注入时使用本地 signal (向后兼容)
-  const injected = useContext(StreamContext)
-  const localMessages = createSignal<ChatMessage[]>([])
-  const localStreamingText = createSignal("")
-  const localStreamingThinking = createSignal("")
+  const injected = useContext(StreamContext);
+  const localMessages = createSignal<ChatMessage[]>([]);
+  const localStreamingText = createSignal('');
+  const localStreamingThinking = createSignal('');
 
-  const messages = () => (injected ? injected.messages() : localMessages[0]())
-  const streamingText = () => (injected ? injected.streamingText() : localStreamingText[0]())
-  const streamingThinking = () => (injected ? injected.streamingThinking() : localStreamingThinking[0]())
+  const messages = () => (injected ? injected.messages() : localMessages[0]());
+  const streamingText = () => (injected ? injected.streamingText() : localStreamingText[0]());
+  const streamingThinking = () =>
+    injected ? injected.streamingThinking() : localStreamingThinking[0]();
 
   // 流式追加 (仅本地模式调用; 注入模式由外部通过 controller 驱动)
   const appendText = (delta: string) => {
-    batch(() => localStreamingText[1]((prev) => prev + delta))
-    props.onStreamThrottle?.()
-  }
+    batch(() => localStreamingText[1]((prev) => prev + delta));
+    props.onStreamThrottle?.();
+  };
   const appendThinking = (delta: string) => {
-    batch(() => localStreamingThinking[1]((prev) => prev + delta))
-    props.onStreamThrottle?.()
-  }
+    batch(() => localStreamingThinking[1]((prev) => prev + delta));
+    props.onStreamThrottle?.();
+  };
   const pushUserMessage = (text: string) => {
     batch(() =>
       localMessages[1]((prev) => [
         ...prev,
         {
           id: `msg-${Date.now()}`,
-          role: "user" as const,
+          role: 'user' as const,
           content: text,
           timestamp: Date.now(),
         },
       ]),
-    )
-  }
+    );
+  };
+  const loadMessages = (msgs: ReadonlyArray<ChatMessage>) => {
+    batch(() => {
+      localMessages[1](msgs.slice());
+      localStreamingText[1]('');
+      localStreamingThinking[1]('');
+    });
+  };
   const finalize = () => {
     batch(() => {
-      const text = localStreamingText[0]()
-      const thinking = localStreamingThinking[0]()
+      const text = localStreamingText[0]();
+      const thinking = localStreamingThinking[0]();
       if (text || thinking) {
         localMessages[1]((prev) => [
           ...prev,
           {
             id: `msg-${Date.now()}`,
-            role: "assistant" as const,
+            role: 'assistant' as const,
             content: text,
             thinking: thinking || undefined,
             timestamp: Date.now(),
           },
-        ])
+        ]);
       }
-      localStreamingText[1]("")
-      localStreamingThinking[1]("")
-    })
-  }
+      localStreamingText[1]('');
+      localStreamingThinking[1]('');
+    });
+  };
 
   // 暴露本地 controller 到 globalThis (T6.1: 仅在未注入 Provider 时启用, 标注 deprecated)
   // 这样既保持向后兼容 (旧测试代码可通过 globalThis 访问), 又优先使用 Context API
-  if (!injected && typeof globalThis !== "undefined") {
-    const TUI_STREAM_KEY = Symbol("codepilot-tui-stream")
+  if (!injected && typeof globalThis !== 'undefined') {
+    const TUI_STREAM_KEY = Symbol('codepilot-tui-stream');
     const g = globalThis as unknown as {
-      [TUI_STREAM_KEY]?: StreamController
-    }
+      [TUI_STREAM_KEY]?: StreamController;
+    };
     g[TUI_STREAM_KEY] = {
       messages: localMessages[0],
       streamingText: localStreamingText[0],
@@ -200,57 +214,56 @@ export function MessageList(props: MessageListProps) {
       appendText,
       appendThinking,
       pushUserMessage,
+      loadMessages,
       finalize,
-    }
+    };
   }
 
-  const visibleMessages = createMemo(() => messages())
+  const visibleMessages = createMemo(() => messages());
+  const theme = useTheme();
 
   return (
-    <box flexGrow={1} minHeight={0} flexDirection="column" overflow="hidden">
+    <box flexGrow={1} minHeight={0} flexDirection="column" overflow="hidden" backgroundColor={theme.colors().background} paddingX={1}>
+      <Show when={visibleMessages().length === 0 && !streamingText() && !streamingThinking()}>
+        <box flexGrow={1} justifyContent="center" alignItems="center">
+          <text fg={theme.colors().textMuted}>Type a message to start</text>
+        </box>
+      </Show>
       <For each={visibleMessages()}>
-        {(msg) => (
-          <box flexDirection="column" paddingX={1} paddingY={0}>
-            <Show when={msg.role === "user"}>
-              <text fg="cyan" bg="black">
-                {"❯ "}
-                {msg.content}
-              </text>
+        {(msg, index) => (
+          <box flexDirection="column" marginTop={index() === 0 ? 0 : 1}>
+            <Show when={msg.role === 'user'}>
+              <text fg={theme.colors().text}>{`> ${msg.content}`}</text>
             </Show>
-            <Show when={msg.role === "assistant"}>
+            <Show when={msg.role === 'assistant'}>
               <Show when={msg.thinking}>
-                <text bg="black">
-                  {msg.thinking}
-                </text>
+                <text fg={theme.colors().textMuted}>{`  ${msg.thinking}`}</text>
               </Show>
-              <text bg="black">{msg.content}</text>
+              <text fg={theme.colors().text}>{msg.content}</text>
             </Show>
-            <Show when={msg.role === "system"}>
-              <text fg="yellow" bg="black">
-                {msg.content}
-              </text>
+            <Show when={msg.role === 'system'}>
+              <text fg={theme.colors().warning}>{`! ${msg.content}`}</text>
             </Show>
           </box>
         )}
       </For>
-      {/* 当前流式消息 */}
       <Show when={streamingText() || streamingThinking()}>
-        <box flexDirection="column" paddingX={1}>
+        <box flexDirection="column" marginTop={visibleMessages().length === 0 ? 0 : 1}>
           <Show when={streamingThinking()}>
-            <text>{streamingThinking()}</text>
+            <text fg={theme.colors().textMuted}>{`  ${streamingThinking()}`}</text>
           </Show>
-          <text>{streamingText()}</text>
+          <text fg={theme.colors().text}>{streamingText()}</text>
         </box>
       </Show>
     </box>
-  )
+  );
 }
 
 /** 直接暴露 signal-based 控制器 (用于测试, 以及 tui.ts 外部驱动流式更新) */
 export function createMessageListController() {
-  const [messages, setMessages] = createSignal<ChatMessage[]>([])
-  const [streamingText, setStreamingText] = createSignal("")
-  const [streamingThinking, setStreamingThinking] = createSignal("")
+  const [messages, setMessages] = createSignal<ChatMessage[]>([]);
+  const [streamingText, setStreamingText] = createSignal('');
+  const [streamingThinking, setStreamingThinking] = createSignal('');
 
   return {
     messages,
@@ -262,38 +275,44 @@ export function createMessageListController() {
       batch(() =>
         setMessages((prev) => [
           ...prev,
-          { id: `msg-${Date.now()}`, role: "user" as const, content: text, timestamp: Date.now() },
+          { id: `msg-${Date.now()}`, role: 'user' as const, content: text, timestamp: Date.now() },
         ]),
       ),
     finalize: () =>
       batch(() => {
-        const text = streamingText()
-        const thinking = streamingThinking()
+        const text = streamingText();
+        const thinking = streamingThinking();
         if (text || thinking) {
           setMessages((prev) => [
             ...prev,
             {
               id: `msg-${Date.now()}`,
-              role: "assistant" as const,
+              role: 'assistant' as const,
               content: text,
               thinking: thinking || undefined,
               timestamp: Date.now(),
             },
-          ])
+          ]);
         }
-        setStreamingText("")
-        setStreamingThinking("")
+        setStreamingText('');
+        setStreamingThinking('');
       }),
     reset: () =>
       batch(() => {
-        setMessages([])
-        setStreamingText("")
-        setStreamingThinking("")
+        setMessages([]);
+        setStreamingText('');
+        setStreamingThinking('');
       }),
-  }
+    loadMessages: (msgs: ReadonlyArray<ChatMessage>) =>
+      batch(() => {
+        setMessages(msgs.slice());
+        setStreamingText('');
+        setStreamingThinking('');
+      }),
+  };
 }
 
-export type MessageListController = ReturnType<typeof createMessageListController>
+export type MessageListController = ReturnType<typeof createMessageListController>;
 
 // 解决未使用的 Accessor 类型导入
-export type { Accessor }
+export type { Accessor };

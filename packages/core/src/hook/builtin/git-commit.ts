@@ -8,12 +8,12 @@
 // - 提交成功 → { action: pass, output: commit_hash }（对应 Python success=True + output=commit_hash）
 // - 提交失败/无变更 → { action: pass }（与 Python success=False 一致，但 TS 不区分 success，统一 pass）
 
-import { Context, Effect, pipe } from "effect"
-import { GitService } from "../../git/service"
-import type { HookDef, HookInput, HookResult, HookError } from "../types"
-import { HookAction, HookEvent } from "../types"
+import { Context, Effect, pipe } from 'effect';
+import { GitService } from '../../git/service';
+import type { HookDef, HookInput, HookResult, HookError } from '../types';
+import { HookAction, HookEvent } from '../types';
 
-type GitServiceShape = Context.Tag.Service<typeof GitService>
+type GitServiceShape = Context.Tag.Service<typeof GitService>;
 
 // ============================================================================
 // 常量（对应 Python commit.py _COMMIT_TOOL_NAMES）
@@ -21,11 +21,11 @@ type GitServiceShape = Context.Tag.Service<typeof GitService>
 
 /** 触发自动提交的工具名（对应 Python _COMMIT_TOOL_NAMES）。 */
 const COMMIT_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "write_file",
-  "edit_file",
-  "write",
-  "edit",
-])
+  'write_file',
+  'edit_file',
+  'write',
+  'edit',
+]);
 
 // ============================================================================
 // GitCommitHook — 工厂函数（依赖 GitService）
@@ -49,8 +49,8 @@ const COMMIT_TOOL_NAMES: ReadonlySet<string> = new Set([
  */
 export function gitCommitHook(git: GitServiceShape): HookDef {
   return {
-    name: "auto_git_commit",
-    domain: "tool",
+    name: 'auto_git_commit',
+    domain: 'tool',
     events: [HookEvent.ToolCallAfter],
     priority: 100,
     timeoutMs: 30_000,
@@ -58,64 +58,66 @@ export function gitCommitHook(git: GitServiceShape): HookDef {
       Effect.gen(function* () {
         if (input.event !== HookEvent.ToolCallAfter) {
           return {
-            hookName: "auto_git_commit" as const,
+            hookName: 'auto_git_commit' as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          } satisfies HookResult
+          } satisfies HookResult;
         }
-        const toolName = input.toolName
+        const toolName = input.toolName;
         if (toolName === undefined || !COMMIT_TOOL_NAMES.has(toolName)) {
           return {
-            hookName: "auto_git_commit" as const,
+            hookName: 'auto_git_commit' as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          } satisfies HookResult
+          } satisfies HookResult;
         }
-        const path = input.path
+        const path = input.path;
         if (path === undefined) {
           return {
-            hookName: "auto_git_commit" as const,
+            hookName: 'auto_git_commit' as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          } satisfies HookResult
+          } satisfies HookResult;
         }
-        if (typeof input.result === "string" && input.result.startsWith("Error")) {
+        if (typeof input.result === 'string' && input.result.startsWith('Error')) {
           return {
-            hookName: "auto_git_commit" as const,
+            hookName: 'auto_git_commit' as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          } satisfies HookResult
+          } satisfies HookResult;
         }
         // 提交失败/无变更 → 统一 pass（与 Python success=False 一致，TS 不区分 success）
         // autoCommit 失败（如 GitError）转 null，走下方 pass 分支，避免错误向上传播
         const commitResult = yield* pipe(
           git.autoCommit(`auto commit by hook: ${toolName} ${path}`, [path]),
           Effect.catchAllCause((cause) =>
-            Effect.logWarning("[GitCommitHook] autoCommit 失败（降级：pass）", { toolName, path, cause }).pipe(
-              Effect.andThen(Effect.succeed(null as string | null)),
-            ),
+            Effect.logWarning('[GitCommitHook] autoCommit 失败（降级：pass）', {
+              toolName,
+              path,
+              cause,
+            }).pipe(Effect.andThen(Effect.succeed(null as string | null))),
           ),
-        )
+        );
         if (commitResult === null) {
           return {
-            hookName: "auto_git_commit" as const,
+            hookName: 'auto_git_commit' as const,
             event: input.event,
             domain: input.domain,
             action: HookAction.pass(),
-          } satisfies HookResult
+          } satisfies HookResult;
         }
         return {
-          hookName: "auto_git_commit" as const,
+          hookName: 'auto_git_commit' as const,
           event: input.event,
           domain: input.domain,
           action: HookAction.pass(commitResult),
-        } satisfies HookResult
+        } satisfies HookResult;
       }),
-  }
+  };
 }
 
 /**
@@ -123,4 +125,4 @@ export function gitCommitHook(git: GitServiceShape): HookDef {
  *
  * 用法: `new GitCommitHook(gitService)` → TS 中改为 `GitCommitHook(gitService)`
  */
-export const GitCommitHook = gitCommitHook
+export const GitCommitHook = gitCommitHook;

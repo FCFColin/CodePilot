@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 工具惰性定义（对齐 OpenCode tool/tool.ts: Info→Def 模式）。
  *
  * 设计要点：
@@ -11,8 +11,7 @@
  * - ToolInfo 是惰性元数据（不含 execute，用于工具发现/列表）
  * - toolDefinitionToInfo 从 ToolDefinition 提取 ToolInfo
  *
- * @deprecated @v2-bridge 主流程仍用 ToolRegistryService，阶段 5 受阻。
- *
+ * V2 已是唯一生产路径（codebase-deep-slim-v2 阶段 4 完成）：
  * 引用评估（Task P2-2，2026-07-17；Task 1.10 / codebase-deep-slim-v2，2026-07-18）：
  * - types.ts 中的 ToolDefinition 接口：**保留**——被生产代码引用
  *  （mcp/{mcp-tool,mcp-resources,registry}.ts、tool/{service,registry,executor}.ts、
@@ -28,15 +27,15 @@
  *   TruncateService/truncateText；仅 __tests__/tool-def.test.ts 引用上述符号。
  *   注：shared/utils.ts 与 cli/streaming-display.ts 中的 truncateOutput/
  *   truncateResult 为同名不同签名的本地函数，非本文件导出。
- * - V2 路径使用 opaque ToolV2<I, O>（见下方  V2 Opaque Tool Definition）。
- *   主流程（AgentLoop）仍依赖 ToolRegistryService（V1），未切换到 LocationRegistry。
+ * - V2 路径使用 opaque ToolV2<I, O>（见下方 V2 Opaque Tool Definition），
+ *   由 v2-bridge 适配到 ToolRegistryService（V2 已是唯一生产路径）。
  */
-import { Effect, JSONSchema, Schema } from 'effect'
-import type { ToolDefinition } from './types'
-import { TOOL_NAME_PATTERN, ToolError } from './types'
+import { Effect, JSONSchema, Schema } from 'effect';
+import type { ToolDefinition } from './types';
+import { TOOL_NAME_PATTERN, ToolError } from './types';
 
 // P1-17.3: 测试从 tool-def 导入此常量，添加 re-export 保持契约
-export { DEFAULT_MAX_RESULT_SIZE_CHARS } from './types'
+export { DEFAULT_MAX_RESULT_SIZE_CHARS } from './types';
 
 // ============================================================================
 // ToolInfo — 惰性工具元数据（对齐 OpenCode tool.ts:Info）
@@ -52,23 +51,23 @@ export { DEFAULT_MAX_RESULT_SIZE_CHARS } from './types'
  */
 export interface ToolInfo {
   /** 工具名（唯一标识）。 */
-  readonly name: string
+  readonly name: string;
   /** 工具描述（供 LLM 理解工具用途）。 */
-  readonly description: string
+  readonly description: string;
   /** 权限名（用于权限评估，默认与 name 相同）。 */
-  readonly permission?: string
+  readonly permission?: string;
   /** 输出最大字符数（超出则截断，默认 30000）。 */
-  readonly maxResultSizeChars?: number
+  readonly maxResultSizeChars?: number;
   /** 是否由 LLM provider 内部执行（如 computer_use）。 */
-  readonly providerExecuted?: boolean
+  readonly providerExecuted?: boolean;
   /** 是否为只读工具（不修改文件系统）。 */
-  readonly readonly?: boolean
+  readonly readonly?: boolean;
   /** 是否并发安全（可与其他并发安全工具并行执行，如 read/glob/grep）。默认 false。 */
-  readonly isConcurrencySafe?: boolean
+  readonly isConcurrencySafe?: boolean;
   /** 工具图标（UI 展示用）。 */
-  readonly icon?: string
+  readonly icon?: string;
   /** 工具标题模板（UI 展示用）。 */
-  readonly title?: string
+  readonly title?: string;
 }
 
 // ============================================================================
@@ -90,7 +89,7 @@ export function define(info: ToolInfo): ToolInfo {
     maxResultSizeChars: 30000,
     ...info,
     permission: info.permission ?? info.name,
-  }
+  };
 }
 
 // ============================================================================
@@ -113,9 +112,8 @@ export function toolDefinitionToInfo(def: ToolDefinition): ToolInfo {
     name: def.name,
     description: def.description,
     maxResultSizeChars: def.maxResultSizeChars,
-  })
+  });
 }
-
 
 // ============================================================================
 // V2 Opaque Tool Definition（Task 13: bridge-benchmark-gaps-v1）
@@ -126,12 +124,12 @@ export function toolDefinitionToInfo(def: ToolDefinition): ToolInfo {
 // - Tool.make 工厂：Schema 驱动的输入/输出编解码
 // - settle 流程：decode → execute → encode → toModelOutput 投影
 // - withPermission 装饰器：附加权限元数据
-// - 与现有 ToolDefinition（legacy）并行，Task 16 迁移 31 工具
+// - V2 已是唯一生产路径（v2-bridge 适配 ToolV2 → ToolRegistryService）
 //
 // 与 legacy 的关系：
-// - ToolDefinition（legacy）：静态接口，含 execute/isConcurrencySafe 等字段，31 工具在用
+// - ToolDefinition（legacy）：静态接口，含 execute/isConcurrencySafe 等字段，保留供 v2-bridge 使用
 // - ToolV2（opaque）：Schema 驱动，内部字段私有，只能通过 settle 调用
-// - 两者并行存在，Task 16 逐步将 31 工具从 ToolDefinition 迁移到 Tool.make
+// - V2 已是唯一生产路径，ToolV2 经 v2-bridge 适配到 ToolRegistryService
 //
 
 // ----------------------------------------------------------------------------
@@ -146,13 +144,13 @@ export function toolDefinitionToInfo(def: ToolDefinition): ToolInfo {
  */
 export interface ToolPermission {
   /** 是否只读（不修改文件/状态）。 */
-  readonly readonly?: boolean
+  readonly readonly?: boolean;
   /** 是否并发安全。 */
-  readonly concurrencySafe?: boolean
+  readonly concurrencySafe?: boolean;
   /** 是否需要用户审批。 */
-  readonly requiresApproval?: boolean
+  readonly requiresApproval?: boolean;
   /** 沙箱级别。 */
-  readonly sandboxLevel?: "none" | "read" | "write" | "execute"
+  readonly sandboxLevel?: 'none' | 'read' | 'write' | 'execute';
 }
 
 /**
@@ -161,19 +159,19 @@ export interface ToolPermission {
  * 与 legacy ToolContext 区分（legacy 含 sessionID/agentID/messageID/toolCallID）。
  * V2 精简为 sessionId/requestId/location 三字段；agentID/messageID/workdir 为
  * 可选透传字段（ADR-009: V1/V2 双轨收敛——修复 v2-bridge 的 "unknown" 占位），
- * 调用方应在已知时填充，v2-bridge 在缺失时回退到 "unknown"/process.cwd() 并标注 TODO。
+ * 调用方应在已知时填充，v2-bridge 在缺失时回退到 "unknown"/process.cwd() 作为防御性 default。
  */
 export interface ToolCallContext {
-  readonly sessionId: string
-  readonly requestId: string
+  readonly sessionId: string;
+  readonly requestId: string;
   /** Location-scoped 注册用（预留多工作区支持）。 */
-  readonly location?: string
+  readonly location?: string;
   /** Agent 标识（透传给 legacy ToolContext.agentID；缺失时 v2-bridge 回退 "unknown"）。 */
-  readonly agentID?: string
+  readonly agentID?: string;
   /** 消息标识（透传给 legacy ToolContext.messageID；缺失时 v2-bridge 回退 "unknown"）。 */
-  readonly messageID?: string
+  readonly messageID?: string;
   /** 工作目录（透传给 legacy ToolContext.workdir；缺失时 v2-bridge 回退 process.cwd()）。 */
-  readonly workdir?: string
+  readonly workdir?: string;
 }
 
 /**
@@ -184,21 +182,21 @@ export interface ToolCallContext {
  */
 export interface ToolConfig<I, O> {
   /** 工具名（需匹配 /^[A-Za-z][A-Za-z0-9_-]{0,63}$/）。 */
-  readonly name: string
+  readonly name: string;
   /** 工具描述（供 LLM 理解工具用途）。 */
-  readonly description: string
+  readonly description: string;
   /** 输入 Schema（decode unknown → I）。 */
-  readonly input: Schema.Schema<I, I, never>
+  readonly input: Schema.Schema<I, I, never>;
   /** 输出 Schema（encode O → unknown，用于验证 execute 返回值）。 */
-  readonly output: Schema.Schema<O, O, never>
+  readonly output: Schema.Schema<O, O, never>;
   /** 可选 structured Schema（用于 toStructuredOutput 元数据，预留）。 */
-  readonly structured?: Schema.Schema<unknown, unknown, never>
+  readonly structured?: Schema.Schema<unknown, unknown, never>;
   /** 执行函数（解码后输入 → 输出）。 */
-  readonly execute: (input: I, context: ToolCallContext) => Effect.Effect<O, ToolError, unknown>
+  readonly execute: (input: I, context: ToolCallContext) => Effect.Effect<O, ToolError, unknown>;
   /** 可选 toModelOutput 投影（默认 identity）。 */
-  readonly toModelOutput?: (output: O) => unknown
+  readonly toModelOutput?: (output: O) => unknown;
   /** 可选 toStructuredOutput（输出 → 结构化 payload）。 */
-  readonly toStructuredOutput?: (output: O) => Effect.Effect<unknown, ToolError>
+  readonly toStructuredOutput?: (output: O) => Effect.Effect<unknown, ToolError>;
 }
 
 // ----------------------------------------------------------------------------
@@ -209,7 +207,7 @@ export interface ToolConfig<I, O> {
 // 注意：必须用 `const ... = Symbol(...)` 而非 `declare const`，
 // 否则 `_toolV2Brand` 仅在类型层面存在，运行时为 undefined，
 // 导致 `[_toolV2Brand]: true` 抛 ReferenceError。
-const _toolV2Brand: unique symbol = Symbol("@codepilot/tool/ToolV2Brand")
+const _toolV2Brand: unique symbol = Symbol('@codepilot/tool/ToolV2Brand');
 
 /**
  * Opaque 工具定义（V2）。
@@ -221,9 +219,9 @@ const _toolV2Brand: unique symbol = Symbol("@codepilot/tool/ToolV2Brand")
  */
 export interface ToolV2<I = unknown, O = unknown> {
   /** 工具名（唯一标识，用于注册）。 */
-  readonly name: string
+  readonly name: string;
   /** Opaque brand（外部不可构造）。 */
-  readonly [_toolV2Brand]: true
+  readonly [_toolV2Brand]: true;
 }
 
 /**
@@ -232,16 +230,16 @@ export interface ToolV2<I = unknown, O = unknown> {
  * 模块私有，不导出。Tool.make 构造，Tool.settle/withPermission 消费。
  */
 interface ToolV2Impl<I, O> {
-  readonly name: string
-  readonly description: string
-  readonly _input: Schema.Schema<I, I, never>
-  readonly _output: Schema.Schema<O, O, never>
-  readonly _structured?: Schema.Schema<unknown, unknown, never>
-  readonly _execute: (input: I, context: ToolCallContext) => Effect.Effect<O, ToolError, unknown>
-  readonly _toModelOutput?: (output: O) => unknown
-  readonly _toStructuredOutput?: (output: O) => Effect.Effect<unknown, ToolError>
-  readonly _permission?: ToolPermission
-  readonly [_toolV2Brand]: true
+  readonly name: string;
+  readonly description: string;
+  readonly _input: Schema.Schema<I, I, never>;
+  readonly _output: Schema.Schema<O, O, never>;
+  readonly _structured?: Schema.Schema<unknown, unknown, never>;
+  readonly _execute: (input: I, context: ToolCallContext) => Effect.Effect<O, ToolError, unknown>;
+  readonly _toModelOutput?: (output: O) => unknown;
+  readonly _toStructuredOutput?: (output: O) => Effect.Effect<unknown, ToolError>;
+  readonly _permission?: ToolPermission;
+  readonly [_toolV2Brand]: true;
 }
 
 // ----------------------------------------------------------------------------
@@ -260,7 +258,7 @@ interface ToolV2Impl<I, O> {
  */
 export function validateName(name: string): void {
   if (!TOOL_NAME_PATTERN.test(name)) {
-    throw ToolError.registration(name, `Invalid tool name: ${name}`)
+    throw ToolError.registration(name, `Invalid tool name: ${name}`);
   }
 }
 
@@ -271,10 +269,10 @@ export function validateName(name: string): void {
 /**
  * Tool 命名空间 — V2 工具构造与执行 API。
  *
- * 与 legacy ToolDefinition 并行：
- * - 现有 31 工具继续用 ToolDefinition（向后兼容）
+ * 与 legacy ToolDefinition 的关系：
+ * - 现有工具经 v2-bridge 适配到 ToolRegistryService（V2 已是唯一生产路径）
  * - 新工具用 Tool.make 构造，Tool.settle 执行
- * - Task 16 迁移 31 工具到 Tool.make
+ * - ToolV2 经 v2-bridge 适配到 ToolRegistryService（无需手工迁移）
  *
  * @example
  * ```ts
@@ -302,7 +300,7 @@ export const Tool = {
    * @throws ToolRegistrationError name 不合法时
    */
   make<I, O>(config: ToolConfig<I, O>): ToolV2<I, O> {
-    validateName(config.name)
+    validateName(config.name);
     const impl: ToolV2Impl<I, O> = {
       name: config.name,
       description: config.description,
@@ -313,8 +311,8 @@ export const Tool = {
       _toModelOutput: config.toModelOutput,
       _toStructuredOutput: config.toStructuredOutput,
       [_toolV2Brand]: true,
-    }
-    return impl
+    };
+    return impl;
   },
 
   /**
@@ -338,29 +336,25 @@ export const Tool = {
     context: ToolCallContext,
   ): Effect.Effect<unknown, ToolError, unknown> {
     // 模块内部安全转换：ToolV2 → ToolV2Impl（访问私有字段）
-    const impl = tool as unknown as ToolV2Impl<I, O>
+    const impl = tool as unknown as ToolV2Impl<I, O>;
     return Effect.gen(function* () {
       // 1. 解码输入（Schema.decodeUnknown → Effect<I, ParseError>）
       const input = yield* Schema.decodeUnknown(impl._input)(call.input).pipe(
-        Effect.mapError((err) =>
-          ToolError.validation(impl.name, `Invalid input: ${String(err)}`),
-        ),
-      )
+        Effect.mapError((err) => ToolError.validation(impl.name, `Invalid input: ${String(err)}`)),
+      );
       // 2. 执行工具
-      const output = yield* impl._execute(input, context)
+      const output = yield* impl._execute(input, context);
       // 3. 编码输出（Schema.encode → Effect<Encoded, ParseError>，验证 output 符合 schema）
       yield* Schema.encode(impl._output)(output).pipe(
-        Effect.mapError((err) =>
-          ToolError.validation(impl.name, `Invalid output: ${String(err)}`),
-        ),
-      )
+        Effect.mapError((err) => ToolError.validation(impl.name, `Invalid output: ${String(err)}`)),
+      );
       // 4. 可选 toStructuredOutput
       if (impl._toStructuredOutput) {
-        yield* impl._toStructuredOutput(output)
+        yield* impl._toStructuredOutput(output);
       }
       // 5. toModelOutput 投影（默认 identity）
-      return impl._toModelOutput ? impl._toModelOutput(output) : output
-    })
+      return impl._toModelOutput ? impl._toModelOutput(output) : output;
+    });
   },
 
   /**
@@ -373,13 +367,10 @@ export const Tool = {
    * @param permission - 权限元数据
    * @returns 新的 ToolV2（带 permission）
    */
-  withPermission<I, O>(
-    tool: ToolV2<I, O>,
-    permission: ToolPermission,
-  ): ToolV2<I, O> {
-    const impl = tool as unknown as ToolV2Impl<I, O>
-    const next: ToolV2Impl<I, O> = { ...impl, _permission: permission }
-    return next
+  withPermission<I, O>(tool: ToolV2<I, O>, permission: ToolPermission): ToolV2<I, O> {
+    const impl = tool as unknown as ToolV2Impl<I, O>;
+    const next: ToolV2Impl<I, O> = { ...impl, _permission: permission };
+    return next;
   },
 
   /**
@@ -395,19 +386,23 @@ export const Tool = {
    * @param tool - opaque ToolV2（由 Tool.make 构造）
    * @returns LLM 元数据 `{ name, description, inputSchema }`
    */
-  info<I, O>(tool: ToolV2<I, O>): {
-    readonly name: string
-    readonly description: string
-    readonly inputSchema: Record<string, unknown>
+  info<I, O>(
+    tool: ToolV2<I, O>,
+  ): {
+    readonly name: string;
+    readonly description: string;
+    readonly inputSchema: Record<string, unknown>;
   } {
-    const impl = tool as unknown as ToolV2Impl<I, O>
+    const impl = tool as unknown as ToolV2Impl<I, O>;
     // JSONSchema.make 来自 effect（与 packages/tool/src/schema.ts 的 toInputSchema 一致）
     // 失败时回退到 `{ type: "object" }`，保证 LLM 始终收到合法 JSON Schema
-    let inputSchema: Record<string, unknown> = { type: "object" }
+    let inputSchema: Record<string, unknown> = { type: 'object' };
     try {
-      const raw = JSONSchema.make(impl._input as Schema.Schema<unknown, unknown, never>) as unknown as Record<string, unknown>
-      const { $schema: _s, $defs: _d, ...rest } = raw
-      inputSchema = rest
+      const raw = JSONSchema.make(
+        impl._input as Schema.Schema<unknown, unknown, never>,
+      ) as unknown as Record<string, unknown>;
+      const { $schema: _s, $defs: _d, ...rest } = raw;
+      inputSchema = rest;
     } catch {
       // ignore JSONSchema.make 失败（保留默认 { type: "object" }）
     }
@@ -415,6 +410,6 @@ export const Tool = {
       name: impl.name,
       description: impl.description,
       inputSchema,
-    }
+    };
   },
-}
+};

@@ -10,7 +10,7 @@
 //
 // ToolCallView.tsx 导入此文件用于渲染; 测试直接导入此文件验证逻辑。
 
-import { computeDiff } from "@codepilot/shared"
+import { computeDiff } from '@codepilot/shared';
 
 // ---------------------------------------------------------------------------
 // 工具调用最小接口 (ToolCallView.ToolCall 的结构子集)
@@ -18,8 +18,8 @@ import { computeDiff } from "@codepilot/shared"
 
 /** 工具调用最小接口 (仅需 name + args 即可提取 diff)。 */
 export interface ToolCallLike {
-  readonly name: string
-  readonly args: Record<string, unknown>
+  readonly name: string;
+  readonly args: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------
@@ -35,23 +35,23 @@ export interface ToolCallLike {
  *   create_file, multi_edit, multiedit, multi_replace, apply-patch, apply_patch
  */
 export const EDIT_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "edit",
-  "replace",
-  "str_replace",
-  "str_replace_editor",
-  "write",
-  "write_file",
-  "create_file",
-  "multi_edit",
-  "multiedit",
-  "multi_replace",
-  "apply-patch",
-  "apply_patch",
-])
+  'edit',
+  'replace',
+  'str_replace',
+  'str_replace_editor',
+  'write',
+  'write_file',
+  'create_file',
+  'multi_edit',
+  'multiedit',
+  'multi_replace',
+  'apply-patch',
+  'apply_patch',
+]);
 
 /** 判断工具名是否为 edit/write 类 (大小写不敏感)。 */
 export function isEditTool(name: string): boolean {
-  return EDIT_TOOL_NAMES.has(name.toLowerCase())
+  return EDIT_TOOL_NAMES.has(name.toLowerCase());
 }
 
 // ---------------------------------------------------------------------------
@@ -60,21 +60,18 @@ export function isEditTool(name: string): boolean {
 
 /** 从工具 args 提取的 diff 输入。 */
 export interface DiffInput {
-  readonly filePath: string
-  readonly oldText: string
-  readonly newText: string
+  readonly filePath: string;
+  readonly oldText: string;
+  readonly newText: string;
 }
 
 /** 从 args 中按优先级取首个字符串字段。 */
-function pickString(
-  args: Record<string, unknown>,
-  keys: readonly string[],
-): string | undefined {
+function pickString(args: Record<string, unknown>, keys: readonly string[]): string | undefined {
   for (const k of keys) {
-    const v = args[k]
-    if (typeof v === "string") return v
+    const v = args[k];
+    if (typeof v === 'string') return v;
   }
-  return undefined
+  return undefined;
 }
 
 /**
@@ -92,80 +89,60 @@ function pickString(
  * @returns 提取失败 (缺少 old/new/content) 返回 null
  */
 export function extractDiffInput(call: ToolCallLike): DiffInput | null {
-  const args = call.args ?? {}
-  const name = call.name.toLowerCase()
-  const filePath =
-    pickString(args, ["path", "file_path", "filePath", "file"]) ?? "(unknown)"
+  const args = call.args ?? {};
+  const name = call.name.toLowerCase();
+  const filePath = pickString(args, ['path', 'file_path', 'filePath', 'file']) ?? '(unknown)';
 
-  if (name === "write" || name === "write_file" || name === "create_file") {
-    const content = pickString(args, [
-      "content",
-      "newContent",
-      "file_text",
-      "fileText",
-    ])
-    if (content === undefined) return null
-    return { filePath, oldText: "", newText: content }
+  if (name === 'write' || name === 'write_file' || name === 'create_file') {
+    const content = pickString(args, ['content', 'newContent', 'file_text', 'fileText']);
+    if (content === undefined) return null;
+    return { filePath, oldText: '', newText: content };
   }
 
-  if (
-    name === "multi_edit" ||
-    name === "multiedit" ||
-    name === "multi_replace"
-  ) {
-    const edits = args["edits"]
-    if (!Array.isArray(edits)) return null
-    const oldParts: string[] = []
-    const newParts: string[] = []
+  if (name === 'multi_edit' || name === 'multiedit' || name === 'multi_replace') {
+    const edits = args['edits'];
+    if (!Array.isArray(edits)) return null;
+    const oldParts: string[] = [];
+    const newParts: string[] = [];
     for (const e of edits) {
-      if (e && typeof e === "object") {
-        const rec = e as Record<string, unknown>
-        const o = pickString(rec, [
-          "oldString",
-          "old_string",
-          "oldText",
-          "old_text",
-        ])
-        const n = pickString(rec, [
-          "newString",
-          "new_string",
-          "newText",
-          "new_text",
-        ])
-        if (o !== undefined) oldParts.push(o)
-        if (n !== undefined) newParts.push(n)
+      if (e && typeof e === 'object') {
+        const rec = e as Record<string, unknown>;
+        const o = pickString(rec, ['oldString', 'old_string', 'oldText', 'old_text']);
+        const n = pickString(rec, ['newString', 'new_string', 'newText', 'new_text']);
+        if (o !== undefined) oldParts.push(o);
+        if (n !== undefined) newParts.push(n);
       }
     }
-    if (oldParts.length === 0 && newParts.length === 0) return null
+    if (oldParts.length === 0 && newParts.length === 0) return null;
     return {
       filePath,
-      oldText: oldParts.join("\n"),
-      newText: newParts.join("\n"),
-    }
+      oldText: oldParts.join('\n'),
+      newText: newParts.join('\n'),
+    };
   }
 
-  if (name === "apply-patch" || name === "apply_patch") {
-    return null
+  if (name === 'apply-patch' || name === 'apply_patch') {
+    return null;
   }
 
   const oldText = pickString(args, [
-    "oldString",
-    "old_string",
-    "oldText",
-    "old_text",
-    "search",
-    "find",
-  ])
+    'oldString',
+    'old_string',
+    'oldText',
+    'old_text',
+    'search',
+    'find',
+  ]);
   const newText = pickString(args, [
-    "newString",
-    "new_string",
-    "newText",
-    "new_text",
-    "replacement",
-    "replace",
-  ])
-  if (oldText === undefined && newText === undefined) return null
-  return { filePath, oldText: oldText ?? "", newText: newText ?? "" }
+    'newString',
+    'new_string',
+    'newText',
+    'new_text',
+    'replacement',
+    'replace',
+  ]);
+  if (oldText === undefined && newText === undefined) return null;
+  return { filePath, oldText: oldText ?? '', newText: newText ?? '' };
 }
 
 // ---------------------------------------------------------------------------
@@ -182,10 +159,10 @@ export function extractDiffInput(call: ToolCallLike): DiffInput | null {
  * 返回字符串后逐字符迭代 (for...of string 迭代字符而非行) 的 bug。
  */
 export function summarizeEditCall(call: ToolCallLike, input: DiffInput): string {
-  const result = computeDiff(input.oldText, input.newText)
-  const added = result.additions
-  const removed = result.deletions
-  const path = input.filePath
-  const shortPath = path.length > 40 ? "..." + path.slice(-37) : path
-  return `${call.name}: ${shortPath} (+${added} -${removed})`
+  const result = computeDiff(input.oldText, input.newText);
+  const added = result.additions;
+  const removed = result.deletions;
+  const path = input.filePath;
+  const shortPath = path.length > 40 ? '...' + path.slice(-37) : path;
+  return `${call.name}: ${shortPath} (+${added} -${removed})`;
 }

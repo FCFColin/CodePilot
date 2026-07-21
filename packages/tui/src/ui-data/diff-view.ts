@@ -22,13 +22,13 @@ import {
   type DiffLine,
   type RichPanel,
   type RichText,
-} from "./types"
+} from './types';
 
 // ---------------------------------------------------------------------------
 // 默认值 (与 Python diff_view.py 默认 max_lines=50 一致)
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_DIFF_MAX_LINES = 50
+export const DEFAULT_DIFF_MAX_LINES = 50;
 
 // ---------------------------------------------------------------------------
 // _build_diff_text (对应 Python diff_view.py _build_diff_text)
@@ -44,21 +44,21 @@ export function buildDiffText(
   diffLines: ReadonlyArray<string>,
   maxLines: number = DEFAULT_DIFF_MAX_LINES,
 ): RichText {
-  const truncated = diffLines.length > maxLines
-  const visibleLines = diffLines.slice(0, maxLines)
+  const truncated = diffLines.length > maxLines;
+  const visibleLines = diffLines.slice(0, maxLines);
 
-  const parts: RichText[] = []
+  const parts: RichText[] = [];
   visibleLines.forEach((line, _i) => {
-    const dl: DiffLine = colorizeDiffLine(line)
-    parts.push(styledText(dl.text, dl.style))
+    const dl: DiffLine = colorizeDiffLine(line);
+    parts.push(styledText(dl.text, dl.style));
     // 行间换行 (Python 端 _build_diff_text 在 i<len-1 时 append "\n")
-    parts.push(plainText("\n"))
-  })
+    parts.push(plainText('\n'));
+  });
 
-  removeTrailingNewline(parts)
-  if (truncated) appendTruncationNotice(parts, diffLines.length - maxLines)
+  removeTrailingNewline(parts);
+  if (truncated) appendTruncationNotice(parts, diffLines.length - maxLines);
 
-  return assembleText(...parts)
+  return assembleText(...parts);
 }
 
 // ---------------------------------------------------------------------------
@@ -81,18 +81,18 @@ export function renderDiff(
   newText: string,
   maxLines: number = DEFAULT_DIFF_MAX_LINES,
 ): RichPanel {
-  const diffLines = generateUnifiedDiff(oldText, newText)
+  const diffLines = generateUnifiedDiff(oldText, newText);
 
   const content =
     diffLines.length === 0
-      ? styledText("(无差异)", "dim italic")
-      : buildDiffText(diffLines, maxLines)
+      ? styledText('(无差异)', 'dim italic')
+      : buildDiffText(diffLines, maxLines);
 
   return makePanel(content, {
-    title: "Diff",
-    borderStyle: "blue",
+    title: 'Diff',
+    borderStyle: 'blue',
     padding: { vertical: 0, horizontal: 1 },
-  })
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -107,24 +107,24 @@ export function renderNewFile(
   content: string,
   maxLines: number = DEFAULT_DIFF_MAX_LINES,
 ): RichPanel {
-  const lines = content.split(/\r?\n/)
-  const truncated = lines.length > maxLines
-  const visibleLines = lines.slice(0, maxLines)
+  const lines = content.split(/\r?\n/);
+  const truncated = lines.length > maxLines;
+  const visibleLines = lines.slice(0, maxLines);
 
-  const parts: RichText[] = []
+  const parts: RichText[] = [];
   visibleLines.forEach((line) => {
-    parts.push(styledText(`+ ${line}`, "green"))
-    parts.push(plainText("\n"))
-  })
+    parts.push(styledText(`+ ${line}`, 'green'));
+    parts.push(plainText('\n'));
+  });
 
-  removeTrailingNewline(parts)
-  if (truncated) appendTruncationNotice(parts, lines.length - maxLines)
+  removeTrailingNewline(parts);
+  if (truncated) appendTruncationNotice(parts, lines.length - maxLines);
 
   return makePanel(assembleText(...parts), {
-    title: "New File",
-    borderStyle: "green",
+    title: 'New File',
+    borderStyle: 'green',
     padding: { vertical: 0, horizontal: 1 },
-  })
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -143,28 +143,25 @@ export function renderNewFile(
  *
  * @returns unified diff 格式的字符串数组 (与 Python difflib.unified_diff 输出格式一致)
  */
-export function generateUnifiedDiff(
-  oldText: string,
-  newText: string,
-): string[] {
-  if (oldText === newText) return []
+export function generateUnifiedDiff(oldText: string, newText: string): string[] {
+  if (oldText === newText) return [];
 
-  const oldLines = oldText.split(/\r?\n/)
-  const newLines = newText.split(/\r?\n/)
-  const result: string[] = []
+  const oldLines = oldText.split(/\r?\n/);
+  const newLines = newText.split(/\r?\n/);
+  const result: string[] = [];
 
   // 文件头 (Python difflib.unified_diff 默认 fromfile/tofile 为空)
-  result.push("--- old")
-  result.push("+++ new")
+  result.push('--- old');
+  result.push('+++ new');
 
   // hunk 头 (简化: 单 hunk, 行号从 1 开始)
-  result.push(`@@ -1,${oldLines.length} +1,${newLines.length} @@`)
+  result.push(`@@ -1,${oldLines.length} +1,${newLines.length} @@`);
 
   // 简化: 旧文件全部 -, 新文件全部 +
-  for (const line of oldLines) result.push(`-${line}`)
-  for (const line of newLines) result.push(`+${line}`)
+  for (const line of oldLines) result.push(`-${line}`);
+  for (const line of newLines) result.push(`+${line}`);
 
-  return result
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -173,20 +170,20 @@ export function generateUnifiedDiff(
 
 function removeTrailingNewline(parts: RichText[]): void {
   if (parts.length > 0) {
-    const last = parts[parts.length - 1]
-    if (last.parts.length === 1 && last.parts[0].text === "\n") {
-      parts.pop()
+    const last = parts[parts.length - 1];
+    if (last.parts.length === 1 && last.parts[0].text === '\n') {
+      parts.pop();
     }
   }
 }
 
 function appendTruncationNotice(parts: RichText[], omitted: number): void {
-  parts.push(plainText("\n"))
-  parts.push(styledText(`... [${omitted} more lines omitted]`, "dim italic"))
+  parts.push(plainText('\n'));
+  parts.push(styledText(`... [${omitted} more lines omitted]`, 'dim italic'));
 }
 
 // ---------------------------------------------------------------------------
 // 辅导出 (供测试使用)
 // ---------------------------------------------------------------------------
 
-export { detectDiffLineType, colorizeDiffLine }
+export { detectDiffLineType, colorizeDiffLine };

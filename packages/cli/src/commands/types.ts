@@ -11,7 +11,7 @@
 // - argDescription: 参数描述 (用于 /help <cmd> 显示)
 // - subCommands: 子命令列表 (如 /config get/set/list/edit)
 
-import type { AppRuntime } from "../app"
+import type { AppRuntime } from '../app';
 
 // ============================================================================
 // 命令分类
@@ -19,11 +19,11 @@ import type { AppRuntime } from "../app"
 
 /** 命令分类，用于 /help 分组展示和 CommandPalette 分类过滤。 */
 export type CommandCategory =
-  | "session"   // 会话管理: /session /resume /fork /rewind /rename /tag
-  | "config"    // 配置管理: /config /model /mcp /skills /hooks /permissions /theme
-  | "tool"      // 开发工具: /diff /commit /doctor /init /context /cost /export /clear
-  | "ide"       // IDE 集成: /ide /vim /add-dir /files
-  | "system"    // 系统命令: /help /exit /quit /goal /cancel /feedback /version
+  | 'session' // 会话管理: /session /resume /fork /rewind /rename /tag
+  | 'config' // 配置管理: /config /model /mcp /skills /hooks /permissions /theme
+  | 'tool' // 开发工具: /diff /commit /doctor /init /context /cost /export /clear
+  | 'ide' // IDE 集成: /ide /vim /add-dir /files
+  | 'system'; // 系统命令: /help /exit /quit /goal /cancel /feedback /version
 
 // ============================================================================
 // 命令执行上下文
@@ -41,17 +41,17 @@ export type CommandCategory =
  * - setRoute: TUI 模式下切换路由（如切换到 settings 页面）
  */
 export interface CommandContext {
-  readonly write: (text: string) => void
-  readonly sessionId: string
-  readonly app: AppRuntime
-  readonly exit?: () => void
-  readonly enterGoal?: (goal: string) => void
-  readonly cancelGoal?: () => void
-  readonly inGoalMode?: () => boolean
+  readonly write: (text: string) => void;
+  readonly sessionId: string;
+  readonly app: AppRuntime;
+  readonly exit?: () => void;
+  readonly enterGoal?: (goal: string) => void;
+  readonly cancelGoal?: () => void;
+  readonly inGoalMode?: () => boolean;
   /** TUI 模式: 弹出对话框 (title, body) → Promise<boolean> (true=确认) */
-  readonly showDialog?: (title: string, body: string) => Promise<boolean>
+  readonly showDialog?: (title: string, body: string) => Promise<boolean>;
   /** TUI 模式: 切换路由 */
-  readonly setRoute?: (route: { type: string; [key: string]: unknown }) => void
+  readonly setRoute?: (route: { type: string; [key: string]: unknown }) => void;
 }
 
 // ============================================================================
@@ -63,13 +63,13 @@ export interface CommandContext {
  */
 export interface SubCommand {
   /** 子命令名 (不含父命令名，如 "get") */
-  readonly name: string
+  readonly name: string;
   /** 子命令描述 */
-  readonly description: string
+  readonly description: string;
   /** 参数描述 (如 "<key> [value]") */
-  readonly argDescription?: string
+  readonly argDescription?: string;
   /** 子命令 handler */
-  readonly handler: (args: string, ctx: CommandContext) => void | Promise<void>
+  readonly handler: (args: string, ctx: CommandContext) => void | Promise<void>;
 }
 
 // ============================================================================
@@ -90,15 +90,15 @@ export interface SubCommand {
  * subCommands: 子命令列表 (可选，如 /config 有 get/set/list/edit 子命令)
  */
 export interface SlashCommand {
-  readonly name: string
-  readonly description: string
-  readonly aliases?: readonly string[]
-  readonly category?: CommandCategory
-  readonly usage?: string
-  readonly argDescription?: string
-  readonly handler: (args: string, ctx: CommandContext) => void | Promise<void>
-  readonly visible?: boolean
-  readonly subCommands?: readonly SubCommand[]
+  readonly name: string;
+  readonly description: string;
+  readonly aliases?: readonly string[];
+  readonly category?: CommandCategory;
+  readonly usage?: string;
+  readonly argDescription?: string;
+  readonly handler: (args: string, ctx: CommandContext) => void | Promise<void>;
+  readonly visible?: boolean;
+  readonly subCommands?: readonly SubCommand[];
 }
 
 // ============================================================================
@@ -107,11 +107,11 @@ export interface SlashCommand {
 
 /** 命令搜索结果项 (用于 fuzzy 搜索和 CommandPalette)。 */
 export interface CommandSearchResult {
-  readonly command: SlashCommand
+  readonly command: SlashCommand;
   /** 匹配的名称 (可能是 name 或 alias) */
-  readonly matchedName: string
+  readonly matchedName: string;
   /** 匹配分数 (0-100, 越高越匹配) */
-  readonly score: number
+  readonly score: number;
 }
 
 // ============================================================================
@@ -130,28 +130,28 @@ export interface CommandSearchResult {
  * - 不匹配 → 0
  */
 export function fuzzyScore(query: string, target: string): number {
-  if (!query) return 0
-  const q = query.toLowerCase()
-  const t = target.toLowerCase()
+  if (!query) return 0;
+  const q = query.toLowerCase();
+  const t = target.toLowerCase();
 
-  if (q === t) return 100
-  if (t.startsWith(q)) return 90
-  if (t.includes(q)) return 70
+  if (q === t) return 100;
+  if (t.startsWith(q)) return 90;
+  if (t.includes(q)) return 70;
 
   // 子序列匹配
-  let qi = 0
-  let gap = 0
+  let qi = 0;
+  let gap = 0;
   for (let ti = 0; ti < t.length && qi < q.length; ti++) {
     if (t[ti] === q[qi]) {
-      qi++
+      qi++;
     } else {
-      gap++
+      gap++;
     }
   }
 
   if (qi === q.length) {
-    return Math.max(10, 50 - gap)
+    return Math.max(10, 50 - gap);
   }
 
-  return 0
+  return 0;
 }

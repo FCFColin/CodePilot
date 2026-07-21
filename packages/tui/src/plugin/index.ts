@@ -13,8 +13,8 @@
 //   const api = createTuiApi({ ... })
 //   await Effect.runPromise(host.start({ api, plugins: [homePlugin] }))
 
-export * from "./api"
-export * from "./slots"
-export * from "./runtime"
-export * from "./adapters"
-export * from "./command-shim"
+export * from './api';
+export * from './slots';
+export * from './runtime';
+export * from './adapters';
+export * from './command-shim';

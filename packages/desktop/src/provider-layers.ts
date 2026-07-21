@@ -20,7 +20,7 @@
 //   providers.tuiConfig.get("mouse")   // 从 electron-store 读取
 //   providers.tuiConfig.update({ mouse: true })  // 写入 electron-store
 
-import { getDefaultServerUrl, setDefaultServerUrl, type KVStoreBackend } from "./store"
+import { getDefaultServerUrl, setDefaultServerUrl, type KVStoreBackend } from './store';
 
 // ---------------------------------------------------------------------------
 // 1. TuiConfigProvider (对应 TUI 第 12 层 TuiConfigProvider)
@@ -28,32 +28,32 @@ import { getDefaultServerUrl, setDefaultServerUrl, type KVStoreBackend } from ".
 // ---------------------------------------------------------------------------
 
 export interface TuiConfig {
-  readonly mouse: boolean
-  readonly leader_timeout: number
+  readonly mouse: boolean;
+  readonly leader_timeout: number;
 }
 
 export const DEFAULT_TUI_CONFIG: TuiConfig = {
   mouse: false,
   leader_timeout: 750,
-}
+};
 
-const TUI_CONFIG_STORE_NAME = "tui-config"
-const TUI_CONFIG_KEY = "config"
+const TUI_CONFIG_STORE_NAME = 'tui-config';
+const TUI_CONFIG_KEY = 'config';
 
 export interface TuiConfigProvider {
-  readonly get: <K extends keyof TuiConfig>(key: K) => TuiConfig[K]
-  readonly getAll: () => TuiConfig
-  readonly update: (patch: Partial<TuiConfig>) => void
+  readonly get: <K extends keyof TuiConfig>(key: K) => TuiConfig[K];
+  readonly getAll: () => TuiConfig;
+  readonly update: (patch: Partial<TuiConfig>) => void;
 }
 
 export function createTuiConfigProvider(kvStore: KVStoreBackend): TuiConfigProvider {
   // 真实初始化: 从 electron-store 读取持久化配置 (非内存 signal)
-  const raw = kvStore.get(TUI_CONFIG_STORE_NAME, TUI_CONFIG_KEY)
-  let config: TuiConfig = { ...DEFAULT_TUI_CONFIG }
+  const raw = kvStore.get(TUI_CONFIG_STORE_NAME, TUI_CONFIG_KEY);
+  let config: TuiConfig = { ...DEFAULT_TUI_CONFIG };
   if (raw !== null) {
     try {
-      const parsed = JSON.parse(raw) as Partial<TuiConfig>
-      config = { ...DEFAULT_TUI_CONFIG, ...parsed }
+      const parsed = JSON.parse(raw) as Partial<TuiConfig>;
+      config = { ...DEFAULT_TUI_CONFIG, ...parsed };
     } catch {
       // 损坏数据回退默认值
     }
@@ -63,11 +63,11 @@ export function createTuiConfigProvider(kvStore: KVStoreBackend): TuiConfigProvi
     get: (key) => config[key],
     getAll: () => config,
     update: (patch) => {
-      config = { ...config, ...patch }
+      config = { ...config, ...patch };
       // 写回 electron-store 持久化
-      kvStore.set(TUI_CONFIG_STORE_NAME, TUI_CONFIG_KEY, JSON.stringify(config))
+      kvStore.set(TUI_CONFIG_STORE_NAME, TUI_CONFIG_KEY, JSON.stringify(config));
     },
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -76,29 +76,26 @@ export function createTuiConfigProvider(kvStore: KVStoreBackend): TuiConfigProvi
 // ---------------------------------------------------------------------------
 
 export interface SdkConfig {
-  readonly url: string
-  readonly directory?: string
+  readonly url: string;
+  readonly directory?: string;
 }
 
 export interface SdkProvider {
-  readonly getUrl: () => string
-  readonly getDirectory: () => string | undefined
-  readonly setUrl: (url: string) => void
+  readonly getUrl: () => string;
+  readonly getDirectory: () => string | undefined;
+  readonly setUrl: (url: string) => void;
 }
 
 export function createSdkProvider(kvStore: KVStoreBackend): SdkProvider {
   // 真实初始化: 从环境变量 + electron-store 读取 SDK 配置
   return {
     getUrl: () =>
-      process.env.CODEPILOT_SERVER_URL ??
-      getDefaultServerUrl(kvStore) ??
-      "http://localhost:0",
-    getDirectory: () =>
-      process.env.CODEPILOT_HOME ?? process.env.HOME ?? undefined,
+      process.env.CODEPILOT_SERVER_URL ?? getDefaultServerUrl(kvStore) ?? 'http://localhost:0',
+    getDirectory: () => process.env.CODEPILOT_HOME ?? process.env.HOME ?? undefined,
     setUrl: (url) => {
-      setDefaultServerUrl(kvStore, url)
+      setDefaultServerUrl(kvStore, url);
     },
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -107,54 +104,53 @@ export function createSdkProvider(kvStore: KVStoreBackend): SdkProvider {
 // ---------------------------------------------------------------------------
 
 export interface WorkspaceEntry {
-  readonly id: string
-  readonly info: unknown
+  readonly id: string;
+  readonly info: unknown;
 }
 
-const WORKSPACE_STORE_NAME = "workspace-registry"
-const WORKSPACE_LIST_KEY = "workspaces"
-const CURRENT_WORKSPACE_KEY = "current"
+const WORKSPACE_STORE_NAME = 'workspace-registry';
+const WORKSPACE_LIST_KEY = 'workspaces';
+const CURRENT_WORKSPACE_KEY = 'current';
 
 export interface ProjectProvider {
-  readonly getCurrent: () => string | undefined
-  readonly setCurrent: (id: string) => void
-  readonly register: (entry: WorkspaceEntry) => void
-  readonly get: (id: string) => unknown
-  readonly list: () => ReadonlyArray<WorkspaceEntry>
+  readonly getCurrent: () => string | undefined;
+  readonly setCurrent: (id: string) => void;
+  readonly register: (entry: WorkspaceEntry) => void;
+  readonly get: (id: string) => unknown;
+  readonly list: () => ReadonlyArray<WorkspaceEntry>;
 }
 
 export function createProjectProvider(kvStore: KVStoreBackend): ProjectProvider {
   // 真实初始化: 从 electron-store 读取工作区注册表
   const readRegistry = (): Map<string, WorkspaceEntry> => {
-    const raw = kvStore.get(WORKSPACE_STORE_NAME, WORKSPACE_LIST_KEY)
-    if (raw === null) return new Map()
+    const raw = kvStore.get(WORKSPACE_STORE_NAME, WORKSPACE_LIST_KEY);
+    if (raw === null) return new Map();
     try {
-      const arr = JSON.parse(raw) as WorkspaceEntry[]
-      if (!Array.isArray(arr)) return new Map()
-      return new Map(arr.map((e) => [e.id, e]))
+      const arr = JSON.parse(raw) as WorkspaceEntry[];
+      if (!Array.isArray(arr)) return new Map();
+      return new Map(arr.map((e) => [e.id, e]));
     } catch {
-      return new Map()
+      return new Map();
     }
-  }
+  };
 
   const writeRegistry = (m: Map<string, WorkspaceEntry>): void => {
-    kvStore.set(WORKSPACE_STORE_NAME, WORKSPACE_LIST_KEY, JSON.stringify([...m.values()]))
-  }
+    kvStore.set(WORKSPACE_STORE_NAME, WORKSPACE_LIST_KEY, JSON.stringify([...m.values()]));
+  };
 
   return {
-    getCurrent: () =>
-      kvStore.get(WORKSPACE_STORE_NAME, CURRENT_WORKSPACE_KEY) ?? undefined,
+    getCurrent: () => kvStore.get(WORKSPACE_STORE_NAME, CURRENT_WORKSPACE_KEY) ?? undefined,
     setCurrent: (id) => {
-      kvStore.set(WORKSPACE_STORE_NAME, CURRENT_WORKSPACE_KEY, id)
+      kvStore.set(WORKSPACE_STORE_NAME, CURRENT_WORKSPACE_KEY, id);
     },
     register: (entry) => {
-      const m = readRegistry()
-      m.set(entry.id, entry)
-      writeRegistry(m)
+      const m = readRegistry();
+      m.set(entry.id, entry);
+      writeRegistry(m);
     },
     get: (id) => readRegistry().get(id)?.info,
     list: () => [...readRegistry().values()],
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -162,35 +158,35 @@ export function createProjectProvider(kvStore: KVStoreBackend): ProjectProvider 
 // 持久化: 复用 KVStoreBackend (electron-store), JSON 序列化值
 // ---------------------------------------------------------------------------
 
-const KV_PROVIDER_STORE_NAME = "kv-provider"
+const KV_PROVIDER_STORE_NAME = 'kv-provider';
 
 export interface KvProvider {
-  readonly get: <T = unknown>(key: string, fallback?: T) => T
-  readonly set: (key: string, value: unknown) => void
-  readonly remove: (key: string) => void
-  readonly keys: () => ReadonlyArray<string>
+  readonly get: <T = unknown>(key: string, fallback?: T) => T;
+  readonly set: (key: string, value: unknown) => void;
+  readonly remove: (key: string) => void;
+  readonly keys: () => ReadonlyArray<string>;
 }
 
 export function createKvProvider(kvStore: KVStoreBackend): KvProvider {
   // 真实初始化: 直接代理到 electron-store 后端 (非内存 Map)
   return {
     get: <T = unknown>(key: string, fallback?: T): T => {
-      const val = kvStore.get(KV_PROVIDER_STORE_NAME, key)
-      if (val === null) return fallback as T
+      const val = kvStore.get(KV_PROVIDER_STORE_NAME, key);
+      if (val === null) return fallback as T;
       try {
-        return JSON.parse(val) as T
+        return JSON.parse(val) as T;
       } catch {
-        return fallback as T
+        return fallback as T;
       }
     },
     set: (key, value) => {
-      kvStore.set(KV_PROVIDER_STORE_NAME, key, JSON.stringify(value))
+      kvStore.set(KV_PROVIDER_STORE_NAME, key, JSON.stringify(value));
     },
     remove: (key) => {
-      kvStore.delete(KV_PROVIDER_STORE_NAME, key)
+      kvStore.delete(KV_PROVIDER_STORE_NAME, key);
     },
     keys: () => kvStore.keys(KV_PROVIDER_STORE_NAME),
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -198,56 +194,56 @@ export function createKvProvider(kvStore: KVStoreBackend): KvProvider {
 // 持久化: 非持久化 (ephemeral 通知队列), 但提供真实队列管理 + renderer 转发
 // ---------------------------------------------------------------------------
 
-export type ToastVariant = "info" | "success" | "warn" | "error"
+export type ToastVariant = 'info' | 'success' | 'warn' | 'error';
 
 export interface ToastEntry {
-  readonly id: string
-  readonly message: string
-  readonly variant: ToastVariant
-  readonly createdAt: number
+  readonly id: string;
+  readonly message: string;
+  readonly variant: ToastVariant;
+  readonly createdAt: number;
 }
 
 export interface ToastProvider {
-  readonly show: (message: string, variant?: ToastVariant) => string
-  readonly list: () => ReadonlyArray<ToastEntry>
-  readonly dismiss: (id: string) => void
-  readonly clear: () => void
-  readonly subscribe: (listener: (toasts: ReadonlyArray<ToastEntry>) => void) => () => void
+  readonly show: (message: string, variant?: ToastVariant) => string;
+  readonly list: () => ReadonlyArray<ToastEntry>;
+  readonly dismiss: (id: string) => void;
+  readonly clear: () => void;
+  readonly subscribe: (listener: (toasts: ReadonlyArray<ToastEntry>) => void) => () => void;
 }
 
 export function createToastProvider(): ToastProvider {
   // 真实初始化: 通知队列 + 订阅机制 (转发至 renderer webContents)
-  let toasts: ReadonlyArray<ToastEntry> = []
-  let counter = 0
-  const listeners = new Set<(toasts: ReadonlyArray<ToastEntry>) => void>()
+  let toasts: ReadonlyArray<ToastEntry> = [];
+  let counter = 0;
+  const listeners = new Set<(toasts: ReadonlyArray<ToastEntry>) => void>();
 
   const notify = (): void => {
-    for (const listener of listeners) listener(toasts)
-  }
+    for (const listener of listeners) listener(toasts);
+  };
 
   return {
-    show: (message, variant = "info") => {
-      const id = `toast-${Date.now()}-${++counter}`
-      toasts = [...toasts, { id, message, variant, createdAt: Date.now() }]
-      notify()
-      return id
+    show: (message, variant = 'info') => {
+      const id = `toast-${Date.now()}-${++counter}`;
+      toasts = [...toasts, { id, message, variant, createdAt: Date.now() }];
+      notify();
+      return id;
     },
     list: () => toasts,
     dismiss: (id) => {
-      toasts = toasts.filter((t) => t.id !== id)
-      notify()
+      toasts = toasts.filter((t) => t.id !== id);
+      notify();
     },
     clear: () => {
-      toasts = []
-      notify()
+      toasts = [];
+      notify();
     },
     subscribe: (listener) => {
-      listeners.add(listener)
+      listeners.add(listener);
       return () => {
-        listeners.delete(listener)
-      }
+        listeners.delete(listener);
+      };
     },
-  }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -255,11 +251,11 @@ export function createToastProvider(): ToastProvider {
 // ---------------------------------------------------------------------------
 
 export interface DesktopProviders {
-  readonly tuiConfig: TuiConfigProvider
-  readonly sdk: SdkProvider
-  readonly project: ProjectProvider
-  readonly kv: KvProvider
-  readonly toast: ToastProvider
+  readonly tuiConfig: TuiConfigProvider;
+  readonly sdk: SdkProvider;
+  readonly project: ProjectProvider;
+  readonly kv: KvProvider;
+  readonly toast: ToastProvider;
 }
 
 /**
@@ -279,50 +275,50 @@ export function initProviders(kvStore: KVStoreBackend): DesktopProviders {
     project: createProjectProvider(kvStore),
     kv: createKvProvider(kvStore),
     toast: createToastProvider(),
-  }
+  };
 }
 
 /**
  * 已接入持久化后端的 Provider 名称 (5 核心)
  */
 export const PERSISTENT_PROVIDERS = [
-  "TuiConfigProvider",
-  "SDKProvider",
-  "ProjectProvider",
-  "KVProvider",
-  "ToastProvider",
-] as const satisfies ReadonlyArray<string>
+  'TuiConfigProvider',
+  'SDKProvider',
+  'ProjectProvider',
+  'KVProvider',
+  'ToastProvider',
+] as const satisfies ReadonlyArray<string>;
 
 /**
  * 总 Provider 数量 (与 TUI context.tsx 28 层对齐)
  */
-export const TOTAL_PROVIDER_COUNT = 28
+export const TOTAL_PROVIDER_COUNT = 28;
 
 /**
  * 未接入持久化后端的 Provider (23 个, 保留 TUI 内存 signal)
  */
 export const PENDING_PERSISTENT_PROVIDERS = [
-  "ExitProvider",
-  "EpilogueProvider",
-  "TuiPathsProvider",
-  "TuiTerminalEnvironmentProvider",
-  "TuiStartupProvider",
-  "ClipboardProvider",
-  "OpencodeKeymapProvider",
-  "ArgsProvider",
-  "RouteProvider",
-  "PluginRuntimeProvider",
-  "PermissionProvider",
-  "SyncProvider",
-  "DataProvider",
-  "ThemeProvider",
-  "LocalProvider",
-  "PromptStashProvider",
-  "DialogProvider",
-  "FrecencyProvider",
-  "PromptHistoryProvider",
-  "PromptRefProvider",
-  "EditorContextProvider",
-  "LocationProvider",
-  "HistoryProvider",
-] as const satisfies ReadonlyArray<string>
+  'ExitProvider',
+  'EpilogueProvider',
+  'TuiPathsProvider',
+  'TuiTerminalEnvironmentProvider',
+  'TuiStartupProvider',
+  'ClipboardProvider',
+  'OpencodeKeymapProvider',
+  'ArgsProvider',
+  'RouteProvider',
+  'PluginRuntimeProvider',
+  'PermissionProvider',
+  'SyncProvider',
+  'DataProvider',
+  'ThemeProvider',
+  'LocalProvider',
+  'PromptStashProvider',
+  'DialogProvider',
+  'FrecencyProvider',
+  'PromptHistoryProvider',
+  'PromptRefProvider',
+  'EditorContextProvider',
+  'LocationProvider',
+  'HistoryProvider',
+] as const satisfies ReadonlyArray<string>;

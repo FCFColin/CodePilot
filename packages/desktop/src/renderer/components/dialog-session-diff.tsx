@@ -23,19 +23,19 @@
 // 约束:
 //   - 不修改 app.tsx; 装配由主智能体统一处理
 
-import { Dialog } from "@kobalte/core/dialog"
-import { createResource, Show, createMemo, type JSX } from "solid-js"
-import { DiffViewer } from "../../shared/diff"
-import { formatMessagesForDiff, type DiffMessage } from "./dialog-utils"
+import { Dialog } from '@kobalte/core/dialog';
+import { createResource, Show, createMemo, type JSX } from 'solid-js';
+import { DiffViewer } from '../../shared/diff';
+import { formatMessagesForDiff, type DiffMessage } from './dialog-utils';
 
 /** SessionDiffDialog 组件属性。 */
 export interface SessionDiffDialogProps {
   /** 会话 A ID (基准 / 旧版本, diff 的 "old" 侧)。 */
-  readonly sessionIdA: string
+  readonly sessionIdA: string;
   /** 会话 B ID (对比 / 新版本, diff 的 "new" 侧)。 */
-  readonly sessionIdB: string
+  readonly sessionIdB: string;
   /** 关闭对话框 (ESC / 关闭按钮 / 外部点击时触发)。 */
-  readonly onClose: () => void
+  readonly onClose: () => void;
   /**
    * 加载会话消息列表 (由调用方注入)。
    *
@@ -44,7 +44,7 @@ export interface SessionDiffDialogProps {
    *
    * 抛出的错误会被 createResource 捕获并进入 error 状态 (不影响对方会话加载)。
    */
-  readonly loadMessages: (sessionId: string) => Promise<readonly DiffMessage[]>
+  readonly loadMessages: (sessionId: string) => Promise<readonly DiffMessage[]>;
 }
 
 /**
@@ -78,36 +78,36 @@ export function SessionDiffDialog(props: SessionDiffDialogProps): JSX.Element {
   const [messagesA] = createResource(
     () => props.sessionIdA,
     (id) => props.loadMessages(id),
-  )
+  );
   const [messagesB] = createResource(
     () => props.sessionIdB,
     (id) => props.loadMessages(id),
-  )
+  );
 
   // 消息列表 → diff 文本 (每条消息一行)
   const textA = createMemo(() => {
-    const msgs = messagesA()
-    return msgs ? formatMessagesForDiff(msgs) : ""
-  })
+    const msgs = messagesA();
+    return msgs ? formatMessagesForDiff(msgs) : '';
+  });
   const textB = createMemo(() => {
-    const msgs = messagesB()
-    return msgs ? formatMessagesForDiff(msgs) : ""
-  })
+    const msgs = messagesB();
+    return msgs ? formatMessagesForDiff(msgs) : '';
+  });
 
   // 两文本不同即存在差异 (等价于 generateUnifiedDiff 非空, 但避免重复计算)
-  const hasDiff = createMemo(() => textA() !== textB())
+  const hasDiff = createMemo(() => textA() !== textB());
 
-  const loading = createMemo(() => messagesA.loading || messagesB.loading)
-  const error = createMemo(() => messagesA.error ?? messagesB.error)
+  const loading = createMemo(() => messagesA.loading || messagesB.loading);
+  const error = createMemo(() => messagesA.error ?? messagesB.error);
   const ready = createMemo(
     () => !loading() && !error() && messagesA() !== undefined && messagesB() !== undefined,
-  )
+  );
 
   return (
     <Dialog
       defaultOpen
       onOpenChange={(isOpen) => {
-        if (!isOpen) props.onClose()
+        if (!isOpen) props.onClose();
       }}
     >
       <Dialog.Portal>
@@ -115,8 +115,8 @@ export function SessionDiffDialog(props: SessionDiffDialogProps): JSX.Element {
         <Dialog.Content class="session-diff-dialog__content">
           <Dialog.Title class="session-diff-dialog__title">会话差异对比</Dialog.Title>
           <Dialog.Description class="session-diff-dialog__description">
-            对比两个会话的消息差异:{" "}
-            <code>{props.sessionIdA}</code> → <code>{props.sessionIdB}</code>
+            对比两个会话的消息差异: <code>{props.sessionIdA}</code> →{' '}
+            <code>{props.sessionIdB}</code>
           </Dialog.Description>
 
           <Show when={loading()}>
@@ -160,5 +160,5 @@ export function SessionDiffDialog(props: SessionDiffDialogProps): JSX.Element {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog>
-  )
+  );
 }

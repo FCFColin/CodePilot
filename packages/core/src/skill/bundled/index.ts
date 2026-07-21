@@ -9,31 +9,31 @@
 // - frontmatter 含 name/description/whenToUse/triggers 四字段
 // - 正文为技能 instructions，由 loadInstructions 返回给 Agent
 
-import batchMd from "./batch.md"
-import debugMd from "./debug.md"
-import dreamMd from "./dream.md"
-import loopMd from "./loop.md"
-import simplifyMd from "./simplify.md"
-import verifyMd from "./verify.md"
+import batchMd from './batch.md';
+import debugMd from './debug.md';
+import dreamMd from './dream.md';
+import loopMd from './loop.md';
+import simplifyMd from './simplify.md';
+import verifyMd from './verify.md';
 
 /** 内置技能条目：技能名 + .md 文件原始内容。 */
 export interface BundledSkillEntry {
-  readonly name: string
-  readonly content: string
+  readonly name: string;
+  readonly content: string;
 }
 
 /** 全部内置技能列表（顺序稳定，便于测试断言）。 */
 export const BUNDLED_SKILLS: ReadonlyArray<BundledSkillEntry> = [
-  { name: "batch", content: batchMd },
-  { name: "debug", content: debugMd },
-  { name: "dream", content: dreamMd },
-  { name: "loop", content: loopMd },
-  { name: "simplify", content: simplifyMd },
-  { name: "verify", content: verifyMd },
-]
+  { name: 'batch', content: batchMd },
+  { name: 'debug', content: debugMd },
+  { name: 'dream', content: dreamMd },
+  { name: 'loop', content: loopMd },
+  { name: 'simplify', content: simplifyMd },
+  { name: 'verify', content: verifyMd },
+];
 
 /** 内置技能数量。 */
-export const BUNDLED_SKILL_COUNT = BUNDLED_SKILLS.length
+export const BUNDLED_SKILL_COUNT = BUNDLED_SKILLS.length;
 
 /** 内置技能名列表。 */
-export const BUNDLED_SKILL_NAMES: ReadonlyArray<string> = BUNDLED_SKILLS.map((s) => s.name)
+export const BUNDLED_SKILL_NAMES: ReadonlyArray<string> = BUNDLED_SKILLS.map((s) => s.name);

@@ -1,16 +1,15 @@
 // @codepilot/llm — 包入口
 // 统一 Provider 系统：所有 Provider 均返回 Layer<LLMProvider>，无工厂函数双系统
 
-export * from "./types"
-export * from "./provider"
-export * from "./sse"
-export * from "./stream"
-export * from "./resilience"
-export * from "./rate-limiter"
-export * from "./circuit-breaker"
-export * from "./failover"
-export * from "./adapter"
-export * from "./thinking"
+export * from './types';
+export * from './provider';
+export * from './sse';
+export * from './resilience';
+export * from './rate-limiter';
+export * from './circuit-breaker';
+export * from './failover';
+export { convertToolsToOpenAI } from './route/utils/tool-schema';
+export * from './thinking';
 // Task P1-12: mTLS / CA Certs 注入（可选 Context，未注册时不影响现有 provider）
 export {
   TlsConfigService,
@@ -23,7 +22,7 @@ export {
   isBunRuntime,
   type TlsFetchOptions,
   type FetchInitWithTls,
-} from "./tls-config"
+} from './tls-config';
 
 // ── Provider 预设配置表（Task P2-4：V1 provider 实现已删除，仅保留预设数据）──
 
@@ -32,7 +31,7 @@ export {
   AZURE_API_VERSION,
   type OpenAICompatPreset,
   getPreset,
-} from "./openai-compat"
+} from './openai-compat';
 
 // ── Mock Provider 工具（Task P2-4：从 client/mock 导出，替代 V1 mock.ts）──
 // makeMockLive / makeMockLiveFromConfig 在下方 v2-adapter 导出块中。
@@ -45,7 +44,7 @@ export {
   parseMockBaseUrl,
   readMockEnv,
   type MockResponse,
-} from "./client/mock"
+} from './client/mock';
 
 // ── V2 → V1 适配层（Task 4.6 批次 3 / P4 阶段 2 / P2-1c 扩展 / P2-4 完成）──
 // 将 V2 LLMClient（Route 四轴）适配为 V1 LLMProviderService，使 V2 路径可被
@@ -61,14 +60,14 @@ export {
   makeMockLiveFromConfig,
   metadataForConfig,
   type AdapterOptions,
-} from "./v2-adapter"
+} from './v2-adapter';
 
 // ── 统一 Provider 工厂 ──
 
-import { Layer } from "effect"
-import { LLMProvider } from "./provider"
-import { makeV2ProviderLayer, isV2Supported } from "./v2-adapter"
-import type { ProviderConfig } from "./types"
+import { Layer } from 'effect';
+import { LLMProvider } from './provider';
+import { makeV2ProviderLayer, isV2Supported } from './v2-adapter';
+import type { ProviderConfig } from './types';
 
 /**
  * 根据配置创建对应的 LLMProvider Layer。
@@ -89,15 +88,15 @@ import type { ProviderConfig } from "./types"
  */
 export function createProviderFromConfig(config: ProviderConfig): Layer.Layer<LLMProvider> {
   if (!isV2Supported(config.type)) {
-    throw new Error(`Unsupported provider type: ${config.type}`)
+    throw new Error(`Unsupported provider type: ${config.type}`);
   }
-  return makeV2ProviderLayer(config)
+  return makeV2ProviderLayer(config);
 }
 
 // ── Route 四轴（Task 9）──
 // Protocol + Endpoint + Auth + Framing 的协议中性抽象。
 // Task 10 实现 LLM Client 时消费 Route，Task 11 改造 createProviderFromConfig 时桥接。
-export * from "./route"
+export * from './route';
 
 // ── Cache utils（Task P1-5 / P1-19）──
 // 显式具名导出，避免 protocols/utils 桶内其他模块与 ./types 同名冲突
@@ -111,7 +110,7 @@ export {
   ttlBucket,
   type CacheSafeParams,
   type Breakpoints,
-} from "./route/utils/cache"
+} from './route/utils/cache';
 
 // ── LLM Client（Task 10）──
 // LLM Service + LLMClient + generateObject，基于 Route 执行实际调用。
@@ -132,7 +131,7 @@ export {
   runGenerateObject,
   GenerateObjectError,
   GENERATE_OBJECT_TOOL_NAME,
-} from "./client"
+} from './client';
 export type {
   LLMClient,
   LLMMessage,
@@ -147,4 +146,4 @@ export type {
   GenerateObjectResponse,
   TokenUsage,
   LLMClientResilience,
-} from "./client"
+} from './client';

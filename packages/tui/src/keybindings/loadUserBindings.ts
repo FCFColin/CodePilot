@@ -15,11 +15,11 @@
 // 注意: 错误通道为 never (所有失败均被 catch 并降级为空数组).
 // 调用方如需区分错误, 可参考 schema.ts 的 KeyBindingsLoadError 自行实现版本.
 
-import { promises as fs } from "node:fs"
-import os from "node:os"
-import path from "node:path"
-import { Effect, Schema } from "effect"
-import { KeyBindingsConfig, type KeyBinding } from "./schema"
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Effect, Schema } from 'effect';
+import { KeyBindingsConfig, type KeyBinding } from './schema';
 
 // ============================================================================
 // 默认配置文件路径
@@ -31,7 +31,7 @@ import { KeyBindingsConfig, type KeyBinding } from "./schema"
  * 跨平台兼容: 使用 os.homedir() 而非 process.env.HOME (Windows 下 HOME 不存在).
  */
 export function getDefaultKeybindingsPath(): string {
-  return path.join(os.homedir(), ".codepilot", "keybindings.json")
+  return path.join(os.homedir(), '.codepilot', 'keybindings.json');
 }
 
 // ============================================================================
@@ -52,12 +52,12 @@ export function getDefaultKeybindingsPath(): string {
 export function loadUserBindings(
   filePath?: string,
 ): Effect.Effect<ReadonlyArray<KeyBinding>, never> {
-  const resolvedPath = filePath ?? getDefaultKeybindingsPath()
+  const resolvedPath = filePath ?? getDefaultKeybindingsPath();
 
   return Effect.gen(function* () {
     // 1. 读取文件 (ENOENT 静默降级为空数组)
     const text = yield* Effect.tryPromise({
-      try: () => fs.readFile(resolvedPath, "utf8"),
+      try: () => fs.readFile(resolvedPath, 'utf8'),
       catch: (err: unknown) => err,
     }).pipe(
       Effect.catchIf(isFileNotFound, () => Effect.succeed(null)),
@@ -65,23 +65,21 @@ export function loadUserBindings(
         Effect.gen(function* () {
           yield* Effect.logError(
             `[keybindings] 读取用户配置失败 (${resolvedPath}): ${errorMessage(err)}`,
-          )
-          return null
+          );
+          return null;
         }),
       ),
-    )
+    );
 
-    if (text === null) return [] as ReadonlyArray<KeyBinding>
+    if (text === null) return [] as ReadonlyArray<KeyBinding>;
 
     // 2. JSON 解析 (失败 logError + 空数组)
-    let parsed: unknown
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(text)
+      parsed = JSON.parse(text);
     } catch (err) {
-      yield* Effect.logError(
-        `[keybindings] JSON 解析失败 (${resolvedPath}): ${errorMessage(err)}`,
-      )
-      return [] as ReadonlyArray<KeyBinding>
+      yield* Effect.logError(`[keybindings] JSON 解析失败 (${resolvedPath}): ${errorMessage(err)}`);
+      return [] as ReadonlyArray<KeyBinding>;
     }
 
     // 3. Schema 解码 (失败 logError + 空数组)
@@ -91,15 +89,15 @@ export function loadUserBindings(
         Effect.gen(function* () {
           yield* Effect.logError(
             `[keybindings] Schema 解码失败 (${resolvedPath}): ${errorMessage(err)}`,
-          )
-          return null
+          );
+          return null;
         }),
       ),
-    )
+    );
 
-    if (decoded === null) return [] as ReadonlyArray<KeyBinding>
-    return decoded.bindings as ReadonlyArray<KeyBinding>
-  })
+    if (decoded === null) return [] as ReadonlyArray<KeyBinding>;
+    return decoded.bindings as ReadonlyArray<KeyBinding>;
+  });
 }
 
 // ============================================================================
@@ -110,15 +108,15 @@ export function loadUserBindings(
  * 判断错误是否为 "文件不存在" (Node.js ENOENT).
  */
 function isFileNotFound(err: unknown): boolean {
-  if (err === null || typeof err !== "object") return false
-  const e = err as { code?: unknown }
-  return e.code === "ENOENT"
+  if (err === null || typeof err !== 'object') return false;
+  const e = err as { code?: unknown };
+  return e.code === 'ENOENT';
 }
 
 /**
  * 从未知错误对象提取消息字符串 (用于 logError).
  */
 function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message
-  return String(err)
+  if (err instanceof Error) return err.message;
+  return String(err);
 }

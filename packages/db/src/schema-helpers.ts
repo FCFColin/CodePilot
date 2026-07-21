@@ -4,13 +4,17 @@
 //   schema.ts → tables-misc.ts → schema-helpers.ts (无循环)
 //   tables-session.ts → schema-helpers.ts (无循环)
 
-import { sql } from "drizzle-orm"
-import { integer } from "drizzle-orm/sqlite-core"
+import { sql } from 'drizzle-orm';
+import { integer } from 'drizzle-orm/sqlite-core';
 
 /** created_at 列: 毫秒时间戳, 默认 unixepoch * 1000 */
 export const createdAtColumn = () =>
-  integer("created_at").notNull().default(sql`(unixepoch() * 1000)`)
+  integer('created_at')
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`);
 
 /** updated_at 列: 毫秒时间戳, 默认 unixepoch * 1000 */
 export const updatedAtColumn = () =>
-  integer("updated_at").notNull().default(sql`(unixepoch() * 1000)`)
+  integer('updated_at')
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`);

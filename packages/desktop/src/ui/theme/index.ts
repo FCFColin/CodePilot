@@ -10,7 +10,7 @@
  *   import { resolveTheme, DARK_THEME, ThemeDefinition } from "@codepilot/ui/theme"
  */
 
-export * from "./schema"
-export * from "./resolve"
-export * from "./loader"
-export type { ThemeMode } from "../types"
+export * from './schema';
+export * from './resolve';
+export * from './loader';
+export type { ThemeMode } from '../types';

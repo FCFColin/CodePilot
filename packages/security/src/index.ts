@@ -9,7 +9,7 @@
 // External consumers should import from "@codepilot/security", not deep paths.
 
 // SecretStr utility
-export * from "./secret"
+export * from './secret';
 
 // Security domain barrel (same structure as original core/src/security/index.ts)
 export {
@@ -41,7 +41,7 @@ export {
   type ApprovalError,
   SsrfError,
   type OperationDetails,
-} from "./layer"
+} from './layer';
 
 // PermissionEvaluator 工厂与工具函数 (evaluator.ts)
 export {
@@ -49,7 +49,7 @@ export {
   evaluatePermission,
   evaluatePermissionRule,
   type PermissionEvaluator,
-} from "./evaluator"
+} from './evaluator';
 
 // Ruleset 工具函数与常量 (ruleset.ts)
 export {
@@ -64,32 +64,13 @@ export {
   ALLOW,
   ASK,
   DENY,
-} from "./ruleset"
+} from './ruleset';
 
 // 脱敏工具函数 (filter.ts → redact.ts)
-export {
-  redactSensitiveValues,
-  redactEnvVars,
-  redactPaths,
-  sanitizeText,
-} from "./filter"
+export { redactSensitiveValues, redactEnvVars, redactPaths, sanitizeText } from './filter';
 
 // SSRF 工具函数
-export { isPrivateHost } from "./ssrf"
-
-// Bash 命令分析 (bash-analyzer.ts)
-export {
-  analyzeBashCommand,
-  quickRiskCheck,
-  isDestructive,
-  needsApproval as bashNeedsApproval,
-  type CommandAnalysis,
-  type RiskLevel,
-  type RiskFlag,
-} from "./bash-analyzer"
-
-// Bash arity (bash-arity.ts)
-export { extractCommand, prefix } from "./bash-arity"
+export { isPrivateHost } from './ssrf';
 
 // 类型与常量定义 (types.ts)
 export {
@@ -111,4 +92,4 @@ export {
   MAX_TOOL_RESULT_LENGTH,
   DEFAULT_YOLO_TIMEOUT_MINUTES,
   YOLO_CONFIRMATION_TEXT,
-} from "./types"
+} from './types';

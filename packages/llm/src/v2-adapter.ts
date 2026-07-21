@@ -42,26 +42,23 @@
 // - 非流式 generate 路径：V2 返回 LLMResponse（含 usage），适配层合成
 //   LLMEvent[] 时会发射 Usage event，行为与 V1 collectStream 等价。
 
-import { Effect, Layer, Stream } from "effect"
-import { makeLLMClient, type LLMClient } from "./client/client"
+import { Effect, Layer, Stream } from 'effect';
+import { makeLLMClient, type LLMClient } from './client/client';
 import {
   makeMockClient,
   makeMockClientFromConfig,
   DEFAULT_MOCK_RESPONSE,
   type MockResponse,
-} from "./client/mock"
-import { LLMError as V2LLMError } from "./client/service"
-import type {
-  LLMRequest as V2LLMRequest,
-  LLMStreamPart,
-} from "./client/types"
+} from './client/mock';
+import { LLMError as V2LLMError } from './client/service';
+import type { LLMRequest as V2LLMRequest, LLMStreamPart } from './client/types';
 import {
   LLMProvider,
   OPENAI_TOOL_RESULT_ROLE,
   DEFAULT_API_VERSION,
   makeProviderDescription,
   type LLMProviderService,
-} from "./provider"
+} from './provider';
 import {
   AuthError,
   type LLMError as V1LLMError,
@@ -71,7 +68,7 @@ import {
   RateLimitError,
   type ProviderConfig,
   type ProviderType,
-} from "./types"
+} from './types';
 import {
   makeRoute,
   bearerAuth,
@@ -84,9 +81,9 @@ import {
   anthropicFraming,
   geminiFraming,
   type Route,
-} from "./route"
-import { ProtocolError } from "./route/protocol"
-import { OPENAI_COMPAT_PRESETS, AZURE_API_VERSION } from "./openai-compat"
+} from './route';
+import { ProtocolError } from './route/protocol';
+import { OPENAI_COMPAT_PRESETS, AZURE_API_VERSION } from './openai-compat';
 
 // ============================================================================
 // V2 支持的 provider 类型（全部迁移，无混合模式）
@@ -103,28 +100,28 @@ import { OPENAI_COMPAT_PRESETS, AZURE_API_VERSION } from "./openai-compat"
 // - openai-compat（用户自定义 baseUrl/id）：openai-compatible-chat protocol + bearerAuth + makeEndpoint + openaiFraming + sse
 
 const V2_OPENAI_COMPAT_TYPES: ReadonlySet<ProviderType> = new Set<ProviderType>([
-  "openai",
-  "groq",
-  "deepseek",
-  "mistral",
-  "together",
-  "lmstudio",
-  "grok",
-  "openrouter",
-])
+  'openai',
+  'groq',
+  'deepseek',
+  'mistral',
+  'together',
+  'lmstudio',
+  'grok',
+  'openrouter',
+]);
 
 // 所有 V2 支持的类型（含 mock）；azure/anthropic/google-ai/google/ollama/openai-compat
 // 通过 configToRoute 内部分支处理，不在此 Set 中（mock 特殊处理）
 const V2_ALL_SUPPORTED: ReadonlySet<ProviderType> = new Set<ProviderType>([
   ...V2_OPENAI_COMPAT_TYPES,
-  "azure",
-  "anthropic",
-  "google-ai",
-  "google",
-  "ollama",
-  "openai-compat",
-  "mock",
-])
+  'azure',
+  'anthropic',
+  'google-ai',
+  'google',
+  'ollama',
+  'openai-compat',
+  'mock',
+]);
 
 // ============================================================================
 // 辅助：构造 Azure 风格的 endpoint（deployment-in-URL）
@@ -142,8 +139,8 @@ const azureEndpoint = (baseUrl: string) =>
     baseUrl,
     // path 含 {model} 占位符，resolve 时替换为 deployment name
     path: `/openai/deployments/{model}/chat/completions`,
-    queryParams: { "api-version": AZURE_API_VERSION },
-  })
+    queryParams: { 'api-version': AZURE_API_VERSION },
+  });
 
 // ============================================================================
 // 辅助：构造 Gemini 风格的 endpoint
@@ -162,8 +159,8 @@ const azureEndpoint = (baseUrl: string) =>
 const ollamaEndpoint = (baseUrl: string) =>
   makeEndpoint({
     baseUrl,
-    path: "/api/chat",
-  })
+    path: '/api/chat',
+  });
 
 // ============================================================================
 // configToRoute — V1 ProviderConfig → V2 Route（全部 provider）
@@ -178,89 +175,87 @@ const ollamaEndpoint = (baseUrl: string) =>
 //   if (routeEff === null) return v1Path(config)  // 不会发生
 //   const route = yield* routeEff  // 不会失败
 
-export function configToRoute(
-  config: ProviderConfig,
-): Effect.Effect<Route, ProtocolError> | null {
+export function configToRoute(config: ProviderConfig): Effect.Effect<Route, ProtocolError> | null {
   // mock 特殊处理：不走 Route，返回 null 让 makeV2ProviderLayer 走 makeMockClient
-  if (config.type === "mock") return null
+  if (config.type === 'mock') return null;
 
   // ── OpenAI 兼容 preset（8 个）──
   if (V2_OPENAI_COMPAT_TYPES.has(config.type)) {
-    const preset = OPENAI_COMPAT_PRESETS[config.type]
-    if (!preset) return null
-    const baseUrl = config.baseUrl ?? preset.baseUrl
-    const apiKey = config.apiKey || preset.defaultApiKey || ""
+    const preset = OPENAI_COMPAT_PRESETS[config.type];
+    if (!preset) return null;
+    const baseUrl = config.baseUrl ?? preset.baseUrl;
+    const apiKey = config.apiKey || preset.defaultApiKey || '';
     return makeRoute({
-      protocol: "openai-compatible-chat",
+      protocol: 'openai-compatible-chat',
       endpoint: makeEndpoint({ baseUrl }),
       auth: bearerAuth(apiKey),
       framing: openaiFraming,
-    })
+    });
   }
 
   // ── Azure OpenAI ──
-  if (config.type === "azure") {
-    const preset = OPENAI_COMPAT_PRESETS["azure"]
-    const baseUrl = config.baseUrl ?? preset?.baseUrl ?? ""
-    const apiKey = config.apiKey || preset?.defaultApiKey || ""
+  if (config.type === 'azure') {
+    const preset = OPENAI_COMPAT_PRESETS['azure'];
+    const baseUrl = config.baseUrl ?? preset?.baseUrl ?? '';
+    const apiKey = config.apiKey || preset?.defaultApiKey || '';
     return makeRoute({
-      protocol: "openai-compatible-chat",
+      protocol: 'openai-compatible-chat',
       endpoint: azureEndpoint(baseUrl),
-      auth: customHeaderAuth({ "api-key": apiKey }),
+      auth: customHeaderAuth({ 'api-key': apiKey }),
       framing: openaiFraming,
-    })
+    });
   }
 
   // ── 用户自定义 OpenAI 兼容（openai-compat）──
-  if (config.type === "openai-compat") {
-    const baseUrl = config.baseUrl ?? ""
-    const apiKey = config.apiKey ?? ""
+  if (config.type === 'openai-compat') {
+    const baseUrl = config.baseUrl ?? '';
+    const apiKey = config.apiKey ?? '';
     return makeRoute({
-      protocol: "openai-compatible-chat",
+      protocol: 'openai-compatible-chat',
       endpoint: makeEndpoint({ baseUrl }),
       auth: bearerAuth(apiKey),
       framing: openaiFraming,
-    })
+    });
   }
 
   // ── Anthropic ──
-  if (config.type === "anthropic") {
-    const baseUrl = config.baseUrl ?? "https://api.anthropic.com"
-    const apiKey = config.apiKey ?? ""
+  if (config.type === 'anthropic') {
+    const baseUrl = config.baseUrl ?? 'https://api.anthropic.com';
+    const apiKey = config.apiKey ?? '';
     return makeRoute({
-      protocol: "anthropic-messages",
+      protocol: 'anthropic-messages',
       endpoint: makeEndpoint({ baseUrl }),
       auth: xApiKeyAuth(apiKey),
       framing: anthropicFraming,
-    })
+    });
   }
 
   // ── Google AI / Google ──
-  if (config.type === "google-ai" || config.type === "google") {
-    const baseUrl = config.baseUrl ?? "https://generativelanguage.googleapis.com"
-    const apiKey = config.apiKey ?? ""
+  if (config.type === 'google-ai' || config.type === 'google') {
+    const baseUrl = config.baseUrl ?? 'https://generativelanguage.googleapis.com';
+    const apiKey = config.apiKey ?? '';
     return makeRoute({
-      protocol: "gemini",
+      protocol: 'gemini',
       endpoint: makeEndpoint({ baseUrl }),
       auth: apiKeyAuth(apiKey),
       framing: geminiFraming,
-    })
+    });
   }
 
   // ── Ollama（NDJSON 流式）──
-  if (config.type === "ollama") {
-    const baseUrl = config.baseUrl ?? "http://localhost:11434"
+  if (config.type === 'ollama') {
+    const baseUrl = config.baseUrl ?? 'http://localhost:11434';
     return makeRoute({
-      protocol: "openai-compatible-chat",
+      protocol: 'openai-compatible-chat',
       endpoint: ollamaEndpoint(baseUrl),
       auth: noAuth(),
       framing: openaiFraming,
-      streamFormat: "ndjson",
-    })
+      streamFormat: 'ndjson',
+    });
   }
 
   // 未支持的类型（bedrock/vertex 已删除，不应到达）
-  return null
+  return null;
 }
 
 // ============================================================================
@@ -278,19 +273,19 @@ export function configToRoute(
 // 注意：此映射依赖于 V2 client 的 message 格式。若 V2 后续重构 message 文本，
 // 需同步更新此处的正则模式（或更好地：在 V2 LLMError 上添加 httpStatus 字段）。
 
-const HTTP_401_PATTERN = /HTTP 401/
-const HTTP_403_PATTERN = /HTTP 403/
-const HTTP_429_PATTERN = /HTTP 429/
+const HTTP_401_PATTERN = /HTTP 401/;
+const HTTP_403_PATTERN = /HTTP 403/;
+const HTTP_429_PATTERN = /HTTP 429/;
 
 export function mapV2Error(e: V2LLMError): V1LLMError {
-  const msg = e.message
+  const msg = e.message;
   if (HTTP_401_PATTERN.test(msg) || HTTP_403_PATTERN.test(msg)) {
-    return new AuthError({ message: msg })
+    return new AuthError({ message: msg });
   }
   if (HTTP_429_PATTERN.test(msg)) {
-    return new RateLimitError({ message: msg, retryAfterMs: 5000 })
+    return new RateLimitError({ message: msg, retryAfterMs: 5000 });
   }
-  return new ProviderError({ message: msg })
+  return new ProviderError({ message: msg });
 }
 
 // ============================================================================
@@ -313,13 +308,13 @@ export function mapV2Error(e: V2LLMError): V1LLMError {
 function toV2Request(req: V1LLMRequest): V2LLMRequest {
   return {
     model: req.model.model,
-    messages: req.messages as unknown as V2LLMRequest["messages"],
+    messages: req.messages as unknown as V2LLMRequest['messages'],
     systemPrompt: req.systemPrompt,
-    tools: req.tools as unknown as V2LLMRequest["tools"],
+    tools: req.tools as unknown as V2LLMRequest['tools'],
     temperature: req.temperature,
     maxTokens: req.maxTokens,
     stream: req.stream,
-  }
+  };
 }
 
 // ============================================================================
@@ -338,26 +333,30 @@ function toV2Request(req: V1LLMRequest): V2LLMRequest {
 
 function partToEvents(part: LLMStreamPart): LLMEvent[] {
   switch (part.type) {
-    case "text-delta":
-      return [{ _tag: "TextDelta", text: part.text }]
-    case "tool-call":
-      return [{
-        _tag: "ToolCall",
-        id: part.toolCall.id,
-        name: part.toolCall.name,
-        arguments: part.toolCall.args as Record<string, unknown>,
-      }]
-    case "finish":
-      return [{ _tag: "Done", stopReason: part.finishReason }]
-    case "usage":
-      return [{
-        _tag: "Usage",
-        inputTokens: part.usage.promptTokens,
-        outputTokens: part.usage.completionTokens,
-      }]
-    case "error":
+    case 'text-delta':
+      return [{ _tag: 'TextDelta', text: part.text }];
+    case 'tool-call':
+      return [
+        {
+          _tag: 'ToolCall',
+          id: part.toolCall.id,
+          name: part.toolCall.name,
+          arguments: part.toolCall.args as Record<string, unknown>,
+        },
+      ];
+    case 'finish':
+      return [{ _tag: 'Done', stopReason: part.finishReason }];
+    case 'usage':
+      return [
+        {
+          _tag: 'Usage',
+          inputTokens: part.usage.promptTokens,
+          outputTokens: part.usage.completionTokens,
+        },
+      ];
+    case 'error':
       // 由 streamFn 调用方单独处理为 Stream.fail(mapV2Error(part.error))
-      return []
+      return [];
   }
 }
 
@@ -367,17 +366,17 @@ function partToEvents(part: LLMStreamPart): LLMEvent[] {
 
 export interface AdapterOptions {
   /** V1 service id（如 "openai" / "groq" / "deepseek" / "anthropic" / "google-ai"） */
-  readonly id: string
+  readonly id: string;
   /** V1 service apiVersion（默认 "v1"） */
-  readonly apiVersion?: string
+  readonly apiVersion?: string;
   /** V1 service toolResultRole（默认 "tool"，OpenAI 兼容 provider 标准） */
-  readonly toolResultRole?: string
+  readonly toolResultRole?: string;
   /** 工具格式化函数（OpenAI 兼容 provider 透传数组 + toOpenAIFormat 检测） */
-  readonly nativeTools?: LLMProviderService["nativeTools"]
+  readonly nativeTools?: LLMProviderService['nativeTools'];
   /** V1 工具结果格式化（OpenAI 风格：{ role, tool_call_id, content }） */
-  readonly formatToolResult: LLMProviderService["formatToolResult"]
+  readonly formatToolResult: LLMProviderService['formatToolResult'];
   /** V1 assistant 消息格式化（OpenAI 风格：含 tool_calls 数组） */
-  readonly formatAssistantMessage: LLMProviderService["formatAssistantMessage"]
+  readonly formatAssistantMessage: LLMProviderService['formatAssistantMessage'];
 }
 
 // ============================================================================
@@ -399,54 +398,48 @@ export function adaptLLMClientToProvider(
   client: LLMClient,
   opts: AdapterOptions,
 ): LLMProviderService {
-  const streamFn = (
-    request: V1LLMRequest,
-  ): Stream.Stream<LLMEvent, V1LLMError> =>
+  const streamFn = (request: V1LLMRequest): Stream.Stream<LLMEvent, V1LLMError> =>
     Stream.unwrap(
       Effect.mapError(client.stream(toV2Request(request)), mapV2Error).pipe(
         Effect.map((partStream) =>
           partStream.pipe(
-            Stream.flatMap(
-              (part): Stream.Stream<LLMEvent, V1LLMError> => {
-                if (part.type === "error") {
-                  return Stream.fail(mapV2Error(part.error))
-                }
-                return Stream.fromIterable(partToEvents(part))
-              },
-            ),
+            Stream.flatMap((part): Stream.Stream<LLMEvent, V1LLMError> => {
+              if (part.type === 'error') {
+                return Stream.fail(mapV2Error(part.error));
+              }
+              return Stream.fromIterable(partToEvents(part));
+            }),
           ),
         ),
       ),
-    )
+    );
 
-  const generateFn = (
-    request: V1LLMRequest,
-  ): Effect.Effect<ReadonlyArray<LLMEvent>, V1LLMError> =>
+  const generateFn = (request: V1LLMRequest): Effect.Effect<ReadonlyArray<LLMEvent>, V1LLMError> =>
     Effect.mapError(client.generate(toV2Request(request)), mapV2Error).pipe(
       Effect.map((resp): LLMEvent[] => {
-        const events: LLMEvent[] = []
+        const events: LLMEvent[] = [];
         if (resp.content) {
-          events.push({ _tag: "TextDelta", text: resp.content })
+          events.push({ _tag: 'TextDelta', text: resp.content });
         }
         for (const tc of resp.toolCalls) {
           events.push({
-            _tag: "ToolCall",
+            _tag: 'ToolCall',
             id: tc.id,
             name: tc.name,
             arguments: tc.args as Record<string, unknown>,
-          })
+          });
         }
         if (resp.usage) {
           events.push({
-            _tag: "Usage",
+            _tag: 'Usage',
             inputTokens: resp.usage.promptTokens,
             outputTokens: resp.usage.completionTokens,
-          })
+          });
         }
-        events.push({ _tag: "Done", stopReason: resp.finishReason })
-        return events
+        events.push({ _tag: 'Done', stopReason: resp.finishReason });
+        return events;
       }),
-    )
+    );
 
   return makeProviderDescription({
     id: opts.id,
@@ -455,20 +448,20 @@ export function adaptLLMClientToProvider(
     stream: streamFn,
     generate: generateFn,
     nativeTools:
-      opts.nativeTools ??
-      ((registry?: unknown) => (Array.isArray(registry) ? registry : [])),
+      opts.nativeTools ?? ((registry?: unknown) => (Array.isArray(registry) ? registry : [])),
     formatToolResult: opts.formatToolResult,
     formatAssistantMessage: opts.formatAssistantMessage,
-  })
+  });
 }
 
 // ============================================================================
-// V1 元数据工厂 — 按 provider family 构造 formatToolResult / formatAssistantMessage
+// V1 元数据 — 按 provider family 配置 formatToolResult / formatAssistantMessage
 // ============================================================================
 //
-// 不同 provider family 的消息格式差异：
-// - OpenAI family（openai/groq/deepseek/.../azure/ollama/mock）：
-//   - tool result: { role: "tool", tool_call_id, content }
+// 不同 provider family 的消息格式差异（3 个 family 的 formatToolResult /
+// formatAssistantMessage 逻辑差异较大，独立实现，不强行合并为单一函数）：
+// - OpenAI family（openai/groq/deepseek/.../azure/ollama/mock/openai-compat）：
+//   - tool result: { role, tool_call_id, content }
 //   - assistant: { role: "assistant", content, tool_calls: [{id, type, function:{name, arguments}}] }
 // - Anthropic family：
 //   - tool result: { role: "user", content: [{ type: "tool_result", tool_use_id, content }] }
@@ -477,93 +470,105 @@ export function adaptLLMClientToProvider(
 //   - tool result: { role: "function", parts: [{ functionResponse: { name, response: { content } } }] }
 //   - assistant: { role: "model", parts: [{ text }, { functionCall: { name, args } }] }
 
-/** OpenAI family 元数据工厂（openai/groq/deepseek/mistral/together/lmstudio/grok/openrouter/azure/ollama/mock/openai-compat） */
-const openaiMetadata = (id: string): AdapterOptions => ({
-  id,
-  apiVersion: "v1",
-  toolResultRole: OPENAI_TOOL_RESULT_ROLE,
-  nativeTools: (registry?: unknown) => {
-    const r = registry as { toOpenAIFormat?: () => ReadonlyArray<unknown> } | undefined
-    if (r && typeof r.toOpenAIFormat === "function") {
-      return r.toOpenAIFormat()
-    }
-    return Array.isArray(registry) ? registry : []
-  },
-  formatToolResult: (role: string, toolCallId: string, content: string) => ({
-    role,
-    tool_call_id: toolCallId,
-    content,
-  }),
-  formatAssistantMessage: (text: string, toolCalls: ReadonlyArray<{ id: string; name: string; arguments: Record<string, unknown> }>) => {
-    if (toolCalls.length === 0) {
-      return { role: "assistant", content: text || "" }
-    }
-    return {
-      role: "assistant",
-      content: text || "",
-      tool_calls: toolCalls.map((tc) => ({
-        id: tc.id,
-        type: "function",
-        function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
-      })),
-    }
-  },
-})
+type ToolCallsArray = ReadonlyArray<{
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}>;
 
-/** Anthropic family 元数据工厂 */
-const anthropicMetadata = (): AdapterOptions => ({
-  id: "anthropic",
-  apiVersion: "v1",
-  toolResultRole: "user",
-  nativeTools: (registry?: unknown) => {
-    const r = registry as { toAnthropicFormat?: () => ReadonlyArray<unknown> } | undefined
-    if (r && typeof r.toAnthropicFormat === "function") {
-      return r.toAnthropicFormat()
-    }
-    return Array.isArray(registry) ? registry : []
-  },
-  formatToolResult: (_role: string, toolCallId: string, content: string) => ({
-    role: "user",
-    content: [{ type: "tool_result", tool_use_id: toolCallId, content }],
-  }),
-  formatAssistantMessage: (text: string, toolCalls: ReadonlyArray<{ id: string; name: string; arguments: Record<string, unknown> }>) => {
-    const parts: unknown[] = []
-    if (text) parts.push({ type: "text", text })
-    for (const tc of toolCalls) {
-      parts.push({ type: "tool_use", id: tc.id, name: tc.name, input: tc.arguments })
-    }
-    return { role: "assistant", content: parts }
-  },
-})
+/** 工厂：按 registry 上的格式化方法名构造 nativeTools（OpenAI/Anthropic/Google 三种格式）。 */
+const makeNativeTools =
+  (methodName: 'toOpenAIFormat' | 'toAnthropicFormat' | 'toGoogleFormat') =>
+  (registry?: unknown): ReadonlyArray<unknown> => {
+    const r = registry as { [k: string]: (() => ReadonlyArray<unknown>) | undefined } | undefined;
+    const fn = r?.[methodName];
+    if (typeof fn === 'function') return fn();
+    return Array.isArray(registry) ? registry : [];
+  };
 
-/** Google family（gemini）元数据工厂 */
-const geminiMetadata = (id: string): AdapterOptions => ({
-  id,
-  apiVersion: "v1",
-  toolResultRole: "user",
-  nativeTools: (registry?: unknown) => {
-    const r = registry as { toGoogleFormat?: () => ReadonlyArray<unknown> } | undefined
-    if (r && typeof r.toGoogleFormat === "function") {
-      return r.toGoogleFormat()
-    }
-    return Array.isArray(registry) ? registry : []
+// ── OpenAI family format ──
+const openaiFormatToolResult = (role: string, toolCallId: string, content: string) => ({
+  role,
+  tool_call_id: toolCallId,
+  content,
+});
+const openaiFormatAssistantMessage = (text: string, toolCalls: ToolCallsArray) => {
+  if (toolCalls.length === 0) return { role: 'assistant', content: text || '' };
+  return {
+    role: 'assistant',
+    content: text || '',
+    tool_calls: toolCalls.map((tc) => ({
+      id: tc.id,
+      type: 'function',
+      function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
+    })),
+  };
+};
+
+// ── Anthropic family format ──
+const anthropicFormatToolResult = (_role: string, toolCallId: string, content: string) => ({
+  role: 'user',
+  content: [{ type: 'tool_result', tool_use_id: toolCallId, content }],
+});
+const anthropicFormatAssistantMessage = (text: string, toolCalls: ToolCallsArray) => {
+  const parts: unknown[] = [];
+  if (text) parts.push({ type: 'text', text });
+  for (const tc of toolCalls) {
+    parts.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.arguments });
+  }
+  return { role: 'assistant', content: parts };
+};
+
+// ── Google family (gemini) format ──
+const geminiFormatToolResult = (_role: string, toolCallId: string, content: string) => ({
+  role: 'function',
+  parts: [{ functionResponse: { name: toolCallId, response: { content } } }],
+});
+const geminiFormatAssistantMessage = (text: string, toolCalls: ToolCallsArray) => {
+  const parts: unknown[] = [];
+  if (text) parts.push({ text });
+  for (const tc of toolCalls) {
+    parts.push({ functionCall: { name: tc.name, args: tc.arguments } });
+  }
+  return { role: 'model', parts };
+};
+
+// ── FamilyMetadata 配置表（不含 id；id 由 metadataForConfig 注入）──
+
+interface FamilyMetadata {
+  readonly apiVersion: string;
+  readonly toolResultRole: string;
+  readonly nativeTools: LLMProviderService['nativeTools'];
+  readonly formatToolResult: LLMProviderService['formatToolResult'];
+  readonly formatAssistantMessage: LLMProviderService['formatAssistantMessage'];
+}
+
+const METADATA_BY_FAMILY: Record<'openai' | 'anthropic' | 'gemini', FamilyMetadata> = {
+  openai: {
+    apiVersion: 'v1',
+    toolResultRole: OPENAI_TOOL_RESULT_ROLE,
+    nativeTools: makeNativeTools('toOpenAIFormat'),
+    formatToolResult: openaiFormatToolResult,
+    formatAssistantMessage: openaiFormatAssistantMessage,
   },
-  formatToolResult: (_role: string, toolCallId: string, content: string) => ({
-    role: "function",
-    parts: [{ functionResponse: { name: toolCallId, response: { content } } }],
-  }),
-  formatAssistantMessage: (text: string, toolCalls: ReadonlyArray<{ id: string; name: string; arguments: Record<string, unknown> }>) => {
-    const parts: unknown[] = []
-    if (text) parts.push({ text })
-    for (const tc of toolCalls) {
-      parts.push({ functionCall: { name: tc.name, args: tc.arguments } })
-    }
-    return { role: "model", parts }
+  anthropic: {
+    apiVersion: 'v1',
+    toolResultRole: 'user',
+    nativeTools: makeNativeTools('toAnthropicFormat'),
+    formatToolResult: anthropicFormatToolResult,
+    formatAssistantMessage: anthropicFormatAssistantMessage,
   },
-})
+  gemini: {
+    apiVersion: 'v1',
+    toolResultRole: 'user',
+    nativeTools: makeNativeTools('toGoogleFormat'),
+    formatToolResult: geminiFormatToolResult,
+    formatAssistantMessage: geminiFormatAssistantMessage,
+  },
+};
 
 // ============================================================================
-// metadataForConfig — 根据 ProviderType 推断 V1 元数据
+// metadataForConfig — 根据 ProviderType 查表 + 注入 id
 // ============================================================================
 //
 // 为每个 provider type 返回对应的 AdapterOptions（id + formatToolResult +
@@ -571,36 +576,43 @@ const geminiMetadata = (id: string): AdapterOptions => ({
 // mock 的 id 固定为 "mock"，走 OpenAI family 格式（与 V1 mock.ts 一致）。
 
 export function metadataForConfig(config: ProviderConfig): AdapterOptions | null {
+  let family: 'openai' | 'anthropic' | 'gemini';
+  let id: string;
   switch (config.type) {
-    // OpenAI family
-    case "openai":
-    case "groq":
-    case "deepseek":
-    case "mistral":
-    case "together":
-    case "lmstudio":
-    case "grok":
-    case "openrouter":
-    case "azure":
-    case "ollama":
-    case "mock":
-    case "openai-compat": {
-      const preset = OPENAI_COMPAT_PRESETS[config.type]
-      const id = preset?.id ?? config.type
-      return openaiMetadata(id)
+    case 'openai':
+    case 'groq':
+    case 'deepseek':
+    case 'mistral':
+    case 'together':
+    case 'lmstudio':
+    case 'grok':
+    case 'openrouter':
+    case 'azure':
+    case 'ollama':
+    case 'mock':
+    case 'openai-compat': {
+      family = 'openai';
+      const preset = OPENAI_COMPAT_PRESETS[config.type];
+      id = preset?.id ?? config.type;
+      break;
     }
-    // Anthropic family
-    case "anthropic":
-      return anthropicMetadata()
-    // Google family
-    case "google-ai":
-      return geminiMetadata("google-ai")
-    case "google":
-      return geminiMetadata("google")
+    case 'anthropic':
+      family = 'anthropic';
+      id = 'anthropic';
+      break;
+    case 'google-ai':
+      family = 'gemini';
+      id = 'google-ai';
+      break;
+    case 'google':
+      family = 'gemini';
+      id = 'google';
+      break;
     default:
       // bedrock/vertex 已删除，不应到达
-      return null
+      return null;
   }
+  return { id, ...METADATA_BY_FAMILY[family] };
 }
 
 // ============================================================================
@@ -618,25 +630,29 @@ export function metadataForConfig(config: ProviderConfig): AdapterOptions | null
 // 调用方应在 configToRoute 返回 null 且 config.type !== "mock" 时回退到 V1 路径。
 // 正常情况下所有剩余 provider 均已支持 V2，不会回退。
 
-export function makeV2ProviderLayer(
-  config: ProviderConfig,
-): Layer.Layer<LLMProvider> {
+export function makeV2ProviderLayer(config: ProviderConfig): Layer.Layer<LLMProvider> {
   // ── mock 特殊处理：不走 Route，直接用 makeMockClient ──
-  if (config.type === "mock") {
-    const client = makeMockClientFromConfig({ baseUrl: config.baseUrl })
-    const opts = metadataForConfig(config)
+  if (config.type === 'mock') {
+    const client = makeMockClientFromConfig({ baseUrl: config.baseUrl });
+    const opts = metadataForConfig(config);
     if (opts === null) {
-      return Layer.effect(LLMProvider, Effect.die(
-        new ProtocolError({
-          message: `V2 mock path metadata unavailable for type: ${config.type}`,
-          protocol: "openai-compatible-chat",
-        }),
-      ))
+      return Layer.effect(
+        LLMProvider,
+        Effect.die(
+          new ProtocolError({
+            message: `V2 mock path metadata unavailable for type: ${config.type}`,
+            protocol: 'openai-compatible-chat',
+          }),
+        ),
+      );
     }
-    return Layer.effect(LLMProvider, Effect.sync(() => adaptLLMClientToProvider(client, opts)))
+    return Layer.effect(
+      LLMProvider,
+      Effect.sync(() => adaptLLMClientToProvider(client, opts)),
+    );
   }
 
-  const routeEff = configToRoute(config)
+  const routeEff = configToRoute(config);
   if (routeEff === null) {
     // 不支持的类型（bedrock/vertex 已删除，不应到达）：返回 defect Layer
     return Layer.effect(
@@ -644,23 +660,23 @@ export function makeV2ProviderLayer(
       Effect.die(
         new ProtocolError({
           message: `V2 path does not support provider type: ${config.type}`,
-          protocol: "openai-compatible-chat",
+          protocol: 'openai-compatible-chat',
         }),
       ),
-    )
+    );
   }
 
-  const opts = metadataForConfig(config)
+  const opts = metadataForConfig(config);
   if (opts === null) {
     return Layer.effect(
       LLMProvider,
       Effect.die(
         new ProtocolError({
           message: `V2 metadata unavailable for provider type: ${config.type}`,
-          protocol: "openai-compatible-chat",
+          protocol: 'openai-compatible-chat',
         }),
       ),
-    )
+    );
   }
 
   return Layer.effect(
@@ -668,11 +684,11 @@ export function makeV2ProviderLayer(
     Effect.gen(function* () {
       // makeRoute 仅在 ProtocolType 未知时失败，此处所有 protocol 均已实现；
       // Effect.orDie 把 ProtocolError 转为 defect，使 Layer 错误通道为 never
-      const route = yield* routeEff.pipe(Effect.orDie)
-      const client = makeLLMClient(route)
-      return adaptLLMClientToProvider(client, opts)
+      const route = yield* routeEff.pipe(Effect.orDie);
+      const client = makeLLMClient(route);
+      return adaptLLMClientToProvider(client, opts);
     }),
-  )
+  );
 }
 
 // ============================================================================
@@ -683,7 +699,7 @@ export function makeV2ProviderLayer(
 // Task P2-1c 后所有剩余 provider 均走 V2（bedrock/vertex 已删除）。
 
 export function isV2Supported(type: ProviderType): boolean {
-  return V2_ALL_SUPPORTED.has(type)
+  return V2_ALL_SUPPORTED.has(type);
 }
 
 // ============================================================================
@@ -699,13 +715,16 @@ export function isV2Supported(type: ProviderType): boolean {
 export function makeMockLive(
   response: MockResponse = DEFAULT_MOCK_RESPONSE,
 ): Layer.Layer<LLMProvider> {
-  const client = makeMockClient(response)
-  const opts = openaiMetadata("mock")
-  return Layer.effect(LLMProvider, Effect.sync(() => adaptLLMClientToProvider(client, opts)))
+  const client = makeMockClient(response);
+  const opts: AdapterOptions = { id: 'mock', ...METADATA_BY_FAMILY.openai };
+  return Layer.effect(
+    LLMProvider,
+    Effect.sync(() => adaptLLMClientToProvider(client, opts)),
+  );
 }
 
 export function makeMockLiveFromConfig(opts: {
-  readonly baseUrl?: string
+  readonly baseUrl?: string;
 }): Layer.Layer<LLMProvider> {
-  return makeV2ProviderLayer({ type: "mock", apiKey: "", baseUrl: opts.baseUrl })
+  return makeV2ProviderLayer({ type: 'mock', apiKey: '', baseUrl: opts.baseUrl });
 }

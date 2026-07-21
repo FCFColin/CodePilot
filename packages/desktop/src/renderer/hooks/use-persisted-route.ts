@@ -29,9 +29,9 @@
 //   ./route-serialization.ts (无 solid-js / @solidjs/router 依赖, 便于测试),
 //   此处 re-export 供调用方一处导入。
 
-import { createEffect, createSignal, onMount, untrack } from "solid-js"
-import { useLocation, useNavigate } from "@solidjs/router"
-import { usePlatform } from "../context"
+import { createEffect, createSignal, onMount, untrack } from 'solid-js';
+import { useLocation, useNavigate } from '@solidjs/router';
+import { usePlatform } from '../context';
 import {
   deserializeRoute,
   isValidRoutePath,
@@ -40,7 +40,7 @@ import {
   ROUTE_STORE_NAME,
   ROUTE_URL_KEY,
   type RouteParts,
-} from "./route-serialization"
+} from './route-serialization';
 
 // ─── re-export 纯函数与常量 (调用方一处导入) ──────────────────────────
 
@@ -52,15 +52,15 @@ export {
   ROUTE_STORE_NAME,
   ROUTE_URL_KEY,
   type RouteParts,
-}
+};
 
 // ─── usePersistedRoute hook ────────────────────────────────────────────
 
 export interface UsePersistedRouteOptions {
   /** 是否在 onMount 时从 store 恢复上次路由, 默认 true。 */
-  readonly restore?: boolean
+  readonly restore?: boolean;
   /** 是否持久化路由变化到 store, 默认 true。 */
-  readonly persist?: boolean
+  readonly persist?: boolean;
 }
 
 /**
@@ -79,53 +79,51 @@ export interface UsePersistedRouteOptions {
  *
  * 错误处理: storeGet/storeSet 失败均静默 (不阻塞渲染, 与 theme.tsx 模式一致)。
  */
-export function usePersistedRoute(
-  options: UsePersistedRouteOptions = {},
-): void {
-  const { restore = true, persist = true } = options
-  const location = useLocation()
-  const navigate = useNavigate()
-  const { api } = usePlatform()
+export function usePersistedRoute(options: UsePersistedRouteOptions = {}): void {
+  const { restore = true, persist = true } = options;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { api } = usePlatform();
 
   // ready signal: 恢复完成前为 false, 期间持久化 effect 跳过
-  const [ready, setReady] = createSignal(!restore)
+  const [ready, setReady] = createSignal(!restore);
 
   if (restore) {
     onMount(() => {
       void api
         .storeGet(ROUTE_STORE_NAME, ROUTE_URL_KEY)
         .then((stored) => {
-          const target = deserializeRoute(stored)
-          if (!target) return
+          const target = deserializeRoute(stored);
+          if (!target) return;
           const current = untrack(() =>
             serializeRoute({
               pathname: location.pathname,
               search: location.search,
               hash: location.hash,
             }),
-          )
-          const targetUrl = serializeRoute(target)
-          if (current === targetUrl) return
-          navigate(targetUrl)
+          );
+          const targetUrl = serializeRoute(target);
+          if (current === targetUrl) return;
+          navigate(targetUrl);
         })
         .catch(() => {
           // 读取持久化失败: 保持默认路由
         })
-        .finally(() => setReady(true))
-    })
+        .finally(() => setReady(true));
+    });
   }
 
   if (persist) {
     createEffect(() => {
-      if (!ready()) return
+      if (!ready()) return;
       const url = serializeRoute({
         pathname: location.pathname,
         search: location.search,
         hash: location.hash,
-      })
+      });
       void api.storeSet(ROUTE_STORE_NAME, ROUTE_URL_KEY, url).catch(() => {
         // 持久化失败不阻塞 UI
-      })
-    })
+      });
+    });
   }
 }

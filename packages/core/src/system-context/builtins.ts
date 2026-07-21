@@ -14,15 +14,15 @@
  * - codec 用 `Schema.Struct` 定义（数据快照模型，纯 schema 无 class 实例化）
  * - 副作用用 `Effect.gen` 组织
  */
-import { exec } from "node:child_process"
-import { existsSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
-import { promisify } from "node:util"
-import { Effect, Schema } from "effect"
-import { type Key, makeKey, type Source, SourceError } from "./index"
+import { exec } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { Effect, Schema } from 'effect';
+import { type Key, makeKey, type Source, SourceError } from './index';
 
 /** 异步 exec（promisify 后返回 Promise<{ stdout, stderr }>）。 */
-const execAsync = promisify(exec)
+const execAsync = promisify(exec);
 
 // ============================================================================
 // core/environment — 环境信息（cwd / workspace / gitRoot / platform）
@@ -35,30 +35,30 @@ export const EnvironmentDataSchema = Schema.Struct({
   /** 工作区 git 仓库根目录；非 git 仓库时为 null。 */
   gitRoot: Schema.NullOr(Schema.String),
   platform: Schema.String,
-}).annotations({ identifier: "EnvironmentData" })
+}).annotations({ identifier: 'EnvironmentData' });
 
-export type EnvironmentData = Schema.Schema.Type<typeof EnvironmentDataSchema>
+export type EnvironmentData = Schema.Schema.Type<typeof EnvironmentDataSchema>;
 
 /** 自下而上查找 `.git`（文件或目录）所在的根目录；未找到返回 null。 */
 function findGitRoot(start: string): string | null {
-  let dir = resolve(start)
+  let dir = resolve(start);
   while (true) {
-    if (existsSync(join(dir, ".git"))) return dir
-    const parent = dirname(dir)
-    if (parent === dir) return null
-    dir = parent
+    if (existsSync(join(dir, '.git'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
   }
 }
 
 /** 读取当前环境（cwd / workspace / gitRoot / platform）。 */
 function loadEnvironment(): EnvironmentData {
-  const cwd = process.cwd()
+  const cwd = process.cwd();
   return {
     cwd,
     workspace: cwd,
     gitRoot: findGitRoot(cwd),
     platform: process.platform,
-  }
+  };
 }
 
 /**
@@ -67,7 +67,7 @@ function loadEnvironment(): EnvironmentData {
  * update 回退到 load；removed 无副作用。
  */
 const environmentSource: Source<EnvironmentData> = {
-  key: makeKey("core/environment"),
+  key: makeKey('core/environment'),
   codec: EnvironmentDataSchema,
   baseline: {
     cwd: process.cwd(),
@@ -78,7 +78,7 @@ const environmentSource: Source<EnvironmentData> = {
   load: Effect.sync(() => loadEnvironment()),
   update: () => Effect.sync(() => loadEnvironment()),
   removed: Effect.void,
-}
+};
 
 // ============================================================================
 // core/date — 今日日期（ISO 字符串）
@@ -89,13 +89,13 @@ const environmentSource: Source<EnvironmentData> = {
  * update 回退到 load；removed 无副作用。
  */
 const dateSource: Source<string> = {
-  key: makeKey("core/date"),
+  key: makeKey('core/date'),
   codec: Schema.String,
   baseline: new Date().toISOString(),
   load: Effect.sync(() => new Date().toISOString()),
   update: () => Effect.sync(() => new Date().toISOString()),
   removed: Effect.void,
-}
+};
 
 // ============================================================================
 // core/git — git status（解析 porcelain v1 -b，异步 exec）
@@ -116,9 +116,9 @@ export const GitStatusDataSchema = Schema.Struct({
   clean: Schema.Boolean,
   /** 原始 porcelain 输出（调试 / 透传用）。 */
   raw: Schema.String,
-}).annotations({ identifier: "GitStatusData" })
+}).annotations({ identifier: 'GitStatusData' });
 
-export type GitStatusData = Schema.Schema.Type<typeof GitStatusDataSchema>
+export type GitStatusData = Schema.Schema.Type<typeof GitStatusDataSchema>;
 
 /** 空 git 状态（非 git 仓库或未初始化时使用）。 */
 function emptyGitStatus(): GitStatusData {
@@ -130,8 +130,8 @@ function emptyGitStatus(): GitStatusData {
     staged: 0,
     untracked: 0,
     clean: true,
-    raw: "",
-  }
+    raw: '',
+  };
 }
 
 /**
@@ -141,47 +141,47 @@ function emptyGitStatus(): GitStatusData {
  * 分支行：`## branch...upstream [ahead N, behind M]` 或 `## HEAD (no branch)`。
  */
 function parseGitStatus(raw: string): GitStatusData {
-  const lines = raw.split("\n")
-  let branch: string | null = null
-  let ahead = 0
-  let behind = 0
-  let staged = 0
-  let modified = 0
-  let untracked = 0
+  const lines = raw.split('\n');
+  let branch: string | null = null;
+  let ahead = 0;
+  let behind = 0;
+  let staged = 0;
+  let modified = 0;
+  let untracked = 0;
 
   for (const line of lines) {
-    if (line === "") continue
-    if (line.startsWith("## ")) {
-      const header = line.slice(3)
-      if (header.startsWith("HEAD (no branch)")) {
-        branch = "HEAD"
+    if (line === '') continue;
+    if (line.startsWith('## ')) {
+      const header = line.slice(3);
+      if (header.startsWith('HEAD (no branch)')) {
+        branch = 'HEAD';
       } else {
-        const bracketIdx = header.indexOf("[")
-        const head = bracketIdx >= 0 ? header.slice(0, bracketIdx) : header
-        const dotIdx = head.indexOf("...")
-        branch = (dotIdx >= 0 ? head.slice(0, dotIdx) : head).trim()
+        const bracketIdx = header.indexOf('[');
+        const head = bracketIdx >= 0 ? header.slice(0, bracketIdx) : header;
+        const dotIdx = head.indexOf('...');
+        branch = (dotIdx >= 0 ? head.slice(0, dotIdx) : head).trim();
         if (bracketIdx >= 0) {
-          const inside = header.slice(bracketIdx + 1, header.lastIndexOf("]"))
-          const aheadMatch = inside.match(/ahead\s+(\d+)/)
-          const behindMatch = inside.match(/behind\s+(\d+)/)
-          if (aheadMatch) ahead = Number.parseInt(aheadMatch[1], 10)
-          if (behindMatch) behind = Number.parseInt(behindMatch[1], 10)
+          const inside = header.slice(bracketIdx + 1, header.lastIndexOf(']'));
+          const aheadMatch = inside.match(/ahead\s+(\d+)/);
+          const behindMatch = inside.match(/behind\s+(\d+)/);
+          if (aheadMatch) ahead = Number.parseInt(aheadMatch[1], 10);
+          if (behindMatch) behind = Number.parseInt(behindMatch[1], 10);
         }
       }
-      continue
+      continue;
     }
-    const x = line.charAt(0)
-    const y = line.charAt(1)
-    if (x === "?" && y === "?") {
-      untracked++
-      continue
+    const x = line.charAt(0);
+    const y = line.charAt(1);
+    if (x === '?' && y === '?') {
+      untracked++;
+      continue;
     }
-    if (x !== " " && x !== "?") staged++
-    if (y !== " " && y !== "?") modified++
+    if (x !== ' ' && x !== '?') staged++;
+    if (y !== ' ' && y !== '?') modified++;
   }
 
-  const clean = staged === 0 && modified === 0 && untracked === 0
-  return { branch, ahead, behind, modified, staged, untracked, clean, raw }
+  const clean = staged === 0 && modified === 0 && untracked === 0;
+  return { branch, ahead, behind, modified, staged, untracked, clean, raw };
 }
 
 /**
@@ -193,28 +193,28 @@ function parseGitStatus(raw: string): GitStatusData {
 function readGitStatusAsync(cwd: string): Effect.Effect<GitStatusData, SourceError> {
   return Effect.tryPromise({
     try: () =>
-      execAsync("git status --porcelain=v1 -b --no-renames", {
+      execAsync('git status --porcelain=v1 -b --no-renames', {
         cwd,
-        encoding: "utf8",
+        encoding: 'utf8',
       })
         .then(({ stdout }) => parseGitStatus(stdout))
         .catch((e: unknown) => {
-          const err = e as { code?: string; message?: string }
+          const err = e as { code?: string; message?: string };
           // git 二进制不存在（spawn ENOENT）→ 重新抛出，由 Effect.tryPromise catch 转为 SourceError
-          if (err.code === "ENOENT" || /not found|no such file/i.test(err.message ?? "")) {
-            throw e
+          if (err.code === 'ENOENT' || /not found|no such file/i.test(err.message ?? '')) {
+            throw e;
           }
           // 非 git 仓库或其它 git 错误 → 中性空状态
-          return emptyGitStatus()
+          return emptyGitStatus();
         }),
     catch: (e: unknown) => {
-      const err = e as { code?: string; message?: string }
+      const err = e as { code?: string; message?: string };
       return new SourceError({
         message: `core/git load failed: ${err.message ?? String(e)}`,
-        key: "core/git",
-      })
+        key: 'core/git',
+      });
     },
-  })
+  });
 }
 
 /**
@@ -222,13 +222,13 @@ function readGitStatusAsync(cwd: string): Effect.Effect<GitStatusData, SourceErr
  * update 回退到 load；removed 无副作用。
  */
 const gitSource: Source<GitStatusData> = {
-  key: makeKey("core/git"),
+  key: makeKey('core/git'),
   codec: GitStatusDataSchema,
   baseline: emptyGitStatus(),
   load: readGitStatusAsync(process.cwd()),
   update: () => readGitStatusAsync(process.cwd()),
   removed: Effect.void,
-}
+};
 
 // ============================================================================
 // 导出：内置 Sources 数组
@@ -246,4 +246,4 @@ export const builtinSources: ReadonlyArray<Source<unknown>> = [
   environmentSource as unknown as Source<unknown>,
   dateSource as unknown as Source<unknown>,
   gitSource as unknown as Source<unknown>,
-]
+];

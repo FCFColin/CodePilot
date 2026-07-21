@@ -3,18 +3,18 @@
 //          + providers/base.py(SystemContext) + providers/registry.py
 // 全盘 Effect-TS（ADR-024）：Layer.effect + 闭包状态
 // 全盘 Drizzle（ADR-027）：context_history 表持久化对话历史
-import { Effect, Layer } from "effect"
-import { createClient } from "@libsql/client"
-import { createDb, runMigrations } from "@codepilot/db"
-import type { PinnedDnsService } from "@codepilot/security"
-import { Tokenizer } from "./tokenizer"
-import { ContextService } from "./service"
-import { makeFileProvider } from "./providers/impl/file"
-import { makeDirectoryProvider } from "./providers/impl/directory"
-import { makeGitProvider } from "./providers/impl/git"
-import { makeDiffProvider } from "./providers/impl/diff"
-import { makeSearchProvider } from "./providers/impl/search"
-import { makeWebProvider } from "./providers/impl/web"
+import { Effect, Layer } from 'effect';
+import { createClient } from '@libsql/client';
+import { createDb, runMigrations } from '@codepilot/db';
+import type { PinnedDnsService } from '@codepilot/security';
+import { Tokenizer } from './tokenizer';
+import { ContextService } from './service';
+import { makeFileProvider } from './providers/impl/file';
+import { makeDirectoryProvider } from './providers/impl/directory';
+import { makeGitProvider } from './providers/impl/git';
+import { makeDiffProvider } from './providers/impl/diff';
+import { makeSearchProvider } from './providers/impl/search';
+import { makeWebProvider } from './providers/impl/web';
 import {
   CompressionStats,
   ContextError,
@@ -25,8 +25,8 @@ import {
   type ContextStats,
   type Message,
   type SystemContextProvider,
-} from "./types"
-import { CompressLLM, CompressLLMFallbackLive } from "./compress-llm"
+} from './types';
+import { CompressLLM, CompressLLMFallbackLive } from './compress-llm';
 import {
   contentToText,
   splitMessages,
@@ -35,7 +35,7 @@ import {
   compressHybrid,
   compressL2,
   compressLayered,
-} from "./strategies"
+} from './strategies';
 
 // ============================================================================
 // SystemContext 聚合器（对应 Python providers/base.py SystemContext）
@@ -46,19 +46,17 @@ function renderProviders(
   cache: Map<string, string>,
 ): Effect.Effect<string, ContextError, PinnedDnsService> {
   return Effect.gen(function* () {
-    const sections: string[] = []
+    const sections: string[] = [];
     for (const [, provider] of providers) {
-      let content = cache.get(provider.name)
+      let content = cache.get(provider.name);
       if (content === undefined) {
-        content = yield* provider.getContent().pipe(
-          Effect.catchAll(() => Effect.succeed("")),
-        )
-        cache.set(provider.name, content)
+        content = yield* provider.getContent().pipe(Effect.catchAll(() => Effect.succeed('')));
+        cache.set(provider.name, content);
       }
-      if (content) sections.push(content)
+      if (content) sections.push(content);
     }
-    return sections.join("\n\n")
-  })
+    return sections.join('\n\n');
+  });
 }
 
 // ============================================================================
@@ -66,10 +64,10 @@ function renderProviders(
 // ============================================================================
 
 export interface ContextLiveOptions {
-  readonly config?: Partial<ContextRuntimeConfig>
-  readonly sessionId?: string
-  readonly systemPrompt?: string
-  readonly dbUrl?: string
+  readonly config?: Partial<ContextRuntimeConfig>;
+  readonly sessionId?: string;
+  readonly systemPrompt?: string;
+  readonly dbUrl?: string;
 }
 
 /**
@@ -87,111 +85,126 @@ export interface ContextLiveOptions {
  * 使用 Layer.provide 合并 CompressLLMFallbackLive 作为默认 LLM 来源，
  * 调用方可通过 Effect.provide 注入真实 CompressLLM Layer 覆盖默认行为。
  */
-const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<ContextService, never, CompressLLM> =>
+const ContextLiveInner = (
+  options: ContextLiveOptions = {},
+): Layer.Layer<ContextService, never, CompressLLM> =>
   Layer.effect(
     ContextService,
     Effect.gen(function* () {
-      const config: ContextRuntimeConfig = { ...DEFAULT_CONTEXT_CONFIG, ...options.config }
-      const sessionId = options.sessionId ?? "default"
-      const systemPrompt = options.systemPrompt ?? ""
-      const tokenizer = new Tokenizer()
+      const config: ContextRuntimeConfig = { ...DEFAULT_CONTEXT_CONFIG, ...options.config };
+      const sessionId = options.sessionId ?? 'default';
+      const systemPrompt = options.systemPrompt ?? '';
+      const tokenizer = new Tokenizer();
       // T1.D.6: 获取 CompressLLM 服务（由 Layer.provide 注入）
-      const compressLLM = yield* CompressLLM
+      const compressLLM = yield* CompressLLM;
 
       // 闭包可变状态
-      let messages: Message[] = []
-      let compressedSummary = ""
-      let compressionCount = 0
-      let usage = { input: 0, output: 0 }
-      const providers = new Map<string, SystemContextProvider>()
-      const providerCache = new Map<string, string>()
+      let messages: Message[] = [];
+      let compressedSummary = '';
+      let compressionCount = 0;
+      let usage = { input: 0, output: 0 };
+      const providers = new Map<string, SystemContextProvider>();
+      const providerCache = new Map<string, string>();
 
       // 初始化 Drizzle 表（通过 migrations 创建，失败不阻塞 Layer 构建）
       yield* Effect.tryPromise({
         try: async () => {
-          const db = createDb(options.dbUrl ?? "file::memory:")
-          await runMigrations(db)
+          const db = createDb(options.dbUrl ?? 'file::memory:');
+          await runMigrations(db);
         },
-        catch: (e) => new ContextError({ message: "Drizzle 表初始化失败", cause: e }),
+        catch: (e) => new ContextError({ message: 'Drizzle 表初始化失败', cause: e }),
       }).pipe(
         Effect.catchAllCause((cause) =>
-          Effect.logWarning("[ContextLayer] Drizzle 表初始化失败（降级：不阻塞 Layer 构建）", { cause }).pipe(
-            Effect.andThen(Effect.succeed(undefined)),
-          ),
+          Effect.logWarning('[ContextLayer] Drizzle 表初始化失败（降级：不阻塞 Layer 构建）', {
+            cause,
+          }).pipe(Effect.andThen(Effect.succeed(undefined))),
         ),
-      )
+      );
 
       const recalculateTokens = (): number => {
-        let total = 0
-        if (systemPrompt) total += tokenizer.countText(systemPrompt)
+        let total = 0;
+        if (systemPrompt) total += tokenizer.countText(systemPrompt);
         if (compressedSummary) {
-          total += tokenizer.countText("[Previous conversation summary]\n" + compressedSummary)
-          total += LAYERED_PARAMS.ROLE_OVERHEAD_TOKENS
+          total += tokenizer.countText('[Previous conversation summary]\n' + compressedSummary);
+          total += LAYERED_PARAMS.ROLE_OVERHEAD_TOKENS;
         }
-        total += tokenizer.countMessages(messages)
-        return total
-      }
+        total += tokenizer.countMessages(messages);
+        return total;
+      };
 
-      const buildEffectivePrompt: () => Effect.Effect<string, ContextError, PinnedDnsService> = () =>
+      const buildEffectivePrompt: () => Effect.Effect<
+        string,
+        ContextError,
+        PinnedDnsService
+      > = () =>
         Effect.gen(function* () {
-          if (providers.size === 0) return systemPrompt
-          const providerContent = yield* renderProviders(providers, providerCache)
-          return providerContent ? `${systemPrompt}\n\n${providerContent}` : systemPrompt
-        })
+          if (providers.size === 0) return systemPrompt;
+          const providerContent = yield* renderProviders(providers, providerCache);
+          return providerContent ? `${systemPrompt}\n\n${providerContent}` : systemPrompt;
+        });
 
-      const doCompress = (opts: { force: boolean }): Effect.Effect<CompressionStats | null, ContextError> =>
+      const doCompress = (opts: {
+        force: boolean;
+      }): Effect.Effect<CompressionStats | null, ContextError> =>
         Effect.gen(function* () {
-          if (config.maxTokens <= 0) return null
-          const totalTokens = recalculateTokens()
-          const usageRatio = totalTokens / config.maxTokens
-          if (!opts.force && usageRatio < config.compressionThreshold) return null
+          if (config.maxTokens <= 0) return null;
+          const totalTokens = recalculateTokens();
+          const usageRatio = totalTokens / config.maxTokens;
+          if (!opts.force && usageRatio < config.compressionThreshold) return null;
           if (messages.length === 0) {
             return new CompressionStats({
               before_tokens: totalTokens,
               after_tokens: totalTokens,
               messages_compressed: 0,
-              strategy: "none",
+              strategy: 'none',
               layers_applied: [],
               messages_removed: 0,
-            })
+            });
           }
-          const beforeTokens = totalTokens
-          const snapshot = messages.slice()
-          const snapshotLen = snapshot.length
-          const originalPreserve = config.preserveRecentTurns
-          let effectivePreserve = originalPreserve
+          const beforeTokens = totalTokens;
+          const snapshot = messages.slice();
+          const snapshotLen = snapshot.length;
+          const originalPreserve = config.preserveRecentTurns;
+          let effectivePreserve = originalPreserve;
           if (usageRatio >= config.criticalThreshold) {
-            effectivePreserve = Math.max(1, Math.floor(originalPreserve / 2))
+            effectivePreserve = Math.max(1, Math.floor(originalPreserve / 2));
           }
 
           // 持久化完整历史到 Drizzle（对应 Python _append_history，失败不阻塞压缩）
           if (config.saveFullHistory) {
             yield* Effect.tryPromise({
               try: async () => {
-                const client = createClient({ url: options.dbUrl ?? "file::memory:" })
-                const now = new Date().toISOString()
+                const client = createClient({ url: options.dbUrl ?? 'file::memory:' });
+                const now = new Date().toISOString();
                 for (const msg of snapshot) {
                   await client.execute({
                     sql: `INSERT INTO context_history (session_id, role, content, timestamp, compression_id) VALUES (?, ?, ?, ?, ?)`,
-                    args: [sessionId, msg.role, typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content), now, compressionCount],
-                  })
+                    args: [
+                      sessionId,
+                      msg.role,
+                      typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content),
+                      now,
+                      compressionCount,
+                    ],
+                  });
                 }
               },
-              catch: (e) => new ContextError({ message: "历史持久化失败", cause: e }),
+              catch: (e) => new ContextError({ message: '历史持久化失败', cause: e }),
             }).pipe(
               Effect.catchAllCause((cause) =>
-                Effect.logWarning("[ContextLayer] 历史持久化失败（降级：跳过写入）", { sessionId, cause }).pipe(
-                  Effect.andThen(Effect.succeed(undefined)),
-                ),
+                Effect.logWarning('[ContextLayer] 历史持久化失败（降级：跳过写入）', {
+                  sessionId,
+                  cause,
+                }).pipe(Effect.andThen(Effect.succeed(undefined))),
               ),
-            )
+            );
           }
 
-          let newMessages: Message[]
-          let summaryText: string
-          let stats: CompressionStats
+          let newMessages: Message[];
+          let summaryText: string;
+          let stats: CompressionStats;
 
-          if (config.compressionStrategy === "layered") {
+          if (config.compressionStrategy === 'layered') {
             // T1.D.6 修复：compressLayered 现在是 Effect-based，调用 compressL2（非 forceTruncate）
             const result = yield* compressLayered(
               snapshot,
@@ -200,47 +213,59 @@ const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<Context
               config.maxTokens,
               { tokenizer },
               compressLLM,
-            )
-            newMessages = result.messages.filter((m) => !m._compressed)
-            const summaryParts = result.messages.filter((m) => m._compressed).map((m) => contentToText(m.content))
-            summaryText = summaryParts.join("\n\n")
+            );
+            newMessages = result.messages.filter((m) => !m._compressed);
+            const summaryParts = result.messages
+              .filter((m) => m._compressed)
+              .map((m) => contentToText(m.content));
+            summaryText = summaryParts.join('\n\n');
             const stratLabel =
               result.stats.layers_applied.length > 0
-                ? `layered:${result.stats.layers_applied.join("+")}`
-                : "layered:none"
-            stats = new CompressionStats({ ...result.stats, strategy: stratLabel })
+                ? `layered:${result.stats.layers_applied.join('+')}`
+                : 'layered:none';
+            stats = new CompressionStats({ ...result.stats, strategy: stratLabel });
           } else {
-            const [compressible, preserved] = splitMessages(snapshot, effectivePreserve, tokenizer, 0.1)
+            const [compressible, preserved] = splitMessages(
+              snapshot,
+              effectivePreserve,
+              tokenizer,
+              0.1,
+            );
             if (compressible.length === 0) {
               return new CompressionStats({
                 before_tokens: beforeTokens,
                 after_tokens: tokenizer.countMessages(preserved),
                 messages_compressed: 0,
-                strategy: "none",
+                strategy: 'none',
                 layers_applied: [],
                 messages_removed: 0,
-              })
+              });
             }
             // T1.D.6 修复：summary/hybrid 不再降级为 truncate
             // - truncate: 直接 compressTruncate
             // - summary: 调用 compressSummary（LLM + extractive 降级）
             // - hybrid: 调用 compressHybrid（3-bucket：重要保留 + 次要摘要 + 最旧截断）
-            let hybridPreserved: Message[] = []
-            if (config.compressionStrategy === "truncate") {
-              summaryText = compressTruncate(compressible, tokenizer)
-              newMessages = preserved
-            } else if (config.compressionStrategy === "hybrid") {
-              const hybridResult = yield* compressHybrid(compressible, tokenizer, compressLLM)
-              summaryText = hybridResult.summary
-              hybridPreserved = hybridResult.preservedMessages
-              newMessages = [...hybridPreserved, ...preserved]
+            let hybridPreserved: Message[] = [];
+            if (config.compressionStrategy === 'truncate') {
+              summaryText = compressTruncate(compressible, tokenizer);
+              newMessages = preserved;
+            } else if (config.compressionStrategy === 'hybrid') {
+              const hybridResult = yield* compressHybrid(compressible, tokenizer, compressLLM);
+              summaryText = hybridResult.summary;
+              hybridPreserved = hybridResult.preservedMessages;
+              newMessages = [...hybridPreserved, ...preserved];
             } else {
               // summary 策略（默认）
-              summaryText = yield* compressSummary(compressible, tokenizer, compressLLM, compressedSummary)
-              newMessages = preserved
+              summaryText = yield* compressSummary(
+                compressible,
+                tokenizer,
+                compressLLM,
+                compressedSummary,
+              );
+              newMessages = preserved;
             }
-            const summaryTokens = summaryText ? tokenizer.countText(summaryText) : 0
-            const preservedTokens = tokenizer.countMessages(newMessages)
+            const summaryTokens = summaryText ? tokenizer.countText(summaryText) : 0;
+            const preservedTokens = tokenizer.countMessages(newMessages);
             stats = new CompressionStats({
               before_tokens: beforeTokens,
               after_tokens: summaryTokens + preservedTokens,
@@ -248,27 +273,34 @@ const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<Context
               strategy: config.compressionStrategy,
               layers_applied: [],
               messages_removed: 0,
-            })
+            });
           }
 
           // 合并：保留压缩期间新增的消息
-          const newDuringCompress = messages.length > snapshotLen ? messages.slice(snapshotLen) : []
-          messages = [...newMessages, ...newDuringCompress]
+          const newDuringCompress =
+            messages.length > snapshotLen ? messages.slice(snapshotLen) : [];
+          messages = [...newMessages, ...newDuringCompress];
           if (summaryText) {
-            compressedSummary = compressedSummary ? `${compressedSummary}\n\n${summaryText}` : summaryText
+            compressedSummary = compressedSummary
+              ? `${compressedSummary}\n\n${summaryText}`
+              : summaryText;
           }
-          compressionCount += 1
-          stats = new CompressionStats({ ...stats, before_tokens: beforeTokens, after_tokens: recalculateTokens() })
-          return stats
-        })
+          compressionCount += 1;
+          stats = new CompressionStats({
+            ...stats,
+            before_tokens: beforeTokens,
+            after_tokens: recalculateTokens(),
+          });
+          return stats;
+        });
 
       return {
         build: (inputMessages: ReadonlyArray<Message>) =>
           Effect.gen(function* () {
             // 同步输入消息到内部状态（便于后续 compress）
-            messages = inputMessages.slice()
-            yield* doCompress({ force: false })
-            const effectivePrompt = yield* buildEffectivePrompt()
+            messages = inputMessages.slice();
+            yield* doCompress({ force: false });
+            const effectivePrompt = yield* buildEffectivePrompt();
             return {
               systemPrompt: effectivePrompt,
               messages: messages.slice(),
@@ -276,16 +308,16 @@ const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<Context
               totalTokens: recalculateTokens(),
               maxTokens: config.maxTokens,
               compressionCount,
-            }
+            };
           }),
 
         compress: (context: BuildContext) =>
           Effect.gen(function* () {
-            messages = context.messages.slice()
-            compressedSummary = context.compressedSummary
-            compressionCount = context.compressionCount
-            yield* doCompress({ force: true })
-            const effectivePrompt = yield* buildEffectivePrompt()
+            messages = context.messages.slice();
+            compressedSummary = context.compressedSummary;
+            compressionCount = context.compressionCount;
+            yield* doCompress({ force: true });
+            const effectivePrompt = yield* buildEffectivePrompt();
             return {
               systemPrompt: effectivePrompt,
               messages: messages.slice(),
@@ -293,52 +325,52 @@ const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<Context
               totalTokens: recalculateTokens(),
               maxTokens: config.maxTokens,
               compressionCount,
-            }
+            };
           }),
 
         maybeCompress: () => doCompress({ force: false }),
         forceCompress: () => doCompress({ force: true }),
 
-        addMessage: (role: string, content: Message["content"]) =>
+        addMessage: (role: string, content: Message['content']) =>
           Effect.sync(() => {
-            messages.push({ role, content })
+            messages.push({ role, content });
           }),
 
         addMessageObj: (message: Message) =>
           Effect.sync(() => {
-            messages.push(message)
+            messages.push(message);
           }),
 
         getStats: () =>
           Effect.sync(() => {
-            const totalTokens = recalculateTokens()
+            const totalTokens = recalculateTokens();
             return {
               totalTokens,
               maxTokens: config.maxTokens,
               utilization: config.maxTokens > 0 ? totalTokens / config.maxTokens : 0,
               messageCount: messages.length,
               compressionCount,
-            }
+            };
           }),
 
         updateUsage: (inputTokens: number, outputTokens: number) =>
           Effect.sync(() => {
-            usage = { input: usage.input + inputTokens, output: usage.output + outputTokens }
+            usage = { input: usage.input + inputTokens, output: usage.output + outputTokens };
           }),
 
         truncateToTurn: (turn: number) =>
           Effect.sync(() => {
-            const keepCount = Math.max(0, turn * 2)
-            if (keepCount >= messages.length) return 0
-            const removed = messages.length - keepCount
-            messages = keepCount > 0 ? messages.slice(-keepCount) : []
-            return removed
+            const keepCount = Math.max(0, turn * 2);
+            if (keepCount >= messages.length) return 0;
+            const removed = messages.length - keepCount;
+            messages = keepCount > 0 ? messages.slice(-keepCount) : [];
+            return removed;
           }),
 
         clear: () =>
           Effect.sync(() => {
-            messages = []
-            compressedSummary = ""
+            messages = [];
+            compressedSummary = '';
           }),
 
         refreshSystemContext: () =>
@@ -346,27 +378,27 @@ const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<Context
             for (const [, provider] of providers) {
               const shouldRefresh = provider.shouldRefresh
                 ? yield* provider.shouldRefresh().pipe(Effect.catchAll(() => Effect.succeed(true)))
-                : true
-              if (shouldRefresh) providerCache.delete(provider.name)
+                : true;
+              if (shouldRefresh) providerCache.delete(provider.name);
             }
           }),
 
         registerProvider: (provider: SystemContextProvider) =>
           Effect.sync(() => {
-            providers.set(provider.name, provider)
-            providerCache.delete(provider.name)
+            providers.set(provider.name, provider);
+            providerCache.delete(provider.name);
           }),
 
         unregisterProvider: (name: string) =>
           Effect.sync(() => {
-            providers.delete(name)
-            providerCache.delete(name)
+            providers.delete(name);
+            providerCache.delete(name);
           }),
 
         getConfig: () => config,
-      }
+      };
     }),
-  )
+  );
 
 /**
  * ContextLive — 公共生产 Layer。
@@ -375,14 +407,15 @@ const ContextLiveInner = (options: ContextLiveOptions = {}): Layer.Layer<Context
  * 调用方如需启用真实 LLM 摘要，应使用 ContextLiveInner 并提供真实 CompressLLM Layer。
  */
 export const ContextLive = (options: ContextLiveOptions = {}): Layer.Layer<ContextService, never> =>
-  Layer.provide(ContextLiveInner(options), CompressLLMFallbackLive)
+  Layer.provide(ContextLiveInner(options), CompressLLMFallbackLive);
 
 // ============================================================================
 // 测试用 Layer（无 Drizzle，纯内存）
 // ============================================================================
 
-export const ContextTestLive = (options: ContextLiveOptions = {}): Layer.Layer<ContextService, never> =>
-  ContextLive({ ...options, dbUrl: "file::memory:" })
+export const ContextTestLive = (
+  options: ContextLiveOptions = {},
+): Layer.Layer<ContextService, never> => ContextLive({ ...options, dbUrl: 'file::memory:' });
 
 /**
  * ContextTestLiveWithCompressLLM — 注入自定义 CompressLLM 的测试 Layer。
@@ -392,7 +425,7 @@ export const ContextTestLiveWithCompressLLM = (
   options: ContextLiveOptions = {},
   compressLLMLayer: Layer.Layer<CompressLLM>,
 ): Layer.Layer<ContextService, never> =>
-  Layer.provide(ContextLiveInner({ ...options, dbUrl: "file::memory:" }), compressLLMLayer)
+  Layer.provide(ContextLiveInner({ ...options, dbUrl: 'file::memory:' }), compressLLMLayer);
 
 // ============================================================================
 // ContextProviderRegistrationLayer — 注册 6 个内置 SystemContextProvider
@@ -407,15 +440,15 @@ export const ContextTestLiveWithCompressLLM = (
  */
 export const ContextProviderRegistrationLayer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const ctx = yield* ContextService
-    const workspaceRoot = process.cwd()
+    const ctx = yield* ContextService;
+    const workspaceRoot = process.cwd();
 
-    yield* ctx.registerProvider(makeDirectoryProvider({ workspaceRoot }))
-    yield* ctx.registerProvider(makeGitProvider({ workspaceRoot }))
-    yield* ctx.registerProvider(makeDiffProvider({ workspaceRoot }))
-    yield* ctx.registerProvider(makeFileProvider({ workspaceRoot }))
-    yield* ctx.registerProvider(makeSearchProvider({ workspaceRoot }))
-    yield* ctx.registerProvider(makeWebProvider({ urls: [] }))
-    yield* Effect.logInfo("[Context] 6 built-in context providers registered")
+    yield* ctx.registerProvider(makeDirectoryProvider({ workspaceRoot }));
+    yield* ctx.registerProvider(makeGitProvider({ workspaceRoot }));
+    yield* ctx.registerProvider(makeDiffProvider({ workspaceRoot }));
+    yield* ctx.registerProvider(makeFileProvider({ workspaceRoot }));
+    yield* ctx.registerProvider(makeSearchProvider({ workspaceRoot }));
+    yield* ctx.registerProvider(makeWebProvider({ urls: [] }));
+    yield* Effect.logInfo('[Context] 6 built-in context providers registered');
   }),
-)
+);

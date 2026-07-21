@@ -19,8 +19,8 @@
  * 位置：原 `core/src/tool/location-registry.ts`，core-internal-cleanup-v1 D6-A 合并至
  * `core/src/tools/registry/`，与 tools/ 子目录统一。
  */
-import { Context, Effect, Layer, Ref, Schema } from "effect"
-import type { ToolV2 } from "@codepilot/tool"
+import { Context, Effect, Layer, Ref, Schema } from 'effect';
+import type { ToolV2 } from '@codepilot/tool';
 
 // ============================================================================
 // Location 类型
@@ -36,10 +36,10 @@ import type { ToolV2 } from "@codepilot/tool"
  *
  * 同名工具可在不同 Location 注册，get() 按 active Location → process 优先级解析。
  */
-export type Location = string
+export type Location = string;
 
 /** Process Location 常量（fallback 默认）。 */
-export const PROCESS_LOCATION: Location = "process"
+export const PROCESS_LOCATION: Location = 'process';
 
 // ============================================================================
 // LocationRegistryError — 标签化错误
@@ -51,7 +51,7 @@ export const PROCESS_LOCATION: Location = "process"
  * 与项目其他错误（HookError）一致使用 Schema.TaggedError。
  */
 export class LocationRegistryError extends Schema.TaggedError<LocationRegistryError>()(
-  "LocationRegistryError",
+  'LocationRegistryError',
   {
     message: Schema.String,
     location: Schema.optional(Schema.String),
@@ -86,7 +86,7 @@ export interface LocationRegistryInterface {
   readonly register: (
     location: Location,
     tool: ToolV2,
-  ) => Effect.Effect<void, LocationRegistryError>
+  ) => Effect.Effect<void, LocationRegistryError>;
 
   /**
    * 注销指定 Location 上的工具。
@@ -97,7 +97,7 @@ export interface LocationRegistryInterface {
   readonly unregister: (
     location: Location,
     toolName: string,
-  ) => Effect.Effect<void, LocationRegistryError>
+  ) => Effect.Effect<void, LocationRegistryError>;
 
   /**
    * 按名获取工具（latest active wins 语义，SubTask 14.1）。
@@ -109,9 +109,7 @@ export interface LocationRegistryInterface {
    *
    * @param toolName - 工具名
    */
-  readonly get: (
-    toolName: string,
-  ) => Effect.Effect<ToolV2 | undefined, LocationRegistryError>
+  readonly get: (toolName: string) => Effect.Effect<ToolV2 | undefined, LocationRegistryError>;
 
   /**
    * 列出工具。
@@ -120,24 +118,20 @@ export interface LocationRegistryInterface {
    *                   不传则返回 active Location（fallback process）全部工具。
    *                   Location 不存在返回空数组。
    */
-  readonly list: (
-    location?: Location,
-  ) => Effect.Effect<readonly ToolV2[], LocationRegistryError>
+  readonly list: (location?: Location) => Effect.Effect<readonly ToolV2[], LocationRegistryError>;
 
   /** 当前 active Location（undefined 时 get/list 回退到 process）。 */
-  readonly activeLocation: Effect.Effect<Location | undefined>
+  readonly activeLocation: Effect.Effect<Location | undefined>;
 
   /**
    * 设置 active Location。
    *
    * @param location - 新的 active Location；传 undefined 重置为 process fallback
    */
-  readonly setActiveLocation: (
-    location: Location | undefined,
-  ) => Effect.Effect<void>
+  readonly setActiveLocation: (location: Location | undefined) => Effect.Effect<void>;
 }
 
-export class LocationRegistry extends Context.Tag("LocationRegistry")<
+export class LocationRegistry extends Context.Tag('LocationRegistry')<
   LocationRegistry,
   LocationRegistryInterface
 >() {}
@@ -159,63 +153,60 @@ export class LocationRegistry extends Context.Tag("LocationRegistry")<
 export const LocationRegistryLive: Layer.Layer<LocationRegistry, never, never> = Layer.effect(
   LocationRegistry,
   Effect.gen(function* () {
-    const registryRef = yield* Ref.make<Map<Location, Map<string, ToolV2>>>(
-      new Map(),
-    )
-    const activeLocationRef = yield* Ref.make<Location | undefined>(undefined)
+    const registryRef = yield* Ref.make<Map<Location, Map<string, ToolV2>>>(new Map());
+    const activeLocationRef = yield* Ref.make<Location | undefined>(undefined);
 
     return LocationRegistry.of({
       register: (location, tool) =>
         Effect.gen(function* () {
           yield* Ref.update(registryRef, (outer) => {
-            const next = new Map(outer)
-            const inner = new Map(next.get(location) ?? new Map<string, ToolV2>())
-            inner.set(tool.name, tool)
-            next.set(location, inner)
-            return next
-          })
+            const next = new Map(outer);
+            const inner = new Map(next.get(location) ?? new Map<string, ToolV2>());
+            inner.set(tool.name, tool);
+            next.set(location, inner);
+            return next;
+          });
         }),
 
       unregister: (location, toolName) =>
         Effect.gen(function* () {
           yield* Ref.update(registryRef, (outer) => {
-            const inner = outer.get(location)
-            if (!inner || !inner.has(toolName)) return outer
-            const next = new Map(outer)
-            const innerNext = new Map(inner)
-            innerNext.delete(toolName)
-            if (innerNext.size === 0) next.delete(location)
-            else next.set(location, innerNext)
-            return next
-          })
+            const inner = outer.get(location);
+            if (!inner || !inner.has(toolName)) return outer;
+            const next = new Map(outer);
+            const innerNext = new Map(inner);
+            innerNext.delete(toolName);
+            if (innerNext.size === 0) next.delete(location);
+            else next.set(location, innerNext);
+            return next;
+          });
         }),
 
       get: (toolName) =>
         Effect.gen(function* () {
-          const outer = yield* Ref.get(registryRef)
-          const active = yield* Ref.get(activeLocationRef)
+          const outer = yield* Ref.get(registryRef);
+          const active = yield* Ref.get(activeLocationRef);
           // 1. active Location 优先
           if (active !== undefined) {
-            const fromActive = outer.get(active)?.get(toolName)
-            if (fromActive !== undefined) return fromActive
+            const fromActive = outer.get(active)?.get(toolName);
+            if (fromActive !== undefined) return fromActive;
           }
           // 2. process Location fallback
-          return outer.get(PROCESS_LOCATION)?.get(toolName)
+          return outer.get(PROCESS_LOCATION)?.get(toolName);
         }),
 
       list: (location) =>
         Effect.gen(function* () {
-          const outer = yield* Ref.get(registryRef)
-          const target =
-            location ?? (yield* Ref.get(activeLocationRef)) ?? PROCESS_LOCATION
-          const inner = outer.get(target)
-          if (!inner) return [] as readonly ToolV2[]
-          return Array.from(inner.values()) as readonly ToolV2[]
+          const outer = yield* Ref.get(registryRef);
+          const target = location ?? (yield* Ref.get(activeLocationRef)) ?? PROCESS_LOCATION;
+          const inner = outer.get(target);
+          if (!inner) return [] as readonly ToolV2[];
+          return Array.from(inner.values()) as readonly ToolV2[];
         }),
 
       activeLocation: Ref.get(activeLocationRef),
 
       setActiveLocation: (location) => Ref.set(activeLocationRef, location),
-    })
+    });
   }),
-)
+);

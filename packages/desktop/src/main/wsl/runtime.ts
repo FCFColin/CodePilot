@@ -13,37 +13,37 @@
 //
 // 参考: terminal.ts loadNodePty() 的平台二进制加载模式
 
-import { execFile } from "node:child_process"
-import { existsSync } from "node:fs"
-import { join } from "node:path"
-import { env, platform } from "node:process"
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { env, platform } from 'node:process';
 
 // ─── 常量 ──────────────────────────────────────────────────────────────
 
 /** Windows System32 目录 (通常为 C:\\Windows\\System32)。 */
 function getSystem32Path(): string {
-  const sysRoot = env.SystemRoot ?? env.WINDIR ?? "C:\\Windows"
-  return join(sysRoot, "System32")
+  const sysRoot = env.SystemRoot ?? env.WINDIR ?? 'C:\\Windows';
+  return join(sysRoot, 'System32');
 }
 
 /** wsl.exe 绝对路径 (仅 Windows)。 */
-const WSL_EXE_PATH = platform === "win32" ? join(getSystem32Path(), "wsl.exe") : null
+const WSL_EXE_PATH = platform === 'win32' ? join(getSystem32Path(), 'wsl.exe') : null;
 
 /** execFile 默认超时 (ms), 防止 wsl.exe 挂起。 */
-const DEFAULT_TIMEOUT_MS = 15_000
+const DEFAULT_TIMEOUT_MS = 15_000;
 
 // ─── 类型 ──────────────────────────────────────────────────────────────
 
 /** WSL 检测结果。 */
 export interface WslDetectionResult {
   /** WSL 是否已安装 (wsl.exe 存在且可执行)。 */
-  readonly installed: boolean
+  readonly installed: boolean;
   /** 当前平台是否为 Windows (WSL 仅 Windows 支持)。 */
-  readonly isWindows: boolean
+  readonly isWindows: boolean;
   /** wsl.exe 绝对路径 (installed=true 时非空)。 */
-  readonly exePath: string | null
+  readonly exePath: string | null;
   /** 检测错误信息 (installed=false 时可能含错误原因)。 */
-  readonly error?: string
+  readonly error?: string;
 }
 
 // ─── 公共 API ──────────────────────────────────────────────────────────
@@ -53,7 +53,7 @@ export interface WslDetectionResult {
  * @returns wsl.exe 绝对路径; 非 Windows 返回 null
  */
 export function getWslExePath(): string | null {
-  return WSL_EXE_PATH
+  return WSL_EXE_PATH;
 }
 
 /**
@@ -67,37 +67,37 @@ export function getWslExePath(): string | null {
  * 此函数不抛错, 始终返回 WslDetectionResult。
  */
 export async function detectWsl(): Promise<WslDetectionResult> {
-  const isWindows = platform === "win32"
+  const isWindows = platform === 'win32';
   if (!isWindows) {
-    return { installed: false, isWindows: false, exePath: null }
+    return { installed: false, isWindows: false, exePath: null };
   }
 
-  const exePath = WSL_EXE_PATH
+  const exePath = WSL_EXE_PATH;
   if (!exePath || !existsSync(exePath)) {
     return {
       installed: false,
       isWindows: true,
       exePath: null,
-      error: "wsl.exe not found in System32",
-    }
+      error: 'wsl.exe not found in System32',
+    };
   }
 
   // 验证 wsl.exe 可执行 (WSL 功能未启用时 wsl.exe 存在但执行报错)
   try {
-    const { stdout } = await runWslCommand(["--status"])
+    const { stdout } = await runWslCommand(['--status']);
     // --status 成功即认为 WSL 已安装
     return {
       installed: true,
       isWindows: true,
       exePath,
-    }
+    };
   } catch (err) {
     return {
       installed: false,
       isWindows: true,
       exePath,
       error: err instanceof Error ? err.message : String(err),
-    }
+    };
   }
 }
 
@@ -118,8 +118,8 @@ export function runWslCommand(
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     if (!WSL_EXE_PATH) {
-      reject(new Error("WSL is only available on Windows"))
-      return
+      reject(new Error('WSL is only available on Windows'));
+      return;
     }
 
     const child = execFile(
@@ -129,25 +129,25 @@ export function runWslCommand(
         timeout,
         maxBuffer: 1024 * 1024, // 1MB, wsl --list 输出较小
         windowsHide: true, // 隐藏控制台窗口
-        encoding: "buffer", // 返回 Buffer 以便手动 UTF-16LE 解码
+        encoding: 'buffer', // 返回 Buffer 以便手动 UTF-16LE 解码
       },
       (err, stdout: Buffer, stderr: Buffer) => {
         if (err) {
-          reject(err)
-          return
+          reject(err);
+          return;
         }
         // wsl.exe 使用 UTF-16LE 编码输出 (--list --verbose 等)
         // 检测 BOM (FF FE) 判断是否 UTF-16LE
-        const decodedStdout = decodeWslOutput(stdout)
-        const decodedStderr = decodeWslOutput(stderr)
-        resolve({ stdout: decodedStdout, stderr: decodedStderr })
+        const decodedStdout = decodeWslOutput(stdout);
+        const decodedStderr = decodeWslOutput(stderr);
+        resolve({ stdout: decodedStdout, stderr: decodedStderr });
       },
-    )
+    );
     // 防止未捕获的子进程事件导致 Node 警告
-    child.on("error", () => {
+    child.on('error', () => {
       // execFile 回调已处理错误, 此处仅抑制 unhandled error 事件
-    })
-  })
+    });
+  });
 }
 
 // ─── 内部工具 ──────────────────────────────────────────────────────────
@@ -160,17 +160,17 @@ export function runWslCommand(
  * 此函数自动检测编码并解码。
  */
 export function decodeWslOutput(buf: Buffer): string {
-  if (buf.length === 0) return ""
+  if (buf.length === 0) return '';
   // UTF-16LE BOM: FF FE
   if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
     // 跳过 BOM, 按 UTF-16LE 解码
-    return buf.subarray(2).toString("utf16le")
+    return buf.subarray(2).toString('utf16le');
   }
   // 无 BOM: 尝试 UTF-16LE (wsl 有时不带 BOM 但仍是 UTF-16LE)
   // 启发式: 若每隔一个字节为 0x00, 判定为 UTF-16LE
   if (buf.length >= 4 && buf[1] === 0x00 && buf[3] === 0x00) {
-    return buf.toString("utf16le")
+    return buf.toString('utf16le');
   }
   // 默认 UTF-8
-  return buf.toString("utf8")
+  return buf.toString('utf8');
 }

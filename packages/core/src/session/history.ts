@@ -19,13 +19,8 @@
  *
  * - 所有 IO 返回 Effect，错误用 SessionStore 的 DrizzleDbError（不引入新错误类型）
  */
-import { Effect } from "effect"
-import {
-  makeSessionId,
-  SessionStore,
-  type SessionId,
-  type SessionMessage,
-} from "./store"
+import { Effect } from 'effect';
+import { makeSessionId, SessionStore, type SessionId, type SessionMessage } from './store';
 
 // ============================================================================
 // 类型定义
@@ -33,18 +28,18 @@ import {
 
 /** LLM 可消费的消息格式（role + content 投影）。 */
 export interface HistoryEntry {
-  readonly role: "user" | "assistant" | "system"
-  readonly content: string
+  readonly role: 'user' | 'assistant' | 'system';
+  readonly content: string;
   /** 原始 seq（用于压缩时定位分界点， Runner 消费时可选）。 */
-  readonly seq: number
+  readonly seq: number;
 }
 
 /** 压缩分区结果。 */
 export interface CompactionPartition {
   /** 待压缩区（旧消息，将被摘要替代）。 */
-  readonly toCompress: ReadonlyArray<SessionMessage>
+  readonly toCompress: ReadonlyArray<SessionMessage>;
   /** 保留区（最近 N 轮原文，不压缩）。 */
-  readonly toKeep: ReadonlyArray<SessionMessage>
+  readonly toKeep: ReadonlyArray<SessionMessage>;
 }
 
 // ============================================================================
@@ -63,18 +58,18 @@ export interface CompactionPartition {
 export function toHistoryEntries(
   messages: ReadonlyArray<SessionMessage>,
 ): ReadonlyArray<HistoryEntry> {
-  const entries: HistoryEntry[] = []
+  const entries: HistoryEntry[] = [];
   for (const m of messages) {
-    if (!m.content || m.content.length === 0) continue
-    const role: HistoryEntry["role"] =
-      m.role === "user"
-        ? "user"
-        : m.role === "assistant" || m.role === "tool"
-          ? "assistant"
-          : "system"
-    entries.push({ role, content: m.content, seq: m.seq })
+    if (!m.content || m.content.length === 0) continue;
+    const role: HistoryEntry['role'] =
+      m.role === 'user'
+        ? 'user'
+        : m.role === 'assistant' || m.role === 'tool'
+          ? 'assistant'
+          : 'system';
+    entries.push({ role, content: m.content, seq: m.seq });
   }
-  return entries
+  return entries;
 }
 
 /**
@@ -83,10 +78,7 @@ export function toHistoryEntries(
  * 与 SessionStore.stats 的估算保持一致（content.length / 4）。
  */
 export function tokenEstimate(messages: ReadonlyArray<SessionMessage>): number {
-  return messages.reduce(
-    (sum, m) => sum + Math.ceil(m.content.length / 4),
-    0,
-  )
+  return messages.reduce((sum, m) => sum + Math.ceil(m.content.length / 4), 0);
 }
 
 /**
@@ -99,15 +91,15 @@ export function partitionForCompaction(
   messages: ReadonlyArray<SessionMessage>,
   preserveRecentTurns: number,
 ): CompactionPartition {
-  const preserveCount = preserveRecentTurns * 2
+  const preserveCount = preserveRecentTurns * 2;
   if (messages.length <= preserveCount) {
-    return { toCompress: [], toKeep: [...messages] }
+    return { toCompress: [], toKeep: [...messages] };
   }
-  const splitIdx = messages.length - preserveCount
+  const splitIdx = messages.length - preserveCount;
   return {
     toCompress: messages.slice(0, splitIdx),
     toKeep: messages.slice(splitIdx),
-  }
+  };
 }
 
 // ============================================================================
@@ -128,19 +120,19 @@ export function partitionForCompaction(
  *
  * 用 Context.Tag 模式（AGENTS.md）；Live 用 Layer.effect 解析 SessionStore。
  */
-import { Context, Layer } from "effect"
+import { Context, Layer } from 'effect';
 
-export class SessionHistory extends Context.Tag("SessionHistory")<
+export class SessionHistory extends Context.Tag('SessionHistory')<
   SessionHistory,
   {
     /** 读取 session 的全部 history（按 seq 升序），投影为 Runner 可消费的 entries。 */
     readonly entriesForRunner: (
       sessionId: string,
-    ) => Effect.Effect<ReadonlyArray<HistoryEntry>, never, SessionStore>
+    ) => Effect.Effect<ReadonlyArray<HistoryEntry>, never, SessionStore>;
     /** 读取 session 的全部原始消息（按 seq 升序）。 */
     readonly rawMessages: (
       sessionId: string,
-    ) => Effect.Effect<ReadonlyArray<SessionMessage>, never, SessionStore>
+    ) => Effect.Effect<ReadonlyArray<SessionMessage>, never, SessionStore>;
   }
 >() {}
 
@@ -161,42 +153,33 @@ export class SessionHistory extends Context.Tag("SessionHistory")<
  * )
  * ```
  */
-export const SessionHistoryLive: Layer.Layer<SessionHistory, never, SessionStore> =
-  Layer.effect(
-    SessionHistory,
-    Effect.gen(function* () {
-      const entriesForRunner = (
-        sessionId: string,
-      ): Effect.Effect<ReadonlyArray<HistoryEntry>, never, SessionStore> =>
-        Effect.gen(function* () {
-          const store = yield* SessionStore
-          const messages = yield* store
-            .context(makeSessionId(sessionId))
-            .pipe(
-              Effect.catchAllCause(() =>
-                Effect.succeed([] as ReadonlyArray<SessionMessage>),
-              ),
-            )
-          return toHistoryEntries(messages)
-        })
+export const SessionHistoryLive: Layer.Layer<SessionHistory, never, SessionStore> = Layer.effect(
+  SessionHistory,
+  Effect.gen(function* () {
+    const entriesForRunner = (
+      sessionId: string,
+    ): Effect.Effect<ReadonlyArray<HistoryEntry>, never, SessionStore> =>
+      Effect.gen(function* () {
+        const store = yield* SessionStore;
+        const messages = yield* store
+          .context(makeSessionId(sessionId))
+          .pipe(Effect.catchAllCause(() => Effect.succeed([] as ReadonlyArray<SessionMessage>)));
+        return toHistoryEntries(messages);
+      });
 
-      const rawMessages = (
-        sessionId: string,
-      ): Effect.Effect<ReadonlyArray<SessionMessage>, never, SessionStore> =>
-        Effect.gen(function* () {
-          const store = yield* SessionStore
-          return yield* store
-            .context(makeSessionId(sessionId))
-            .pipe(
-              Effect.catchAllCause(() =>
-                Effect.succeed([] as ReadonlyArray<SessionMessage>),
-              ),
-            )
-        })
+    const rawMessages = (
+      sessionId: string,
+    ): Effect.Effect<ReadonlyArray<SessionMessage>, never, SessionStore> =>
+      Effect.gen(function* () {
+        const store = yield* SessionStore;
+        return yield* store
+          .context(makeSessionId(sessionId))
+          .pipe(Effect.catchAllCause(() => Effect.succeed([] as ReadonlyArray<SessionMessage>)));
+      });
 
-      return SessionHistory.of({ entriesForRunner, rawMessages })
-    }),
-  )
+    return SessionHistory.of({ entriesForRunner, rawMessages });
+  }),
+);
 
 // ============================================================================
 // 便捷函数：无需 Layer 即可读取 history（供测试 / 一次性消费）
@@ -212,13 +195,9 @@ export const readHistoryEntries = (
   sessionId: SessionId,
 ): Effect.Effect<ReadonlyArray<HistoryEntry>, never, SessionStore> =>
   Effect.gen(function* () {
-    const store = yield* SessionStore
+    const store = yield* SessionStore;
     const messages = yield* store
       .context(sessionId)
-      .pipe(
-        Effect.catchAllCause(() =>
-          Effect.succeed([] as ReadonlyArray<SessionMessage>),
-        ),
-      )
-    return toHistoryEntries(messages)
-  })
+      .pipe(Effect.catchAllCause(() => Effect.succeed([] as ReadonlyArray<SessionMessage>)));
+    return toHistoryEntries(messages);
+  });

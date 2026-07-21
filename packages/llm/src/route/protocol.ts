@@ -19,21 +19,21 @@
 // 工厂模式：流式 tool call 累积需要 per-stream 状态。registry 持有工厂函数，
 // resolveProtocol 每次返回新实例，避免并发流互相污染。
 
-import { Effect, Schema } from "effect"
-import type { LLMRequest, ProviderResponse, ToolCall } from "../types"
+import { Effect, Schema } from 'effect';
+import type { LLMRequest, ProviderResponse, ToolCall } from '../types';
 import {
   makeOpenAIChatProtocol,
   makeOpenAICompatibleChatProtocol,
   makeAnthropicMessagesProtocol,
   makeOpenAIResponsesProtocol,
   makeGeminiProtocol,
-} from "./protocols"
+} from './protocols';
 
 // ============================================================================
 // ProtocolError — TaggedError
 // ============================================================================
 
-export class ProtocolError extends Schema.TaggedError<ProtocolError>()("ProtocolError", {
+export class ProtocolError extends Schema.TaggedError<ProtocolError>()('ProtocolError', {
   message: Schema.String,
   protocol: Schema.String,
 }) {}
@@ -43,11 +43,7 @@ export class ProtocolError extends Schema.TaggedError<ProtocolError>()("Protocol
 // ============================================================================
 
 export type ProtocolType =
-  | "openai-chat"
-  | "openai-responses"
-  | "anthropic-messages"
-  | "gemini"
-  | "openai-compatible-chat"
+  'openai-chat' | 'openai-responses' | 'anthropic-messages' | 'gemini' | 'openai-compatible-chat';
 
 // ============================================================================
 // Protocol interface — 语义契约
@@ -55,19 +51,19 @@ export type ProtocolType =
 
 export interface Protocol {
   /** 稳定的 protocol 类型标识 */
-  readonly type: ProtocolType
+  readonly type: ProtocolType;
   /** 将通用 LLMRequest 转为 provider-native 请求体（JSON-encodable） */
-  readonly formatRequest: (req: LLMRequest) => unknown
+  readonly formatRequest: (req: LLMRequest) => unknown;
   /** 解析流式 chunk 为部分 ProviderResponse 数组（一个 chunk 可产出多个增量） */
-  readonly parseStreamChunk: (chunk: unknown) => readonly Partial<ProviderResponse>[]
+  readonly parseStreamChunk: (chunk: unknown) => readonly Partial<ProviderResponse>[];
   /** 解析 tool calls（从 provider-native 格式转回通用 ToolCall） */
-  readonly parseToolCall: (raw: unknown) => readonly ToolCall[]
+  readonly parseToolCall: (raw: unknown) => readonly ToolCall[];
   /** 是否支持流式输出 */
-  readonly supportsStreaming: boolean
+  readonly supportsStreaming: boolean;
   /** 是否支持 tool calls */
-  readonly supportsToolCalls: boolean
+  readonly supportsToolCalls: boolean;
   /** 是否支持图片输入 */
-  readonly supportsImages: boolean
+  readonly supportsImages: boolean;
 }
 
 // ============================================================================
@@ -78,19 +74,19 @@ export interface Protocol {
 // ============================================================================
 
 /** OpenAI Chat Completions API（/v1/chat/completions） */
-export const openaiChatProtocol: Protocol = makeOpenAIChatProtocol()
+export const openaiChatProtocol: Protocol = makeOpenAIChatProtocol();
 
 /** OpenAI Responses API（/v1/responses，stateful）— 实现在 ./protocols/openai-responses.ts */
-export const openaiResponsesProtocol: Protocol = makeOpenAIResponsesProtocol()
+export const openaiResponsesProtocol: Protocol = makeOpenAIResponsesProtocol();
 
 /** Anthropic Messages API（/v1/messages） */
-export const anthropicMessagesProtocol: Protocol = makeAnthropicMessagesProtocol()
+export const anthropicMessagesProtocol: Protocol = makeAnthropicMessagesProtocol();
 
 /** Google Gemini generateContent API — 实现在 ./protocols/gemini.ts */
-export const geminiProtocol: Protocol = makeGeminiProtocol()
+export const geminiProtocol: Protocol = makeGeminiProtocol();
 
 /** OpenAI 兼容 Chat Completions API（DeepSeek / Groq / Together / Mistral 等） */
-export const openaiCompatibleChatProtocol: Protocol = makeOpenAICompatibleChatProtocol()
+export const openaiCompatibleChatProtocol: Protocol = makeOpenAICompatibleChatProtocol();
 
 // ============================================================================
 // Protocol 工厂注册表 — makeRoute 通过 ProtocolType 查找工厂创建 Protocol 实例
@@ -100,23 +96,23 @@ export const openaiCompatibleChatProtocol: Protocol = makeOpenAICompatibleChatPr
 // ============================================================================
 
 export const protocolRegistry: Readonly<Record<ProtocolType, () => Protocol>> = {
-  "openai-chat": makeOpenAIChatProtocol,
-  "openai-responses": makeOpenAIResponsesProtocol,
-  "anthropic-messages": makeAnthropicMessagesProtocol,
+  'openai-chat': makeOpenAIChatProtocol,
+  'openai-responses': makeOpenAIResponsesProtocol,
+  'anthropic-messages': makeAnthropicMessagesProtocol,
   gemini: makeGeminiProtocol,
-  "openai-compatible-chat": makeOpenAICompatibleChatProtocol,
-}
+  'openai-compatible-chat': makeOpenAICompatibleChatProtocol,
+};
 
 /** 通过 ProtocolType 查找 Protocol 工厂并创建新实例，失败返回 ProtocolError */
 export const resolveProtocol = (type: ProtocolType): Effect.Effect<Protocol, ProtocolError> => {
-  const factory = protocolRegistry[type]
+  const factory = protocolRegistry[type];
   if (factory === undefined) {
     return Effect.fail(
       new ProtocolError({
         message: `unknown protocol type: ${type}`,
         protocol: type,
       }),
-    )
+    );
   }
-  return Effect.succeed(factory())
-}
+  return Effect.succeed(factory());
+};

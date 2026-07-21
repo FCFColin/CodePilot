@@ -10,22 +10,18 @@
 // - 递归遍历：手动 walk（不用 readdir({recursive:true})），便于 Fs 注入与测试
 // - 错误吞没：单个文件读取失败静默跳过（Promise.allSettled 语义），目录不存在返回空数组
 // - mtimeMs 通过 stat 获取；stat 失败时回退到 frontmatter.updatedAt
-import { Effect, Schema } from "effect"
-import { promises as fs, type Dirent } from "node:fs"
-import path from "node:path"
-import {
-  MAX_MEMORY_FILES,
-  FRONTMATTER_MAX_LINES,
-  isMemoryFilePath,
-} from "./paths"
-import { parseMemoryAge, type MemoryAge } from "./memory-age"
+import { Effect, Schema } from 'effect';
+import { promises as fs, type Dirent } from 'node:fs';
+import path from 'node:path';
+import { MAX_MEMORY_FILES, FRONTMATTER_MAX_LINES, isMemoryFilePath } from './paths';
+import { parseMemoryAge, type MemoryAge } from './memory-age';
 
 // ============================================================================
 // 错误类型（ADR-024: Schema.TaggedError）
 // ============================================================================
 
 /** memdir 模块操作错误。 */
-export class MemdirError extends Schema.TaggedError<MemdirError>()("MemdirError", {
+export class MemdirError extends Schema.TaggedError<MemdirError>()('MemdirError', {
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
 }) {}
@@ -34,16 +30,16 @@ export class MemdirError extends Schema.TaggedError<MemdirError>()("MemdirError"
 // 记忆类型分类（对应 Claude Code memoryTypes.ts 的 4 类）
 // ============================================================================
 
-export const MEMORY_TYPES = ["user", "feedback", "project", "reference"] as const
-export type MemoryType = (typeof MEMORY_TYPES)[number]
+export const MEMORY_TYPES = ['user', 'feedback', 'project', 'reference'] as const;
+export type MemoryType = (typeof MEMORY_TYPES)[number];
 
 /**
  * 解析 frontmatter type 字段为 MemoryType。
  * 无效或缺失返回 undefined（兼容遗留文件）。
  */
 export function parseMemoryType(raw: unknown): MemoryType | undefined {
-  if (typeof raw !== "string") return undefined
-  return MEMORY_TYPES.find((t) => t === raw)
+  if (typeof raw !== 'string') return undefined;
+  return MEMORY_TYPES.find((t) => t === raw);
 }
 
 // ============================================================================
@@ -52,9 +48,9 @@ export function parseMemoryType(raw: unknown): MemoryType | undefined {
 
 export interface ParsedMemoryFrontmatter {
   /** frontmatter 键值映射（扁平） */
-  readonly frontmatter: Record<string, string>
+  readonly frontmatter: Record<string, string>;
   /** frontmatter 之后的正文 */
-  readonly body: string
+  readonly body: string;
 }
 
 /**
@@ -70,31 +66,31 @@ export function parseMemoryFrontmatter(
   content: string,
   maxLines: number = FRONTMATTER_MAX_LINES,
 ): ParsedMemoryFrontmatter {
-  const frontmatter: Record<string, string> = {}
-  const lines = content.split(/\r?\n/)
+  const frontmatter: Record<string, string> = {};
+  const lines = content.split(/\r?\n/);
 
-  if (lines.length === 0 || lines[0]!.trim() !== "---") {
-    return { frontmatter, body: content }
+  if (lines.length === 0 || lines[0]!.trim() !== '---') {
+    return { frontmatter, body: content };
   }
 
-  let i = 1
-  let parsedLines = 0
-  while (i < lines.length && lines[i]!.trim() !== "---" && parsedLines < maxLines) {
-    const line = lines[i]!
-    const colonIdx = line.indexOf(":")
+  let i = 1;
+  let parsedLines = 0;
+  while (i < lines.length && lines[i]!.trim() !== '---' && parsedLines < maxLines) {
+    const line = lines[i]!;
+    const colonIdx = line.indexOf(':');
     if (colonIdx !== -1) {
-      const key = line.slice(0, colonIdx).trim()
-      const value = line.slice(colonIdx + 1).trim()
-      if (key) frontmatter[key] = value
+      const key = line.slice(0, colonIdx).trim();
+      const value = line.slice(colonIdx + 1).trim();
+      if (key) frontmatter[key] = value;
     }
-    i++
-    parsedLines++
+    i++;
+    parsedLines++;
   }
 
   // 跳过闭合 ---
-  const bodyStart = i < lines.length && lines[i]!.trim() === "---" ? i + 1 : i
-  const body = lines.slice(bodyStart).join("\n")
-  return { frontmatter, body }
+  const bodyStart = i < lines.length && lines[i]!.trim() === '---' ? i + 1 : i;
+  const body = lines.slice(bodyStart).join('\n');
+  return { frontmatter, body };
 }
 
 // ============================================================================
@@ -104,17 +100,17 @@ export function parseMemoryFrontmatter(
 /** 扫描到的记忆文件头部信息。 */
 export interface MemoryHeader {
   /** 相对于 memoryDir 的路径（含子目录时为相对路径） */
-  readonly filename: string
+  readonly filename: string;
   /** 文件绝对路径 */
-  readonly filePath: string
+  readonly filePath: string;
   /** 最后修改时间（毫秒，来自 stat；缺失回退 frontmatter.updatedAt） */
-  readonly mtimeMs: number
+  readonly mtimeMs: number;
   /** frontmatter.description（用于相关性判断） */
-  readonly description: string | null
+  readonly description: string | null;
   /** frontmatter.type */
-  readonly type: MemoryType | undefined
+  readonly type: MemoryType | undefined;
   /** frontmatter 时间戳三元组 */
-  readonly age: MemoryAge
+  readonly age: MemoryAge;
 }
 
 // ============================================================================
@@ -123,11 +119,11 @@ export interface MemoryHeader {
 
 export interface MemoryScanFs {
   /** 读取目录条目（含类型信息）。 */
-  readonly readdir: (dirPath: string) => Effect.Effect<ReadonlyArray<Dirent>, MemdirError>
+  readonly readdir: (dirPath: string) => Effect.Effect<ReadonlyArray<Dirent>, MemdirError>;
   /** 读取文件内容。 */
-  readonly readFile: (filePath: string) => Effect.Effect<string, MemdirError>
+  readonly readFile: (filePath: string) => Effect.Effect<string, MemdirError>;
   /** 获取文件 stat（仅需 mtimeMs）。 */
-  readonly stat: (filePath: string) => Effect.Effect<{ mtimeMs: number }, MemdirError>
+  readonly stat: (filePath: string) => Effect.Effect<{ mtimeMs: number }, MemdirError>;
 }
 
 /** 默认 node:fs/promises 适配器。 */
@@ -139,18 +135,18 @@ export const nodeMemoryScanFs: MemoryScanFs = {
     }),
   readFile: (filePath) =>
     Effect.tryPromise({
-      try: () => fs.readFile(filePath, "utf-8"),
+      try: () => fs.readFile(filePath, 'utf-8'),
       catch: (e) => new MemdirError({ message: `读取文件失败: ${filePath}`, cause: e }),
     }),
   stat: (filePath) =>
     Effect.tryPromise({
       try: async () => {
-        const s = await fs.stat(filePath)
-        return { mtimeMs: s.mtimeMs }
+        const s = await fs.stat(filePath);
+        return { mtimeMs: s.mtimeMs };
       },
       catch: (e) => new MemdirError({ message: `stat 失败: ${filePath}`, cause: e }),
     }),
-}
+};
 
 // ============================================================================
 // 递归扫描
@@ -169,24 +165,24 @@ function collectMemoryFiles(
   prefix: string,
 ): Effect.Effect<ReadonlyArray<{ filename: string; filePath: string }>, MemdirError> {
   return Effect.gen(function* () {
-    const entries = yield* fsImpl.readdir(dir).pipe(
-      Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<Dirent>)),
-    )
+    const entries = yield* fsImpl
+      .readdir(dir)
+      .pipe(Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<Dirent>)));
 
-    const results: { filename: string; filePath: string }[] = []
+    const results: { filename: string; filePath: string }[] = [];
     for (const entry of entries) {
-      const filePath = path.join(dir, entry.name)
-      const relName = prefix ? `${prefix}/${entry.name}` : entry.name
+      const filePath = path.join(dir, entry.name);
+      const relName = prefix ? `${prefix}/${entry.name}` : entry.name;
 
       if (entry.isDirectory()) {
-        const sub = yield* collectMemoryFiles(filePath, fsImpl, relName)
-        results.push(...sub)
+        const sub = yield* collectMemoryFiles(filePath, fsImpl, relName);
+        results.push(...sub);
       } else if (entry.isFile() && isMemoryFilePath(entry.name)) {
-        results.push({ filename: relName, filePath })
+        results.push({ filename: relName, filePath });
       }
     }
-    return results
-  })
+    return results;
+  });
 }
 
 /**
@@ -205,18 +201,18 @@ export function scanMemoryFiles(
   fsImpl: MemoryScanFs = nodeMemoryScanFs,
 ): Effect.Effect<ReadonlyArray<MemoryHeader>, MemdirError> {
   return Effect.gen(function* () {
-    const files = yield* collectMemoryFiles(memoryDir, fsImpl, "")
+    const files = yield* collectMemoryFiles(memoryDir, fsImpl, '');
 
-    const headerResults: MemoryHeader[] = []
+    const headerResults: MemoryHeader[] = [];
     for (const { filename, filePath } of files) {
       // 读取文件（失败静默跳过）
-      const content = yield* fsImpl.readFile(filePath).pipe(
-        Effect.catchAll(() => Effect.succeed("")),
-      )
-      if (!content.trim()) continue
+      const content = yield* fsImpl
+        .readFile(filePath)
+        .pipe(Effect.catchAll(() => Effect.succeed('')));
+      if (!content.trim()) continue;
 
-      const { frontmatter } = parseMemoryFrontmatter(content)
-      const age = parseMemoryAge(frontmatter)
+      const { frontmatter } = parseMemoryFrontmatter(content);
+      const age = parseMemoryAge(frontmatter);
 
       // mtime：stat 失败回退 frontmatter.updatedAt
       const statResult = yield* fsImpl.stat(filePath).pipe(
@@ -225,10 +221,10 @@ export function scanMemoryFiles(
             mtimeMs: age.updatedAt ? Date.parse(age.updatedAt) || 0 : 0,
           }),
         ),
-      )
+      );
 
-      const description = frontmatter.description ?? null
-      const type = parseMemoryType(frontmatter.type)
+      const description = frontmatter.description ?? null;
+      const type = parseMemoryType(frontmatter.type);
 
       headerResults.push({
         filename,
@@ -237,14 +233,12 @@ export function scanMemoryFiles(
         description,
         type,
         age,
-      })
+      });
     }
 
     // 按 mtime 新→旧排序，截断
-    return headerResults
-      .sort((a, b) => b.mtimeMs - a.mtimeMs)
-      .slice(0, MAX_MEMORY_FILES)
-  })
+    return headerResults.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, MAX_MEMORY_FILES);
+  });
 }
 
 // ============================================================================
@@ -258,11 +252,11 @@ export function scanMemoryFiles(
 export function formatMemoryManifest(headers: ReadonlyArray<MemoryHeader>): string {
   return headers
     .map((m) => {
-      const tag = m.type ? `[${m.type}] ` : ""
-      const ts = m.mtimeMs > 0 ? new Date(m.mtimeMs).toISOString() : "unknown"
+      const tag = m.type ? `[${m.type}] ` : '';
+      const ts = m.mtimeMs > 0 ? new Date(m.mtimeMs).toISOString() : 'unknown';
       return m.description
         ? `- ${tag}${m.filename} (${ts}): ${m.description}`
-        : `- ${tag}${m.filename} (${ts})`
+        : `- ${tag}${m.filename} (${ts})`;
     })
-    .join("\n")
+    .join('\n');
 }

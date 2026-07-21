@@ -14,8 +14,8 @@
 // - { event: "user_prompt_submit" }        → promptHook({ execute })
 // - { event: "agent_start" }               → agentHook({ execute })
 
-import { Effect } from "effect"
-import { defaultShellType, runShellHook } from "./shell-exec"
+import { Effect } from 'effect';
+import { defaultShellType, runShellHook } from './shell-exec';
 import {
   DEFAULT_SHELL_HOOK_TIMEOUT_MS,
   HookAction,
@@ -25,7 +25,7 @@ import {
   type HookInput,
   type HookResult,
   type ShellType,
-} from "./types"
+} from './types';
 
 // ============================================================================
 // 通用辅助：构造 pass 结果
@@ -33,11 +33,11 @@ import {
 
 function passResult(input: HookInput, output?: string): HookResult {
   return {
-    hookName: "", // 由 HookServiceLive 在执行时填充
+    hookName: '', // 由 HookServiceLive 在执行时填充
     event: input.event,
     domain: input.domain,
     action: HookAction.pass(output),
-  }
+  };
 }
 
 // ============================================================================
@@ -47,23 +47,23 @@ function passResult(input: HookInput, output?: string): HookResult {
 /** shellHook 输入参数（用户无需提供 execute）。 */
 export interface ShellHookOptions {
   /** 唯一 hook 名称。 */
-  readonly name: string
+  readonly name: string;
   /** shell 命令模板（支持 $EVENT / $TOOL_NAME / $PATH / $RESULT 变量插值）。 */
-  readonly command: string
+  readonly command: string;
   /** shell 类型（默认按 process.platform 选择：Windows→powershell，其他→bash）。 */
-  readonly shell?: ShellType
+  readonly shell?: ShellType;
   /** 触发事件（默认 [ToolCallAfter]，可与 domain 不一致时显式指定）。 */
-  readonly events?: ReadonlyArray<HookEvent>
+  readonly events?: ReadonlyArray<HookEvent>;
   /** 优先级（默认 100）。 */
-  readonly priority?: number
+  readonly priority?: number;
   /** 超时（默认 30000ms，比普通 hook 更宽松）。 */
-  readonly timeoutMs?: number
+  readonly timeoutMs?: number;
   /** if 条件过滤（P1-8）。 */
-  readonly when?: HookDef["when"]
+  readonly when?: HookDef['when'];
   /** once 语义（P1-8）。 */
-  readonly once?: boolean
+  readonly once?: boolean;
   /** async 语义（P1-8）。 */
-  readonly async?: boolean
+  readonly async?: boolean;
 }
 
 /**
@@ -90,11 +90,11 @@ export interface ShellHookOptions {
  * ```
  */
 export function shellHook(options: ShellHookOptions): HookDef {
-  const shell: ShellType = options.shell ?? defaultShellType()
-  const timeoutMs = options.timeoutMs ?? DEFAULT_SHELL_HOOK_TIMEOUT_MS
+  const shell: ShellType = options.shell ?? defaultShellType();
+  const timeoutMs = options.timeoutMs ?? DEFAULT_SHELL_HOOK_TIMEOUT_MS;
   return {
     name: options.name,
-    domain: "tool", // shell hook 默认 tool 域；events 字段决定实际触发事件
+    domain: 'tool', // shell hook 默认 tool 域；events 字段决定实际触发事件
     events: options.events ?? [HookEvent.ToolCallAfter],
     priority: options.priority,
     timeoutMs,
@@ -105,17 +105,12 @@ export function shellHook(options: ShellHookOptions): HookDef {
     shell,
     execute: (input: HookInput): Effect.Effect<HookResult, HookError> =>
       Effect.gen(function* () {
-        const outcome = yield* runShellHook(
-          options.command,
-          shell,
-          input,
-          timeoutMs,
-        )
+        const outcome = yield* runShellHook(options.command, shell, input, timeoutMs);
         // shell hook 不基于 exit code 触发短路（与 OpenCode hooks.json 行为一致：
         // 命令失败仅记日志，不阻塞 agent loop）
-        return passResult(input, outcome.output || undefined)
+        return passResult(input, outcome.output || undefined);
       }),
-  }
+  };
 }
 
 // ============================================================================
@@ -125,7 +120,7 @@ export function shellHook(options: ShellHookOptions): HookDef {
 /** promptHook 输入参数（用户必须提供 execute）。 */
 export interface PromptHookOptions {
   /** 唯一 hook 名称。 */
-  readonly name: string
+  readonly name: string;
   /**
    * execute 实现：接收 HookInput（event=UserPromptSubmit），返回 HookResult。
    *
@@ -135,17 +130,17 @@ export interface PromptHookOptions {
    * - 拦截：返回 cancel 阻止本次提交
    * - pass：仅观察/记录
    */
-  readonly execute: (input: HookInput) => Effect.Effect<HookResult, HookError>
+  readonly execute: (input: HookInput) => Effect.Effect<HookResult, HookError>;
   /** 优先级（默认 100）。 */
-  readonly priority?: number
+  readonly priority?: number;
   /** 超时（默认 3000ms）。 */
-  readonly timeoutMs?: number
+  readonly timeoutMs?: number;
   /** if 条件过滤（P1-8）。 */
-  readonly when?: HookDef["when"]
+  readonly when?: HookDef['when'];
   /** once 语义（P1-8）。 */
-  readonly once?: boolean
+  readonly once?: boolean;
   /** async 语义（P1-8）。 */
-  readonly async?: boolean
+  readonly async?: boolean;
 }
 
 /**
@@ -171,7 +166,7 @@ export interface PromptHookOptions {
 export function promptHook(options: PromptHookOptions): HookDef {
   return {
     name: options.name,
-    domain: "prompt",
+    domain: 'prompt',
     events: [HookEvent.UserPromptSubmit],
     priority: options.priority,
     timeoutMs: options.timeoutMs,
@@ -179,7 +174,7 @@ export function promptHook(options: PromptHookOptions): HookDef {
     once: options.once,
     async: options.async,
     execute: options.execute,
-  }
+  };
 }
 
 // ============================================================================
@@ -192,12 +187,12 @@ export const ALL_AGENT_EVENTS: ReadonlyArray<HookEvent> = Object.freeze([
   HookEvent.AgentEnd,
   HookEvent.AgentError,
   HookEvent.AgentAbort,
-])
+]);
 
 /** agentHook 输入参数（用户必须提供 execute）。 */
 export interface AgentHookOptions {
   /** 唯一 hook 名称。 */
-  readonly name: string
+  readonly name: string;
   /**
    * execute 实现：接收 HookInput（event ∈ Agent*），返回 HookResult。
    *
@@ -207,19 +202,19 @@ export interface AgentHookOptions {
    * - AgentError 时上报错误 / 触发恢复
    * - AgentAbort 时取消进行中的副作用
    */
-  readonly execute: (input: HookInput) => Effect.Effect<HookResult, HookError>
+  readonly execute: (input: HookInput) => Effect.Effect<HookResult, HookError>;
   /** 监听的 agent 事件（默认全部 4 个）。 */
-  readonly events?: ReadonlyArray<HookEvent>
+  readonly events?: ReadonlyArray<HookEvent>;
   /** 优先级（默认 100）。 */
-  readonly priority?: number
+  readonly priority?: number;
   /** 超时（默认 3000ms）。 */
-  readonly timeoutMs?: number
+  readonly timeoutMs?: number;
   /** if 条件过滤（P1-8）。 */
-  readonly when?: HookDef["when"]
+  readonly when?: HookDef['when'];
   /** once 语义（P1-8）。 */
-  readonly once?: boolean
+  readonly once?: boolean;
   /** async 语义（P1-8）。 */
-  readonly async?: boolean
+  readonly async?: boolean;
 }
 
 /**
@@ -246,7 +241,7 @@ export interface AgentHookOptions {
 export function agentHook(options: AgentHookOptions): HookDef {
   return {
     name: options.name,
-    domain: "agent",
+    domain: 'agent',
     events: options.events ?? ALL_AGENT_EVENTS,
     priority: options.priority,
     timeoutMs: options.timeoutMs,
@@ -254,7 +249,7 @@ export function agentHook(options: AgentHookOptions): HookDef {
     once: options.once,
     async: options.async,
     execute: options.execute,
-  }
+  };
 }
 
-export { passResult }
+export { passResult };

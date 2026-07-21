@@ -16,13 +16,13 @@
 // 需要在 V2 路径上保留 V1 的 retryAfterMs 语义，可通过 LLMError.cause 携带原始
 // RouteAuthError，或在 RouteAuthError 上扩展 retryAfterMs 字段（不破坏现有 import）。
 
-import { Effect, Schema } from "effect"
+import { Effect, Schema } from 'effect';
 
 // ============================================================================
 // RouteAuthError — V2 Route 层专用 Auth 错误（TaggedError）
 // ============================================================================
 
-export class RouteAuthError extends Schema.TaggedError<RouteAuthError>()("RouteAuthError", {
+export class RouteAuthError extends Schema.TaggedError<RouteAuthError>()('RouteAuthError', {
   message: Schema.String,
   authType: Schema.String,
 }) {}
@@ -31,7 +31,7 @@ export class RouteAuthError extends Schema.TaggedError<RouteAuthError>()("RouteA
 // AuthType — 认证类型
 // ============================================================================
 
-export type AuthType = "bearer" | "x-api-key" | "custom" | "oauth"
+export type AuthType = 'bearer' | 'x-api-key' | 'custom' | 'oauth';
 
 // ============================================================================
 // Auth interface
@@ -39,7 +39,7 @@ export type AuthType = "bearer" | "x-api-key" | "custom" | "oauth"
 
 export interface Auth {
   /** 认证类型标识 */
-  readonly type: AuthType
+  readonly type: AuthType;
   /**
    * 将认证信息应用到 headers 上，返回带认证头的新 headers。
    * 返回 Effect 以支持需要异步获取 token 的场景（如 OAuth token refresh）。
@@ -47,7 +47,7 @@ export interface Auth {
   readonly apply: (
     headers: Record<string, string>,
     opts?: { readonly model?: string },
-  ) => Effect.Effect<Record<string, string>, RouteAuthError>
+  ) => Effect.Effect<Record<string, string>, RouteAuthError>;
 }
 
 // ============================================================================
@@ -59,26 +59,26 @@ export interface Auth {
  * 设置 `Authorization: Bearer <token>` 头。
  */
 export const bearerAuth = (token: string): Auth => ({
-  type: "bearer",
+  type: 'bearer',
   apply: (headers) =>
     Effect.sync(() => ({
       ...headers,
       Authorization: `Bearer ${token}`,
     })),
-})
+});
 
 /**
  * x-api-key 认证（Anthropic 专用）。
  * 设置 `x-api-key: <key>` 头。
  */
 export const xApiKeyAuth = (key: string): Auth => ({
-  type: "x-api-key",
+  type: 'x-api-key',
   apply: (headers) =>
     Effect.sync(() => ({
       ...headers,
-      "x-api-key": key,
+      'x-api-key': key,
     })),
-})
+});
 
 // ============================================================================
 // AWS SigV4 认证 — 已删除（bedrock 不再支持）
@@ -102,70 +102,68 @@ export const xApiKeyAuth = (key: string): Auth => ({
  * - scope?: 请求的权限范围（可选）
  */
 export const oauthAuth = (opts: {
-  tokenEndpoint: string
-  clientId: string
-  clientSecret: string
-  scope?: string
+  tokenEndpoint: string;
+  clientId: string;
+  clientSecret: string;
+  scope?: string;
 }): Auth => {
   // 内存缓存：{ token, expiresAt }；expiresAt 为绝对时间戳（ms）
-  let cachedToken: { token: string; expiresAt: number } | null = null
+  let cachedToken: { token: string; expiresAt: number } | null = null;
 
   // 距过期 < 60s 时视为已过期（避免请求途中 token 失效）
-  const EXPIRY_SAFETY_MS = 60_000
+  const EXPIRY_SAFETY_MS = 60_000;
 
   /** 调用 token endpoint 获取新 token，失败返回 RouteAuthError。 */
   const fetchToken = (): Effect.Effect<string, RouteAuthError> =>
     Effect.tryPromise({
       try: async () => {
         const body = new URLSearchParams({
-          grant_type: "client_credentials",
+          grant_type: 'client_credentials',
           client_id: opts.clientId,
           client_secret: opts.clientSecret,
-        })
-        if (opts.scope) body.set("scope", opts.scope)
+        });
+        if (opts.scope) body.set('scope', opts.scope);
 
         const resp = await fetch(opts.tokenEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body,
-        })
-        const json = (await resp.json()) as { access_token?: string; expires_in?: number }
-        if (typeof json.access_token !== "string" || !json.access_token) {
-          throw new Error(
-            `token endpoint response missing access_token: ${JSON.stringify(json)}`,
-          )
+        });
+        const json = (await resp.json()) as { access_token?: string; expires_in?: number };
+        if (typeof json.access_token !== 'string' || !json.access_token) {
+          throw new Error(`token endpoint response missing access_token: ${JSON.stringify(json)}`);
         }
         cachedToken = {
           token: json.access_token,
           expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000,
-        }
-        return json.access_token
+        };
+        return json.access_token;
       },
       catch: (e) =>
         new RouteAuthError({
           message: `OAuth token exchange failed: ${e instanceof Error ? e.message : String(e)}`,
-          authType: "oauth",
+          authType: 'oauth',
         }),
-    })
+    });
 
   /** 返回有效 token：缓存命中则直接用，否则重新 fetch。 */
   const getValidToken = (): Effect.Effect<string, RouteAuthError> => {
-    const now = Date.now()
+    const now = Date.now();
     if (cachedToken && cachedToken.expiresAt > now + EXPIRY_SAFETY_MS) {
-      return Effect.succeed(cachedToken.token)
+      return Effect.succeed(cachedToken.token);
     }
-    return fetchToken()
-  }
+    return fetchToken();
+  };
 
   return {
-    type: "oauth",
+    type: 'oauth',
     apply: (headers) =>
       Effect.gen(function* () {
-        const token = yield* getValidToken()
-        return { ...headers, Authorization: `Bearer ${token}` }
+        const token = yield* getValidToken();
+        return { ...headers, Authorization: `Bearer ${token}` };
       }),
-  }
-}
+  };
+};
 
 /**
  * 自定义 Header 认证（Azure OpenAI 的 `api-key` header 等）。
@@ -173,16 +171,14 @@ export const oauthAuth = (opts: {
  * 传入一组额外 headers，apply 时合并到现有 headers 上。
  * 用于 Azure OpenAI（`api-key: <key>`）等非标准 Bearer 认证方案。
  */
-export const customHeaderAuth = (
-  extraHeaders: Readonly<Record<string, string>>,
-): Auth => ({
-  type: "custom",
+export const customHeaderAuth = (extraHeaders: Readonly<Record<string, string>>): Auth => ({
+  type: 'custom',
   apply: (headers) =>
     Effect.sync(() => ({
       ...headers,
       ...extraHeaders,
     })),
-})
+});
 
 /**
  * API Key 认证（Google AI 的 `x-goog-api-key` header）。
@@ -193,23 +189,20 @@ export const customHeaderAuth = (
  *
  * 此工厂使用 header 方式，保持 Auth 接口仅操作 headers 的语义。
  */
-export const apiKeyAuth = (
-  key: string,
-  headerName = "x-goog-api-key",
-): Auth => ({
-  type: "custom",
+export const apiKeyAuth = (key: string, headerName = 'x-goog-api-key'): Auth => ({
+  type: 'custom',
   apply: (headers) =>
     Effect.sync(() => ({
       ...headers,
       [headerName]: key,
     })),
-})
+});
 
 /**
  * 无认证（用于本地 provider 如 Ollama / LM Studio）。
  * 直接透传 headers。
  */
 export const noAuth = (): Auth => ({
-  type: "custom",
+  type: 'custom',
   apply: (headers) => Effect.succeed(headers),
-})
+});

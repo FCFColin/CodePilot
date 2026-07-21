@@ -4,11 +4,11 @@
 // 提供一个独立的 CodePilot 面板，用于展示 sidecar 状态、最近回复摘要。
 // 本骨架仅提供基础 HTML 骨架与消息桥接；后续可扩展为完整交互 UI。
 
-import * as vscode from "vscode";
-import type { ClientStatus } from "./client";
+import * as vscode from 'vscode';
+import type { ClientStatus } from './client';
 
 /** Webview 视图类型。 */
-export const WEBVIEW_VIEW_TYPE = "codepilot.panel";
+export const WEBVIEW_VIEW_TYPE = 'codepilot.panel';
 
 /**
  * Webview 面板管理器。
@@ -28,7 +28,7 @@ export class WebviewPanelManager {
 
     this.panel = vscode.window.createWebviewPanel(
       WEBVIEW_VIEW_TYPE,
-      "CodePilot",
+      'CodePilot',
       vscode.ViewColumn.Beside,
       {
         enableScripts: true,
@@ -46,7 +46,7 @@ export class WebviewPanelManager {
   /** 更新面板状态展示。 */
   updateStatus(status: ClientStatus): void {
     if (!this.panel) return;
-    this.panel.webview.postMessage({ type: "status", status });
+    this.panel.webview.postMessage({ type: 'status', status });
   }
 
   /** 关闭面板。 */
@@ -97,12 +97,18 @@ export class WebviewPanelManager {
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => {
     switch (c) {
-      case "&": return "&amp;";
-      case "<": return "&lt;";
-      case ">": return "&gt;";
-      case '"': return "&quot;";
-      case "'": return "&#39;";
-      default: return c;
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      case "'":
+        return '&#39;';
+      default:
+        return c;
     }
   });
 }

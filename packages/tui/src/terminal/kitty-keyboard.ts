@@ -24,17 +24,17 @@
 //     应用层使用公开 API parseKeypress(s, { useKittyKeyboard: true }) 替代, 功能等价。
 //   - enable/disable 用 Effect.scoped + Effect.addFinalizer 自动管理生命周期
 
-import { Buffer } from "node:buffer"
-import { Effect, Scope } from "effect"
-import type { CliRenderer, KittyKeyboardOptions, ParsedKey } from "@opentui/core"
-import { parseKeypress, decodePasteBytes, KeyEvent, PasteEvent } from "@opentui/core"
+import { Buffer } from 'node:buffer';
+import { Effect, Scope } from 'effect';
+import type { CliRenderer, KittyKeyboardOptions, ParsedKey } from '@opentui/core';
+import { parseKeypress, decodePasteBytes, KeyEvent, PasteEvent } from '@opentui/core';
 
 // ANSI 常量 (ANSI 对象未从 @opentui/core 包根 re-export, 使用标准 ECMA-48 硬编码)
 // 来源: node_modules/@opentui/core/ansi.d.ts (ANSI.bracketedPasteStart / End)
 //   - bracketedPasteStart = "\x1b[200~" (xterm bracketed paste 开始标记)
 //   - bracketedPasteEnd = "\x1b[201~" (xterm bracketed paste 结束标记)
-const BRACKETED_PASTE_START = "\x1b[200~"
-const BRACKETED_PASTE_END = "\x1b[201~"
+const BRACKETED_PASTE_START = '\x1b[200~';
+const BRACKETED_PASTE_END = '\x1b[201~';
 
 // ---------------------------------------------------------------------------
 // KittyKeyboardManager 接口
@@ -42,21 +42,21 @@ const BRACKETED_PASTE_END = "\x1b[201~"
 
 export interface KittyKeyboardManager {
   /** 启用 Kitty keyboard 协议 (注册 finalizer: scope 退出时自动 disable) */
-  readonly enable: (options?: KittyKeyboardOptions) => Effect.Effect<void, never, Scope.Scope>
+  readonly enable: (options?: KittyKeyboardOptions) => Effect.Effect<void, never, Scope.Scope>;
   /** 禁用 Kitty keyboard 协议 (手动控制; scope 退出时也会自动调用) */
-  readonly disable: () => Effect.Effect<void>
+  readonly disable: () => Effect.Effect<void>;
   /** 解析按键字节为 KeyEvent 数组 (Kitty 协议解析) */
-  readonly parseKeyEvent: (bytes: Uint8Array) => readonly KeyEvent[]
+  readonly parseKeyEvent: (bytes: Uint8Array) => readonly KeyEvent[];
   /** 判断事件是否为 bracketed paste 事件 */
-  readonly isBracketedPaste: (event: unknown) => event is PasteEvent
+  readonly isBracketedPaste: (event: unknown) => event is PasteEvent;
   /** 解码 bracketed paste 字节为字符串 */
-  readonly decodePasteBytes: (bytes: Uint8Array) => string
+  readonly decodePasteBytes: (bytes: Uint8Array) => string;
   /** bracketed paste 起始标记 (ANSI \x1b[200~) */
-  readonly bracketedPasteStart: string
+  readonly bracketedPasteStart: string;
   /** bracketed paste 结束标记 (ANSI \x1b[201~) */
-  readonly bracketedPasteEnd: string
+  readonly bracketedPasteEnd: string;
   /** 当前是否已启用 Kitty keyboard */
-  readonly isEnabled: () => boolean
+  readonly isEnabled: () => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -73,60 +73,60 @@ export interface KittyKeyboardManager {
  * 此模块用于需要运行时动态启用/禁用 kitty keyboard 的场景 (如降级到 raw 模式)。
  */
 export function makeKittyKeyboardManager(opts: {
-  renderer: CliRenderer
+  renderer: CliRenderer;
 }): Effect.Effect<KittyKeyboardManager, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const renderer = opts.renderer
-    let enabled = false
+    const renderer = opts.renderer;
+    let enabled = false;
 
     const manager: KittyKeyboardManager = {
       enable: (options) =>
         Effect.gen(function* () {
           // 启用 kitty keyboard
           // render.ts 默认 useKittyKeyboard: {} 已启用; 此处用于运行时重新启用 (如降级后恢复)
-          renderer.enableKittyKeyboard()
-          enabled = true
+          renderer.enableKittyKeyboard();
+          enabled = true;
           // 注册 finalizer: scope 退出时自动 disable
           yield* Effect.addFinalizer(() =>
             Effect.sync(() => {
               try {
-                renderer.disableKittyKeyboard()
+                renderer.disableKittyKeyboard();
               } catch {
                 // renderer 可能已销毁
               }
-              enabled = false
+              enabled = false;
             }),
-          )
+          );
           // options 仅供未来扩展 (当前 OpenTUI enableKittyKeyboard 不接受 options 对象,
           // 只接受 flags number; options 在 render.ts 创建时已通过 useKittyKeyboard 传入)
-          void options
+          void options;
         }),
 
       disable: () =>
         Effect.sync(() => {
           try {
-            renderer.disableKittyKeyboard()
+            renderer.disableKittyKeyboard();
           } catch {
             // 静默失败
           }
-          enabled = false
+          enabled = false;
         }),
 
       parseKeyEvent: (bytes) => {
         // 将字节转为字符串序列
-        const sequence = Buffer.from(bytes).toString("utf8")
-        if (!sequence) return []
+        const sequence = Buffer.from(bytes).toString('utf8');
+        if (!sequence) return [];
         // 使用公开 API parseKeypress 配合 useKittyKeyboard: true 解析 Kitty 协议
         // (parseKittyKeyboard 未从包根 re-export, parseKeypress 是功能等价的公开 API)
-        const parsed: ParsedKey | null = parseKeypress(sequence, { useKittyKeyboard: true })
-        if (!parsed) return []
+        const parsed: ParsedKey | null = parseKeypress(sequence, { useKittyKeyboard: true });
+        if (!parsed) return [];
         // 包装为 KeyEvent (KeyEvent 构造器接收 ParsedKey)
-        return [new KeyEvent(parsed)]
+        return [new KeyEvent(parsed)];
       },
 
       isBracketedPaste: (event): event is PasteEvent => {
         // PasteEvent 是 OpenTUI 导出的 class, 用 instanceof 检查
-        return event instanceof PasteEvent
+        return event instanceof PasteEvent;
       },
 
       decodePasteBytes: (bytes) => decodePasteBytes(bytes),
@@ -135,8 +135,8 @@ export function makeKittyKeyboardManager(opts: {
       bracketedPasteEnd: BRACKETED_PASTE_END,
 
       isEnabled: () => enabled,
-    }
+    };
 
-    return manager
-  })
+    return manager;
+  });
 }

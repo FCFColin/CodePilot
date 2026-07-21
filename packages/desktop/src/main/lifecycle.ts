@@ -8,14 +8,14 @@
 // 来源: 原 main.ts L683-746 (app 初始化 + 事件注册)。
 // 时序: 所有事件处理器须在 app.whenReady() 之前注册 (open-url 可在 ready 前触发)。
 
-import { randomUUID } from "node:crypto"
-import { mkdirSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { app } from "electron"
-import { getLogger } from "../logging"
-import { getLastFocusedWindow, setAppQuitting } from "../window"
-import { APP_IDS, APP_NAMES, CHANNEL, TEST_ONBOARDING, emitDeepLinks } from "./state"
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { app } from 'electron';
+import { getLogger } from '../logging';
+import { getLastFocusedWindow, setAppQuitting } from '../window';
+import { APP_IDS, APP_NAMES, CHANNEL, TEST_ONBOARDING, emitDeepLinks } from './state';
 
 /**
  * 配置 app 名称 / AppUserModelId / userData 路径。
@@ -26,31 +26,31 @@ import { APP_IDS, APP_NAMES, CHANNEL, TEST_ONBOARDING, emitDeepLinks } from "./s
  * @returns 是否启用了 onboarding 测试沙箱
  */
 export function configureAppPaths(): boolean {
-  const appId = app.isPackaged ? APP_IDS[CHANNEL] : APP_IDS.dev
+  const appId = app.isPackaged ? APP_IDS[CHANNEL] : APP_IDS.dev;
   const onboardingTestRoot = ((): string | undefined => {
-    if (!TEST_ONBOARDING) return
-    const root = join(tmpdir(), `codepilot-onboarding-${randomUUID()}`)
-    rmSync(root, { recursive: true, force: true })
-    for (const dir of ["data", "config", "cache", "state", "desktop", "session"]) {
-      mkdirSync(join(root, dir), { recursive: true })
+    if (!TEST_ONBOARDING) return;
+    const root = join(tmpdir(), `codepilot-onboarding-${randomUUID()}`);
+    rmSync(root, { recursive: true, force: true });
+    for (const dir of ['data', 'config', 'cache', 'state', 'desktop', 'session']) {
+      mkdirSync(join(root, dir), { recursive: true });
     }
-    process.env.CODEPILOT_DB = ":memory:"
-    process.env.XDG_DATA_HOME = join(root, "data")
-    process.env.XDG_CONFIG_HOME = join(root, "config")
-    process.env.XDG_CACHE_HOME = join(root, "cache")
-    process.env.XDG_STATE_HOME = join(root, "state")
-    return root
-  })()
+    process.env.CODEPILOT_DB = ':memory:';
+    process.env.XDG_DATA_HOME = join(root, 'data');
+    process.env.XDG_CONFIG_HOME = join(root, 'config');
+    process.env.XDG_CACHE_HOME = join(root, 'cache');
+    process.env.XDG_STATE_HOME = join(root, 'state');
+    return root;
+  })();
 
-  app.setName(app.isPackaged ? APP_NAMES[CHANNEL] : APP_NAMES.dev)
-  app.setAppUserModelId(appId)
+  app.setName(app.isPackaged ? APP_NAMES[CHANNEL] : APP_NAMES.dev);
+  app.setAppUserModelId(appId);
   app.setPath(
-    "userData",
-    onboardingTestRoot ? join(onboardingTestRoot, "desktop") : join(app.getPath("appData"), appId),
-  )
-  if (onboardingTestRoot) app.setPath("sessionData", join(onboardingTestRoot, "session"))
+    'userData',
+    onboardingTestRoot ? join(onboardingTestRoot, 'desktop') : join(app.getPath('appData'), appId),
+  );
+  if (onboardingTestRoot) app.setPath('sessionData', join(onboardingTestRoot, 'session'));
 
-  return Boolean(onboardingTestRoot)
+  return Boolean(onboardingTestRoot);
 }
 
 /**
@@ -62,23 +62,23 @@ export function configureAppPaths(): boolean {
  */
 export function requestSingleInstance(): boolean {
   if (!app.requestSingleInstanceLock()) {
-    app.quit()
-    return false
+    app.quit();
+    return false;
   }
-  const log = getLogger()
-  app.on("second-instance", (_event, argv: string[]) => {
-    const urls = argv.filter((arg) => arg.startsWith("codepilot://"))
+  const log = getLogger();
+  app.on('second-instance', (_event, argv: string[]) => {
+    const urls = argv.filter((arg) => arg.startsWith('codepilot://'));
     if (urls.length) {
-      log.info("[main] deep link received via second-instance", { urls })
-      emitDeepLinks(urls)
+      log.info('[main] deep link received via second-instance', { urls });
+      emitDeepLinks(urls);
     }
-    const win = getLastFocusedWindow()
+    const win = getLastFocusedWindow();
     if (win) {
-      win.show()
-      win.focus()
+      win.show();
+      win.focus();
     }
-  })
-  return true
+  });
+  return true;
 }
 
 /**
@@ -87,21 +87,21 @@ export function requestSingleInstance(): boolean {
  * 须在 app.whenReady() 之前调用 (open-url 在 macOS 可在 ready 前触发)。
  */
 export function registerAppEventHandlers(): void {
-  const log = getLogger()
+  const log = getLogger();
 
-  app.on("open-url", (event, url: string) => {
-    event.preventDefault()
-    log.info("[main] deep link received via open-url", { url })
-    emitDeepLinks([url])
-  })
+  app.on('open-url', (event, url: string) => {
+    event.preventDefault();
+    log.info('[main] deep link received via open-url', { url });
+    emitDeepLinks([url]);
+  });
 
-  app.on("before-quit", () => setAppQuitting())
-  app.on("will-quit", () => setAppQuitting())
+  app.on('before-quit', () => setAppQuitting());
+  app.on('will-quit', () => setAppQuitting());
 
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
-      setAppQuitting()
-      void app.exit(0)
-    })
+      setAppQuitting();
+      void app.exit(0);
+    });
   }
 }

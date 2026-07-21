@@ -9,18 +9,18 @@
 //
 // 三层架构中的「排序层」：接收 file_symbols → 返回 path → score 映射
 
-import { Symbol } from "./types"
+import { Symbol } from './types';
 
 // ============================================================================
 // PageRank 配置常量（对齐 networkx.pagerank 默认值）
 // ============================================================================
 
 /** 阻尼系数（networkx 默认 0.85）。 */
-const DAMPING = 0.85
+const DAMPING = 0.85;
 /** 最大迭代次数（networkx 默认 100，提高到 200 增强收敛）。 */
-const MAX_ITER = 200
+const MAX_ITER = 200;
 /** 收敛阈值（networkx 默认 1e-6）。 */
-const TOL = 1e-6
+const TOL = 1e-6;
 
 // ============================================================================
 // rankFiles — 文件间引用图 PageRank 排序
@@ -43,19 +43,19 @@ export function rankFiles(
   fileSymbols: ReadonlyMap<string, ReadonlyArray<Symbol>>,
   fileContents: ReadonlyMap<string, string>,
 ): Map<string, number> {
-  const files = Array.from(fileSymbols.keys())
-  const n = files.length
-  if (n === 0) return new Map()
+  const files = Array.from(fileSymbols.keys());
+  const n = files.length;
+  if (n === 0) return new Map();
 
   // ------------------------------------------------------------------
   // 构建符号名 → 定义文件列表的反向索引
   // ------------------------------------------------------------------
-  const nameToFiles = new Map<string, Array<string>>()
+  const nameToFiles = new Map<string, Array<string>>();
   for (const f of files) {
     for (const s of fileSymbols.get(f) ?? []) {
-      const arr = nameToFiles.get(s.name) ?? []
-      arr.push(f)
-      nameToFiles.set(s.name, arr)
+      const arr = nameToFiles.get(s.name) ?? [];
+      arr.push(f);
+      nameToFiles.set(s.name, arr);
     }
   }
 
@@ -66,21 +66,21 @@ export function rankFiles(
   // 被广泛引用的核心文件更重要）
   // outDeg.get(f) = f 的出度
   // ------------------------------------------------------------------
-  const adj = new Map<string, Set<string>>()
-  for (const f of files) adj.set(f, new Set())
+  const adj = new Map<string, Set<string>>();
+  for (const f of files) adj.set(f, new Set());
 
   for (const f of files) {
-    const content = fileContents.get(f) ?? ""
-    if (!content) continue
+    const content = fileContents.get(f) ?? '';
+    if (!content) continue;
     for (const [name, defFiles] of nameToFiles) {
-      if (!content.includes(name)) continue
+      if (!content.includes(name)) continue;
       for (const df of defFiles) {
-        if (df !== f) adj.get(f)!.add(df)
+        if (df !== f) adj.get(f)!.add(df);
       }
     }
   }
 
-  return pagerankPowerIteration(files, adj)
+  return pagerankPowerIteration(files, adj);
 }
 
 // ============================================================================
@@ -105,72 +105,72 @@ function pagerankPowerIteration(
   nodes: ReadonlyArray<string>,
   adj: ReadonlyMap<string, ReadonlySet<string>>,
 ): Map<string, number> {
-  const n = nodes.length
-  const result = new Map<string, number>()
+  const n = nodes.length;
+  const result = new Map<string, number>();
 
   // 空图退化为均匀分布
-  if (n === 0) return result
+  if (n === 0) return result;
   if (n === 1) {
-    result.set(nodes[0]!, 1.0)
-    return result
+    result.set(nodes[0]!, 1.0);
+    return result;
   }
 
   // 反向邻接表：inLinks.get(f) = 指向 f 的节点列表
-  const inLinks = new Map<string, Array<string>>()
-  const outDeg = new Map<string, number>()
+  const inLinks = new Map<string, Array<string>>();
+  const outDeg = new Map<string, number>();
   for (const f of nodes) {
-    inLinks.set(f, [])
-    outDeg.set(f, 0)
+    inLinks.set(f, []);
+    outDeg.set(f, 0);
   }
   for (const [g, targets] of adj) {
-    outDeg.set(g, targets.size)
+    outDeg.set(g, targets.size);
     for (const t of targets) {
-      inLinks.get(t)!.push(g)
+      inLinks.get(t)!.push(g);
     }
   }
 
   // 初始化均匀分布
-  let pr = new Map<string, number>()
-  const init = 1 / n
-  for (const f of nodes) pr.set(f, init)
+  let pr = new Map<string, number>();
+  const init = 1 / n;
+  for (const f of nodes) pr.set(f, init);
 
   // 幂迭代
   for (let iter = 0; iter < MAX_ITER; iter++) {
     // 悬挂节点贡献（出度为 0 的节点 PR 之和）
-    let danglingSum = 0
+    let danglingSum = 0;
     for (const f of nodes) {
-      if (outDeg.get(f) === 0) danglingSum += pr.get(f) ?? 0
+      if (outDeg.get(f) === 0) danglingSum += pr.get(f) ?? 0;
     }
-    const danglingShare = danglingSum / n
+    const danglingShare = danglingSum / n;
 
-    const next = new Map<string, number>()
-    let maxDiff = 0
+    const next = new Map<string, number>();
+    let maxDiff = 0;
     for (const f of nodes) {
-      let sum = 0
+      let sum = 0;
       for (const g of inLinks.get(f) ?? []) {
-        const dg = outDeg.get(g) ?? 1
-        if (dg > 0) sum += (pr.get(g) ?? 0) / dg
+        const dg = outDeg.get(g) ?? 1;
+        if (dg > 0) sum += (pr.get(g) ?? 0) / dg;
       }
-      const newPr = (1 - DAMPING) / n + DAMPING * (sum + danglingShare)
-      next.set(f, newPr)
-      const diff = Math.abs(newPr - (pr.get(f) ?? 0))
-      if (diff > maxDiff) maxDiff = diff
+      const newPr = (1 - DAMPING) / n + DAMPING * (sum + danglingShare);
+      next.set(f, newPr);
+      const diff = Math.abs(newPr - (pr.get(f) ?? 0));
+      if (diff > maxDiff) maxDiff = diff;
     }
-    pr = next
-    if (maxDiff < TOL) break
+    pr = next;
+    if (maxDiff < TOL) break;
   }
 
   // 归一化（保证和为 1.0，消除迭代误差）
-  let total = 0
-  for (const v of pr.values()) total += v
+  let total = 0;
+  for (const v of pr.values()) total += v;
   if (total > 0) {
-    for (const [k, v] of pr) result.set(k, v / total)
+    for (const [k, v] of pr) result.set(k, v / total);
   } else {
     // 退化为均匀分布（理论不应到达）
-    const fallback = 1 / n
-    for (const f of nodes) result.set(f, fallback)
+    const fallback = 1 / n;
+    for (const f of nodes) result.set(f, fallback);
   }
-  return result
+  return result;
 }
 
 // ============================================================================
@@ -195,33 +195,33 @@ export function orderForQuery(
   scores: ReadonlyMap<string, number>,
   query: string,
 ): Array<string> {
-  const queryLower = query.toLowerCase()
-  const keywords = queryLower.split(/\s+/).filter((w) => w.length > 0)
+  const queryLower = query.toLowerCase();
+  const keywords = queryLower.split(/\s+/).filter((w) => w.length > 0);
 
   const relevance = (f: string): readonly [number, number] => {
-    const score = scores.get(f) ?? 0
-    let rel = 0
-    const fname = f.toLowerCase()
-    const baseName = fname.slice(Math.max(0, fname.lastIndexOf("/") + 1))
+    const score = scores.get(f) ?? 0;
+    let rel = 0;
+    const fname = f.toLowerCase();
+    const baseName = fname.slice(Math.max(0, fname.lastIndexOf('/') + 1));
     for (const kw of keywords) {
-      if (baseName.includes(kw)) rel += 2
+      if (baseName.includes(kw)) rel += 2;
     }
     for (const s of fileSymbols.get(f) ?? []) {
-      const sname = s.name.toLowerCase()
+      const sname = s.name.toLowerCase();
       for (const kw of keywords) {
-        if (sname.includes(kw)) rel += 1
+        if (sname.includes(kw)) rel += 1;
       }
     }
-    return [rel, score] as const
-  }
+    return [rel, score] as const;
+  };
 
   return Array.from(fileSymbols.keys()).sort((a, b) => {
-    const ra = relevance(a)
-    const rb = relevance(b)
+    const ra = relevance(a);
+    const rb = relevance(b);
     // 相关性降序，同相关性按 PageRank 降序
-    if (rb[0] !== ra[0]) return rb[0] - ra[0]
-    return rb[1] - ra[1]
-  })
+    if (rb[0] !== ra[0]) return rb[0] - ra[0];
+    return rb[1] - ra[1];
+  });
 }
 
 // ============================================================================
@@ -233,12 +233,10 @@ export function orderForQuery(
  *
  * 在解析失败或图空时使用，所有文件分数相等。
  */
-export function uniformScores(
-  files: ReadonlyArray<string>,
-): Map<string, number> {
-  const n = Math.max(files.length, 1)
-  const score = 1 / n
-  const result = new Map<string, number>()
-  for (const f of files) result.set(f, score)
-  return result
+export function uniformScores(files: ReadonlyArray<string>): Map<string, number> {
+  const n = Math.max(files.length, 1);
+  const score = 1 / n;
+  const result = new Map<string, number>();
+  for (const f of files) result.set(f, score);
+  return result;
 }

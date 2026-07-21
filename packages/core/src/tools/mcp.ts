@@ -1,10 +1,10 @@
-import { Context, Effect, Schema } from "effect"
-import { McpClientService, syncMcpToolsToDeferredPool } from "@codepilot/mcp"
-import { McpInput } from "../schema"
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "@codepilot/tool"
-import type { ToolV2 } from "@codepilot/tool"
-import { toolDefinitionToV2 } from "./registry/v2-bridge"
-import { ToolSearchService } from "./tool-search"
+import { Context, Effect, Schema } from 'effect';
+import { McpClientService, syncMcpToolsToDeferredPool } from '@codepilot/mcp';
+import { McpInput } from '../schema';
+import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import type { ToolV2 } from '@codepilot/tool';
+import { toolDefinitionToV2 } from './registry/v2-bridge';
+import { ToolSearchService } from './tool-search';
 
 /**
  * mcp tool — 调用 MCP（Model Context Protocol）工具。
@@ -23,29 +23,27 @@ import { ToolSearchService } from "./tool-search"
  * 注意: 此工具为 service-dependent，需通过 makeMcpTool(client) 构造。
  */
 
-export const name = "mcp"
+export const name = 'mcp';
 
-type McpInputType = typeof McpInput.Type
+type McpInputType = typeof McpInput.Type;
 
-export const description = `Invoke a Model Context Protocol (MCP) tool registered on a connected MCP server. Tool names use the \`{server}__{tool}\` format (e.g. \`github__create_issue\`). The MCP client must be connected first. Results are merged into a text response. SSRF protection and circuit breaker are handled by the MCP client service.`
+export const description = `Invoke a Model Context Protocol (MCP) tool registered on a connected MCP server. Tool names use the \`{server}__{tool}\` format (e.g. \`github__create_issue\`). The MCP client must be connected first. Results are merged into a text response. SSRF protection and circuit breaker are handled by the MCP client service.`;
 
 const decodeInput = (raw: unknown): Effect.Effect<McpInputType, ToolError> =>
   Effect.gen(function* () {
     const decoded = yield* Effect.try({
       try: () => Schema.decodeUnknownSync(McpInput)(raw),
       catch: (err) => ToolError.validation(name, `Invalid mcp input: ${String(err)}`),
-    })
+    });
     // Schema.Unknown 在 Struct 中不强制 key 存在，手动校验 args 必填（audit-v2 #21 / T4.2）
-    if (raw === null || typeof raw !== "object" || !("args" in raw)) {
-      return yield* Effect.fail(
-        ToolError.validation(name, "Invalid mcp input: args is required"),
-      )
+    if (raw === null || typeof raw !== 'object' || !('args' in raw)) {
+      return yield* Effect.fail(ToolError.validation(name, 'Invalid mcp input: args is required'));
     }
-    return decoded
-  })
+    return decoded;
+  });
 
 export interface McpToolDeps {
-  readonly client: typeof McpClientService.Service
+  readonly client: typeof McpClientService.Service;
 }
 
 /**
@@ -65,16 +63,15 @@ export const makeMcpTool = (deps: McpToolDeps): ToolDefinition => ({
   description,
   execute: (rawInput: unknown, _ctx: ToolContext): Effect.Effect<ToolResult, ToolError> =>
     Effect.gen(function* () {
-      const input = yield* decodeInput(rawInput)
+      const input = yield* decodeInput(rawInput);
       const result = yield* deps.client
-        .callTool(input.toolName ?? "", input.args as Record<string, unknown>)
+        .callTool(input.toolName ?? '', input.args as Record<string, unknown>)
         .pipe(
           Effect.mapError((err) =>
             ToolError.execution(name, `MCP call failed: ${String(err)}`, err),
           ),
-        )
-      const meta =
-        `Server: ${result.server}\nTool: ${result.tool}\n\n---\n\n`
+        );
+      const meta = `Server: ${result.server}\nTool: ${result.tool}\n\n---\n\n`;
       return textResult(meta + result.output, {
         isError: result.isError,
         metadata: {
@@ -82,9 +79,9 @@ export const makeMcpTool = (deps: McpToolDeps): ToolDefinition => ({
           tool: result.tool,
           isError: result.isError,
         },
-      })
+      });
     }),
-})
+});
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
@@ -101,7 +98,7 @@ export const makeMcpTool = (deps: McpToolDeps): ToolDefinition => ({
  * 未集成 ManagedFiles（mcp output 由远程工具决定，已在 client 层处理）。
  */
 export const makeMcpToolV2 = (deps: McpToolDeps): ToolV2<typeof McpInput.Type, unknown> =>
-  toolDefinitionToV2(makeMcpTool(deps), McpInput)
+  toolDefinitionToV2(makeMcpTool(deps), McpInput);
 
 // ============================================================================
 // Task P1-3: MCP 工具 → ToolSearchService deferred pool 集成
@@ -140,7 +137,7 @@ export const syncMcpToolsToToolSearch: Effect.Effect<
   ToolError,
   McpClientService | ToolSearchService
 > = Effect.gen(function* () {
-  const search = yield* ToolSearchService
+  const search = yield* ToolSearchService;
   // 复用 mcp 包的拉取逻辑，通过 register 回调注入 ToolSearchService.registerDeferredTool。
   // 错误通道：ToolSearchError → ToolError.execution（透传 message + cause）
   const count = yield* syncMcpToolsToDeferredPool((deferred) =>
@@ -149,20 +146,15 @@ export const syncMcpToolsToToolSearch: Effect.Effect<
         name: deferred.name,
         description: deferred.description,
         inputSchema: deferred.inputSchema,
-        source: "mcp",
+        source: 'mcp',
         estimatedTokens: deferred.estimatedTokens,
-        load: () =>
-          deferred.load() as Effect.Effect<ToolDefinition | ToolV2, never>,
+        load: () => deferred.load() as Effect.Effect<ToolDefinition | ToolV2, never>,
       })
       .pipe(
         Effect.mapError((e) =>
-          ToolError.execution(
-            deferred.name,
-            `ToolSearch register failed: ${e.message}`,
-            e,
-          ),
+          ToolError.execution(deferred.name, `ToolSearch register failed: ${e.message}`, e),
         ),
       ),
-  )
-  return count
-})
+  );
+  return count;
+});

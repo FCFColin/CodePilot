@@ -18,7 +18,7 @@
 // - 使用 effect 3.21.4 的 API ✓
 // - strict mode + ESM ✓
 
-import { Effect } from "effect"
+import { Effect } from 'effect';
 import {
   DEFAULT_BINDINGS,
   loadUserBindings,
@@ -28,9 +28,9 @@ import {
   type KeyBinding as NewKeyBinding,
   type KeyBindingContext,
   type CommandResult,
-} from "../keybindings"
-import type { KeyBinding as KeymapBinding } from "./keybindings"
-import type { KeymapState } from "./state"
+} from '../keybindings';
+import type { KeyBinding as KeymapBinding } from './keybindings';
+import type { KeymapState } from './state';
 
 // ============================================================================
 // mode ↔ when 映射 (基础版)
@@ -47,16 +47,16 @@ import type { KeymapState } from "./state"
  * 未列出的 mode 原样保留 (不强制映射, 调用方可在 when 表达式中使用自定义字段).
  */
 const MODE_TO_WHEN: Readonly<Record<string, string>> = {
-  base: "baseFocus",
-  input: "inputFocus",
-  dialog: "dialogFocus",
-}
+  base: 'baseFocus',
+  input: 'inputFocus',
+  dialog: 'dialogFocus',
+};
 
 const WHEN_TO_MODE: Readonly<Record<string, string>> = {
-  baseFocus: "base",
-  inputFocus: "input",
-  dialogFocus: "dialog",
-}
+  baseFocus: 'base',
+  inputFocus: 'input',
+  dialogFocus: 'dialog',
+};
 
 /**
  * 将 mode 字段转换为 when 表达式 (基础映射).
@@ -65,8 +65,8 @@ const WHEN_TO_MODE: Readonly<Record<string, string>> = {
  * @returns when 表达式 (如 "baseFocus"); 未知 mode 返回 undefined
  */
 export function modeToWhen(mode: string | undefined): string | undefined {
-  if (mode === undefined) return undefined
-  return MODE_TO_WHEN[mode]
+  if (mode === undefined) return undefined;
+  return MODE_TO_WHEN[mode];
 }
 
 /**
@@ -78,10 +78,10 @@ export function modeToWhen(mode: string | undefined): string | undefined {
  * @returns mode 字符串 (如 "input"); 无法提取返回 undefined
  */
 export function whenToMode(when: string | undefined): string | undefined {
-  if (when === undefined) return undefined
-  const trimmed = when.trim()
+  if (when === undefined) return undefined;
+  const trimmed = when.trim();
   // 仅当 when 是单个已知焦点字段时才映射 (避免误解析复合表达式)
-  return WHEN_TO_MODE[trimmed]
+  return WHEN_TO_MODE[trimmed];
 }
 
 // ============================================================================
@@ -101,16 +101,16 @@ export function whenToMode(when: string | undefined): string | undefined {
  * @returns 现有 keymap KeyBinding (keymap/keybindings.ts)
  */
 export function keyBindingToKeymapBinding(binding: NewKeyBinding): KeymapBinding {
-  const mode = whenToMode(binding.when)
+  const mode = whenToMode(binding.when);
   if (mode !== undefined) {
     // when 可识别为 mode, 填 mode 字段
-    return { command: binding.command, keys: binding.key, mode }
+    return { command: binding.command, keys: binding.key, mode };
   }
   // when 不可识别为 mode: 若 when 存在则保留原值, 否则不设置 (避免 when: undefined 污染)
   if (binding.when !== undefined) {
-    return { command: binding.command, keys: binding.key, when: binding.when }
+    return { command: binding.command, keys: binding.key, when: binding.when };
   }
-  return { command: binding.command, keys: binding.key }
+  return { command: binding.command, keys: binding.key };
 }
 
 /**
@@ -126,14 +126,13 @@ export function keyBindingToKeymapBinding(binding: NewKeyBinding): KeymapBinding
  * @returns 新 KeyBinding (keybindings/schema.ts)
  */
 export function keymapBindingToKeyBinding(keymapBinding: KeymapBinding): NewKeyBinding {
-  const when = keymapBinding.mode !== undefined
-    ? modeToWhen(keymapBinding.mode)
-    : keymapBinding.when
+  const when =
+    keymapBinding.mode !== undefined ? modeToWhen(keymapBinding.mode) : keymapBinding.when;
   return {
     key: keymapBinding.keys,
     command: keymapBinding.command,
     ...(when !== undefined ? { when } : {}),
-  }
+  };
 }
 
 // ============================================================================
@@ -146,7 +145,7 @@ export function keymapBindingToKeyBinding(keymapBinding: KeymapBinding): NewKeyB
 export function keyBindingsToKeymapBindings(
   bindings: ReadonlyArray<NewKeyBinding>,
 ): ReadonlyArray<KeymapBinding> {
-  return bindings.map(keyBindingToKeymapBinding)
+  return bindings.map(keyBindingToKeymapBinding);
 }
 
 /**
@@ -155,7 +154,7 @@ export function keyBindingsToKeymapBindings(
 export function keymapBindingsToKeyBindings(
   keymapBindings: ReadonlyArray<KeymapBinding>,
 ): ReadonlyArray<NewKeyBinding> {
-  return keymapBindings.map(keymapBindingToKeyBinding)
+  return keymapBindings.map(keymapBindingToKeyBinding);
 }
 
 // ============================================================================
@@ -182,39 +181,39 @@ export function mergeBindingsWithDefaults(
 ): ReadonlyArray<NewKeyBinding> {
   // 构造去重 key: normalize(key) + "||" + (when ?? "")
   // 与 keybindings/validate.ts dedupKey 风格一致
-  const seen = new Map<string, NewKeyBinding>()
-  const merged: NewKeyBinding[] = []
+  const seen = new Map<string, NewKeyBinding>();
+  const merged: NewKeyBinding[] = [];
 
   const dedup = (b: NewKeyBinding): string => {
     const k = b.key
       .toLowerCase()
-      .replace(/\s*>\s*/g, ">")
-      .replace(/\s*\+\s*/g, "+")
-      .trim()
-    const w = (b.when ?? "").trim()
-    return `${k}||${w}`
-  }
+      .replace(/\s*>\s*/g, '>')
+      .replace(/\s*\+\s*/g, '+')
+      .trim();
+    const w = (b.when ?? '').trim();
+    return `${k}||${w}`;
+  };
 
   // 先放入默认 (低优先级)
   for (const b of defaults) {
-    const dk = dedup(b)
-    seen.set(dk, b)
-    merged.push(b)
+    const dk = dedup(b);
+    seen.set(dk, b);
+    merged.push(b);
   }
 
   // 再用用户覆盖 (高优先级)
   for (const ub of userBindings) {
-    const dk = dedup(ub)
-    const existingIdx = merged.findIndex((b) => dedup(b) === dk)
+    const dk = dedup(ub);
+    const existingIdx = merged.findIndex((b) => dedup(b) === dk);
     if (existingIdx >= 0) {
-      merged[existingIdx] = ub
+      merged[existingIdx] = ub;
     } else {
-      merged.push(ub)
+      merged.push(ub);
     }
-    seen.set(dk, ub)
+    seen.set(dk, ub);
   }
 
-  return merged
+  return merged;
 }
 
 // ============================================================================
@@ -240,41 +239,39 @@ export function mergeBindingsWithDefaults(
  *          - errors: 校验错误列表 (可能为空)
  *          - keymapBindings: 转换后的现有 keymap KeyBinding 数组 (便于直接注入 KeymapState)
  */
-export function loadKeyBindings(
-  filePath?: string,
-): Effect.Effect<
+export function loadKeyBindings(filePath?: string): Effect.Effect<
   {
-    readonly bindings: ReadonlyArray<NewKeyBinding>
-    readonly errors: ReadonlyArray<import("../keybindings/schema").KeyBindingValidationError>
-    readonly keymapBindings: ReadonlyArray<KeymapBinding>
+    readonly bindings: ReadonlyArray<NewKeyBinding>;
+    readonly errors: ReadonlyArray<import('../keybindings/schema').KeyBindingValidationError>;
+    readonly keymapBindings: ReadonlyArray<KeymapBinding>;
   },
   never
 > {
   return Effect.gen(function* () {
     // 1. 加载用户 bindings (文件不存在 → 空数组)
-    const userBindings = yield* loadUserBindings(filePath)
+    const userBindings = yield* loadUserBindings(filePath);
 
     // 2. 合并默认 + 用户 (用户优先)
-    const merged = mergeBindingsWithDefaults(userBindings, DEFAULT_BINDINGS)
+    const merged = mergeBindingsWithDefaults(userBindings, DEFAULT_BINDINGS);
 
     // 3. 校验合并结果 (收集错误, 不 fail)
-    const validationResult = yield* validateBindingsCollecting(merged)
+    const validationResult = yield* validateBindingsCollecting(merged);
 
     if (validationResult.errors.length > 0) {
       yield* Effect.logWarning(
         `[keymap/bindings-adapter] 检测到 ${validationResult.errors.length} 处 binding 校验错误, 已跳过非法项`,
-      )
+      );
     }
 
     // 4. 转换为现有 keymap KeyBinding 格式 (便于直接注入 KeymapState)
-    const keymapBindings = keyBindingsToKeymapBindings(validationResult.ok)
+    const keymapBindings = keyBindingsToKeymapBindings(validationResult.ok);
 
     return {
       bindings: validationResult.ok,
       errors: validationResult.errors,
       keymapBindings,
-    }
-  })
+    };
+  });
 }
 
 // ============================================================================
@@ -303,12 +300,12 @@ export function loadKeyBindings(
 export function resolveAndDispatch(
   binding: NewKeyBinding,
   keymap: KeymapState,
-): Effect.Effect<void, import("../keybindings/schema").CommandResolveError> {
+): Effect.Effect<void, import('../keybindings/schema').CommandResolveError> {
   return Effect.gen(function* () {
-    const result: CommandResult = yield* resolveCommand(binding)
+    const result: CommandResult = yield* resolveCommand(binding);
     // 委托给现有 keymap 的 dispatchCommand (保留快捷键机制)
-    keymap.dispatchCommand(result.command)
-  })
+    keymap.dispatchCommand(result.command);
+  });
 }
 
 /**
@@ -332,16 +329,16 @@ export function matchAndDispatch(
   bindings: ReadonlyArray<NewKeyBinding> = DEFAULT_BINDINGS,
 ): Effect.Effect<
   { readonly matched: boolean; readonly binding?: NewKeyBinding },
-  import("../keybindings/schema").CommandResolveError
+  import('../keybindings/schema').CommandResolveError
 > {
   return Effect.gen(function* () {
-    const binding = yield* matchBinding(key, context, bindings)
+    const binding = yield* matchBinding(key, context, bindings);
     if (binding === undefined) {
-      return { matched: false }
+      return { matched: false };
     }
-    yield* resolveAndDispatch(binding, keymap)
-    return { matched: true, binding }
-  })
+    yield* resolveAndDispatch(binding, keymap);
+    return { matched: true, binding };
+  });
 }
 
 // ============================================================================
@@ -372,7 +369,7 @@ export function matchAndDispatchSync(
   keymap: KeymapState,
   bindings: ReadonlyArray<NewKeyBinding> = DEFAULT_BINDINGS,
 ): { readonly matched: boolean; readonly binding?: NewKeyBinding } {
-  return Effect.runSync(matchAndDispatch(key, context, keymap, bindings))
+  return Effect.runSync(matchAndDispatch(key, context, keymap, bindings));
 }
 
 // ============================================================================
@@ -389,5 +386,5 @@ export function matchAndDispatchSync(
  * @returns 现有 keymap KeyBinding 数组 (从 DEFAULT_BINDINGS 转换)
  */
 export function getDefaultKeymapBindings(): ReadonlyArray<KeymapBinding> {
-  return keyBindingsToKeymapBindings(DEFAULT_BINDINGS)
+  return keyBindingsToKeymapBindings(DEFAULT_BINDINGS);
 }

@@ -1,10 +1,10 @@
-import { Effect } from "effect"
-import { RepoMapService } from "../repomap"
-import { RepoMapInput } from "../schema"
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from "@codepilot/tool"
-import { decodeInput as makeDecoder } from "../utils"
-import type { ToolV2 } from "@codepilot/tool"
-import { toolDefinitionToV2 } from "./registry/v2-bridge"
+import { Effect } from 'effect';
+import { RepoMapService } from '../repomap';
+import { RepoMapInput } from '../schema';
+import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { decodeInput as makeDecoder } from '../utils';
+import type { ToolV2 } from '@codepilot/tool';
+import { toolDefinitionToV2 } from './registry/v2-bridge';
 
 /**
  * repomap tool — 生成代码库结构地图（迁移自 Python repomap/mapper.py）。
@@ -25,16 +25,16 @@ import { toolDefinitionToV2 } from "./registry/v2-bridge"
  * 依赖: RepoMapService（tree-sitter WASM 解析 + PageRank 排序）
  */
 
-export const name = "repomap"
+export const name = 'repomap';
 
-type RepoMapInputType = typeof RepoMapInput.Type
+type RepoMapInputType = typeof RepoMapInput.Type;
 
-export const description = `Generate a repository structure map for the given workspace root. Lists files ranked by importance (PageRank over symbol graph). Optionally pass a query to rank files by relevance. Useful for understanding codebase layout, finding key files, or providing context to subagents. Tree-sitter parsing may fail silently for unsupported languages.`
+export const description = `Generate a repository structure map for the given workspace root. Lists files ranked by importance (PageRank over symbol graph). Optionally pass a query to rank files by relevance. Useful for understanding codebase layout, finding key files, or providing context to subagents. Tree-sitter parsing may fail silently for unsupported languages.`;
 
-const decodeInput = makeDecoder(name, RepoMapInput)
+const decodeInput = makeDecoder(name, RepoMapInput);
 
 export interface RepoMapToolDeps {
-  readonly repomap: typeof RepoMapService.Service
+  readonly repomap: typeof RepoMapService.Service;
 }
 
 /**
@@ -47,11 +47,9 @@ export const makeRepoMapTool = (deps: RepoMapToolDeps): ToolDefinition => ({
   description,
   execute: (rawInput: unknown, _ctx: ToolContext): Effect.Effect<ToolResult, ToolError> =>
     Effect.gen(function* () {
-      const input = yield* decodeInput(rawInput)
+      const input = yield* decodeInput(rawInput);
       if (!input.rootPath || !input.rootPath.trim()) {
-        return yield* Effect.fail(
-          ToolError.validation(name, "rootPath parameter is required"),
-        )
+        return yield* Effect.fail(ToolError.validation(name, 'rootPath parameter is required'));
       }
 
       const repoMap = input.query
@@ -68,13 +66,13 @@ export const makeRepoMapTool = (deps: RepoMapToolDeps): ToolDefinition => ({
               Effect.mapError((err) =>
                 ToolError.execution(name, `RepoMap build failed: ${err.message}`, err),
               ),
-            )
+            );
 
       const output =
         `# Repository Map: ${input.rootPath}\n` +
-        (input.query ? `Query: ${input.query}\n` : "") +
+        (input.query ? `Query: ${input.query}\n` : '') +
         `Files: ${repoMap.entries.length}\n\n` +
-        `--- Map ---\n${repoMap.text || "(empty)"}`
+        `--- Map ---\n${repoMap.text || '(empty)'}`;
       return textResult(output, {
         metadata: {
           rootPath: input.rootPath,
@@ -82,9 +80,9 @@ export const makeRepoMapTool = (deps: RepoMapToolDeps): ToolDefinition => ({
           fileCount: repoMap.entries.length,
           signatureHash: repoMap.hash,
         },
-      })
+      });
     }),
-})
+});
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
@@ -99,4 +97,4 @@ export const makeRepoMapTool = (deps: RepoMapToolDeps): ToolDefinition => ({
 export const makeRepoMapToolV2 = (
   deps: RepoMapToolDeps,
 ): ToolV2<typeof RepoMapInput.Type, unknown> =>
-  toolDefinitionToV2(makeRepoMapTool(deps), RepoMapInput, { managedFiles: true })
+  toolDefinitionToV2(makeRepoMapTool(deps), RepoMapInput, { managedFiles: true });

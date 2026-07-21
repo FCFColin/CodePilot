@@ -25,34 +25,35 @@
  * ```
  */
 
-import { exec } from "node:child_process"
-import * as nodeFs from "node:fs/promises"
-import * as nodeOs from "node:os"
-import * as nodePath from "node:path"
-import { detectImageFormatFromBuffer, type RawImageBuffer } from "./index"
+// node:* 内置模块改为懒加载动态 import, 避免顶层携带 node:* 引用。
+// 原因: Electron renderer (sandbox: true + nodeIntegration: false) 是纯浏览器上下文,
+// 无法 import node:* 模块; 顶层 import 会导致 Vite 外部化为空模块或 CORS 拦截。
+// 仅在 Node 环境 (TUI / Core) 调用时按需加载。
+import { detectImageFormatFromBuffer, type RawImageBuffer } from './index';
 
 // ============================================================================
 // 平台特定的剪贴板命令配置
 // ============================================================================
 
-type SupportedPlatform = "darwin" | "linux" | "win32"
+type SupportedPlatform = 'darwin' | 'linux' | 'win32';
 
 interface ClipboardCommands {
   /** 检测剪贴板是否含图像（exitCode=0 表示有）。 */
-  readonly checkImage: string
+  readonly checkImage: string;
   /** 把剪贴板图像保存到指定临时文件（PNG 格式）。 */
-  readonly saveImage: (tempPath: string) => string
+  readonly saveImage: (tempPath: string) => string;
   /** 删除临时文件。 */
-  readonly deleteFile: (tempPath: string) => string
+  readonly deleteFile: (tempPath: string) => string;
   /** 使用的 shell（undefined 表示使用系统默认）。 */
-  readonly shell: string | undefined
+  readonly shell: string | undefined;
 }
 
-function getPlatform(): SupportedPlatform {
-  const p = nodeOs.platform() as SupportedPlatform
-  if (p === "darwin" || p === "linux" || p === "win32") return p
+async function getPlatform(): Promise<SupportedPlatform> {
+  const nodeOs = await import('node:os');
+  const p = nodeOs.platform() as SupportedPlatform;
+  if (p === 'darwin' || p === 'linux' || p === 'win32') return p;
   // 其他平台（freebsd / sunos）按 linux 兼容处理
-  return "linux"
+  return 'linux';
 }
 
 const COMMANDS: Record<SupportedPlatform, ClipboardCommands> = {
@@ -63,7 +64,7 @@ const COMMANDS: Record<SupportedPlatform, ClipboardCommands> = {
       `-e 'set fp to open for access POSIX file "${p}" with write permission' ` +
       `-e 'write png_data to fp' -e 'close access fp'`,
     deleteFile: (p) => `rm -f "${p}"`,
-    shell: "/bin/sh",
+    shell: '/bin/sh',
   },
   linux: {
     checkImage:
@@ -75,18 +76,18 @@ const COMMANDS: Record<SupportedPlatform, ClipboardCommands> = {
       `|| xclip -selection clipboard -t image/bmp -o > "${p}" 2>/dev/null ` +
       `|| wl-paste --type image/bmp > "${p}" 2>/dev/null`,
     deleteFile: (p) => `rm -f "${p}"`,
-    shell: "/bin/sh",
+    shell: '/bin/sh',
   },
   win32: {
     checkImage: `powershell -NoProfile -Command "(Get-Clipboard -Format Image) -ne $null"`,
     saveImage: (p) => {
-      const escaped = p.replace(/\\/g, "\\\\").replace(/'/g, "''")
-      return `powershell -NoProfile -Command "$img = Get-Clipboard -Format Image; if ($img) { $img.Save('${escaped}', [System.Drawing.Imaging.ImageFormat]::Png) }"`
+      const escaped = p.replace(/\\/g, '\\\\').replace(/'/g, "''");
+      return `powershell -NoProfile -Command "$img = Get-Clipboard -Format Image; if ($img) { $img.Save('${escaped}', [System.Drawing.Imaging.ImageFormat]::Png) }"`;
     },
     deleteFile: (p) => `del /f "${p}"`,
     shell: undefined, // 使用默认 cmd
   },
-}
+};
 
 // ============================================================================
 // 临时文件路径
@@ -97,11 +98,13 @@ const COMMANDS: Record<SupportedPlatform, ClipboardCommands> = {
  *
  * 优先级：CODEPILOT_TMPDIR > 平台 TEMP（win32）> /tmp（其他）。
  */
-export function getClipboardTempPath(): string {
+export async function getClipboardTempPath(): Promise<string> {
+  const nodePath = await import('node:path');
+  const platform = await getPlatform();
   const base =
     process.env.CODEPILOT_TMPDIR ||
-    (getPlatform() === "win32" ? process.env.TEMP || "C:\\Temp" : "/tmp")
-  return nodePath.join(base, "codepilot_latest_clipboard.png")
+    (platform === 'win32' ? process.env.TEMP || 'C:\\Temp' : '/tmp');
+  return nodePath.join(base, 'codepilot_latest_clipboard.png');
 }
 
 // ============================================================================
@@ -109,23 +112,24 @@ export function getClipboardTempPath(): string {
 // ============================================================================
 
 interface ExecResult {
-  readonly exitCode: number
-  readonly stdout: string
-  readonly stderr: string
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
 }
 
-function execAsync(cmd: string, timeoutMs: number = 5000): Promise<ExecResult> {
-  const platform = getPlatform()
+async function execAsync(cmd: string, timeoutMs: number = 5000): Promise<ExecResult> {
+  const { exec } = await import('node:child_process');
+  const platform = await getPlatform();
   return new Promise((resolve) => {
     exec(
       cmd,
-      { shell: platform === "win32" ? undefined : "/bin/sh", timeout: timeoutMs },
+      { shell: platform === 'win32' ? undefined : '/bin/sh', timeout: timeoutMs },
       (err, stdout, stderr) => {
-        const exitCode = err ? (err as NodeJS.ErrnoException & { code?: number }).code ?? 1 : 0
-        resolve({ exitCode, stdout: stdout ?? "", stderr: stderr ?? "" })
+        const exitCode = err ? ((err as NodeJS.ErrnoException & { code?: number }).code ?? 1) : 0;
+        resolve({ exitCode, stdout: stdout ?? '', stderr: stderr ?? '' });
       },
-    )
-  })
+    );
+  });
 }
 
 // ============================================================================
@@ -138,12 +142,12 @@ function execAsync(cmd: string, timeoutMs: number = 5000): Promise<ExecResult> {
  * 保守策略：命令执行失败（如命令不存在）返回 false，宁可错过也不要误报。
  */
 export async function hasImageInClipboard(): Promise<boolean> {
-  const cmds = COMMANDS[getPlatform()]
+  const cmds = COMMANDS[await getPlatform()];
   try {
-    const result = await execAsync(cmds.checkImage)
-    return result.exitCode === 0
+    const result = await execAsync(cmds.checkImage);
+    return result.exitCode === 0;
   } catch {
-    return false
+    return false;
   }
 }
 
@@ -156,33 +160,34 @@ export async function hasImageInClipboard(): Promise<boolean> {
  * @throws Error 当系统命令失败、临时文件读取失败、或格式无法识别时
  */
 export async function getRawImageFromClipboard(): Promise<RawImageBuffer | null> {
-  const cmds = COMMANDS[getPlatform()]
-  const tempPath = getClipboardTempPath()
+  const cmds = COMMANDS[await getPlatform()];
+  const tempPath = await getClipboardTempPath();
 
-  const checkResult = await execAsync(cmds.checkImage).catch(() => null)
-  if (!checkResult || checkResult.exitCode !== 0) return null
+  const checkResult = await execAsync(cmds.checkImage).catch(() => null);
+  if (!checkResult || checkResult.exitCode !== 0) return null;
 
-  const saveResult = await execAsync(cmds.saveImage(tempPath)).catch(() => null)
-  if (!saveResult || saveResult.exitCode !== 0) return null
+  const saveResult = await execAsync(cmds.saveImage(tempPath)).catch(() => null);
+  if (!saveResult || saveResult.exitCode !== 0) return null;
 
-  let buffer: Buffer
+  let buffer: Buffer;
   try {
-    buffer = await nodeFs.readFile(tempPath)
+    const nodeFs = await import('node:fs/promises');
+    buffer = await nodeFs.readFile(tempPath);
   } finally {
     // 清理临时文件（fire-and-forget）
-    void execAsync(cmds.deleteFile(tempPath)).catch(() => {})
+    void execAsync(cmds.deleteFile(tempPath)).catch(() => {});
   }
 
   if (buffer.length === 0) {
-    throw new Error("Clipboard image is empty (0 bytes)")
+    throw new Error('Clipboard image is empty (0 bytes)');
   }
 
-  const detected = detectImageFormatFromBuffer(buffer)
+  const detected = detectImageFormatFromBuffer(buffer);
   if (!detected) {
-    throw new Error("Unable to detect image format from clipboard buffer")
+    throw new Error('Unable to detect image format from clipboard buffer');
   }
 
-  return { buffer, mediaType: detected }
+  return { buffer, mediaType: detected };
 }
 
 /**
@@ -193,21 +198,21 @@ export async function getRawImageFromClipboard(): Promise<RawImageBuffer | null>
  * @throws ImageSizeError / ImageFormatError / ImageResizeError（来自 validation/resizer）
  * @returns ReadyImage 或 null（剪贴板无图像）
  */
-export async function getReadyImageFromClipboard(): Promise<import("./types").ReadyImage | null> {
+export async function getReadyImageFromClipboard(): Promise<import('./types').ReadyImage | null> {
   // lazy import 避免循环依赖（validation/resizer 已在本模块附近）
-  const { validateBufferSize, validateImageFormat } = await import("./validation")
-  const { maybeResizeImage } = await import("./resizer")
-  const { IMAGE_MAX_FILE_SIZE } = await import("./types")
+  const { validateBufferSize, validateImageFormat } = await import('./validation');
+  const { maybeResizeImage } = await import('./resizer');
+  const { IMAGE_MAX_FILE_SIZE } = await import('./types');
 
-  const raw = await getRawImageFromClipboard()
-  if (!raw) return null
+  const raw = await getRawImageFromClipboard();
+  if (!raw) return null;
 
-  validateBufferSize(raw.buffer, IMAGE_MAX_FILE_SIZE)
-  validateImageFormat(raw.buffer) // 已检测，但走完整校验路径
-  const resized = maybeResizeImage(raw.buffer)
+  validateBufferSize(raw.buffer, IMAGE_MAX_FILE_SIZE);
+  validateImageFormat(raw.buffer); // 已检测，但走完整校验路径
+  const resized = await maybeResizeImage(raw.buffer);
   return {
-    data: resized.buffer.toString("base64"),
+    data: resized.buffer.toString('base64'),
     mediaType: resized.mediaType,
     dimensions: resized.dimensions,
-  }
+  };
 }

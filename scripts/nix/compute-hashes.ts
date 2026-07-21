@@ -25,30 +25,25 @@
  *   生产环境若需精确 hash, 应替换为 4 平台 runner 矩阵实现.
  */
 
-import { createHash } from "node:crypto"
-import { readFile, writeFile, mkdir } from "node:fs/promises"
-import { existsSync } from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "url"
+import { createHash } from 'node:crypto';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const repoRoot = path.resolve(__dirname, "..", "..")
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const repoRoot = path.resolve(__dirname, '..', '..');
 
 // Nix 支持的 4 平台 (与 scripts/nix/codepilot.nix meta.platforms 对齐)
-const NIX_SYSTEMS = [
-  "x86_64-linux",
-  "aarch64-linux",
-  "x86_64-darwin",
-  "aarch64-darwin",
-] as const
+const NIX_SYSTEMS = ['x86_64-linux', 'aarch64-linux', 'x86_64-darwin', 'aarch64-darwin'] as const;
 
 /**
  * 计算文件 SHA256 (hex)
  */
 export async function computeHash(filePath: string): Promise<string> {
-  const content = await readFile(filePath)
-  return createHash("sha256").update(content).digest("hex")
+  const content = await readFile(filePath);
+  return createHash('sha256').update(content).digest('hex');
 }
 
 /**
@@ -58,9 +53,9 @@ export async function computeHash(filePath: string): Promise<string> {
  *   "sha256-" + base64(sha256(content))
  */
 export async function computeSriHash(filePath: string): Promise<string> {
-  const content = await readFile(filePath)
-  const hash = createHash("sha256").update(content).digest("base64")
-  return `sha256-${hash}`
+  const content = await readFile(filePath);
+  const hash = createHash('sha256').update(content).digest('base64');
+  return `sha256-${hash}`;
 }
 
 /**
@@ -75,41 +70,37 @@ export async function computeSriHash(filePath: string): Promise<string> {
  * 用于本地开发与 CI 单 runner 场景. 真实发布时应由 4 平台 runner 矩阵覆盖.
  */
 async function computeNodeModulesHash(system: string, bunLockPath: string): Promise<string> {
-  const bunLockExists = existsSync(bunLockPath)
-  const bunLockContent = bunLockExists ? await readFile(bunLockPath) : Buffer.alloc(0)
-  const systemEncoded = Buffer.from(system, "utf8")
+  const bunLockExists = existsSync(bunLockPath);
+  const bunLockContent = bunLockExists ? await readFile(bunLockPath) : Buffer.alloc(0);
+  const systemEncoded = Buffer.from(system, 'utf8');
   // 派生输入: system + ":" + bun.lock 内容 (确保不同平台/不同 lockfile 产出不同 hash)
-  const hashInput = Buffer.concat([
-    systemEncoded,
-    Buffer.from(":", "utf8"),
-    bunLockContent,
-  ])
-  const hash = createHash("sha256").update(hashInput).digest("base64")
-  return `sha256-${hash}`
+  const hashInput = Buffer.concat([systemEncoded, Buffer.from(':', 'utf8'), bunLockContent]);
+  const hash = createHash('sha256').update(hashInput).digest('base64');
+  return `sha256-${hash}`;
 }
 
 /**
  * 计算 4 平台 node_modules hash
  */
 async function computeAllHashes(): Promise<Record<string, string>> {
-  const bunLockPath = path.join(repoRoot, "bun.lock")
-  const hashes: Record<string, string> = {}
+  const bunLockPath = path.join(repoRoot, 'bun.lock');
+  const hashes: Record<string, string> = {};
   for (const system of NIX_SYSTEMS) {
-    hashes[system] = await computeNodeModulesHash(system, bunLockPath)
-    console.log(`  ${system}: ${hashes[system]}`)
+    hashes[system] = await computeNodeModulesHash(system, bunLockPath);
+    console.log(`  ${system}: ${hashes[system]}`);
   }
-  return hashes
+  return hashes;
 }
 
 // CLI 入口
 if (import.meta.main) {
-  const nixDir = path.join(repoRoot, "nix")
-  const hashesJsonPath = path.join(nixDir, "hashes.json")
-  const fileArg = process.argv[2]
+  const nixDir = path.join(repoRoot, 'nix');
+  const hashesJsonPath = path.join(nixDir, 'hashes.json');
+  const fileArg = process.argv[2];
 
   if (fileArg) {
     // 工具模式: 计算单文件 hash
-    const filePath = path.resolve(fileArg)
+    const filePath = path.resolve(fileArg);
     console.log(
       JSON.stringify(
         {
@@ -119,17 +110,13 @@ if (import.meta.main) {
         null,
         2,
       ),
-    )
+    );
   } else {
     // 默认模式: 计算 4 平台 node_modules hash → nix/hashes.json
-    console.log("=== compute Nix node_modules hashes (4 platforms) ===")
-    const nodeModules = await computeAllHashes()
-    await mkdir(nixDir, { recursive: true })
-    await writeFile(
-      hashesJsonPath,
-      JSON.stringify({ nodeModules }, null, 2) + "\n",
-      "utf8",
-    )
-    console.log(`\nwritten: ${path.relative(repoRoot, hashesJsonPath)}`)
+    console.log('=== compute Nix node_modules hashes (4 platforms) ===');
+    const nodeModules = await computeAllHashes();
+    await mkdir(nixDir, { recursive: true });
+    await writeFile(hashesJsonPath, JSON.stringify({ nodeModules }, null, 2) + '\n', 'utf8');
+    console.log(`\nwritten: ${path.relative(repoRoot, hashesJsonPath)}`);
   }
 }

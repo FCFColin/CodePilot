@@ -13,24 +13,21 @@
 // - session_search：搜索 session 历史（caller 在 prompt 中提供上下文）
 // - model_validation：验证 model 是否支持某能力
 
-import { Duration, Effect, Schema, Stream } from "effect"
-import type { LLMError, LLMEvent, LLMProviderService, LLMRequest } from "@codepilot/llm"
-import { LLMProviderRegistry, ProviderUnavailableError } from "./service"
-import type { TokenUsage } from "@codepilot/shared"
+import { Duration, Effect, Schema, Stream } from 'effect';
+import type { LLMError, LLMEvent, LLMProviderService, LLMRequest } from '@codepilot/llm';
+import { LLMProviderRegistry, ProviderUnavailableError } from './service';
+import type { TokenUsage } from '@codepilot/shared';
 
 // ============================================================================
 // 错误类型
 // ============================================================================
 
 /** SideQuery 错误（provider 不可用 / LLM 调用失败 / 超时） */
-export class SideQueryError extends Schema.TaggedError<SideQueryError>()(
-  "SideQueryError",
-  {
-    message: Schema.String,
-    purpose: Schema.String,
-    cause: Schema.optional(Schema.Unknown),
-  },
-) {}
+export class SideQueryError extends Schema.TaggedError<SideQueryError>()('SideQueryError', {
+  message: Schema.String,
+  purpose: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 // ============================================================================
 // 类型定义
@@ -38,35 +35,32 @@ export class SideQueryError extends Schema.TaggedError<SideQueryError>()(
 
 /** 内置用途 */
 export type SideQueryPurpose =
-  | "permission_explainer"
-  | "session_search"
-  | "model_validation"
-  | "general"
+  'permission_explainer' | 'session_search' | 'model_validation' | 'general';
 
 /** SideQuery 输入 */
 export interface SideQueryInput {
   /** 用户 prompt（不含 system prompt；仅此 prompt 作为 LLM 输入，不读取主 session 历史） */
-  readonly prompt: string
+  readonly prompt: string;
   /** 自定义 system prompt（覆盖 purpose 默认值） */
-  readonly systemPrompt?: string
+  readonly systemPrompt?: string;
   /** 模型名（默认用主 session 的 model） */
-  readonly model?: string
+  readonly model?: string;
   /** 最大 tokens（默认 1000，避免大查询消耗过多） */
-  readonly maxTokens?: number
+  readonly maxTokens?: number;
   /** 用途（决定默认 system prompt） */
-  readonly purpose: SideQueryPurpose
+  readonly purpose: SideQueryPurpose;
   /** 超时毫秒（默认 30000） */
-  readonly timeoutMs?: number
+  readonly timeoutMs?: number;
   /** 温度（默认 0，确定性输出） */
-  readonly temperature?: number
+  readonly temperature?: number;
 }
 
 /** SideQuery 结果 */
 export interface SideQueryResult {
   /** LLM 生成的文本 */
-  readonly text: string
+  readonly text: string;
   /** Token 用量 */
-  readonly usage: TokenUsage
+  readonly usage: TokenUsage;
 }
 
 // ============================================================================
@@ -84,16 +78,16 @@ Be concise (2-4 sentences). Respond in the user's language.`,
 
   model_validation: `You are a model capability expert. Given a model name and a capability, determine whether the model supports that capability. Respond in the format: "true|false - reason". Capabilities include: toolCall, vision, reasoning, streaming, promptCache.`,
 
-  general: "You are a helpful assistant. Respond concisely.",
-}
+  general: 'You are a helpful assistant. Respond concisely.',
+};
 
 // ============================================================================
 // 默认参数
 // ============================================================================
 
-const DEFAULT_MAX_TOKENS = 1000
-const DEFAULT_TIMEOUT_MS = 30_000
-const DEFAULT_TEMPERATURE = 0
+const DEFAULT_MAX_TOKENS = 1000;
+const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TEMPERATURE = 0;
 
 // ============================================================================
 // SideQuery 接口（函数式）
@@ -117,9 +111,7 @@ export interface SideQuery {
    * @param input 查询输入（prompt + purpose + 可选参数）
    * @returns SideQueryResult（text + usage），失败时返回 SideQueryError
    */
-  readonly query: (
-    input: SideQueryInput,
-  ) => Effect.Effect<SideQueryResult, SideQueryError>
+  readonly query: (input: SideQueryInput) => Effect.Effect<SideQueryResult, SideQueryError>;
 }
 
 // ============================================================================
@@ -127,9 +119,9 @@ export interface SideQuery {
 // ============================================================================
 
 interface SideQueryAccumulator {
-  readonly text: string
-  readonly inputTokens: number
-  readonly outputTokens: number
+  readonly text: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
 }
 
 /**
@@ -138,25 +130,23 @@ interface SideQueryAccumulator {
  * 仅提取 TextDelta（文本）和 Usage（token 用量）；
  * 忽略 ThinkingDelta / ToolCall / Done（sideQuery 仅需文本响应）。
  */
-function accumulateSideQueryEvents(
-  events: ReadonlyArray<LLMEvent>,
-): SideQueryAccumulator {
-  let text = ""
-  let inputTokens = 0
-  let outputTokens = 0
+function accumulateSideQueryEvents(events: ReadonlyArray<LLMEvent>): SideQueryAccumulator {
+  let text = '';
+  let inputTokens = 0;
+  let outputTokens = 0;
   for (const ev of events) {
     switch (ev._tag) {
-      case "TextDelta":
-        text += ev.text
-        break
-      case "Usage":
-        inputTokens += ev.inputTokens
-        outputTokens += ev.outputTokens
-        break
+      case 'TextDelta':
+        text += ev.text;
+        break;
+      case 'Usage':
+        inputTokens += ev.inputTokens;
+        outputTokens += ev.outputTokens;
+        break;
       // 忽略 ThinkingDelta / ToolCall / Done（sideQuery 仅需文本）
     }
   }
-  return { text, inputTokens, outputTokens }
+  return { text, inputTokens, outputTokens };
 }
 
 // ============================================================================
@@ -169,93 +159,84 @@ function accumulateSideQueryEvents(
  * 依赖 LLMProviderRegistry（获取激活的 LLMProviderService）。
  * 不依赖 SessionStore / AgentLoop，实现上下文隔离。
  */
-export const createSideQuery = (
-  registry: typeof LLMProviderRegistry.Service,
-): SideQuery => ({
+export const createSideQuery = (registry: typeof LLMProviderRegistry.Service): SideQuery => ({
   query: (input: SideQueryInput) =>
     Effect.gen(function* () {
       // 1. 获取 provider（不经 AgentLoop，直接从 registry）
-      const provider: LLMProviderService = yield* registry
-        .getActive()
-        .pipe(
-          Effect.mapError(
-            (e: ProviderUnavailableError) =>
-              new SideQueryError({
-                message: `Provider 不可用: ${e.reason}`,
-                purpose: input.purpose,
-                cause: e,
-              }),
-          ),
-        )
+      const provider: LLMProviderService = yield* registry.getActive().pipe(
+        Effect.mapError(
+          (e: ProviderUnavailableError) =>
+            new SideQueryError({
+              message: `Provider 不可用: ${e.reason}`,
+              purpose: input.purpose,
+              cause: e,
+            }),
+        ),
+      );
 
       // 2. 解析 model（默认用主 session 的 model）
-      const model: string = input.model ?? (yield* registry.getModel())
+      const model: string = input.model ?? (yield* registry.getModel());
       if (!model) {
         return yield* Effect.fail<SideQueryError>(
           new SideQueryError({
-            message: "未指定 model 且主 session 无激活 model",
+            message: '未指定 model 且主 session 无激活 model',
             purpose: input.purpose,
           }),
-        )
+        );
       }
 
       // 3. 解析参数（应用默认值）
-      const systemPrompt: string =
-        input.systemPrompt ?? DEFAULT_SYSTEM_PROMPTS[input.purpose]
-      const maxTokens: number = input.maxTokens ?? DEFAULT_MAX_TOKENS
-      const temperature: number = input.temperature ?? DEFAULT_TEMPERATURE
-      const timeoutMs: number = input.timeoutMs ?? DEFAULT_TIMEOUT_MS
+      const systemPrompt: string = input.systemPrompt ?? DEFAULT_SYSTEM_PROMPTS[input.purpose];
+      const maxTokens: number = input.maxTokens ?? DEFAULT_MAX_TOKENS;
+      const temperature: number = input.temperature ?? DEFAULT_TEMPERATURE;
+      const timeoutMs: number = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
       // 4. 构造 LLMRequest（仅 prompt + systemPrompt，无主 session 历史）
       const request: LLMRequest = {
         model: { provider: provider.id, model },
-        messages: [{ role: "user", content: input.prompt }],
+        messages: [{ role: 'user', content: input.prompt }],
         systemPrompt,
         tools: [],
         stream: true,
         maxTokens,
         temperature,
-      }
+      };
 
       // 5. 执行 stream + 收集 + 超时控制
       //    隔离关键点：直接调用 provider.stream，不经 AgentLoop / SessionStore
       //    Stream.runCollect 返回 Chunk，需转为 ReadonlyArray
-      const events: ReadonlyArray<LLMEvent> = yield* provider
-        .stream(request)
-        .pipe(
-          Stream.runCollect,
-          Effect.map((chunk) => Array.from(chunk) as ReadonlyArray<LLMEvent>),
-          Effect.mapError(
-            (e: LLMError) =>
-              new SideQueryError({
-                message: `LLM 调用失败: ${
-                  e instanceof Error ? e.message : String(e)
-                }`,
-                purpose: input.purpose,
-                cause: e,
-              }),
-          ),
-          Effect.timeoutFail({
-            duration: Duration.millis(timeoutMs),
-            onTimeout: () =>
-              new SideQueryError({
-                message: `SideQuery 超时 (${timeoutMs}ms, purpose=${input.purpose})`,
-                purpose: input.purpose,
-              }),
-          }),
-        )
+      const events: ReadonlyArray<LLMEvent> = yield* provider.stream(request).pipe(
+        Stream.runCollect,
+        Effect.map((chunk) => Array.from(chunk) as ReadonlyArray<LLMEvent>),
+        Effect.mapError(
+          (e: LLMError) =>
+            new SideQueryError({
+              message: `LLM 调用失败: ${e instanceof Error ? e.message : String(e)}`,
+              purpose: input.purpose,
+              cause: e,
+            }),
+        ),
+        Effect.timeoutFail({
+          duration: Duration.millis(timeoutMs),
+          onTimeout: () =>
+            new SideQueryError({
+              message: `SideQuery 超时 (${timeoutMs}ms, purpose=${input.purpose})`,
+              purpose: input.purpose,
+            }),
+        }),
+      );
 
       // 6. 累积事件 → SideQueryResult
-      const acc = accumulateSideQueryEvents(events)
+      const acc = accumulateSideQueryEvents(events);
       return {
         text: acc.text,
         usage: {
           inputTokens: acc.inputTokens,
           outputTokens: acc.outputTokens,
         },
-      }
+      };
     }),
-})
+});
 
 // ============================================================================
 // 内置用途 helper builders
@@ -274,11 +255,11 @@ export function permissionExplainerInput(
   opts?: { readonly model?: string; readonly maxTokens?: number },
 ): SideQueryInput {
   return {
-    purpose: "permission_explainer",
+    purpose: 'permission_explainer',
     prompt: `Tool: ${toolName}\nParameters: ${JSON.stringify(params, null, 2)}\n\nExplain why this tool call requires user permission approval.`,
     model: opts?.model,
     maxTokens: opts?.maxTokens,
-  }
+  };
 }
 
 /**
@@ -297,11 +278,11 @@ export function sessionSearchInput(
   opts?: { readonly model?: string; readonly maxTokens?: number },
 ): SideQueryInput {
   return {
-    purpose: "session_search",
+    purpose: 'session_search',
     prompt: `Search query: ${query}\n\nSession content (with message IDs):\n${sessionContent}\n\nReturn the IDs of messages most relevant to the search query.`,
     model: opts?.model,
     maxTokens: opts?.maxTokens,
-  }
+  };
 }
 
 /**
@@ -317,9 +298,9 @@ export function modelValidationInput(
   opts?: { readonly maxTokens?: number },
 ): SideQueryInput {
   return {
-    purpose: "model_validation",
+    purpose: 'model_validation',
     prompt: `Model: ${model}\nCapability: ${capability}\n\nDoes this model support the specified capability? Respond with "true" or "false" followed by " - " and a brief reason.`,
     model,
     maxTokens: opts?.maxTokens,
-  }
+  };
 }

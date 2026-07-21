@@ -11,6 +11,6 @@
  *
  * AGENTS.md 只声明 `core/src/tools/`，不再有 `core/src/tool/`。
  */
-export * from "./managed-file"
-export * from "./v2-bridge"
-export * from "./location-registry"
+export * from './managed-file';
+export * from './v2-bridge';
+export * from './location-registry';

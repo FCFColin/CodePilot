@@ -9,13 +9,13 @@
 // 验证标准 (T0.1.3):
 //   - bunx drizzle-kit generate 成功生成 migration 文件
 //   - packages/core/migrations/ 含至少 1 个 .sql 文件
-import { defineConfig } from "drizzle-kit"
+import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  schema: "./src/db/schema.ts",
-  out: "./migrations",
-  dialect: "sqlite",
+  schema: './src/db/schema.ts',
+  out: './migrations',
+  dialect: 'sqlite',
   // 仅生成 SQL 迁移文件, 不连接 DB (migrate 命令才连接)
   verbose: true,
   strict: true,
-})
+});

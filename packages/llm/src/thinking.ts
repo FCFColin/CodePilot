@@ -17,10 +17,10 @@
 // ============================================================================
 
 /** Tier 1 关键词命中时注入的最大 budget_tokens（Anthropic thinking API）。 */
-export const ULTRATHINK_BUDGET_TOKENS = 31_999
+export const ULTRATHINK_BUDGET_TOKENS = 31_999;
 
 /** Tier 2 关键词（plain "think"）命中的中等 budget_tokens。 */
-export const THINK_BUDGET_TOKENS = 12_000
+export const THINK_BUDGET_TOKENS = 12_000;
 
 /**
  * Tier 1 关键词正则列表（max budget）。
@@ -34,12 +34,10 @@ const TIER1_PATTERNS: ReadonlyArray<RegExp> = [
   /\bthink\s+a\s+lot\b/gi,
   /\bthink\s+more\b/gi,
   /\bmegathink\b/gi,
-]
+];
 
 /** Tier 2 关键词正则（plain "think"，medium budget）。 */
-const TIER2_PATTERNS: ReadonlyArray<RegExp> = [
-  /\bthink\b/gi,
-]
+const TIER2_PATTERNS: ReadonlyArray<RegExp> = [/\bthink\b/gi];
 
 // ============================================================================
 // 类型
@@ -48,15 +46,15 @@ const TIER2_PATTERNS: ReadonlyArray<RegExp> = [
 /** 触发关键词位置（供 UI 高亮 + AgentLoop 注入使用）。 */
 export interface ThinkingTrigger {
   /** 命中的关键词原文（保留大小写）。 */
-  readonly word: string
+  readonly word: string;
   /** 起始字节偏移（UTF-16 code unit index，与 String.prototype.indexOf 对齐）。 */
-  readonly start: number
+  readonly start: number;
   /** 结束字节偏移（exclusive）。 */
-  readonly end: number
+  readonly end: number;
   /** 该关键词对应的 budget_tokens。 */
-  readonly budgetTokens: number
+  readonly budgetTokens: number;
   /** 关键词层级：tier1=ultrathink 系列，tier2=plain think。 */
-  readonly tier: 1 | 2
+  readonly tier: 1 | 2;
 }
 
 // ============================================================================
@@ -72,13 +70,13 @@ export interface ThinkingTrigger {
  * 对标 langcli `hasUltrathinkKeyword`，扩展关键词列表。
  */
 export function hasUltrathinkKeyword(text: string): boolean {
-  if (!text) return false
+  if (!text) return false;
   for (const re of TIER1_PATTERNS) {
     // 用 fresh copy 测试，避免共享 lastIndex 状态泄漏
-    const fresh = new RegExp(re.source, re.flags)
-    if (fresh.test(text)) return true
+    const fresh = new RegExp(re.source, re.flags);
+    if (fresh.test(text)) return true;
   }
-  return false
+  return false;
 }
 
 // ============================================================================
@@ -95,11 +93,11 @@ export function hasUltrathinkKeyword(text: string): boolean {
  * 因为 \bthink\b 在 "ultrathink" 内部不存在词边界。
  */
 export function findThinkingTriggerPositions(text: string): ReadonlyArray<ThinkingTrigger> {
-  if (!text) return []
-  const positions: ThinkingTrigger[] = []
+  if (!text) return [];
+  const positions: ThinkingTrigger[] = [];
 
   for (const re of TIER1_PATTERNS) {
-    const fresh = new RegExp(re.source, re.flags)
+    const fresh = new RegExp(re.source, re.flags);
     for (const match of text.matchAll(fresh)) {
       if (match.index !== undefined) {
         positions.push({
@@ -108,13 +106,13 @@ export function findThinkingTriggerPositions(text: string): ReadonlyArray<Thinki
           end: match.index + match[0].length,
           budgetTokens: ULTRATHINK_BUDGET_TOKENS,
           tier: 1,
-        })
+        });
       }
     }
   }
 
   for (const re of TIER2_PATTERNS) {
-    const fresh = new RegExp(re.source, re.flags)
+    const fresh = new RegExp(re.source, re.flags);
     for (const match of text.matchAll(fresh)) {
       if (match.index !== undefined) {
         positions.push({
@@ -123,14 +121,14 @@ export function findThinkingTriggerPositions(text: string): ReadonlyArray<Thinki
           end: match.index + match[0].length,
           budgetTokens: THINK_BUDGET_TOKENS,
           tier: 2,
-        })
+        });
       }
     }
   }
 
   // 按 start 升序排列（UI 渲染顺序）
-  positions.sort((a, b) => a.start - b.start)
-  return positions
+  positions.sort((a, b) => a.start - b.start);
+  return positions;
 }
 
 // ============================================================================
@@ -151,36 +149,36 @@ export function findThinkingTriggerPositions(text: string): ReadonlyArray<Thinki
  * @param provider 可选 provider 名（如 "anthropic"）。未提供时从 model 名推断。
  */
 export function modelSupportsThinking(model: string, provider?: string): boolean {
-  if (!model) return false
-  const m = model.toLowerCase()
-  const p = provider?.toLowerCase() ?? inferProviderFromModel(m)
+  if (!model) return false;
+  const m = model.toLowerCase();
+  const p = provider?.toLowerCase() ?? inferProviderFromModel(m);
 
   switch (p) {
-    case "anthropic":
+    case 'anthropic':
       // Claude 3.7+ 与 Claude 4+ 系列
       return (
-        m.startsWith("claude-3-7-") ||
-        m.startsWith("claude-sonnet-4") ||
-        m.startsWith("claude-opus-4") ||
-        m.startsWith("claude-haiku-4") ||
-        m.startsWith("claude-4-")
-      )
-    case "google":
-    case "google-ai":
+        m.startsWith('claude-3-7-') ||
+        m.startsWith('claude-sonnet-4') ||
+        m.startsWith('claude-opus-4') ||
+        m.startsWith('claude-haiku-4') ||
+        m.startsWith('claude-4-')
+      );
+    case 'google':
+    case 'google-ai':
       // Gemini 2.0-flash-thinking 与 2.5+ 系列
       return (
-        m.includes("flash-thinking") ||
-        m.startsWith("gemini-2.5-") ||
-        m.startsWith("gemini-2.0-flash-thinking")
-      )
-    case "openai":
-    case "openai-compat":
-    case "azure":
+        m.includes('flash-thinking') ||
+        m.startsWith('gemini-2.5-') ||
+        m.startsWith('gemini-2.0-flash-thinking')
+      );
+    case 'openai':
+    case 'openai-compat':
+    case 'azure':
       // OpenAI 用 reasoning_effort，不通过 thinking 参数注入
-      return false
+      return false;
     default:
       // 其他 provider 保守返回 false
-      return false
+      return false;
   }
 }
 
@@ -190,12 +188,17 @@ export function modelSupportsThinking(model: string, provider?: string): boolean
  * 仅做前缀启发式推断，无法识别的模型返回空字符串。
  */
 function inferProviderFromModel(lowerModel: string): string {
-  if (lowerModel.startsWith("claude-")) return "anthropic"
-  if (lowerModel.startsWith("gemini-")) return "google"
-  if (lowerModel.startsWith("gpt-") || lowerModel.startsWith("o1") || lowerModel.startsWith("o3") || lowerModel.startsWith("o4")) {
-    return "openai"
+  if (lowerModel.startsWith('claude-')) return 'anthropic';
+  if (lowerModel.startsWith('gemini-')) return 'google';
+  if (
+    lowerModel.startsWith('gpt-') ||
+    lowerModel.startsWith('o1') ||
+    lowerModel.startsWith('o3') ||
+    lowerModel.startsWith('o4')
+  ) {
+    return 'openai';
   }
-  return ""
+  return '';
 }
 
 // ============================================================================
@@ -216,12 +219,18 @@ export function buildThinkingConfig(
   text: string,
   model: string,
   provider?: string,
-): { readonly enabled: true; readonly reasoningEffort: "low" | "medium" | "high"; readonly budgetTokens: number } | undefined {
-  if (!modelSupportsThinking(model, provider)) return undefined
-  if (!hasUltrathinkKeyword(text)) return undefined
+):
+  | {
+      readonly enabled: true;
+      readonly reasoningEffort: 'low' | 'medium' | 'high';
+      readonly budgetTokens: number;
+    }
+  | undefined {
+  if (!modelSupportsThinking(model, provider)) return undefined;
+  if (!hasUltrathinkKeyword(text)) return undefined;
   return {
     enabled: true,
-    reasoningEffort: "high",
+    reasoningEffort: 'high',
     budgetTokens: ULTRATHINK_BUDGET_TOKENS,
-  }
+  };
 }

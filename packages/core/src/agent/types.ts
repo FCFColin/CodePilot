@@ -10,31 +10,31 @@
  * 注意：TS 中所有引用符号均显式 import，修复 Python 版 loop.py 的未导入符号问题。
  */
 
-import { Schema } from "effect"
-import type { ProviderResponse } from "@codepilot/llm"
+import { Schema } from 'effect';
+import type { ProviderResponse } from '@codepilot/llm';
 
 // ============================================================================
 // Agent 标识与角色
 // ============================================================================
 
 /** Agent 标识符（branded string，运行时为普通 string）。 */
-declare const AgentIdBrand: unique symbol
-export type AgentId = string & { readonly [AgentIdBrand]: true }
+declare const AgentIdBrand: unique symbol;
+export type AgentId = string & { readonly [AgentIdBrand]: true };
 
 /** AgentId 构造器：将普通 string 标记为 AgentId（无运行时开销）。 */
 export function makeAgentId(s: string): AgentId {
-  return s as AgentId
+  return s as AgentId;
 }
 
 /** Agent 模式名：code（默认）/ plan（只读规划）/ ask（只读问答）。 */
-export type AgentModeName = "code" | "plan" | "ask"
+export type AgentModeName = 'code' | 'plan' | 'ask';
 
 /** Agent 角色：决定 system prompt、可用工具集、单轮工具调用上限。 */
 export interface AgentRole {
-  readonly name: AgentModeName
-  readonly description: string
-  readonly onlyReadonly: boolean
-  readonly maxToolCallsPerTurn: number
+  readonly name: AgentModeName;
+  readonly description: string;
+  readonly onlyReadonly: boolean;
+  readonly maxToolCallsPerTurn: number;
 }
 
 // ============================================================================
@@ -43,28 +43,28 @@ export interface AgentRole {
 
 /** LLM 请求的工具调用。 */
 export interface ToolCall {
-  readonly id: string
-  readonly name: string
-  readonly arguments: Readonly<Record<string, unknown>>
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
 }
 
 /** 单个工具调用的执行结果。 */
 export interface ToolResult {
-  readonly toolCallId: string
-  readonly name: string
-  readonly content: string
-  readonly success: boolean
-  readonly durationMs: number
+  readonly toolCallId: string;
+  readonly name: string;
+  readonly content: string;
+  readonly success: boolean;
+  readonly durationMs: number;
 }
 
 // ProviderResponse 统一定义在 @codepilot/llm/types.ts（单一来源）
-export type { ProviderResponse } from "@codepilot/llm"
+export type { ProviderResponse } from '@codepilot/llm';
 
 /** Provider 调用结果（含可能的错误）。 */
 export type ProviderCallResult =
-  | { readonly _tag: "success"; readonly response: ProviderResponse }
-  | { readonly _tag: "error"; readonly errorMsg: string }
-  | { readonly _tag: "loop_detected" }
+  | { readonly _tag: 'success'; readonly response: ProviderResponse }
+  | { readonly _tag: 'error'; readonly errorMsg: string }
+  | { readonly _tag: 'loop_detected' };
 
 // ============================================================================
 // AgentRequest / AgentEvent: AgentLoopService 的输入输出
@@ -73,72 +73,81 @@ export type ProviderCallResult =
 /** AgentLoopService 的输入请求。 */
 export interface AgentRequest {
   /** 用户输入文本。 */
-  readonly userInput: string
+  readonly userInput: string;
   /** 当前会话 ID（必须存在）。 */
-  readonly sessionId: string
+  readonly sessionId: string;
   /** 模式名，默认 "code"。 */
-  readonly mode?: AgentModeName
+  readonly mode?: AgentModeName;
   /** 是否启用 Goal Mode（持续循环直到目标完成）。 */
-  readonly goalMode?: boolean
+  readonly goalMode?: boolean;
   /** Goal 描述（goalMode=true 时必填）。 */
-  readonly goal?: string
+  readonly goal?: string;
   /**
    * Vision 图像附件（Task P1-9）。
    *
    * 由 usePasteHandler 收集，经 adaptLLMProviderToRunner 透传至 V1 LLMRequest.images
- * （注：V2 LLMRequest 无 images 字段，当前 V2 路径暂不支持 vision，后续扩展）。
+   * （注：V2 LLMRequest 无 images 字段，当前 V2 路径暂不支持 vision，后续扩展）。
    * data = base64 字符串（不含 data: 前缀），mediaType = "image/png" 等。
    * Provider 不支持 vision 时自动忽略。
    */
-  readonly images?: ReadonlyArray<{ readonly data: string; readonly mediaType: string }>
+  readonly images?: ReadonlyArray<{ readonly data: string; readonly mediaType: string }>;
 }
 
 /** Agent 流式事件标签。 */
 export type AgentEventTag =
-  | "text_delta"
-  | "thinking_delta"
-  | "tool_call"
-  | "tool_result"
-  | "usage"
-  | "error"
-  | "turn_end"
-  | "goal_achieved"
+  | 'text_delta'
+  | 'thinking_delta'
+  | 'tool_call'
+  | 'tool_result'
+  | 'usage'
+  | 'error'
+  | 'turn_end'
+  | 'goal_achieved';
 
 /** AgentLoopService.run 返回的流事件。 */
 export type AgentEvent =
-  | { readonly type: "text_delta"; readonly text: string }
-  | { readonly type: "thinking_delta"; readonly text: string }
-  | { readonly type: "tool_call"; readonly name: string; readonly arguments: Readonly<Record<string, unknown>> }
-  | { readonly type: "tool_result"; readonly name: string; readonly result: string; readonly success: boolean }
-  | { readonly type: "usage"; readonly inputTokens: number; readonly outputTokens: number }
-  | { readonly type: "error"; readonly error: string }
-  | { readonly type: "turn_end" }
-  | { readonly type: "goal_achieved"; readonly text: string }
+  | { readonly type: 'text_delta'; readonly text: string }
+  | { readonly type: 'thinking_delta'; readonly text: string }
+  | {
+      readonly type: 'tool_call';
+      readonly name: string;
+      readonly arguments: Readonly<Record<string, unknown>>;
+    }
+  | {
+      readonly type: 'tool_result';
+      readonly name: string;
+      readonly result: string;
+      readonly success: boolean;
+    }
+  | { readonly type: 'usage'; readonly inputTokens: number; readonly outputTokens: number }
+  | { readonly type: 'error'; readonly error: string }
+  | { readonly type: 'turn_end' }
+  | { readonly type: 'goal_achieved'; readonly text: string };
 
 /** AgentEvent 构造器（便于流中 emit）。 */
 export const AgentEvent = {
-  textDelta: (text: string): AgentEvent => ({ type: "text_delta", text }),
-  thinkingDelta: (text: string): AgentEvent => ({ type: "thinking_delta", text }),
+  textDelta: (text: string): AgentEvent => ({ type: 'text_delta', text }),
+  thinkingDelta: (text: string): AgentEvent => ({ type: 'thinking_delta', text }),
   toolCall: (name: string, args: Readonly<Record<string, unknown>>): AgentEvent => ({
-    type: "tool_call",
+    type: 'tool_call',
     name,
     arguments: args,
   }),
   toolResult: (name: string, result: string, success: boolean): AgentEvent => ({
-    type: "tool_result",
+    type: 'tool_result',
     name,
     result,
     success,
   }),
   usage: (inputTokens: number, outputTokens: number): AgentEvent => ({
-    type: "usage",
+    type: 'usage',
     inputTokens,
     outputTokens,
   }),
-  error: (error: string): AgentEvent => ({ type: "error", error }),
-  turnEnd: (): AgentEvent => ({ type: "turn_end" }),
-  goalAchieved: (text: string): AgentEvent => ({ type: "goal_achieved", text }),
-} as const
+  error: (error: string): AgentEvent => ({ type: 'error', error }),
+  turnEnd: (): AgentEvent => ({ type: 'turn_end' }),
+  goalAchieved: (text: string): AgentEvent => ({ type: 'goal_achieved', text }),
+} as const;
 
 // ============================================================================
 // 模式配置（pipeline.ts 使用）
@@ -146,10 +155,10 @@ export const AgentEvent = {
 
 /** 模式配置：决定 Agent 行为。 */
 export interface ModeConfig {
-  readonly name: AgentModeName
-  readonly systemPrompt: string
-  readonly onlyReadonly: boolean
-  readonly maxToolCallsPerTurn: number
+  readonly name: AgentModeName;
+  readonly systemPrompt: string;
+  readonly onlyReadonly: boolean;
+  readonly maxToolCallsPerTurn: number;
 }
 
 // ============================================================================
@@ -163,13 +172,13 @@ export interface ModeConfig {
  * 所有方法返回 void，异常会被静默吞掉，不影响主流程。
  */
 export interface UICallback {
-  onTextDelta(text: string): void
-  onThinkingDelta(text: string): void
-  onToolCall(name: string, args: Readonly<Record<string, unknown>>): void
-  onToolResult(name: string, result: string, success: boolean): void
-  onUsage(inputTokens: number, outputTokens: number): void
-  onError(error: string): void
-  onTurnEnd(): void
+  onTextDelta(text: string): void;
+  onThinkingDelta(text: string): void;
+  onToolCall(name: string, args: Readonly<Record<string, unknown>>): void;
+  onToolResult(name: string, result: string, success: boolean): void;
+  onUsage(inputTokens: number, outputTokens: number): void;
+  onError(error: string): void;
+  onTurnEnd(): void;
 }
 
 // ============================================================================
@@ -177,14 +186,17 @@ export interface UICallback {
 // ============================================================================
 
 /** Agent 循环错误（用 Effect.fail 抛出，被 Stream 捕获并转为 error 事件）。 */
-export class AgentLoopError extends Schema.TaggedError<AgentLoopError>()("AgentLoopError", {
+export class AgentLoopError extends Schema.TaggedError<AgentLoopError>()('AgentLoopError', {
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
 /** 工具执行错误。 */
-export class ToolExecutionError extends Schema.TaggedError<ToolExecutionError>()("ToolExecutionError", {
-  toolName: Schema.String,
-  message: Schema.String,
-  cause: Schema.optional(Schema.Unknown),
-}) {}
+export class ToolExecutionError extends Schema.TaggedError<ToolExecutionError>()(
+  'ToolExecutionError',
+  {
+    toolName: Schema.String,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Unknown),
+  },
+) {}

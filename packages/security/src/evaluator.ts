@@ -15,9 +15,9 @@
 //   // 在工具执行前:
 //   const ok = yield* evaluator.assertPermission("edit", { path }, "*.env")
 //   if (!ok) return "permission denied"
-import { Context, Effect, Layer, Option } from "effect"
-import { ApprovalService } from "./approval"
-import { ApprovalError, type OperationDetails } from "./types"
+import { Context, Effect, Layer, Option } from 'effect';
+import { ApprovalService } from './approval';
+import { ApprovalError, type OperationDetails } from './types';
 import {
   ALLOW,
   ASK,
@@ -30,7 +30,7 @@ import {
   merge,
   evaluate as rulesetEvaluate,
   evaluateAction as rulesetEvaluateAction,
-} from "./ruleset"
+} from './ruleset';
 
 // ---------------------------------------------------------------------------
 // PermissionEvaluatorService Effect Service
@@ -46,16 +46,16 @@ import {
  * 环境依赖:
  * - RulesetService (必需): 提供规则评估
  * - ApprovalService (可选): 当 action=ASK 时调用；未注入时记录警告并默认允许
- *  
+ *
  */
-export class PermissionEvaluatorService extends Context.Tag("PermissionEvaluatorService")<
+export class PermissionEvaluatorService extends Context.Tag('PermissionEvaluatorService')<
   PermissionEvaluatorService,
   {
     /** 纯函数评估，不产生副作用 */
     readonly evaluate: (
       permission: string,
       pattern?: string,
-    ) => Effect.Effect<PermissionAction, never, RulesetService>
+    ) => Effect.Effect<PermissionAction, never, RulesetService>;
 
     /**
      * 评估权限并在需要时请求用户确认。
@@ -67,19 +67,15 @@ export class PermissionEvaluatorService extends Context.Tag("PermissionEvaluator
       permission: string,
       details?: OperationDetails,
       pattern?: string,
-    ) => Effect.Effect<
-      boolean,
-      ApprovalError,
-      RulesetService
-    >
+    ) => Effect.Effect<boolean, ApprovalError, RulesetService>;
 
     /** 添加会话级规则 (委托给 RulesetService) */
     readonly addSessionRules: (
       rules: PermissionRuleset,
-    ) => Effect.Effect<void, never, RulesetService>
+    ) => Effect.Effect<void, never, RulesetService>;
 
     /** 返回当前有效规则集 */
-    readonly getEffectiveRules: () => Effect.Effect<PermissionRuleset, never, RulesetService>
+    readonly getEffectiveRules: () => Effect.Effect<PermissionRuleset, never, RulesetService>;
   }
 >() {}
 
@@ -100,53 +96,51 @@ export class PermissionEvaluatorService extends Context.Tag("PermissionEvaluator
 export const PermissionEvaluatorLive = Layer.effect(
   PermissionEvaluatorService,
   Effect.sync(() => ({
-    evaluate: (permission, pattern = "*") =>
+    evaluate: (permission, pattern = '*') =>
       Effect.gen(function* () {
-        const rs = yield* RulesetService
-        return yield* rs.evaluateAction(permission, pattern)
+        const rs = yield* RulesetService;
+        return yield* rs.evaluateAction(permission, pattern);
       }),
 
-    assertPermission: (permission, details, pattern = "*") =>
+    assertPermission: (permission, details, pattern = '*') =>
       Effect.gen(function* () {
-        const rs = yield* RulesetService
-        const action = yield* rs.evaluateAction(permission, pattern)
+        const rs = yield* RulesetService;
+        const action = yield* rs.evaluateAction(permission, pattern);
 
         if (action === DENY) {
-          yield* Effect.logWarning(
-            `权限拒绝: permission=${permission} pattern=${pattern}`,
-          )
-          return false
+          yield* Effect.logWarning(`权限拒绝: permission=${permission} pattern=${pattern}`);
+          return false;
         }
 
         if (action === ALLOW) {
-          return true
+          return true;
         }
 
         // action === ASK: 需要用户确认
-        const approvalOpt = yield* Effect.serviceOption(ApprovalService)
+        const approvalOpt = yield* Effect.serviceOption(ApprovalService);
         if (Option.isNone(approvalOpt)) {
           yield* Effect.logError(
             `Security configuration error: ASK permission '${permission}' cannot be evaluated because ApprovalService is not injected. Defaulting to DENY for safety.`,
-          )
-          return false
+          );
+          return false;
         }
 
-        return yield* approvalOpt.value.request(permission, details)
+        return yield* approvalOpt.value.request(permission, details);
       }),
 
     addSessionRules: (rules) =>
       Effect.gen(function* () {
-        const rs = yield* RulesetService
-        yield* rs.addSessionRules(rules)
+        const rs = yield* RulesetService;
+        yield* rs.addSessionRules(rules);
       }),
 
     getEffectiveRules: () =>
       Effect.gen(function* () {
-        const rs = yield* RulesetService
-        return yield* rs.getEffectiveRules()
+        const rs = yield* RulesetService;
+        return yield* rs.getEffectiveRules();
       }),
   })),
-)
+);
 
 // ---------------------------------------------------------------------------
 // 纯函数版本 (不依赖 Service，方便测试与无 Effect 上下文调用)
@@ -162,30 +156,28 @@ export const PermissionEvaluatorLive = Layer.effect(
  */
 export interface PermissionEvaluator {
   /** 当前的有效规则集 (builtin + base + session) */
-  readonly effectiveRules: PermissionRuleset
+  readonly effectiveRules: PermissionRuleset;
   /** 纯函数评估，返回动作类型 */
-  evaluate(permission: string, pattern?: string): PermissionAction
+  evaluate(permission: string, pattern?: string): PermissionAction;
   /** 添加会话级规则 */
-  addSessionRules(rules: PermissionRuleset): void
+  addSessionRules(rules: PermissionRuleset): void;
 }
 
 /** 创建 PermissionEvaluator 实例 */
-export const makePermissionEvaluator = (
-  baseRules: PermissionRuleset = [],
-): PermissionEvaluator => {
-  const sessionRules: PermissionRule[] = []
+export const makePermissionEvaluator = (baseRules: PermissionRuleset = []): PermissionEvaluator => {
+  const sessionRules: PermissionRule[] = [];
   return {
     get effectiveRules(): PermissionRuleset {
-      return merge(getBuiltinDenyRules(), baseRules, sessionRules)
+      return merge(getBuiltinDenyRules(), baseRules, sessionRules);
     },
-    evaluate(permission: string, pattern: string = "*"): PermissionAction {
-      return rulesetEvaluateAction(permission, pattern, this.effectiveRules)
+    evaluate(permission: string, pattern: string = '*'): PermissionAction {
+      return rulesetEvaluateAction(permission, pattern, this.effectiveRules);
     },
     addSessionRules(rules: PermissionRuleset): void {
-      sessionRules.push(...rules)
+      sessionRules.push(...rules);
     },
-  }
-}
+  };
+};
 
 // ---------------------------------------------------------------------------
 // 便捷: 直接评估 (不依赖实例，等价于 Python ruleset.evaluate_action)
@@ -197,13 +189,13 @@ export const makePermissionEvaluator = (
  */
 export const evaluatePermission = (
   permission: string,
-  pattern: string = "*",
+  pattern: string = '*',
   ...rulesets: ReadonlyArray<PermissionRuleset>
-): PermissionAction => rulesetEvaluateAction(permission, pattern, ...rulesets)
+): PermissionAction => rulesetEvaluateAction(permission, pattern, ...rulesets);
 
 /** 评估并返回完整规则 (含 permission/pattern/action) */
 export const evaluatePermissionRule = (
   permission: string,
-  pattern: string = "*",
+  pattern: string = '*',
   ...rulesets: ReadonlyArray<PermissionRuleset>
-): PermissionRule => rulesetEvaluate(permission, pattern, ...rulesets)
+): PermissionRule => rulesetEvaluate(permission, pattern, ...rulesets);

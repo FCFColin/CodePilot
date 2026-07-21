@@ -30,21 +30,14 @@
  * 工厂模式：所有工厂通过 Effect.gen 解析所需 Service（R 通道）或为纯函数工厂（无 Service 依赖），
  * 返回闭包函数；闭包内通过闭包变量访问 store / db / config / preservedSegmentsRef。
  */
-import { Cause, Effect, Ref } from "effect"
-import { DrizzleDbService, type SessionInputRow } from "@codepilot/db"
-import { makeSessionId, SessionStore, type SessionMessage } from "../../store"
-import {
-  snipCompactIfNeeded,
-  type PreservedSegment,
-} from "../../snip-compaction"
-import type { Model } from "../model"
-import type {
-  ToolContext,
-  ToolDefinition,
-  ToolResult,
-} from "@codepilot/tool"
-import type { Promotion, SessionRunnerConfig } from "./types"
-import { getPendingInputs, markPromoted } from "./internals"
+import { Cause, Effect, Ref } from 'effect';
+import { DrizzleDbService, type SessionInputRow } from '@codepilot/db';
+import { makeSessionId, SessionStore, type SessionMessage } from '../../store';
+import { snipCompactIfNeeded, type PreservedSegment } from '../../snip-compaction';
+import type { Model } from '../model';
+import type { ToolContext, ToolDefinition, ToolResult } from '@codepilot/tool';
+import type { Promotion, SessionRunnerConfig } from './types';
+import { getPendingInputs, markPromoted } from './internals';
 
 // ============================================================================
 // compactIfNeeded — 上下文压缩
@@ -54,7 +47,7 @@ import { getPendingInputs, markPromoted } from "./internals"
 export type CompactIfNeededFn = (
   sessionID: string,
   model: Model,
-) => Effect.Effect<boolean, never, never>
+) => Effect.Effect<boolean, never, never>;
 
 /**
  * 构造 compactIfNeeded 闭包。
@@ -67,27 +60,25 @@ export const makeCompactIfNeeded = (
   preservedSegmentsRef: Ref.Ref<ReadonlyArray<PreservedSegment>>,
 ): Effect.Effect<CompactIfNeededFn, never, SessionStore> =>
   Effect.gen(function* () {
-    const store = yield* SessionStore
+    const store = yield* SessionStore;
 
     return (sessionID: string, model: Model): Effect.Effect<boolean, never, never> =>
       Effect.gen(function* () {
-        const threshold = config.maxSessionTokens ?? model.contextLimit ?? 100_000
-        const stats = yield* store.stats(makeSessionId(sessionID)).pipe(
-          Effect.catchAllCause(() =>
-            Effect.succeed({ totalTokens: 0, messageCount: 0 } as const),
-          ),
-        )
-        if (stats.totalTokens <= threshold) return false
+        const threshold = config.maxSessionTokens ?? model.contextLimit ?? 100_000;
+        const stats = yield* store
+          .stats(makeSessionId(sessionID))
+          .pipe(
+            Effect.catchAllCause(() =>
+              Effect.succeed({ totalTokens: 0, messageCount: 0 } as const),
+            ),
+          );
+        if (stats.totalTokens <= threshold) return false;
 
         // 读取 history 与 preservedSegment
         const messages = yield* store
           .context(makeSessionId(sessionID))
-          .pipe(
-            Effect.catchAllCause(() =>
-              Effect.succeed([] as ReadonlyArray<SessionMessage>),
-            ),
-          )
-        const preservedSegments = yield* Ref.get(preservedSegmentsRef)
+          .pipe(Effect.catchAllCause(() => Effect.succeed([] as ReadonlyArray<SessionMessage>)));
+        const preservedSegments = yield* Ref.get(preservedSegmentsRef);
 
         // Task P1-16: 调用 snipCompactIfNeeded（纯函数 splice）
         const snipResult = yield* snipCompactIfNeeded(
@@ -96,15 +87,15 @@ export const makeCompactIfNeeded = (
           threshold,
           4,
           preservedSegments,
-        )
-        if (!snipResult.executed || snipResult.boundarySeq === null) return false
+        );
+        if (!snipResult.executed || snipResult.boundarySeq === null) return false;
 
         // SubTask 16.2: append compact_boundary 系统消息标记
         if (snipResult.boundaryMessage) {
           yield* store
             .append({
               sessionId: makeSessionId(sessionID),
-              role: "system",
+              role: 'system',
               content: snipResult.boundaryMessage,
             })
             .pipe(
@@ -114,7 +105,7 @@ export const makeCompactIfNeeded = (
                   cause,
                 ),
               ),
-            )
+            );
         }
 
         // append extractive 摘要（与 P0-4 策略一致）
@@ -122,7 +113,7 @@ export const makeCompactIfNeeded = (
           yield* store
             .append({
               sessionId: makeSessionId(sessionID),
-              role: "system",
+              role: 'system',
               content: snipResult.summaryContent,
             })
             .pipe(
@@ -132,7 +123,7 @@ export const makeCompactIfNeeded = (
                   cause,
                 ),
               ),
-            )
+            );
         }
 
         // SubTask 16.3: 物理释放被压缩的早期消息（deleteMessagesBefore）
@@ -145,14 +136,14 @@ export const makeCompactIfNeeded = (
                 cause,
               ).pipe(Effect.andThen(Effect.succeed(0))),
             ),
-          )
+          );
 
         yield* Effect.logInfo(
           `[SessionRunner] snip compaction applied (sessionId=${sessionID}, boundarySeq=${snipResult.boundarySeq}, deleted=${deleted}, tokensFreed≈${snipResult.tokensFreed}, preserved=${preservedSegments.length})`,
-        )
-        return true
-      })
-  })
+        );
+        return true;
+      });
+  });
 
 // ============================================================================
 // handlePromotion — Steer/Queue 输入提升
@@ -162,7 +153,7 @@ export const makeCompactIfNeeded = (
 export type HandlePromotionFn = (
   sessionID: string,
   promotion: Promotion,
-) => Effect.Effect<number, never, never>
+) => Effect.Effect<number, never, never>;
 
 /**
  * 构造 handlePromotion 闭包。
@@ -175,23 +166,20 @@ export const makeHandlePromotion = (): Effect.Effect<
   SessionStore | DrizzleDbService
 > =>
   Effect.gen(function* () {
-    const store = yield* SessionStore
-    const dbService = yield* DrizzleDbService
-    const db = dbService.db
+    const store = yield* SessionStore;
+    const dbService = yield* DrizzleDbService;
+    const db = dbService.db;
 
-    return (
-      sessionID: string,
-      promotion: Promotion,
-    ): Effect.Effect<number, never, never> =>
+    return (sessionID: string, promotion: Promotion): Effect.Effect<number, never, never> =>
       Effect.gen(function* () {
-        if (!promotion) return 0
+        if (!promotion) return 0;
         const pending = yield* getPendingInputs(db, sessionID).pipe(
           Effect.catchAllCause(() => Effect.succeed([] as SessionInputRow[])),
-        )
-        let promoted = 0
-        if (promotion === "queue") {
+        );
+        let promoted = 0;
+        if (promotion === 'queue') {
           // FIFO：提升最早一条 queue 输入
-          const nextQueue = pending.find((p) => p.inputType === "queue")
+          const nextQueue = pending.find((p) => p.inputType === 'queue');
           if (nextQueue) {
             yield* markPromoted(db, nextQueue.id).pipe(
               Effect.catchAllCause((cause) =>
@@ -200,11 +188,11 @@ export const makeHandlePromotion = (): Effect.Effect<
                   cause,
                 ),
               ),
-            )
+            );
             yield* store
               .append({
                 sessionId: makeSessionId(sessionID),
-                role: "user",
+                role: 'user',
                 content: nextQueue.content,
               })
               .pipe(
@@ -214,25 +202,22 @@ export const makeHandlePromotion = (): Effect.Effect<
                     cause,
                   ),
                 ),
-              )
-            promoted++
+              );
+            promoted++;
           }
         }
         // steer：提升全部 pending steer（queue 与 steer 都会处理 steer）
         for (const p of pending) {
-          if (p.inputType !== "steer") continue
+          if (p.inputType !== 'steer') continue;
           yield* markPromoted(db, p.id).pipe(
             Effect.catchAllCause((cause) =>
-              Effect.logError(
-                `[SessionRunner] markPromoted(steer) failed (id=${p.id})`,
-                cause,
-              ),
+              Effect.logError(`[SessionRunner] markPromoted(steer) failed (id=${p.id})`, cause),
             ),
-          )
+          );
           yield* store
             .append({
               sessionId: makeSessionId(sessionID),
-              role: "user",
+              role: 'user',
               content: p.content,
             })
             .pipe(
@@ -242,12 +227,12 @@ export const makeHandlePromotion = (): Effect.Effect<
                   cause,
                 ),
               ),
-            )
-          promoted++
+            );
+          promoted++;
         }
-        return promoted
-      })
-  })
+        return promoted;
+      });
+  });
 
 // ============================================================================
 // toolMaterialization — 工具调用物化
@@ -259,7 +244,7 @@ export interface ToolMaterialization {
     def: ToolDefinition,
     input: unknown,
     ctx: ToolContext,
-  ) => Effect.Effect<ToolResult, never, unknown>
+  ) => Effect.Effect<ToolResult, never, unknown>;
 }
 
 /**
@@ -269,9 +254,7 @@ export interface ToolMaterialization {
  * settle 的 R 通道声明为 unknown（与原 llm.ts 一致），实际 ToolRequirements
  * 由 runTurnAttempt 的 R 通道透传到 AgentLoopService.run 调用环境。
  */
-export const makeToolMaterialization = (
-  config: SessionRunnerConfig,
-): ToolMaterialization => ({
+export const makeToolMaterialization = (config: SessionRunnerConfig): ToolMaterialization => ({
   settle: (
     def: ToolDefinition,
     input: unknown,
@@ -281,40 +264,34 @@ export const makeToolMaterialization = (
       Effect.gen(function* () {
         // 1. 校验输入（def.validateInput，失败则返回 isError 结果）
         if (def.validateInput) {
-          const v = yield* def.validateInput(input, ctx).pipe(
-            Effect.catchAllCause(() =>
-              Effect.succeed({ result: true } as const),
-            ),
-          )
+          const v = yield* def
+            .validateInput(input, ctx)
+            .pipe(Effect.catchAllCause(() => Effect.succeed({ result: true } as const)));
           if (!v.result) {
             return {
               output: `Tool validation failed: ${v.message}`,
               isError: true,
-            } as ToolResult
+            } as ToolResult;
           }
         }
         // 2. 执行（restore 围绕 execute，使其可中断）
         const result = yield* restore(config.executeTool(def, input, ctx)).pipe(
           Effect.catchAllCause((cause) => {
-            const failure = Cause.failureOption(cause)
-            const failureErr: unknown =
-              failure._tag === "Some" ? failure.value : null
-            const msg =
-              failureErr instanceof Error
-                ? failureErr.message
-                : "Tool execution failed"
-            return Effect.succeed({ output: msg, isError: true } as ToolResult)
+            const failure = Cause.failureOption(cause);
+            const failureErr: unknown = failure._tag === 'Some' ? failure.value : null;
+            const msg = failureErr instanceof Error ? failureErr.message : 'Tool execution failed';
+            return Effect.succeed({ output: msg, isError: true } as ToolResult);
           }),
-        )
+        );
         // 3. toModelOutput 投影 + 截断（输出超长时截断，写入 Managed File 在 Task 5 接入）
-        const maxChars = def.maxResultSizeChars ?? 30_000
-        let output = result.output
+        const maxChars = def.maxResultSizeChars ?? 30_000;
+        let output = result.output;
         if (output.length > maxChars) {
           output =
             output.slice(0, maxChars) +
-            `\n[... output truncated, original ${result.output.length} chars ...]`
+            `\n[... output truncated, original ${result.output.length} chars ...]`;
         }
-        return { ...result, output }
+        return { ...result, output };
       }),
     ),
-})
+});

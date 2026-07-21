@@ -7,43 +7,41 @@
 // 仅声明 app 包实际使用的 API (QueryClient / QueryClientProvider / QueryClientConfig);
 // useQuery / useMutation 等留待后续 P3-4 改造时按需补充。
 
-declare module "@tanstack/solid-query" {
-  import type { JSX } from "solid-js"
+declare module '@tanstack/solid-query' {
+  import type { JSX } from 'solid-js';
 
   /** QueryClient 配置 (TanStack Query v5 子集)。 */
   export interface QueryClientConfig {
     readonly defaultOptions?: {
       readonly queries?: {
-        readonly staleTime?: number
-        readonly retry?: number | boolean
-        readonly refetchOnWindowFocus?: boolean
-        readonly gcTime?: number
-        readonly [key: string]: unknown
-      }
+        readonly staleTime?: number;
+        readonly retry?: number | boolean;
+        readonly refetchOnWindowFocus?: boolean;
+        readonly gcTime?: number;
+        readonly [key: string]: unknown;
+      };
       readonly mutations?: {
-        readonly retry?: number | boolean
-        readonly [key: string]: unknown
-      }
-    }
+        readonly retry?: number | boolean;
+        readonly [key: string]: unknown;
+      };
+    };
   }
 
   /** QueryClient — 查询缓存 + 去重 + 失效管理。 */
   export class QueryClient {
-    constructor(config?: QueryClientConfig)
-    getQueryData<T>(key: unknown): T | undefined
-    setQueryData<T>(key: unknown, data: T): void
-    invalidateQueries(filters?: unknown): void
-    clear(): void
+    constructor(config?: QueryClientConfig);
+    getQueryData<T>(key: unknown): T | undefined;
+    setQueryData<T>(key: unknown, data: T): void;
+    invalidateQueries(filters?: unknown): void;
+    clear(): void;
   }
 
   /** QueryClientProvider 属性。 */
   export interface QueryClientProviderProps {
-    readonly client: QueryClient
-    readonly children?: JSX.Element
+    readonly client: QueryClient;
+    readonly children?: JSX.Element;
   }
 
   /** QueryClientProvider — 将 QueryClient 注入 SolidJS 上下文。 */
-  export function QueryClientProvider(
-    props: QueryClientProviderProps,
-  ): JSX.Element
+  export function QueryClientProvider(props: QueryClientProviderProps): JSX.Element;
 }

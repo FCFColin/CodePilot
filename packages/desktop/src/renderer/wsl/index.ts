@@ -5,6 +5,6 @@
 // - context: WslProvider / useWsl / WslContext
 // - dialog: WslDialog
 
-export * from "./types"
-export * from "./context"
-export { WslDialog, type WslDialogProps } from "./dialog"
+export * from './types';
+export * from './context';
+export { WslDialog, type WslDialogProps } from './dialog';

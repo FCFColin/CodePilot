@@ -132,11 +132,14 @@ describe("sidecar RPC: config:get", () => {
 // ============================================================================
 
 describe("sidecar RPC: provider:list", () => {
-  it("返回 provider name 数组 (含 beforeAll 注册的 mock)", async () => {
-    const result = (await handlers["provider:list"](undefined)) as unknown[]
+  it("返回 provider 对象数组 (含 beforeAll 注册的 mock)", async () => {
+    const result = (await handlers["provider:list"](undefined)) as Array<{ id: string; name: string; enabled: boolean }>
     expect(Array.isArray(result)).toBe(true)
-    // beforeAll 注册 mock → 列表至少包含 "mock"
-    expect(result).toContain("mock")
+    // beforeAll 注册 mock → 列表至少包含 id 为 "mock" 的对象
+    const mockProvider = result.find(p => p.id === "mock")
+    expect(mockProvider).toBeDefined()
+    expect(mockProvider!.name).toBe("mock")
+    expect(mockProvider!.enabled).toBe(true)
   })
 })
 

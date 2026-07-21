@@ -13,38 +13,38 @@
 // NDJSON（每行一个 JSON 对象 + \n 分隔）。Ollama /api/chat 使用 NDJSON，
 // 其余 provider 均使用 SSE。
 
-import { Effect } from "effect"
-import type { Auth } from "./auth"
-import type { Endpoint } from "./endpoint"
-import type { Framing } from "./framing"
-import type { Protocol, ProtocolType } from "./protocol"
-import { ProtocolError, resolveProtocol } from "./protocol"
+import { Effect } from 'effect';
+import type { Auth } from './auth';
+import type { Endpoint } from './endpoint';
+import type { Framing } from './framing';
+import type { Protocol, ProtocolType } from './protocol';
+import { ProtocolError, resolveProtocol } from './protocol';
 
 // ── 四轴类型 re-export ──
-export * from "./protocol"
-export * from "./protocols"
-export * from "./endpoint"
-export * from "./auth"
-export * from "./framing"
+export * from './protocol';
+export * from './protocols';
+export * from './endpoint';
+export * from './auth';
+export * from './framing';
 
 // ============================================================================
 // Route interface — 四轴组合
 // ============================================================================
 
 /** 流式传输格式：SSE（Server-Sent Events）或 NDJSON（Newline-Delimited JSON） */
-export type StreamFormat = "sse" | "ndjson"
+export type StreamFormat = 'sse' | 'ndjson';
 
 export interface Route {
   /** 协议轴：wire-format 编解码（formatRequest / parseStreamChunk / parseToolCall） */
-  readonly protocol: Protocol
+  readonly protocol: Protocol;
   /** 端点轴：URL 构造（baseUrl / path / resolve） */
-  readonly endpoint: Endpoint
+  readonly endpoint: Endpoint;
   /** 认证轴：headers 认证信息注入（apply 返回 Effect） */
-  readonly auth: Auth
+  readonly auth: Auth;
   /** 分帧轴：消息结构转换（wrapSystemPrompt / wrapUserMessage / extractToolCalls） */
-  readonly framing: Framing
+  readonly framing: Framing;
   /** 流式传输格式（默认 "sse"；Ollama 等使用 "ndjson"） */
-  readonly streamFormat?: StreamFormat
+  readonly streamFormat?: StreamFormat;
 }
 
 // ============================================================================
@@ -62,11 +62,11 @@ export interface Route {
  * @returns Effect<Route, ProtocolError> — 失败仅当 ProtocolType 未知
  */
 export const makeRoute = (opts: {
-  protocol: ProtocolType
-  endpoint: Endpoint
-  auth: Auth
-  framing: Framing
-  streamFormat?: StreamFormat
+  protocol: ProtocolType;
+  endpoint: Endpoint;
+  auth: Auth;
+  framing: Framing;
+  streamFormat?: StreamFormat;
 }): Effect.Effect<Route, ProtocolError> =>
   resolveProtocol(opts.protocol).pipe(
     Effect.map((protocol) => ({
@@ -76,4 +76,4 @@ export const makeRoute = (opts: {
       framing: opts.framing,
       streamFormat: opts.streamFormat,
     })),
-  )
+  );

@@ -22,14 +22,9 @@ import {
   useContext,
   type JSX,
   type ParentProps,
-} from "solid-js"
-import { usePlatform } from "../context/Platform"
-import type {
-  WslDetectionResult,
-  WslDistro,
-  WslOperationResult,
-  PlatformWslAPI,
-} from "./types"
+} from 'solid-js';
+import { usePlatform } from '../context/Platform';
+import type { WslDetectionResult, WslDistro, WslOperationResult, PlatformWslAPI } from './types';
 
 // ─── 降级状态 (非 Windows / wsl 不可用) ────────────────────────────────
 
@@ -37,42 +32,42 @@ const UNSUPPORTED_DETECTION: WslDetectionResult = {
   installed: false,
   isWindows: false,
   exePath: null,
-}
+};
 
 // ─── WslContext 类型 ──────────────────────────────────────────────────
 
 /** useWsl 返回的 WSL 上下文。 */
 export interface WslContext {
   /** WSL 是否被平台支持 (非 Windows 为 false)。 */
-  readonly supported: boolean
+  readonly supported: boolean;
   /** WSL 检测结果。 */
-  readonly detection: () => WslDetectionResult
+  readonly detection: () => WslDetectionResult;
   /** 发行版列表。 */
-  readonly distros: () => WslDistro[]
+  readonly distros: () => WslDistro[];
   /** 是否正在加载 (检测 / 列表刷新)。 */
-  readonly loading: () => boolean
+  readonly loading: () => boolean;
   /** 最近一次错误。 */
-  readonly error: () => string | null
+  readonly error: () => string | null;
   /** 刷新发行版列表。 */
-  readonly refresh: () => Promise<void>
+  readonly refresh: () => Promise<void>;
   /** 启动指定发行版。 */
-  readonly startDistro: (name: string) => Promise<WslOperationResult>
+  readonly startDistro: (name: string) => Promise<WslOperationResult>;
   /** 停止指定发行版。 */
-  readonly stopDistro: (name: string) => Promise<WslOperationResult>
+  readonly stopDistro: (name: string) => Promise<WslOperationResult>;
 }
 
-const WslContext = createContext<WslContext>()
+const WslContext = createContext<WslContext>();
 
 /**
  * 获取 WSL 上下文。
  * 必须在 WslProvider 内部调用, 否则抛错。
  */
 export function useWsl(): WslContext {
-  const ctx = useContext(WslContext)
+  const ctx = useContext(WslContext);
   if (!ctx) {
-    throw new Error("useWsl must be used within WslProvider")
+    throw new Error('useWsl must be used within WslProvider');
   }
-  return ctx
+  return ctx;
 }
 
 // ─── WslProvider ──────────────────────────────────────────────────────
@@ -91,89 +86,89 @@ export interface WslProviderProps extends ParentProps {}
  *   - startDistro/stopDistro 操作后自动 refresh 列表
  */
 export function WslProvider(props: WslProviderProps): JSX.Element {
-  const platform = usePlatform()
-  const wslApi: PlatformWslAPI | undefined = platform.api.wsl
+  const platform = usePlatform();
+  const wslApi: PlatformWslAPI | undefined = platform.api.wsl;
 
   const [detection, setDetection] = createSignal<WslDetectionResult>(
     wslApi ? { installed: false, isWindows: true, exePath: null } : UNSUPPORTED_DETECTION,
-  )
-  const [distros, setDistros] = createSignal<WslDistro[]>([])
-  const [loading, setLoading] = createSignal(false)
-  const [error, setError] = createSignal<string | null>(null)
+  );
+  const [distros, setDistros] = createSignal<WslDistro[]>([]);
+  const [loading, setLoading] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
 
   /** 刷新发行版列表 (仅在 WSL 已安装时执行)。 */
   async function refresh(): Promise<void> {
-    if (!wslApi) return
-    setLoading(true)
-    setError(null)
+    if (!wslApi) return;
+    setLoading(true);
+    setError(null);
     try {
-      const list = await wslApi.list()
-      setDistros(list)
+      const list = await wslApi.list();
+      setDistros(list);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setError(msg)
-      setDistros([])
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      setDistros([]);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
   /** 启动发行版 (操作后自动 refresh)。 */
   async function startDistro(name: string): Promise<WslOperationResult> {
     if (!wslApi) {
-      return { ok: false, error: "WSL not supported on this platform" }
+      return { ok: false, error: 'WSL not supported on this platform' };
     }
     try {
-      const result = await wslApi.start(name)
+      const result = await wslApi.start(name);
       if (result.ok) {
         // 操作成功后刷新列表 (异步, 不阻塞返回)
-        void refresh()
+        void refresh();
       }
-      return result
+      return result;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setError(msg)
-      return { ok: false, error: msg }
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      return { ok: false, error: msg };
     }
   }
 
   /** 停止发行版 (操作后自动 refresh)。 */
   async function stopDistro(name: string): Promise<WslOperationResult> {
     if (!wslApi) {
-      return { ok: false, error: "WSL not supported on this platform" }
+      return { ok: false, error: 'WSL not supported on this platform' };
     }
     try {
-      const result = await wslApi.stop(name)
+      const result = await wslApi.stop(name);
       if (result.ok) {
-        void refresh()
+        void refresh();
       }
-      return result
+      return result;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setError(msg)
-      return { ok: false, error: msg }
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      return { ok: false, error: msg };
     }
   }
 
   // onMount: 自动检测 WSL + 列出发行版 (仅 wslApi 存在时)
   onMount(() => {
-    if (!wslApi) return
-    setLoading(true)
+    if (!wslApi) return;
+    setLoading(true);
     void (async () => {
       try {
-        const det = await wslApi.detect()
-        setDetection(det)
+        const det = await wslApi.detect();
+        setDetection(det);
         if (det.installed) {
-          await refresh()
+          await refresh();
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        setError(msg)
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg);
       } finally {
-        setLoading(false)
+        setLoading(false);
       }
-    })()
-  })
+    })();
+  });
 
   const value: WslContext = {
     supported: wslApi !== undefined,
@@ -184,9 +179,7 @@ export function WslProvider(props: WslProviderProps): JSX.Element {
     refresh,
     startDistro,
     stopDistro,
-  }
+  };
 
-  return (
-    <WslContext.Provider value={value}>{props.children}</WslContext.Provider>
-  )
+  return <WslContext.Provider value={value}>{props.children}</WslContext.Provider>;
 }

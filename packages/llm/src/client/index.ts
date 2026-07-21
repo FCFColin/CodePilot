@@ -7,10 +7,10 @@
 // TypeScript 静默忽略歧义名（不报错）。client 内部使用相对导入避免歧义。
 // Task 11 改造时统一两套类型定义。
 
-export * from "./types"
-export * from "./service"
-export * from "./client"
-export * from "./generate-object"
+export * from './types';
+export * from './service';
+export * from './client';
+export * from './generate-object';
 // Mock LLMClient（Task P2-1c）：无 HTTP 调用的测试用 Client
 export {
   makeMockClient,
@@ -20,4 +20,4 @@ export {
   parseMockBaseUrl,
   readMockEnv,
   type MockResponse,
-} from "./mock"
+} from './mock';

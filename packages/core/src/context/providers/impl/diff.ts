@@ -2,31 +2,30 @@
 // 基于 Git diff 输出解析（staged/unstaged/commit 范围）
 // 工厂函数模式（Task 2.5）：返回 SystemContextProvider，不再使用 Context.Tag 包装
 // 使用 simple-git diff API
-import { Effect } from "effect"
-import simpleGit from "simple-git"
-import { ContextError, type SystemContextProvider } from "../../types"
-import { truncateLines, tryPromise } from "../helpers"
+import { Effect } from 'effect';
+import simpleGit from 'simple-git';
+import { ContextError, type SystemContextProvider } from '../../types';
+import { truncateLines, tryPromise } from '../helpers';
 
 // ============================================================================
 // 选项与服务接口
 // ============================================================================
 
 /** Diff 类型。 */
-export type DiffType = "staged" | "unstaged" | "commit" | "all"
+export type DiffType = 'staged' | 'unstaged' | 'commit' | 'all';
 
 export interface DiffProviderOptions {
   /** Git 仓库根目录。 */
-  readonly workspaceRoot: string
+  readonly workspaceRoot: string;
   /** Diff 类型，默认 "unstaged"。 */
-  readonly diffType?: DiffType
+  readonly diffType?: DiffType;
   /** commit 类型时的对比范围（如 "HEAD~1..HEAD"），其他类型忽略。 */
-  readonly commitRange?: string
+  readonly commitRange?: string;
   /** diff 输出最大行数，默认 100。 */
-  readonly maxLines?: number
+  readonly maxLines?: number;
   /** 是否生成 stat 摘要（--stat），默认 true。 */
-  readonly includeStat?: boolean
+  readonly includeStat?: boolean;
 }
-
 
 // ============================================================================
 // 内部实现
@@ -34,63 +33,62 @@ export interface DiffProviderOptions {
 
 const buildDiffArgs = (diffType: DiffType, commitRange?: string): string[] => {
   switch (diffType) {
-    case "staged":
-      return ["--cached"]
-    case "unstaged":
-      return []
-    case "commit":
-      return commitRange ? commitRange.split("..").filter(Boolean).length === 2
-        ? [commitRange]
-        : ["HEAD~1..HEAD"]
-      : ["HEAD~1..HEAD"]
-    case "all":
-      return ["HEAD"]
+    case 'staged':
+      return ['--cached'];
+    case 'unstaged':
+      return [];
+    case 'commit':
+      return commitRange
+        ? commitRange.split('..').filter(Boolean).length === 2
+          ? [commitRange]
+          : ['HEAD~1..HEAD']
+        : ['HEAD~1..HEAD'];
+    case 'all':
+      return ['HEAD'];
   }
-}
+};
 
 const makeDiffProviderService = (options: DiffProviderOptions) => {
   const {
     workspaceRoot,
-    diffType = "unstaged",
+    diffType = 'unstaged',
     commitRange,
     maxLines = 100,
     includeStat = true,
-  } = options
+  } = options;
 
   return {
     getContent: (): Effect.Effect<string, ContextError> =>
       Effect.gen(function* () {
-        const git = simpleGit(workspaceRoot)
+        const git = simpleGit(workspaceRoot);
         const isRepo = yield* tryPromise(
           () => git.checkIsRepo().then((r) => r),
-          "git checkIsRepo 失败",
-        ).pipe(Effect.catchAll(() => Effect.succeed(false as boolean)))
-        if (!isRepo) return ""
+          'git checkIsRepo 失败',
+        ).pipe(Effect.catchAll(() => Effect.succeed(false as boolean)));
+        if (!isRepo) return '';
 
-        const diffArgs = buildDiffArgs(diffType, commitRange)
-        const lines: string[] = [`## Git Diff (${diffType})`]
+        const diffArgs = buildDiffArgs(diffType, commitRange);
+        const lines: string[] = [`## Git Diff (${diffType})`];
 
         // stat 摘要
         if (includeStat) {
           const stat = yield* tryPromise(
             () => git.diffSummary([...diffArgs]).then((s) => s),
-            "git diffSummary 失败",
-          ).pipe(Effect.catchAll(() => Effect.succeed(null)))
+            'git diffSummary 失败',
+          ).pipe(Effect.catchAll(() => Effect.succeed(null)));
           if (stat) {
-            lines.push(`- Files changed: ${stat.files.length}`)
-            lines.push(
-              `- Insertions: +${stat.insertions}, Deletions: -${stat.deletions}`,
-            )
+            lines.push(`- Files changed: ${stat.files.length}`);
+            lines.push(`- Insertions: +${stat.insertions}, Deletions: -${stat.deletions}`);
             if (stat.files.length > 0) {
               const fileList = stat.files
                 .map((f) => {
-                  const tf = f as { file: string; insertions?: number; deletions?: number }
-                  return `  ${f.file}: +${tf.insertions ?? 0} -${tf.deletions ?? 0}`
+                  const tf = f as { file: string; insertions?: number; deletions?: number };
+                  return `  ${f.file}: +${tf.insertions ?? 0} -${tf.deletions ?? 0}`;
                 })
-                .join("\n")
-              lines.push("```")
-              lines.push(truncateLines(fileList, 20))
-              lines.push("```")
+                .join('\n');
+              lines.push('```');
+              lines.push(truncateLines(fileList, 20));
+              lines.push('```');
             }
           }
         }
@@ -98,31 +96,28 @@ const makeDiffProviderService = (options: DiffProviderOptions) => {
         // 完整 diff（截断）
         const diff = yield* tryPromise(
           () => git.diff(diffArgs).then((d) => d),
-          "git diff 失败",
-        ).pipe(Effect.catchAll(() => Effect.succeed("")))
+          'git diff 失败',
+        ).pipe(Effect.catchAll(() => Effect.succeed('')));
         if (diff.trim()) {
-          lines.push("```diff")
-          lines.push(truncateLines(diff.trim(), maxLines))
-          lines.push("```")
+          lines.push('```diff');
+          lines.push(truncateLines(diff.trim(), maxLines));
+          lines.push('```');
         } else if (!includeStat) {
           // 无 stat 且无 diff，返回空
-          return ""
+          return '';
         }
-        return lines.join("\n")
+        return lines.join('\n');
       }),
     shouldRefresh: () => Effect.succeed(true),
-  }
-}
+  };
+};
 
-
-export const makeDiffProvider = (
-  options: DiffProviderOptions,
-): SystemContextProvider => {
-  const service = makeDiffProviderService(options)
+export const makeDiffProvider = (options: DiffProviderOptions): SystemContextProvider => {
+  const service = makeDiffProviderService(options);
   return {
-    name: "diff",
-    description: "Git diff (staged/unstaged/commit range, with stat)",
+    name: 'diff',
+    description: 'Git diff (staged/unstaged/commit range, with stat)',
     getContent: service.getContent,
     shouldRefresh: service.shouldRefresh,
-  }
-}
+  };
+};

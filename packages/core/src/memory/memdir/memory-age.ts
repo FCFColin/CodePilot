@@ -15,17 +15,17 @@
 /** 记忆条目的时间戳三元组。 */
 export interface MemoryAge {
   /** 创建时间 ISO8601；缺失为 null */
-  readonly createdAt: string | null
+  readonly createdAt: string | null;
   /** 最后修改时间 ISO8601；缺失为 null */
-  readonly updatedAt: string | null
+  readonly updatedAt: string | null;
   /** 最后访问时间 ISO8601；缺失为 null */
-  readonly accessedAt: string | null
+  readonly accessedAt: string | null;
 }
 
 /** frontmatter 中的时间戳键名。 */
-const CREATED_AT_KEY = "createdAt"
-const UPDATED_AT_KEY = "updatedAt"
-const ACCESSED_AT_KEY = "accessedAt"
+const CREATED_AT_KEY = 'createdAt';
+const UPDATED_AT_KEY = 'updatedAt';
+const ACCESSED_AT_KEY = 'accessedAt';
 
 // ============================================================================
 // 解析
@@ -42,7 +42,7 @@ export function parseMemoryAge(frontmatter: Readonly<Record<string, string>>): M
     createdAt: frontmatter[CREATED_AT_KEY] ?? null,
     updatedAt: frontmatter[UPDATED_AT_KEY] ?? null,
     accessedAt: frontmatter[ACCESSED_AT_KEY] ?? null,
-  }
+  };
 }
 
 // ============================================================================
@@ -57,9 +57,9 @@ export function parseMemoryAge(frontmatter: Readonly<Record<string, string>>): M
  * @returns 毫秒数（timestamp 越新值越小）
  */
 export function computeAge(timestamp: string, now: Date = new Date()): number {
-  const ts = Date.parse(timestamp)
-  if (Number.isNaN(ts)) return Number.POSITIVE_INFINITY
-  return now.getTime() - ts
+  const ts = Date.parse(timestamp);
+  if (Number.isNaN(ts)) return Number.POSITIVE_INFINITY;
+  return now.getTime() - ts;
 }
 
 /**
@@ -71,8 +71,8 @@ export function computeAge(timestamp: string, now: Date = new Date()): number {
  * @returns updatedAt 缺失或超过 maxAgeMs 时返回 true
  */
 export function isStale(age: MemoryAge, maxAgeMs: number, now: Date = new Date()): boolean {
-  if (!age.updatedAt) return true
-  return computeAge(age.updatedAt, now) > maxAgeMs
+  if (!age.updatedAt) return true;
+  return computeAge(age.updatedAt, now) > maxAgeMs;
 }
 
 // ============================================================================
@@ -90,43 +90,43 @@ export function isStale(age: MemoryAge, maxAgeMs: number, now: Date = new Date()
  * @returns 更新后的内容
  */
 export function touchAccessedAt(content: string, now: Date = new Date()): string {
-  const ts = now.toISOString()
-  const lines = content.split(/\r?\n/)
+  const ts = now.toISOString();
+  const lines = content.split(/\r?\n/);
 
   // 无 frontmatter：在开头插入
-  if (lines.length === 0 || lines[0]!.trim() !== "---") {
-    return `---\n${ACCESSED_AT_KEY}: ${ts}\n---\n${content}`
+  if (lines.length === 0 || lines[0]!.trim() !== '---') {
+    return `---\n${ACCESSED_AT_KEY}: ${ts}\n---\n${content}`;
   }
 
   // 找到闭合 ---
-  let endIdx = -1
+  let endIdx = -1;
   for (let i = 1; i < lines.length; i++) {
-    if (lines[i]!.trim() === "---") {
-      endIdx = i
-      break
+    if (lines[i]!.trim() === '---') {
+      endIdx = i;
+      break;
     }
   }
 
   // frontmatter 未闭合：不修改，原样返回（避免破坏内容）
-  if (endIdx === -1) return content
+  if (endIdx === -1) return content;
 
   // 查找已有的 accessedAt 行
-  let found = false
+  let found = false;
   for (let i = 1; i < endIdx; i++) {
-    const trimmed = lines[i]!.trimStart()
+    const trimmed = lines[i]!.trimStart();
     if (trimmed.startsWith(`${ACCESSED_AT_KEY}:`)) {
-      lines[i] = `${ACCESSED_AT_KEY}: ${ts}`
-      found = true
-      break
+      lines[i] = `${ACCESSED_AT_KEY}: ${ts}`;
+      found = true;
+      break;
     }
   }
 
   // 未找到则在 frontmatter 末尾插入
   if (!found) {
-    lines.splice(endIdx, 0, `${ACCESSED_AT_KEY}: ${ts}`)
+    lines.splice(endIdx, 0, `${ACCESSED_AT_KEY}: ${ts}`);
   }
 
-  return lines.join("\n")
+  return lines.join('\n');
 }
 
 // ============================================================================
@@ -135,5 +135,5 @@ export function touchAccessedAt(content: string, now: Date = new Date()): string
 
 /** 格式化当前时间为 ISO8601（便捷方法）。 */
 export function formatTimestamp(date: Date = new Date()): string {
-  return date.toISOString()
+  return date.toISOString();
 }

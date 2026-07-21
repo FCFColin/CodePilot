@@ -1,339 +1,127 @@
-// components/MarkdownRenderer.tsx - Markdown 渲染组件
+// components/MarkdownRenderer.tsx - Markdown 渲染组件 (TUI/OpenTUI 端)
 // 设计:
-// - 轻量级 Markdown 解析 (不依赖 marked/remark, 内置 token 解析器)
-// - 支持核心语法: 标题 / 段落 / 代码块 / 列表 / 行内代码 / 链接 / 粗体斜体 / 引用
-// - SolidJS <text> 渲染 (color 属性映射样式)
+// - 共享类型 + 纯函数 (parseMarkdown / parseInline / highlightCodeStreaming) 已抽取到
+//   @codepilot/shared (Task 4.1, D3 选项 A 保守抽取)
+// - 本文件保留 TUI 特有: OpenTUI `<text>/<box>` 原语渲染 + HEADING_COLOR 映射
 // - 复杂 Markdown (表格/HTML) 退化为纯文本显示
+//
+// 向后兼容: 通过 re-export 暴露从 shared 迁出的类型/函数, 保持
+//   - 测试文件 import { parseMarkdown, highlightCodeStreaming } from '../MarkdownRenderer'
+//   - components/index.ts re-export { parseMarkdown, parseInline, type MarkdownToken, ... }
 
-import { For, Show, createMemo, type Accessor } from "solid-js"
+import { For, Show, createMemo, type Accessor } from 'solid-js';
+import { useTheme } from './context';
+import { parseMarkdown, parseInline } from '@codepilot/shared';
 
-// ---------------------------------------------------------------------------
-// Markdown Token 类型
-// ---------------------------------------------------------------------------
-
-export type MarkdownTokenType =
-  | "heading1"
-  | "heading2"
-  | "heading3"
-  | "heading4"
-  | "heading5"
-  | "heading6"
-  | "paragraph"
-  | "codeBlock"
-  | "unorderedList"
-  | "orderedList"
-  | "blockquote"
-  | "hr"
-  | "blankLine"
-
-export interface MarkdownToken {
-  readonly type: MarkdownTokenType
-  readonly text: string
-  readonly items?: ReadonlyArray<string>
-  readonly lang?: string
-  /** 流式模式下代码块是否已闭合（streaming=true 时有效） */
-  readonly complete?: boolean
-}
+// Re-export: shared 中抽取的类型 + 纯函数 (保持 TUI 包外/包内 import 路径不变)
+// - 测试文件: import { parseMarkdown, highlightCodeStreaming } from '../MarkdownRenderer'
+// - components/index.ts: re-export { parseMarkdown, parseInline, type MarkdownToken, ... }
+export {
+  parseMarkdown,
+  parseInline,
+  highlightCodeStreaming,
+  type MarkdownToken,
+  type MarkdownTokenType,
+  type InlineSegment,
+  type HighlightedToken,
+  type HighlightedLine,
+} from '@codepilot/shared';
 
 // ---------------------------------------------------------------------------
-// 解析器 (轻量级, 不依赖外部库)
-// ---------------------------------------------------------------------------
-
-export function parseMarkdown(input: string, streaming: boolean = false): MarkdownToken[] {
-  const lines = input.split(/\r?\n/)
-  const tokens: MarkdownToken[] = []
-  let i = 0
-
-  while (i < lines.length) {
-    const line = lines[i]!
-
-    // 空行
-    if (!line.trim()) {
-      tokens.push({ type: "blankLine", text: "" })
-      i++
-      continue
-    }
-
-    // 水平分割线 (--- / *** / ___)
-    if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-      tokens.push({ type: "hr", text: "" })
-      i++
-      continue
-    }
-
-    // 标题 (#..######)
-    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(line)
-    if (headingMatch) {
-      const level = headingMatch[1]!.length
-      const text = headingMatch[2]!
-      tokens.push({
-        type: `heading${level}` as MarkdownTokenType,
-        text,
-      })
-      i++
-      continue
-    }
-
-    // 代码块 (```)
-    if (line.startsWith("```")) {
-      const lang = line.slice(3).trim()
-      const codeLines: string[] = []
-      i++
-      let closed = false
-      while (i < lines.length && !lines[i]!.startsWith("```")) {
-        codeLines.push(lines[i]!)
-        i++
-      }
-      if (i < lines.length) {
-        closed = true
-        i++ // 跳过结束
-      }
-      tokens.push({
-        type: "codeBlock",
-        text: codeLines.join("\n"),
-        lang,
-        complete: streaming ? closed : true,
-      })
-      continue
-    }
-
-    // 引用 (>)
-    if (line.startsWith(">")) {
-      const quoteLines: string[] = []
-      while (i < lines.length && lines[i]!.startsWith(">")) {
-        quoteLines.push(lines[i]!.slice(1).trim())
-        i++
-      }
-      tokens.push({
-        type: "blockquote",
-        text: quoteLines.join("\n"),
-      })
-      continue
-    }
-
-    // 无序列表 (- / * / +)
-    if (/^\s*[-*+]\s+/.test(line)) {
-      const items: string[] = []
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i]!)) {
-        items.push(lines[i]!.replace(/^\s*[-*+]\s+/, ""))
-        i++
-      }
-      tokens.push({ type: "unorderedList", text: items.join("\n"), items })
-      continue
-    }
-
-    // 有序列表 (1. / 2. ...)
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = []
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i]!)) {
-        items.push(lines[i]!.replace(/^\s*\d+\.\s+/, ""))
-        i++
-      }
-      tokens.push({ type: "orderedList", text: items.join("\n"), items })
-      continue
-    }
-
-    // 段落 (默认)
-    tokens.push({ type: "paragraph", text: line })
-    i++
-  }
-
-  return tokens
-}
-
-// ---------------------------------------------------------------------------
-// 行内格式 (粗体 / 斜体 / 行内代码 / 链接)
-// ---------------------------------------------------------------------------
-
-export interface InlineSegment {
-  readonly text: string
-  readonly bold?: boolean
-  readonly italic?: boolean
-  readonly code?: boolean
-  readonly link?: string
-}
-
-export function parseInline(text: string): InlineSegment[] {
-  const segments: InlineSegment[] = []
-  // 简化匹配: `code` / **bold** / *italic* / [text](url)
-  const regex = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g
-  let lastIdx = 0
-  let match: RegExpExecArray | null
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIdx) {
-      segments.push({ text: text.slice(lastIdx, match.index) })
-    }
-    const token = match[0]!
-    if (token.startsWith("`")) {
-      segments.push({ text: token.slice(1, -1), code: true })
-    } else if (token.startsWith("**")) {
-      segments.push({ text: token.slice(2, -2), bold: true })
-    } else if (token.startsWith("*")) {
-      segments.push({ text: token.slice(1, -1), italic: true })
-    } else if (token.startsWith("[")) {
-      const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
-      if (linkMatch) {
-        segments.push({ text: linkMatch[1]!, link: linkMatch[2]! })
-      }
-    }
-    lastIdx = match.index + token.length
-  }
-
-  if (lastIdx < text.length) {
-    segments.push({ text: text.slice(lastIdx) })
-  }
-
-  return segments.length === 0 ? [{ text }] : segments
-}
-
-// ---------------------------------------------------------------------------
-// 流式代码高亮 (P2-2: @shikijs/stream 集成)
-// ---------------------------------------------------------------------------
-
-export interface HighlightedToken {
-  readonly content: string
-  readonly color?: string
-  readonly fontStyle?: number
-}
-
-export interface HighlightedLine {
-  readonly tokens: ReadonlyArray<HighlightedToken>
-  readonly lineNumber?: string
-}
-
-/**
- * 使用 shiki highlighter 对代码进行流式高亮。
- *
- * 动态导入 @shikijs/stream 实现流式高亮；若未安装则退化为单 token 纯文本行。
- *
- * @param code     代码文本
- * @param highlighter  shiki Highlighter 实例
- * @param lang     语言标识
- * @param theme    主题名
- * @param showLineNumbers  是否生成行号
- */
-export async function highlightCodeStreaming(
-  code: string,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  highlighter: any,
-  lang: string,
-  theme: string,
-  showLineNumbers: boolean,
-): Promise<HighlightedLine[]> {
-  const codeLines = code.split("\n")
-
-  // 尝试使用 shiki codeToTokens 获取 token 数据
-  try {
-    if (typeof highlighter.codeToTokens === "function") {
-      const result = highlighter.codeToTokens(code, {
-        lang,
-        theme,
-      })
-      const tokens = result.tokens as ReadonlyArray<ReadonlyArray<{ content: string; color?: string; fontStyle?: number }>>
-      return tokens.map((lineTokens: ReadonlyArray<{ content: string; color?: string; fontStyle?: number }>, idx: number) => ({
-        tokens: lineTokens.map((t: { content: string; color?: string; fontStyle?: number }) => ({
-          content: t.content,
-          color: t.color,
-          fontStyle: t.fontStyle,
-        })),
-        lineNumber: showLineNumbers ? `${idx + 1} ` : undefined,
-      }))
-    }
-  } catch {
-    // fallthrough to fallback
-  }
-
-  // Fallback: 纯文本行（无高亮）
-  return codeLines.map((line, idx) => ({
-    tokens: [{ content: line }],
-    lineNumber: showLineNumbers ? `${idx + 1} ` : undefined,
-  }))
-}
-
-// ---------------------------------------------------------------------------
-// MarkdownRenderer 组件
+// MarkdownRenderer 组件 (TUI OpenTUI 原语渲染)
 // ---------------------------------------------------------------------------
 
 export interface MarkdownRendererProps {
   /** Markdown 文本 */
-  readonly content: string
+  readonly content: string;
   /** 是否启用行号 (代码块) */
-  readonly showLineNumbers?: boolean
-}
-
-const HEADING_COLOR: Record<string, string> = {
-  heading1: "magenta",
-  heading2: "cyan",
-  heading3: "blue",
-  heading4: "green",
-  heading5: "yellow",
-  heading6: "white",
+  readonly showLineNumbers?: boolean;
 }
 
 export function MarkdownRenderer(props: MarkdownRendererProps) {
-  const tokens = createMemo(() => parseMarkdown(props.content))
+  const theme = useTheme();
+  const tokens = createMemo(() => parseMarkdown(props.content));
+
+  const getHeadingColor = (type: string): string => {
+    switch (type) {
+      case 'heading1':
+        return theme.colors().secondary;
+      case 'heading2':
+        return theme.colors().primary;
+      case 'heading3':
+        return theme.colors().primary;
+      case 'heading4':
+        return theme.colors().success;
+      case 'heading5':
+        return theme.colors().warning;
+      case 'heading6':
+      default:
+        return theme.colors().text;
+    }
+  };
 
   return (
     <box flexDirection="column" paddingX={1}>
       <For each={tokens()}>
         {(token) => (
-          <Show when={token.type !== "blankLine"}>
-            <Show when={token.type.startsWith("heading")}>
-              <text fg={HEADING_COLOR[token.type] ?? "white"}>
-                {token.text}
-              </text>
+          <Show when={token.type !== 'blankLine'}>
+            <Show when={token.type.startsWith('heading')}>
+              <text fg={getHeadingColor(token.type)}>{token.text}</text>
             </Show>
-            <Show when={token.type === "paragraph"}>
+            <Show when={token.type === 'paragraph'}>
               <InlineText text={token.text} />
             </Show>
-            <Show when={token.type === "codeBlock"}>
-              <box flexDirection="column" backgroundColor="black" paddingX={1}>
-                <For each={token.text.split("\n")}>
+            <Show when={token.type === 'codeBlock'}>
+              <box flexDirection="column" backgroundColor={theme.colors().backgroundPanel} paddingX={1}>
+                <For each={token.text.split('\n')}>
                   {(codeLine, idx) => (
-                    <text fg="green">
-                      {props.showLineNumbers ? `${idx() + 1} ` : ""}
+                    <text fg={theme.colors().text}>
+                      {props.showLineNumbers ? `${idx() + 1} ` : ''}
                       {codeLine}
                     </text>
                   )}
                 </For>
               </box>
             </Show>
-            <Show when={token.type === "unorderedList"}>
+            <Show when={token.type === 'unorderedList'}>
               <For each={token.items ?? []}>
                 {(item) => (
-                  <text>
-                    {"• "}
+                  <text fg={theme.colors().text}>
+                    {'• '}
                     <InlineText text={item} />
                   </text>
                 )}
               </For>
             </Show>
-            <Show when={token.type === "orderedList"}>
+            <Show when={token.type === 'orderedList'}>
               <For each={token.items ?? []}>
                 {(item, idx) => (
-                  <text>
+                  <text fg={theme.colors().text}>
                     {`${idx() + 1}. `}
                     <InlineText text={item} />
                   </text>
                 )}
               </For>
             </Show>
-            <Show when={token.type === "blockquote"}>
-              <text>{"│ "}{token.text}</text>
+            <Show when={token.type === 'blockquote'}>
+              <text fg={theme.colors().textMuted}>
+                {'│ '}
+                {token.text}
+              </text>
             </Show>
-            <Show when={token.type === "hr"}>
-              <text>{"─".repeat(40)}</text>
+            <Show when={token.type === 'hr'}>
+              <text fg={theme.colors().border}>{'─'.repeat(40)}</text>
             </Show>
           </Show>
         )}
       </For>
     </box>
-  )
+  );
 }
 
 function InlineText(props: { text: string }) {
-  const segments = createMemo(() => parseInline(props.text))
+  const theme = useTheme();
+  const segments = createMemo(() => parseInline(props.text));
   return (
     <text>
       <For each={segments()}>
@@ -341,19 +129,19 @@ function InlineText(props: { text: string }) {
           <Show
             when={seg.code}
             fallback={
-              <text fg={seg.link ? "cyan" : undefined}>
+              <text fg={seg.link ? theme.colors().primary : theme.colors().text}>
                 {seg.link ? `${seg.text} (${seg.link})` : seg.text}
               </text>
             }
           >
-            <text fg="green" bg="black">
+            <text fg={theme.colors().warning} bg={theme.colors().backgroundElement}>
               {seg.text}
             </text>
           </Show>
         )}
       </For>
     </text>
-  )
+  );
 }
 
-export type { Accessor }
+export type { Accessor };

@@ -19,9 +19,9 @@
 // ─── 持久化键 ──────────────────────────────────────────────────────────
 
 /** 路由持久化 namespace (与 theme 的 "theme" namespace 解耦)。 */
-export const ROUTE_STORE_NAME = "router"
+export const ROUTE_STORE_NAME = 'router';
 /** 路由 URL 持久化 key。 */
-export const ROUTE_URL_KEY = "last-url"
+export const ROUTE_URL_KEY = 'last-url';
 
 // ─── 路由白名单 ────────────────────────────────────────────────────────
 
@@ -37,19 +37,14 @@ export const ROUTE_URL_KEY = "last-url"
  *
  * 注: "/" 不能作为前缀, 否则会匹配所有路径, 失去白名单意义。
  */
-export const VALID_ROUTE_PREFIXES = [
-  "/",
-  "/session/",
-  "/new-session",
-  "/settings",
-] as const
+export const VALID_ROUTE_PREFIXES = ['/', '/session/', '/new-session', '/settings'] as const;
 
 /**
  * 校验 pathname 是否匹配已知路由白名单。
  *
  *   "/"              → true  (HomePage, 精确匹配)
  *   "/session/abc"   → true  (SessionPage, 前缀 /session/ + :id)
- *   "/new-session"   → true  (NewSessionPage, 精确匹配)
+ *   "/new-session"   → true  (重定向到 /, 草稿 Tab 路由目标仍可恢复)
  *   "/settings"      → true  (SettingsPage, 精确匹配)
  *   "/unknown"       → false (不在白名单, 拒绝恢复)
  *   "/sessions/abc"  → false (复数, 不匹配 /session/)
@@ -57,26 +52,26 @@ export const VALID_ROUTE_PREFIXES = [
  *   ""               → false
  */
 export function isValidRoutePath(pathname: string): boolean {
-  if (!pathname || typeof pathname !== "string") return false
+  if (!pathname || typeof pathname !== 'string') return false;
   // 精确匹配 (含 "/", "/new-session", "/settings")
   for (const p of VALID_ROUTE_PREFIXES) {
-    if (pathname === p) return true
+    if (pathname === p) return true;
   }
   // 前缀匹配 (仅对以 "/" 结尾的参数化路由, 如 "/session/:id")
   // 排除 "/" (根路径), 否则会匹配所有路径, 失去白名单意义
   for (const p of VALID_ROUTE_PREFIXES) {
-    if (p !== "/" && p.endsWith("/") && pathname.startsWith(p)) return true
+    if (p !== '/' && p.endsWith('/') && pathname.startsWith(p)) return true;
   }
-  return false
+  return false;
 }
 
 // ─── 序列化 / 反序列化 ─────────────────────────────────────────────────
 
 /** 路由组成部分 (与 @solidjs/router useLocation() 返回结构对齐)。 */
 export interface RouteParts {
-  readonly pathname: string
-  readonly search: string
-  readonly hash: string
+  readonly pathname: string;
+  readonly search: string;
+  readonly hash: string;
 }
 
 /**
@@ -90,8 +85,8 @@ export interface RouteParts {
  *     → "/#section"
  */
 export function serializeRoute(parts: RouteParts): string {
-  const { pathname, search, hash } = parts
-  return `${pathname}${search}${hash}`
+  const { pathname, search, hash } = parts;
+  return `${pathname}${search}${hash}`;
 }
 
 /**
@@ -108,27 +103,25 @@ export function serializeRoute(parts: RouteParts): string {
  *
  * @returns 合法的 { pathname, search, hash } 或 null
  */
-export function deserializeRoute(
-  stored: string | null | undefined,
-): RouteParts | null {
-  if (!stored || typeof stored !== "string") return null
-  const raw = stored.trim()
-  if (!raw) return null
+export function deserializeRoute(stored: string | null | undefined): RouteParts | null {
+  if (!stored || typeof stored !== 'string') return null;
+  const raw = stored.trim();
+  if (!raw) return null;
 
   // 用 dummy origin 解析相对 URL (pathname+search+hash)
-  let url: URL
+  let url: URL;
   try {
-    url = new URL(raw, "http://localhost")
+    url = new URL(raw, 'http://localhost');
   } catch {
-    return null
+    return null;
   }
 
-  const pathname = url.pathname || "/"
-  if (!isValidRoutePath(pathname)) return null
+  const pathname = url.pathname || '/';
+  if (!isValidRoutePath(pathname)) return null;
 
   return {
     pathname,
     search: url.search,
     hash: url.hash,
-  }
+  };
 }

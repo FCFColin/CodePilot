@@ -7,13 +7,9 @@
 // 3. 扫描命令键 (command/cmd/shell/...)
 // 4. 对每个命令字符串调用 sandbox.validate_command()
 // 5. 任意校验失败立即返回；全过则返回 { isSafe: true, reason: "OK" }
-import { Context, Effect, Layer } from "effect"
-import { SandboxService } from "@codepilot/security"
-import {
-  MCP_COMMAND_KEYS,
-  MCP_PATH_KEYS,
-  type McpValidationResult,
-} from "./types"
+import { Context, Effect, Layer } from 'effect';
+import { SandboxService } from '@codepilot/security';
+import { MCP_COMMAND_KEYS, MCP_PATH_KEYS, type McpValidationResult } from './types';
 
 // ---------------------------------------------------------------------------
 // 服务接口
@@ -24,10 +20,10 @@ export interface McpSandboxProxyInterface {
   readonly validateArguments: (
     toolName: string,
     args: Readonly<Record<string, unknown>>,
-  ) => Effect.Effect<McpValidationResult, never, never>
+  ) => Effect.Effect<McpValidationResult, never, never>;
 }
 
-export class McpSandboxProxyService extends Context.Tag("McpSandboxProxyService")<
+export class McpSandboxProxyService extends Context.Tag('McpSandboxProxyService')<
   McpSandboxProxyService,
   McpSandboxProxyInterface
 >() {}
@@ -36,48 +32,45 @@ export class McpSandboxProxyService extends Context.Tag("McpSandboxProxyService"
 // Live Layer
 // ---------------------------------------------------------------------------
 
-export const McpSandboxProxyLive: Layer.Layer<
-  McpSandboxProxyService,
-  never,
-  SandboxService
-> = Layer.effect(
-  McpSandboxProxyService,
-  Effect.gen(function* () {
-    const sandbox = yield* SandboxService
-    return McpSandboxProxyService.of({
-      validateArguments: (_toolName, args) =>
-        Effect.gen(function* () {
-          // 路径键校验
-          for (const key of MCP_PATH_KEYS) {
-            const v = args[key]
-            if (typeof v === "string" && v) {
-              const r = yield* Effect.either(sandbox.validatePath(v, "read"))
-              if (r._tag === "Left") {
-                return { isSafe: false, reason: r.left.message }
-              }
-              if (!r.right.isSafe) {
-                return { isSafe: false, reason: r.right.reason }
+export const McpSandboxProxyLive: Layer.Layer<McpSandboxProxyService, never, SandboxService> =
+  Layer.effect(
+    McpSandboxProxyService,
+    Effect.gen(function* () {
+      const sandbox = yield* SandboxService;
+      return McpSandboxProxyService.of({
+        validateArguments: (_toolName, args) =>
+          Effect.gen(function* () {
+            // 路径键校验
+            for (const key of MCP_PATH_KEYS) {
+              const v = args[key];
+              if (typeof v === 'string' && v) {
+                const r = yield* Effect.either(sandbox.validatePath(v, 'read'));
+                if (r._tag === 'Left') {
+                  return { isSafe: false, reason: r.left.message };
+                }
+                if (!r.right.isSafe) {
+                  return { isSafe: false, reason: r.right.reason };
+                }
               }
             }
-          }
-          // 命令键校验
-          for (const key of MCP_COMMAND_KEYS) {
-            const v = args[key]
-            if (typeof v === "string" && v) {
-              const r = yield* Effect.either(sandbox.validateCommand(v))
-              if (r._tag === "Left") {
-                return { isSafe: false, reason: r.left.message }
-              }
-              if (!r.right.isSafe) {
-                return { isSafe: false, reason: r.right.reason }
+            // 命令键校验
+            for (const key of MCP_COMMAND_KEYS) {
+              const v = args[key];
+              if (typeof v === 'string' && v) {
+                const r = yield* Effect.either(sandbox.validateCommand(v));
+                if (r._tag === 'Left') {
+                  return { isSafe: false, reason: r.left.message };
+                }
+                if (!r.right.isSafe) {
+                  return { isSafe: false, reason: r.right.reason };
+                }
               }
             }
-          }
-          return { isSafe: true, reason: "OK" }
-        }),
-    })
-  }),
-)
+            return { isSafe: true, reason: 'OK' };
+          }),
+      });
+    }),
+  );
 
 // ---------------------------------------------------------------------------
 // 工具方法 — 不依赖 Layer 的纯函数版本 (供单测使用)
@@ -94,30 +87,30 @@ export function makeMcpSandboxProxy(
     validateArguments: (_toolName, args) =>
       Effect.gen(function* () {
         for (const key of MCP_PATH_KEYS) {
-          const v = args[key]
-          if (typeof v === "string" && v) {
-            const r = yield* Effect.either(sandbox.validatePath(v, "read"))
-            if (r._tag === "Left") {
-              return { isSafe: false, reason: r.left.message }
+          const v = args[key];
+          if (typeof v === 'string' && v) {
+            const r = yield* Effect.either(sandbox.validatePath(v, 'read'));
+            if (r._tag === 'Left') {
+              return { isSafe: false, reason: r.left.message };
             }
             if (!r.right.isSafe) {
-              return { isSafe: false, reason: r.right.reason }
+              return { isSafe: false, reason: r.right.reason };
             }
           }
         }
         for (const key of MCP_COMMAND_KEYS) {
-          const v = args[key]
-          if (typeof v === "string" && v) {
-            const r = yield* Effect.either(sandbox.validateCommand(v))
-            if (r._tag === "Left") {
-              return { isSafe: false, reason: r.left.message }
+          const v = args[key];
+          if (typeof v === 'string' && v) {
+            const r = yield* Effect.either(sandbox.validateCommand(v));
+            if (r._tag === 'Left') {
+              return { isSafe: false, reason: r.left.message };
             }
             if (!r.right.isSafe) {
-              return { isSafe: false, reason: r.right.reason }
+              return { isSafe: false, reason: r.right.reason };
             }
           }
         }
-        return { isSafe: true, reason: "OK" }
+        return { isSafe: true, reason: 'OK' };
       }),
-  }
+  };
 }
