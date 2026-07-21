@@ -1,111 +1,123 @@
-// pages/layout.tsx — 应用布局骨架 (P1-4)
-//
-// 职责:
-//   - 三段式语义结构: <nav> 侧边栏 + <main> 主内容区 + <footer> 状态栏
-//   - 侧边栏: 会话快速入口 + 主题切换 (通过 @codepilot/ui/context 的 useThemeContext)
-//   - 主内容区: 渲染子路由 (由 @solidjs/router 的 <Route> 注入, 见 app.tsx)
-//   - 状态栏: 显示平台种类 + Agent 状态 (通过 useAgent)
-//
-// 设计要点:
-//   - 纯布局, 不含业务逻辑; 业务由各页面组件实现
-//   - 使用 @codepilot/ui/context 的主题 (与 AppBaseProviders 一致)
-//   - 语义化标签 (<nav>/<main>/<footer>) 满足无障碍要求
+// pages/layout.tsx — Opencode 风格顶部 Tab 栏布局
 
-import { For, Show, type JSX, type ParentProps } from "solid-js"
-import { A } from "@solidjs/router"
-import { useThemeContext } from "../../ui/context"
-import { usePlatform, useSession, useAgent } from "../context"
+import { For, Show, onMount, onCleanup, type JSX, type ParentProps } from 'solid-js';
+import { A, useNavigate, useLocation } from '@solidjs/router';
+import { useTabs, tabHref, draftHref, type TabInfo } from '../context/tabs';
+import { WindowsAppMenu } from '../components/WindowsAppMenu';
+import { useElectronAPI } from '../platform-adapter';
 
-// ─── 侧边栏 ────────────────────────────────────────────────────────────
+function TabBar(): JSX.Element {
+  const tabs = useTabs();
+  const navigate = useNavigate();
+  const location = useLocation();
 
-function Sidebar(): JSX.Element {
-  const theme = useThemeContext()
-  const session = useSession()
-  const platform = usePlatform()
+  const handleNewTab = () => {
+    const tabId = tabs.openTab();
+    const tab = tabs.tabs().find((t) => t.id === tabId);
+    if (tab?.draftId) {
+      navigate(draftHref(tab.draftId));
+    }
+  };
+
+  const handleCloseTab = async (e: MouseEvent, tab: TabInfo) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const closed = await tabs.closeTab(tab.id);
+    if (closed) {
+      const active = tabs.activeTabId();
+      if (active) {
+        const activeTab = tabs.tabs().find((t) => t.id === active);
+        if (activeTab) {
+          navigate(tabHref(activeTab));
+        }
+      } else {
+        navigate('/');
+      }
+    }
+  };
+
+  const isTabActive = (tab: TabInfo): boolean => {
+    const href = tabHref(tab);
+    return location.pathname + location.search === href;
+  };
+
+  const isMac = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac');
 
   return (
-    <nav class="app-layout__sidebar" aria-label="会话导航">
-      <div class="app-layout__sidebar-header">
-        <A href="/" class="app-layout__brand">
-          CodePilot
-        </A>
-        <button
-          class="app-layout__theme-btn"
-          onClick={() => theme.toggleMode()}
-          title="切换主题"
-          aria-label="切换主题"
-        >
-          {theme.mode() === "dark" ? "🌙" : "☀️"}
-        </button>
-      </div>
-
-      <div class="app-layout__sidebar-actions">
-        <button
-          class="app-layout__new-session"
-          onClick={() => void session.createSession()}
-        >
-          + 新建会话
-        </button>
-      </div>
-
-      <ul class="app-layout__session-list" role="list">
-        <For each={session.sessions()}>
-          {(s) => (
-            <li>
-              <A
-                href={`/session/${s.id}`}
-                class="app-layout__session-item"
-                activeClass="app-layout__session-item--active"
+    <div
+      class="app-tab-bar"
+      data-tauri-drag-region
+      style={isMac ? { 'padding-left': '84px' } as any : undefined}
+    >
+      <Show when={typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('win')}>
+        <WindowsAppMenu />
+      </Show>
+      <div
+        class="app-tab-bar__tabs"
+        style={{ 'app-region': 'no-drag' } as any}
+      >
+        <For each={tabs.tabs()}>
+          {(tab) => (
+            <A
+              href={tabHref(tab)}
+              class="app-tab-bar__tab"
+              classList={{ 'app-tab-bar__tab--active': isTabActive(tab) }}
+            >
+              <span class="app-tab-bar__tab-title">{tab.title}</span>
+              <button
+                class="app-tab-bar__tab-close"
+                onClick={(e) => void handleCloseTab(e, tab)}
               >
-                <span class="app-layout__session-title">{s.title}</span>
-              </A>
-            </li>
+                ×
+              </button>
+            </A>
           )}
         </For>
-      </ul>
-
-      <div class="app-layout__sidebar-footer">
-        <span class="app-layout__platform-tag">[{platform.kind}]</span>
       </div>
-    </nav>
-  )
+      <div
+        class="app-tab-bar__actions"
+        style={{ 'app-region': 'no-drag' } as any}
+      >
+        <button
+          class="app-tab-bar__new-btn"
+          onClick={handleNewTab}
+          title="新建会话"
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
 }
 
-// ─── 状态栏 ────────────────────────────────────────────────────────────
-
-function StatusBar(): JSX.Element {
-  const agent = useAgent()
-  return (
-    <footer class="app-layout__statusbar" role="contentinfo">
-      <Show when={agent.isStreaming()} fallback={<span>就绪</span>}>
-        <span class="app-layout__status app-layout__status--streaming">
-          生成中…
-        </span>
-      </Show>
-      <Show when={agent.error()}>
-        <span class="app-layout__status app-layout__status--error">
-          错误: {agent.error()}
-        </span>
-      </Show>
-    </footer>
-  )
-}
-
-// ─── 布局组件 ──────────────────────────────────────────────────────────
-
-/**
- * 应用布局 — 侧边栏 + 主内容区 + 状态栏。
- *
- * 主内容区由 SolidJS Router 的子路由渲染 (props.children)。
- */
 export function AppLayout(props: ParentProps): JSX.Element {
+  const navigate = useNavigate();
+  const electronAPI = useElectronAPI();
+
+  // 订阅 main 进程的 menu-command 事件 (CodePilot → Settings... / File → Open Folder 等)
+  onMount(() => {
+    const unsubscribe = electronAPI.onMenuCommand((id: string) => {
+      switch (id) {
+        case 'settings':
+          navigate('/settings');
+          break;
+        case 'file.open-folder':
+          // TODO: 后续实现文件夹选择对话框
+          console.log('[menu] file.open-folder triggered (not yet implemented)');
+          break;
+        default:
+          console.debug('[menu] unhandled menu-command:', id);
+      }
+    });
+    onCleanup(unsubscribe);
+  });
+
   return (
-    <div class="app-layout">
-      <Sidebar />
-      <main class="app-layout__main" role="main">
+    <div class="app-root">
+      <TabBar />
+      <main class="app-main">
         {props.children}
       </main>
-      <StatusBar />
     </div>
-  )
+  );
 }

@@ -1,79 +1,238 @@
-// pages/home.tsx — 首页骨架 (P1-4)
-//
-// 职责:
-//   - 欢迎信息 + 平台种类展示
-//   - 最近会话列表 (通过 useSession, 点击跳转到 /session/:id)
-//   - 快速操作 (新建会话 / 查看 Provider 配置 — 后者 P1-8 实现)
+// pages/home.tsx — Opencode 风格首页
 
-import { For, Show, type JSX } from "solid-js"
-import { A, useNavigate } from "@solidjs/router"
-import { usePlatform, useSession } from "../context"
+import { For, Show, createSignal, onMount, createEffect, type JSX } from 'solid-js';
+import { useNavigate } from '@solidjs/router';
+import { useSession } from '../context/Session';
+import { useAgent } from '../context/Agent';
+import { useTabs } from '../context/tabs';
+import { usePlatform } from '../context/Platform';
 
-/**
- * 首页 — 欢迎信息 + 最近会话 + 快速操作。
- */
+interface ProviderInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly enabled: boolean;
+}
+
 export function HomePage(): JSX.Element {
-  const platform = usePlatform()
-  const session = useSession()
-  const navigate = useNavigate()
+  const platform = usePlatform();
+  const session = useSession();
+  const agent = useAgent();
+  const tabs = useTabs();
+  const navigate = useNavigate();
+  const [text, setText] = createSignal('');
+  const [providers, setProviders] = createSignal<ProviderInfo[]>([]);
+  const [currentProviderId, setCurrentProviderId] = createSignal<string | null>(null);
+  const [isSending, setIsSending] = createSignal(false);
+  const [sendError, setSendError] = createSignal<string | null>(null);
+  const [showModelDropdown, setShowModelDropdown] = createSignal(false);
+  let textareaRef: HTMLTextAreaElement | undefined;
 
-  const recent = () => session.sessions().slice(0, 5)
+  const hasProviders = () => providers().length > 0 && currentProviderId() !== null;
+  const currentProviderName = () => {
+    const id = currentProviderId();
+    if (!id) return '';
+    const p = providers().find((x) => x.id === id);
+    return p ? p.name : id;
+  };
+
+  const autoResize = () => {
+    const el = textareaRef;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  };
+
+  const handleInput = (e: InputEvent) => {
+    setText((e.currentTarget as HTMLTextAreaElement).value);
+    setSendError(null);
+    autoResize();
+  };
+
+  const handleProviderSelect = async (id: string) => {
+    setShowModelDropdown(false);
+    if (id === currentProviderId()) return;
+    try {
+      await platform.api.setDefaultProvider!(id);
+      setCurrentProviderId(id);
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const submit = async () => {
+    const value = text().trim();
+    if (!value || agent.isStreaming() || isSending()) return;
+
+    if (!hasProviders()) {
+      setSendError('请先配置模型 Provider（点击下方"打开设置"按钮）');
+      return;
+    }
+
+    setText('');
+    setSendError(null);
+    setIsSending(true);
+    if (textareaRef) {
+      textareaRef.value = '';
+      textareaRef.style.height = 'auto';
+    }
+
+    try {
+      await session.createSession();
+      const id = session.currentSessionId();
+      if (!id) {
+        throw new Error('创建会话失败：未能获取会话ID');
+      }
+      const title = value.length > 30 ? value.slice(0, 30) + '...' : value;
+      tabs.activateDraftAsSession(id, title);
+      navigate(`/session/${id}`);
+      await agent.send(value);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSendError(msg);
+      window.alert(`发送失败：${msg}`);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      void submit();
+    }
+  };
+
+  const loadProviders = async () => {
+    if (!platform.api.listProviders || !platform.api.getConfig || !platform.api.setDefaultProvider) {
+      return;
+    }
+    try {
+      const list = await platform.api.listProviders();
+      setProviders(list.filter((p) => p.enabled));
+      const cfg = await platform.api.getConfig('provider');
+      // Task 5: fallback 条件从"cfg 为空"扩展为"cfg 为空 OR cfg 不在 enabled list 中"
+      // 覆盖 cfg='mock'（无效值）场景，自动选第一个 enabled provider 并写回 config
+      const isValidProvider =
+        typeof cfg === 'string' &&
+        cfg.length > 0 &&
+        list.some((p) => p.enabled && p.id === cfg);
+      if (isValidProvider) {
+        setCurrentProviderId(cfg);
+      } else if (list.length > 0) {
+        // config.provider 为空或无效但 listProviders 非空，
+        // 自动选第一个 enabled provider 并写入 config（setDefaultProvider 会调 save() 写回文件）
+        const firstEnabled = list.find((p) => p.enabled);
+        if (firstEnabled) {
+          try {
+            await platform.api.setDefaultProvider(firstEnabled.id);
+          } catch (err) {
+            console.warn('[Home] setDefaultProvider fallback failed', err);
+          }
+          setCurrentProviderId(firstEnabled.id);
+        }
+      }
+    } catch (err) {
+      console.warn('[Home] loadProviders failed', err);
+    }
+  };
+
+  onMount(() => {
+    autoResize();
+    textareaRef?.focus();
+    // Task 6: 先 await sidecar 就绪再 loadProviders，避免 sidecar 未就绪时 provider 列表为空
+    void (async () => {
+      try {
+        await platform.api.awaitInitialization?.();
+      } catch {}
+      await loadProviders();
+    })();
+  });
+
+  createEffect(() => {
+    document.title = 'CodePilot';
+  });
 
   return (
-    <section class="home-page" aria-label="首页">
-      <header class="home-page__hero">
-        <h1 class="home-page__title">CodePilot IDE</h1>
-        <p class="home-page__subtitle">
-          欢迎使用 CodePilot — 当前平台: {platform.kind}
-        </p>
-      </header>
-
-      <div class="home-page__actions">
-        <button
-          class="home-page__action"
-          onClick={() => {
-            void session.createSession().then(() => {
-              const id = session.currentSessionId()
-              if (id) navigate(`/session/${id}`)
-            })
-          }}
-        >
-          + 新建会话
-        </button>
-        {/* P1-8: Provider 配置入口 */}
-      </div>
-
-      <section class="home-page__recent" aria-label="最近会话">
-        <h2 class="home-page__section-title">最近会话</h2>
+    <section class="home-page">
+      <h1 class="home-page__watermark">CodePilot</h1>
+      <div class="home-page__input-container">
+        <div class="home-page__input-bar">
+          <div class="home-page__input-row">
+            <div style={{ position: 'relative' }}>
+              <button
+                class="home-page__model-btn"
+                onClick={() => {
+                  if (hasProviders()) {
+                    setShowModelDropdown(!showModelDropdown());
+                  } else {
+                    navigate('/settings');
+                  }
+                }}
+              >
+                <span>{hasProviders() ? currentProviderName() : '未配置模型'}</span>
+                <span style={{ 'font-size': '9px' }}>{hasProviders() ? '▼' : '⚙'}</span>
+              </button>
+              <Show when={showModelDropdown() && hasProviders()}>
+                <div class="model-dropdown">
+                  <For each={providers()}>
+                    {(provider) => (
+                      <button
+                        class={`model-dropdown__item${provider.id === currentProviderId() ? ' model-dropdown__item--active' : ''}`}
+                        onClick={() => void handleProviderSelect(provider.id)}
+                      >
+                        {provider.name}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </div>
+            <textarea
+              ref={textareaRef}
+              class="home-page__textarea"
+              placeholder={hasProviders() ? '输入消息...' : '请先配置模型'}
+              value={text()}
+              onInput={handleInput}
+              onKeyDown={onKeyDown}
+              rows={1}
+              disabled={!hasProviders()}
+            />
+            <button
+              class="home-page__send-btn"
+              onClick={() => void submit()}
+              disabled={!hasProviders() || text().trim().length === 0 || agent.isStreaming() || isSending()}
+              aria-label="发送"
+            >
+              ➤
+            </button>
+          </div>
+        </div>
         <Show
-          when={recent().length > 0}
-          fallback={<p class="home-page__empty">暂无会话, 点击上方按钮开始。</p>}
+          when={hasProviders()}
+          fallback={
+            <p class="home-page__hint" style={{ color: '#f59e0b', 'font-weight': '500' }}>
+              ⚠ 请先在设置中配置模型 Provider
+            </p>
+          }
         >
-          <ul class="home-page__list" role="list">
-            <For each={recent()}>
-              {(s) => (
-                <li>
-                  <A
-                    href={`/session/${s.id}`}
-                    class="home-page__session-item"
-                  >
-                    <span class="home-page__session-title">{s.title}</span>
-                    <Show when={s.updatedAt}>
-                      <time class="home-page__session-time">
-                        {new Date(
-                          typeof s.updatedAt === "number"
-                            ? s.updatedAt
-                            : Date.parse(s.updatedAt ?? ""),
-                        ).toLocaleString()}
-                      </time>
-                    </Show>
-                  </A>
-                </li>
-              )}
-            </For>
-          </ul>
+          <p class="home-page__hint">Enter 发送, Shift+Enter 换行</p>
         </Show>
-      </section>
+        <Show when={sendError()}>
+          <div class="home-page__error">
+            <p class="home-page__hint" style={{ color: '#ef4444', 'margin-bottom': '8px' }}>
+              {sendError()}
+            </p>
+            <Show when={!hasProviders()}>
+              <button
+                class="home-page__settings-btn"
+                onClick={() => navigate('/settings')}
+              >
+                打开设置
+              </button>
+            </Show>
+          </div>
+        </Show>
+      </div>
     </section>
-  )
+  );
 }

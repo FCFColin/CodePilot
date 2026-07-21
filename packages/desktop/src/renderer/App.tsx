@@ -20,16 +20,10 @@
 //     (namespace="router", key="last-url"), 窗口重启后恢复到之前的会话
 //   - Platform 通过 platformAPI props 注入 (依赖倒置, 不读 window.api)
 
-import {
-  ErrorBoundary,
-  Show,
-  createSignal,
-  type JSX,
-  type ParentProps,
-} from "solid-js"
-import { MemoryRouter, Route, useNavigate } from "@solidjs/router"
-import { ThemeContextProvider, useThemeContext } from "../ui/context"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { ErrorBoundary, Show, createSignal, type JSX, type ParentProps } from 'solid-js';
+import { MemoryRouter, Navigate, Route, useNavigate } from '@solidjs/router';
+import { ThemeContextProvider, useThemeContext } from '../ui/context';
+import { QueryClient, QueryClientProvider } from '@tanstack/solid-query';
 import {
   PlatformProvider,
   SessionProvider,
@@ -42,25 +36,15 @@ import {
   type PlatformAPI,
   type PlatformKind,
   type TabInfo,
-} from "./context"
-import { createQueryClientOptions } from "./context/query-client"
-import { CommandPalette, type CommandItem } from "./components/command-palette"
-import { usePersistedRoute } from "./hooks/use-persisted-route"
-import {
-  AppLayout,
-  HomePage,
-  SessionPage,
-  NewSessionPage,
-  SettingsPage,
-} from "./pages"
+} from './context';
+import { createQueryClientOptions } from './context/query-client';
+import { CommandPalette, type CommandItem } from './components/command-palette';
+import { usePersistedRoute } from './hooks/use-persisted-route';
+import { AppLayout, HomePage, SessionPage, SettingsPage } from './pages';
 
 // ─── 致命错误界面 ───────────────────────────────────────────────────────
 
-function FatalError(props: {
-  title: string
-  detail: string
-  onReset?: () => void
-}): JSX.Element {
+function FatalError(props: { title: string; detail: string; onReset?: () => void }): JSX.Element {
   return (
     <div class="app-fatal" role="alert">
       <h1 class="app-fatal__title">⚠ {props.title}</h1>
@@ -71,7 +55,7 @@ function FatalError(props: {
         </button>
       </Show>
     </div>
-  )
+  );
 }
 
 // ─── QueryClient 单例 ──────────────────────────────────────────────────
@@ -82,13 +66,13 @@ function FatalError(props: {
  * 使用同步 new QueryClient 而非动态导入, 使 QueryClientProvider 装配无需
  * Suspense 边界。配置来自 createQueryClientOptions (集中管理, 便于测试)。
  */
-let queryClient: QueryClient | null = null
+let queryClient: QueryClient | null = null;
 
 function getQueryClient(): QueryClient {
   if (queryClient === null) {
-    queryClient = new QueryClient(createQueryClientOptions())
+    queryClient = new QueryClient(createQueryClientOptions());
   }
-  return queryClient
+  return queryClient;
 }
 
 // ─── AppBaseProviders ──────────────────────────────────────────────────
@@ -96,11 +80,11 @@ function getQueryClient(): QueryClient {
 /** AppBaseProviders 属性。 */
 export interface AppBaseProvidersProps extends ParentProps {
   /** 平台 API 实现 (由调用方注入)。 */
-  readonly platformAPI: PlatformAPI
+  readonly platformAPI: PlatformAPI;
   /** 平台种类, 默认 "desktop"。 */
-  readonly platformKind?: PlatformKind
+  readonly platformKind?: PlatformKind;
   /** 初始主题模式, 默认 "dark"。 */
-  readonly initialTheme?: "dark" | "light"
+  readonly initialTheme?: 'dark' | 'light';
 }
 
 /**
@@ -117,18 +101,12 @@ export function AppBaseProviders(props: AppBaseProvidersProps): JSX.Element {
   return (
     <ErrorBoundary
       fallback={(err: unknown, reset: () => void) => {
-        const detail =
-          err instanceof Error
-            ? `${err.message}\n${err.stack ?? ""}`
-            : String(err)
-        return <FatalError title="渲染错误" detail={detail} onReset={reset} />
+        const detail = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err);
+        return <FatalError title="渲染错误" detail={detail} onReset={reset} />;
       }}
     >
-      <PlatformProvider
-        platformAPI={props.platformAPI}
-        platformKind={props.platformKind}
-      >
-        <ThemeContextProvider initialMode={props.initialTheme ?? "dark"}>
+      <PlatformProvider platformAPI={props.platformAPI} platformKind={props.platformKind}>
+        <ThemeContextProvider initialMode={props.initialTheme ?? 'dark'}>
           <ThemeProvider>
             <QueryClientProvider client={getQueryClient()}>
               <SessionProvider>
@@ -139,7 +117,7 @@ export function AppBaseProviders(props: AppBaseProvidersProps): JSX.Element {
         </ThemeContextProvider>
       </PlatformProvider>
     </ErrorBoundary>
-  )
+  );
 }
 
 // ─── AppInterface (页面路由 + 全局 UI) ─────────────────────────────────
@@ -148,8 +126,8 @@ export function AppBaseProviders(props: AppBaseProvidersProps): JSX.Element {
  * 草稿 Tab 关闭前确认回调 (返回 false 中止关闭)。
  */
 function confirmDraftClose(_tab: TabInfo): boolean {
-  if (typeof window === "undefined") return true
-  return window.confirm("关闭未保存的草稿会话？")
+  if (typeof window === 'undefined') return true;
+  return window.confirm('关闭未保存的草稿会话？');
 }
 
 /**
@@ -164,64 +142,64 @@ function confirmDraftClose(_tab: TabInfo): boolean {
  * MemoryRouter 的子组件, root wrapper 包裹所有路由内容。
  */
 function AppRouterShell(props: ParentProps): JSX.Element {
-  const navigate = useNavigate()
-  const session = useSession()
-  const tabs = useTabs()
-  const theme = useThemeContext()
-  const [paletteOpen, setPaletteOpen] = createSignal(false)
+  const navigate = useNavigate();
+  const session = useSession();
+  const tabs = useTabs();
+  const theme = useThemeContext();
+  const [paletteOpen, setPaletteOpen] = createSignal(false);
 
   // P3-5: 持久化当前路由 + 启动时恢复上次路由
-  usePersistedRoute()
+  usePersistedRoute();
 
   const commands: readonly CommandItem[] = [
     {
-      id: "new-session",
-      label: "新建会话",
-      description: "会话",
-      keywords: ["new", "session", "新建", "会话"],
+      id: 'new-session',
+      label: '新建会话',
+      description: '会话',
+      keywords: ['new', 'session', '新建', '会话'],
     },
     {
-      id: "open-settings",
-      label: "打开设置",
-      description: "设置",
-      keywords: ["settings", "设置", "config", "配置"],
+      id: 'open-settings',
+      label: '打开设置',
+      description: '设置',
+      keywords: ['settings', '设置', 'config', '配置'],
     },
     {
-      id: "toggle-theme",
-      label: "切换主题模式",
-      description: "主题",
-      keywords: ["theme", "主题", "toggle", "mode", "暗", "亮"],
+      id: 'toggle-theme',
+      label: '切换主题模式',
+      description: '主题',
+      keywords: ['theme', '主题', 'toggle', 'mode', '暗', '亮'],
     },
     {
-      id: "refresh-sessions",
-      label: "刷新会话列表",
-      description: "会话",
-      keywords: ["refresh", "刷新", "list", "列表"],
+      id: 'refresh-sessions',
+      label: '刷新会话列表',
+      description: '会话',
+      keywords: ['refresh', '刷新', 'list', '列表'],
     },
-  ]
+  ];
 
   const onExecute = (cmd: CommandItem): void => {
     switch (cmd.id) {
-      case "new-session": {
-        const tabId = tabs.openTab()
-        const tab = tabs.tabs().find((t) => t.id === tabId)
-        if (tab?.draftId) navigate(draftHref(tab.draftId))
-        break
+      case 'new-session': {
+        const tabId = tabs.openTab();
+        const tab = tabs.tabs().find((t) => t.id === tabId);
+        if (tab?.draftId) navigate(draftHref(tab.draftId));
+        break;
       }
-      case "open-settings": {
-        navigate("/settings")
-        break
+      case 'open-settings': {
+        navigate('/settings');
+        break;
       }
-      case "toggle-theme": {
-        theme.toggleMode()
-        break
+      case 'toggle-theme': {
+        theme.toggleMode();
+        break;
       }
-      case "refresh-sessions": {
-        void session.refreshSessions()
-        break
+      case 'refresh-sessions': {
+        void session.refreshSessions();
+        break;
       }
     }
-  }
+  };
 
   return (
     <>
@@ -233,7 +211,7 @@ function AppRouterShell(props: ParentProps): JSX.Element {
         onClose={() => setPaletteOpen(false)}
       />
     </>
-  )
+  );
 }
 
 /**
@@ -249,7 +227,7 @@ function AppRouterShell(props: ParentProps): JSX.Element {
  * 路由 (MemoryRouter, P3-5 完成 URL 持久化):
  *   /             → HomePage (欢迎 + 最近会话)
  *   /session/:id  → SessionPage (MessageList + InputBar)
- *   /new-session  → NewSessionPage (草稿 Tab 路由目标, P3-1)
+ *   /new-session  → 重定向到 / (NewSessionPage 已删除, 草稿 Tab 改由 HomePage 承载)
  *   /settings     → SettingsPage (主题切换 + 平台信息, P3-5)
  *
  * URL 持久化 (P3-5): AppRouterShell 内调用 usePersistedRoute(),
@@ -265,12 +243,12 @@ export function AppInterface(): JSX.Element {
       <MemoryRouter root={AppRouterShell}>
         <Route path="/" component={HomePage} />
         <Route path="/session/:id" component={SessionPage} />
-        <Route path="/new-session" component={NewSessionPage} />
+        <Route path="/new-session" component={() => <Navigate href="/" />} />
         <Route path="/settings" component={SettingsPage} />
         <Route path="*" component={HomePage} />
       </MemoryRouter>
     </TabsProvider>
-  )
+  );
 }
 
 // ─── App (便捷组合: AppBaseProviders + AppInterface) ───────────────────
@@ -284,9 +262,9 @@ export function AppInterface(): JSX.Element {
  * <App platformAPI={electronAPI} platformKind="desktop" />
  */
 export function App(props: {
-  readonly platformAPI: PlatformAPI
-  readonly platformKind?: PlatformKind
-  readonly initialTheme?: "dark" | "light"
+  readonly platformAPI: PlatformAPI;
+  readonly platformKind?: PlatformKind;
+  readonly initialTheme?: 'dark' | 'light';
 }): JSX.Element {
   return (
     <AppBaseProviders
@@ -296,5 +274,5 @@ export function App(props: {
     >
       <AppInterface />
     </AppBaseProviders>
-  )
+  );
 }
