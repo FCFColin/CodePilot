@@ -60,6 +60,10 @@ async function main(): Promise<void> {
   }
 
   let handlers: Record<string, RpcHandler> = { ping: async () => ({ pong: true }) };
+  // fix-sidecar-exit: 将 httpServer 提升到 main() 作用域，防止 Effect.gen 完成后引用丢失被 GC。
+  // 原代码 httpServer 是 Effect.gen 内部的 const，Effect.runPromise 完成后引用消失，
+  // 导致 utilityProcess event loop 空闲后 exit code=0 退出。
+  let httpServerRef: ReturnType<typeof createServer> | null = null;
 
   // 后台异步初始化
   Effect.runPromise(
@@ -88,6 +92,7 @@ async function main(): Promise<void> {
         hostname: '127.0.0.1',
         port: 0, // 自动分配端口
       });
+      httpServerRef = httpServer; // 保持引用防止 GC
       yield* Effect.promise(() => httpServer.start());
       const httpPort = httpServer.port();
       const httpUrl = httpServer.url();
@@ -112,7 +117,13 @@ async function main(): Promise<void> {
         });
       }
     }),
-  ).catch((err) => {
+  ).then(() => {
+    // fix-sidecar-exit: Electron utilityProcess 在 event loop 空闲时会自动退出（exit code=0）。
+    // HTTP Server 的 listen() 在 utilityProcess 中不足以保持 event loop alive，
+    // 需要一个 ref'd interval 显式保持 alive。间隔 60s 即可，callback 为空操作。
+    // 根因：utilityProcess 基于 Node.js 但 event loop 行为与普通 process 不同。
+    setInterval(() => {}, 60_000);
+  }).catch((err) => {
     const msg = `sidecar init error: ${err instanceof Error ? err.message : String(err)}`;
     console.error(`[sidecar-entry] ${msg}`);
     try {

@@ -205,6 +205,8 @@ export function createSidecarClient(options: SidecarClientOptions): SidecarClien
       });
 
       child.on('exit', (code: number) => {
+        // 可观测性: 记录 sidecar utilityProcess 的 exit code（main 进程 console 会被 electron-log 捕获）
+        console.error(`[sidecar-client] utilityProcess exit code=${code}`);
         dispatcher.rejectAll(`sidecar exited with code ${code}`);
         if (startTimer) {
           clearTimeout(startTimer);

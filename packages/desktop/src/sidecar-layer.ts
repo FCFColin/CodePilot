@@ -128,7 +128,10 @@ function makeV2ToolsLayer() {
 export async function buildSidecarLayer(options?: {
   readonly dbPath?: string;
 }): Promise<Layer.Layer<any, any, never>> {
-  const dbUrl = options?.dbPath ? `file:${options.dbPath}` : resolveDbUrl('sidecar.db');
+  // unify-db-v1: 与 CLI 共享 codepilot.db（schema 已由 drizzle-kit push 创建）。
+  // 原 resolveDbUrl('sidecar.db') + skipMigrations: true 会创建 0 字节空文件无 schema,
+  // 导致 session:list 查询失败。改用 codepilot.db, skipMigrations: true 保留（schema 已存在）。
+  const dbUrl = options?.dbPath ? `file:${options.dbPath}` : resolveDbUrl('codepilot.db');
   // createAppBase 统一装配（subAgentProvider 用 makeChatAdapter 延迟解析 LLMProviderRegistry）
   const baseLayer = await createAppBase({
     dbUrl,

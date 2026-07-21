@@ -24,6 +24,20 @@ codepilot-session-*.json
 codepilot-log-*
 .codepilot_history.jsonl
 
+# SQLite 数据库文件（运行时数据，不应提交）
+codepilot.db
+codepilot.db-journal
+codepilot.db-wal
+codepilot.db-shm
+sidecar.db
+sidecar.db-journal
+sidecar.db-wal
+sidecar.db-shm
+data.db
+data.db-journal
+data.db-wal
+data.db-shm
+
 # 环境变量文件（可能包含 API 密钥）
 *.env
 .env*
