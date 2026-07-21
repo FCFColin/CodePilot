@@ -1,8 +1,10 @@
-﻿# ADR-009: V1/V2 双轨工具收敛与 v2-bridge 占位修复
+# ADR-009: V1/V2 双轨工具收敛与 v2-bridge 占位修复
 
 ## 状态
 
-Accepted（阶段 1 完成 + 阶段 2 部分执行：占位修复 + 透传通道 + V1 BuiltinToolsLayer/AdvancedToolsLayer/ExtendedToolsLayer 删除；V2 SessionRunner 承担 8 个 provider 生产调用；V1 AgentLoop 保留 7 个 case 待后续收敛）
+Accepted（阶段 1-5 全部完成：V2 唯一生产路径 + v2-bridge TODO 占位全部删除 + caller 真实值透传完成）
+
+> **更新（2026-07-19，codebase-deep-slim-v3 阶段 1 + 阶段 5 完成）**：本文档下方"现状：V2 路径在生产环境尚未激活"为 ADR 编写时（阶段 1 前）的历史状态。当前事实：V2 已是唯一生产工具调用路径，V1 Layer 全部删除，仅 v2-bridge.ts 适配层保留。ADR-009 阶段 5 已完成：v2-bridge.ts 中 7 处 TODO(v2-migration) 占位全部删除（6 处显式 + 1 处 JSDoc 引用），packages/cli/src/app.ts 透传 workdir: config.workspace 到 AgentLoopConfig.workdir，fallback 保留为防御性 default。阅读下文"现状"段落时请结合本更新注记理解。
 
 ## 上下文
 
@@ -91,6 +93,15 @@ workdir  = ctx.workdir  ?? opts.defaultWorkdir  ?? process.cwd()  // TODO 注释
 - `BuiltinToolsLayer`（V1）移除，仅保留 `BuiltinToolsV2Layer`。
 - 在 `Tool.settle` 调用点统一构造 `ToolCallContext`，从 `SessionRunner` 上下文取真实 `agentID` / `messageID` / `workdir`，删除所有 TODO 占位。
 - 评估是否把 `ToolCallContext` 的 `agentID` / `messageID` / `workdir` 提升为必填字段（破坏性变更，需跨包审计）。
+### 阶段 5（本 ADR 终态）
+
+V2 已是唯一生产工具调用路径，V1 Layer 全部删除。本阶段完成 v2-bridge.ts 占位收敛：
+
+- packages/core/src/tools/registry/v2-bridge.ts 中 6 处 TODO(v2-migration) 注释（3 处 JSDoc + 3 处代码内）及 1 处 JSDoc 中的 TODO 引用全部删除；fallback 逻辑（ctx.agentID ?? opts?.defaultAgentID ?? "unknown" 等）保留为防御性 default。
+- packages/cli/src/app.ts:buildAgentLayer 透传 workdir: config.workspace 到 AgentLoopConfig.workdir（与 SecurityLive.sandbox.workspaceRoot 同源），使 JSDoc 描述的 caller 透传通道实际生效。
+- session-loop.ts 构造 ToolContext 时填 agentID: "code" / messageID: assistantMessageId / workdir: config.workdir，真实值通过 AgentLoopConfig.workdir → SessionRunnerConfig.workdir → ToolContext.workdir → ToolCallContext.workdir 链路流入 v2-bridge。
+- packages/desktop/src/sidecar-layer.ts 未传 workdir，仍回退 process.cwd()（sidecar 场景下为合理 default workspace，不强制透传）。
+
 
 ## 理由
 
