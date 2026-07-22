@@ -69,7 +69,7 @@ const toProviderRequest = (req: LLMRequest): ProviderLLMRequest =>
     systemPrompt: req.systemPrompt ?? '',
     tools: req.tools ? [...req.tools] : [],
     stream: req.stream ?? false,
-    maxTokens: req.maxTokens ?? 0,
+    maxTokens: req.maxTokens,
     temperature: req.temperature ?? 0,
   }) as unknown as ProviderLLMRequest;
 
@@ -174,6 +174,28 @@ const mapAuthError =
     });
 
 // ============================================================================
+// 辅助：构建 HTTP 错误信息（包含状态码、状态文本和响应 body 片段）
+// ============================================================================
+
+const formatHttpError = async (
+  label: string,
+  response: Response,
+  model: string,
+): Promise<LLMError> => {
+  let bodySnippet = '';
+  try {
+    const text = await response.text();
+    bodySnippet = text.length > 500 ? text.slice(0, 500) + '...' : text;
+  } catch {
+    bodySnippet = '(failed to read response body)';
+  }
+  return new LLMError({
+    message: `${label}: HTTP ${response.status} ${response.statusText}${bodySnippet ? `: ${bodySnippet}` : ''}`,
+    model,
+  });
+};
+
+// ============================================================================
 // 韧性模块桥接 — Task 11 改造点 3
 // ----------------------------------------------------------------------------
 // applyResilience 将一个 fetch Effect 用 CircuitBreaker + RateLimiter 包裹。
@@ -271,12 +293,15 @@ export const makeLLMClient = (route: Route, resilience?: LLMClientResilience): L
       const response = yield* applyResilience(fetchEffect, resilience, req.model);
 
       if (!response.ok) {
-        return yield* Effect.fail(
-          new LLMError({
-            message: `generate: HTTP ${response.status} ${response.statusText}`,
-            model: req.model,
-          }),
-        );
+        return yield* Effect.tryPromise({
+          try: () => formatHttpError('generate', response, req.model),
+          catch: (e) =>
+            new LLMError({
+              message: `generate: HTTP ${response.status} ${response.statusText} (failed to read error body: ${e instanceof Error ? e.message : String(e)})`,
+              model: req.model,
+              cause: e,
+            }),
+        }).pipe(Effect.flatMap(Effect.fail));
       }
 
       // 5. 解析 JSON
@@ -344,12 +369,15 @@ export const makeLLMClient = (route: Route, resilience?: LLMClientResilience): L
       const response = yield* applyResilience(fetchEffect, resilience, req.model);
 
       if (!response.ok) {
-        return yield* Effect.fail(
-          new LLMError({
-            message: `stream: HTTP ${response.status} ${response.statusText}`,
-            model: req.model,
-          }),
-        );
+        return yield* Effect.tryPromise({
+          try: () => formatHttpError('stream', response, req.model),
+          catch: (e) =>
+            new LLMError({
+              message: `stream: HTTP ${response.status} ${response.statusText} (failed to read error body: ${e instanceof Error ? e.message : String(e)})`,
+              model: req.model,
+              cause: e,
+            }),
+        }).pipe(Effect.flatMap(Effect.fail));
       }
 
       if (!response.body) {

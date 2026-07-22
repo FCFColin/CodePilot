@@ -87,9 +87,23 @@ export const makeEndpoint = (opts: {
     resolve: (protocol, model) => {
       const pathTemplate = path ?? defaultPathFor(protocol);
       const resolvedPath = pathTemplate.replace('{model}', encodeURIComponent(model));
-      // 去除 baseUrl 尾部斜杠，避免双斜杠
+      const baseUrlObj = new URL(baseUrl);
+      const basePathname = baseUrlObj.pathname;
       const trimmedBase = baseUrl.replace(/\/+$/, '');
-      const url = new URL(`${trimmedBase}${resolvedPath}`);
+      let finalPath = resolvedPath;
+
+      if (basePathname !== '/' && basePathname !== '') {
+        const normalizedBasePath = basePathname.replace(/\/+$/, '');
+        if (finalPath === normalizedBasePath || finalPath.startsWith(normalizedBasePath + '/')) {
+          finalPath = finalPath.slice(normalizedBasePath.length);
+        }
+      }
+
+      if (!finalPath.startsWith('/')) {
+        finalPath = '/' + finalPath;
+      }
+
+      const url = new URL(`${trimmedBase}${finalPath}`);
       if (queryParams) {
         for (const [k, v] of Object.entries(queryParams)) {
           url.searchParams.set(k, v);
