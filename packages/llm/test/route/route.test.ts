@@ -591,8 +591,15 @@ describe('Protocol formatRequest (OpenAI Responses)', () => {
 
   it('max_output_tokens 字段名（非 max_tokens）', () => {
     const p = makeOpenAIResponsesProtocol();
+    const body = p.formatRequest(makeProviderReq({ maxTokens: 256 })) as Record<string, unknown>;
+    expect(body.max_output_tokens).toBe(256);
+    expect(body.max_tokens).toBeUndefined();
+  });
+
+  it('maxTokens=0 或未设置时不包含 max_output_tokens 字段', () => {
+    const p = makeOpenAIResponsesProtocol();
     const body = p.formatRequest(makeProviderReq()) as Record<string, unknown>;
-    expect(body.max_output_tokens).toBe(0);
+    expect(body.max_output_tokens).toBeUndefined();
     expect(body.max_tokens).toBeUndefined();
   });
 
@@ -762,8 +769,14 @@ describe('Protocol formatRequest (Gemini)', () => {
 
   it('generationConfig 使用 maxOutputTokens（camelCase）', () => {
     const p = makeGeminiProtocol();
+    const body = p.formatRequest(makeProviderReq({ maxTokens: 512, temperature: 0.5 })) as Record<string, unknown>;
+    expect(body.generationConfig).toEqual({ maxOutputTokens: 512, temperature: 0.5 });
+  });
+
+  it('maxTokens=0 或未设置时 generationConfig 不含 maxOutputTokens', () => {
+    const p = makeGeminiProtocol();
     const body = p.formatRequest(makeProviderReq()) as Record<string, unknown>;
-    expect(body.generationConfig).toEqual({ maxOutputTokens: 0, temperature: 0 });
+    expect(body.generationConfig).toEqual({ temperature: 0 });
   });
 
   it('tools 包装为 {functionDeclarations:[...]}', () => {

@@ -1,6 +1,6 @@
 import { Context, Schema, Effect, Either, Layer, Ref } from 'effect';
 import { ConfigManager } from '../config/service';
-import { getSecretValue } from '../config/schema';
+import { getSecretValue, type Config } from '../config/schema';
 import {
   LLMProvider,
   createProviderFromConfig,
@@ -59,6 +59,8 @@ export class LLMProviderRegistry extends Context.Tag('LLMProviderRegistry')<
     readonly setModel: (model: string) => Effect.Effect<void>;
     /** 获取 { provider, model } 状态 */
     readonly getState: () => Effect.Effect<ProviderState>;
+    /** 从 ConfigManager 重新加载 provider 配置（sidecar 启动后调用） */
+    readonly reloadFromConfig: () => Effect.Effect<void>;
   }
 >() {}
 
@@ -151,6 +153,7 @@ function makeMapBasedProviderRegistry(errorLabel: string): Effect.Effect<
           const model = yield* Ref.get(modelRef);
           return { provider, model };
         }),
+      reloadFromConfig: () => Effect.void,
     });
     return { registry, ref, activeRef, modelRef };
   });
@@ -177,6 +180,52 @@ function toReasoningEffort(value: string): 'low' | 'medium' | 'high' {
   return 'high';
 }
 
+/** 从 Config 加载 providers 到 registry refs（LLMProviderRegistryLive 共享逻辑） */
+const loadProvidersFromConfig = (
+  cfg: Config,
+  ref: Ref.Ref<Map<string, LLMProviderService>>,
+  activeRef: Ref.Ref<string>,
+  modelRef: Ref.Ref<string>,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    for (const [name, pcfg] of Object.entries(cfg.providers)) {
+      const providerConfig: RuntimeProviderConfig = {
+        type: pcfg.type as ProviderType,
+        apiKey: getSecretValue(pcfg.api_key),
+        baseUrl: pcfg.base_url,
+        model: pcfg.model,
+        maxTokens: pcfg.max_tokens,
+        temperature: pcfg.temperature,
+        topP: pcfg.top_p,
+        stream: pcfg.stream,
+        thinking: {
+          enabled: pcfg.thinking.enabled,
+          reasoningEffort: toReasoningEffort(pcfg.thinking.reasoning_effort),
+        },
+        connectTimeoutMs: Math.round(pcfg.connect_timeout * 1000),
+        requestTimeoutMs: Math.round(pcfg.request_timeout * 1000),
+      };
+      const layer = createProviderFromConfig(providerConfig as ProviderConfig);
+      const svcResult = yield* Effect.gen(function* () {
+        return yield* LLMProvider;
+      }).pipe(Effect.provide(layer), Effect.either);
+      if (Either.isRight(svcResult)) {
+        yield* Ref.update(ref, (map) => {
+          const next = new Map(map);
+          next.set(name, svcResult.right);
+          return next;
+        });
+      }
+    }
+    if (cfg.provider && cfg.provider in cfg.providers) {
+      yield* Ref.set(activeRef, cfg.provider);
+    }
+    const activeProvider = cfg.providers[cfg.provider];
+    if (activeProvider?.model) {
+      yield* Ref.set(modelRef, activeProvider.model);
+    }
+  });
+
 export const LLMProviderRegistryLive = Layer.effect(
   LLMProviderRegistry,
   Effect.gen(function* () {
@@ -186,46 +235,24 @@ export const LLMProviderRegistryLive = Layer.effect(
 
     const cfgResult = yield* config.getCurrent().pipe(Effect.either);
     if (Either.isRight(cfgResult)) {
-      const cfg = cfgResult.right;
-      for (const [name, pcfg] of Object.entries(cfg.providers)) {
-        const providerConfig: RuntimeProviderConfig = {
-          type: pcfg.type as ProviderType,
-          apiKey: getSecretValue(pcfg.api_key),
-          baseUrl: pcfg.base_url,
-          model: pcfg.model,
-          maxTokens: pcfg.max_tokens,
-          temperature: pcfg.temperature,
-          topP: pcfg.top_p,
-          stream: pcfg.stream,
-          thinking: {
-            enabled: pcfg.thinking.enabled,
-            reasoningEffort: toReasoningEffort(pcfg.thinking.reasoning_effort),
-          },
-          connectTimeoutMs: Math.round(pcfg.connect_timeout * 1000),
-          requestTimeoutMs: Math.round(pcfg.request_timeout * 1000),
-        };
-        const layer = createProviderFromConfig(providerConfig as ProviderConfig);
-        const svcResult = yield* Effect.gen(function* () {
-          return yield* LLMProvider;
-        }).pipe(Effect.provide(layer), Effect.either);
-        if (Either.isRight(svcResult)) {
-          yield* Ref.update(ref, (map) => {
-            const next = new Map(map);
-            next.set(name, svcResult.right);
-            return next;
-          });
-        }
-      }
-      if (cfg.provider && cfg.provider in cfg.providers) {
-        yield* Ref.set(activeRef, cfg.provider);
-      }
-      const activeProvider = cfg.providers[cfg.provider];
-      if (activeProvider?.model) {
-        yield* Ref.set(modelRef, activeProvider.model);
-      }
+      yield* loadProvidersFromConfig(cfgResult.right, ref, activeRef, modelRef);
     }
 
-    return registry;
+    const registryWithReload = LLMProviderRegistry.of({
+      ...registry,
+      reloadFromConfig: () =>
+        Effect.gen(function* () {
+          yield* Ref.set(ref, new Map());
+          yield* Ref.set(activeRef, '');
+          yield* Ref.set(modelRef, '');
+          const cfgResult = yield* config.getCurrent().pipe(Effect.either);
+          if (Either.isRight(cfgResult)) {
+            yield* loadProvidersFromConfig(cfgResult.right, ref, activeRef, modelRef);
+          }
+        }),
+    });
+
+    return registryWithReload;
   }),
 );
 
