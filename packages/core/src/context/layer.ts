@@ -114,10 +114,9 @@ const ContextLiveInner = (
         },
         catch: (e) => new ContextError({ message: 'Drizzle 表初始化失败', cause: e }),
       }).pipe(
-        Effect.catchAllCause((cause) =>
-          Effect.logWarning('[ContextLayer] Drizzle 表初始化失败（降级：不阻塞 Layer 构建）', {
-            cause,
-          }).pipe(Effect.andThen(Effect.succeed(undefined))),
+        Effect.catchAllCause((_cause) =>
+          // TUI模式下禁止stdout日志输出；静默处理初始化失败
+          Effect.succeed(undefined),
         ),
       );
 
@@ -449,6 +448,7 @@ export const ContextProviderRegistrationLayer = Layer.effectDiscard(
     yield* ctx.registerProvider(makeFileProvider({ workspaceRoot }));
     yield* ctx.registerProvider(makeSearchProvider({ workspaceRoot }));
     yield* ctx.registerProvider(makeWebProvider({ urls: [] }));
-    yield* Effect.logInfo('[Context] 6 built-in context providers registered');
+    // TUI模式下禁止stdout日志输出；移除此处logInfo防止终端界面污染
+    // yield* Effect.logInfo('[Context] 6 built-in context providers registered');
   }),
 );

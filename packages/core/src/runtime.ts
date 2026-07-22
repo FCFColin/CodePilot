@@ -244,33 +244,45 @@ export async function createAppBase(
     ) as AnyLayer;
     advancedServicesLayer = servicesLayerWithDb;
   } else if (enableAdvancedTools && !options.subAgentProvider) {
-    // 启用 advanced 但未提供 subAgentProvider：跳过并 log
-    Effect.runSync(
-      Effect.logWarning(
-        '[createAppBase] enableAdvancedTools=true 但未提供 subAgentProvider，跳过 advanced 工具装配',
-      ),
-    );
+    // 启用 advanced 但未提供 subAgentProvider：跳过
+    // TUI模式下禁止stdout日志输出；静默处理
   }
 
-  // ── 6. V2 工具注册 Layer 合并（builtin + extended + multi-agent + advanced）
-  //   所有 V2 Layer 都依赖 LocationRegistry，统一通过 LocationRegistryLive 注入
-  const v2RegistrationLayers: AnyLayer[] = [];
-  if (enableBuiltinV2) v2RegistrationLayers.push(BuiltinToolsV2Layer as AnyLayer);
-  if (enableExtendedTools) v2RegistrationLayers.push(ExtendedToolsV2Layer as AnyLayer);
-  if (enableMultiAgentTools) v2RegistrationLayers.push(MultiAgentToolsLayer as AnyLayer);
-  if (advancedRegistration) v2RegistrationLayers.push(advancedRegistration);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const v2ToolsInner: AnyLayer | null =
-    v2RegistrationLayers.length > 0
-      ? ((Layer.mergeAll as any)(...v2RegistrationLayers) as AnyLayer)
-      : null;
-  // advancedRegistration 已经通过 servicesLayerWithDb 注入 7 Service + dbLayer；
-  // 其他 V2 Layer 仅依赖 LocationRegistry。统一 provide LocationRegistryLive。
-  // 注：advancedRegistration 内部已 contain servicesLayerWithDb，但 LocationRegistry
-  // 仍未注入；此处统一通过 Layer.provideMerge 注入 LocationRegistryLive。
-  const v2ToolsLayer: AnyLayer | null = v2ToolsInner
-    ? ((Layer.provideMerge as any)(v2ToolsInner, LocationRegistryLive as AnyLayer) as AnyLayer)
-    : null;
+  // ── 6. V2 工具注册 — 创建自包含的 LocationRegistry 层，确保工具注册作为 LocationRegistry 构建的一部分执行
+  //
+  // 根因修复：之前用 Layer.mergeAll 合并多个独立的 Layer.effectDiscard 工具注册层，
+  // 再通过 Layer.provideMerge 与 LocationRegistryLive 组合。但在 Layer.mergeAll 与
+  // 其他大量层合并后，这些不提供服务的 effectDiscard 层不会被依赖图触发执行，
+  // 导致 LocationRegistry.list() 返回空数组，工具调用时 "Tool not found"。
+  //
+  // 修复方案：创建单一自包含层，提供 LocationRegistry，并在构建过程中显式执行
+  // 所有工具注册 effect（链式注入依赖），确保只要 yield* LocationRegistry 就必然
+  // 触发全部工具注册。
+  let toolsLocationLayer: AnyLayer | null = null;
+
+  if (enableBuiltinV2 || enableExtendedTools || enableMultiAgentTools || advancedRegistration) {
+    // 构建自包含工具注册层：从 LocationRegistryLive 开始，链式 provideMerge 所有工具注册层
+    // Layer.provideMerge(toolLayer, base) 语义：base 提供 toolLayer 的依赖（LocationRegistry），
+    // 合并后提供两者服务。链式调用确保每个工具注册层的依赖都由已构建的层满足。
+    // 注意：advancedRegistration 内部已通过 Layer.provide 注入 servicesLayerWithDb，
+    // 仅需外部提供 LocationRegistry 依赖；其他服务通过 allLayers 全局提供。
+    let current: AnyLayer = LocationRegistryLive as AnyLayer;
+
+    if (advancedRegistration) {
+      current = Layer.provideMerge(advancedRegistration as AnyLayer, current) as AnyLayer;
+    }
+    if (enableBuiltinV2) {
+      current = Layer.provideMerge(BuiltinToolsV2Layer as AnyLayer, current) as AnyLayer;
+    }
+    if (enableExtendedTools) {
+      current = Layer.provideMerge(ExtendedToolsV2Layer as AnyLayer, current) as AnyLayer;
+    }
+    if (enableMultiAgentTools) {
+      current = Layer.provideMerge(MultiAgentToolsLayer as AnyLayer, current) as AnyLayer;
+    }
+
+    toolsLocationLayer = current;
+  }
 
   // ── 7. Context（Task 2.1b）─────────────────────────────────────
   const contextLayer = ContextLive({ dbUrl: options.dbUrl }) as AnyLayer;
@@ -291,10 +303,13 @@ export async function createAppBase(
     contextLayer,
     contextRegistrationLayer,
   ];
-  // advancedServicesLayer 已包含 dbLayer + 6 Service（LocationRegistry 在 v2ToolsLayer 注入），
-  // 但 mergeAll 仍需要它可见供 AgentLoopService 等消费者解析（MemoryService/RepoMapService 等）
+  // advancedServicesLayer 包含 dbLayer + 6 Service（Memory/RepoMap/Mcp/Skill/SubAgent/ActiveTracker/Question）
+  // 保留在 allLayers 供 AgentLoopService 等消费者解析
   if (advancedServicesLayer) allLayers.push(advancedServicesLayer);
-  if (v2ToolsLayer) allLayers.push(v2ToolsLayer);
+  // toolsLocationLayer 是自包含层：提供 LocationRegistry + 链式注入所有工具注册依赖，
+  // 确保 yield* LocationRegistry 时触发全部工具注册
+  if (toolsLocationLayer) allLayers.push(toolsLocationLayer);
+  else allLayers.push(LocationRegistryLive as AnyLayer);
 
   // spread AnyLayer[] 到 Layer.mergeAll（用 as any 绕过 tuple 类型推断限制）
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
