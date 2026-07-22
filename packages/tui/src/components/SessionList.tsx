@@ -41,7 +41,7 @@ export function SessionList(props: SessionListProps) {
   });
 
   return (
-    <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background} padding={1}>
+    <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background} padding={1} {...({ selectable: true } as any)}>
       <text fg={theme.colors().primary}>Sessions ({filtered().length})</text>
       <Show when={query().length > 0}>
         <text fg={theme.colors().textMuted}>filter: {query()}</text>

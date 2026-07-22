@@ -28,7 +28,6 @@ export {
   formatArgs,
   createToolCallController,
   type ToolCall,
-  type ToolCallControllerValue,
   type ToolCallController,
   type ToolCallViewProps,
 } from './ToolCallView';

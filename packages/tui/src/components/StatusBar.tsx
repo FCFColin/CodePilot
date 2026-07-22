@@ -1,7 +1,6 @@
-// components/StatusBar.tsx - Claude Code 风格状态栏 (tui-claude-style-v3-root-cause-fix T3)
-// 设计: 单行、左中右三段、删除调试字段、静态信息用 textMuted、运行态用 warning
+// components/StatusBar.tsx - Claude Code 风格 pill 标签状态栏
 
-import { createMemo, useContext } from 'solid-js';
+import { createMemo, useContext, Show } from 'solid-js';
 import { useRoute, useLocal, useTheme, useTuiPaths, useGoal } from './context';
 import { StreamContext } from './MessageList';
 
@@ -30,53 +29,79 @@ export function StatusBar() {
     return cwd.split(/[/\\]/).filter(Boolean).pop() ?? '';
   });
 
-  const goalLabel = createMemo(() => {
-    const desc = goal.description();
-    return desc.length > GOAL_MAX_LENGTH ? `${desc.slice(0, GOAL_MAX_LENGTH)}…` : desc;
-  });
-
   const isHome = createMemo(() => route.data().type === 'home');
   const isSession = createMemo(() => route.data().type === 'session');
   const isStreaming = createMemo(() => (stream ? stream.streamingText().length > 0 : false));
   const isGoalActive = createMemo(() => goal.active() && isSession());
 
-  const leftSection = createMemo(() => {
-    if (isHome()) return permissionMode();
-    const mode = permissionMode();
-    return `${mode} · esc interrupt · ctrl+c stop`;
+  const goalLabel = createMemo(() => {
+    const desc = goal.description();
+    return desc.length > GOAL_MAX_LENGTH ? `${desc.slice(0, GOAL_MAX_LENGTH)}…` : desc;
   });
 
-  const centerSection = createMemo(() => {
-    if (isGoalActive()) return goalLabel();
-    if (isHome()) return shortModelLabel();
-    const ws = workspaceLastSegment();
-    return ws ? `${shortModelLabel()} · ${ws}` : shortModelLabel();
+  const inputTokens = createMemo(() => {
+    if (!stream) return 0;
+    return (
+      stream.messages().reduce((sum, msg) => sum + (msg.role === 'user' ? msg.content.length : 0), 0) / 4
+    );
   });
 
-  const rightSection = createMemo(() => {
-    if (isStreaming()) return '* Processing...';
-    if (isGoalActive()) return 'Auto-updating...';
+  const outputTokens = createMemo(() => {
+    if (!stream) return 0;
+    const fromMessages = stream
+      .messages()
+      .reduce((sum, msg) => sum + (msg.role === 'assistant' ? msg.content.length : 0), 0);
+    const fromStreaming = isStreaming() ? stream.streamingText().length : 0;
+    return (fromMessages + fromStreaming) / 4;
+  });
+
+  const formatTokenCount = (n: number) => {
+    if (n >= 1000) {
+      return `${Math.round(n / 100) / 10}k`;
+    }
+    return `${Math.round(n)}`;
+  };
+
+  const tokenLabel = createMemo(() => {
+    return `${formatTokenCount(inputTokens())}/${formatTokenCount(outputTokens())}`;
+  });
+
+  const rightTagBg = createMemo(() =>
+    isStreaming() ? theme.colors().warning : theme.colors().tagBgBlue
+  );
+
+  const rightTagFg = createMemo(() =>
+    isStreaming() ? '#000000' : theme.colors().tagText
+  );
+
+  const rightTagContent = createMemo(() => {
+    if (isStreaming()) return 'Processing...';
     if (isHome()) return `CodePilot ${APP_VERSION}`;
-    return '';
+    return tokenLabel();
   });
+
+  void shortModelLabel;
+  void workspaceLastSegment;
 
   return (
-    <box flexShrink={0} flexDirection="row" backgroundColor={theme.colors().background} paddingX={1}>
-      <box flexGrow={1} flexBasis={0} justifyContent="flex-start">
-        <text paddingX={1} fg={theme.colors().textMuted}>{leftSection()}</text>
+    <box flexShrink={0} flexDirection="row" width="100%">
+      <box justifyContent="flex-start" flexDirection="row" alignItems="center">
+        <box backgroundColor={theme.colors().primary} paddingX={2} paddingY={0}>
+          <text fg={theme.colors().tagText}>{permissionMode()}</text>
+        </box>
+        <Show when={isSession()}>
+          <text fg={theme.colors().textMuted}>{' · esc interrupt · ctrl+c stop'}</text>
+        </Show>
       </box>
-      <box flexGrow={1} flexBasis={0} justifyContent="center">
-        <text
-          paddingX={1}
-          fg={isGoalActive() ? theme.colors().warning : theme.colors().textMuted}
-        >
-          {centerSection()}
-        </text>
+      <box flexGrow={1} justifyContent="center" alignItems="center">
+        <Show when={isGoalActive()}>
+          <text fg={theme.colors().warning}>{goalLabel()}</text>
+        </Show>
       </box>
-      <box flexGrow={1} flexBasis={0} justifyContent="flex-end">
-        <text paddingX={1} fg={isStreaming() ? theme.colors().warning : theme.colors().textMuted}>
-          {rightSection()}
-        </text>
+      <box justifyContent="flex-end" alignItems="center">
+        <box backgroundColor={rightTagBg()} paddingX={2} paddingY={0}>
+          <text fg={rightTagFg()}>{rightTagContent()}</text>
+        </box>
       </box>
     </box>
   );
@@ -89,6 +114,12 @@ export function createStatusBarController() {
       model ? model.modelID : 'no-model',
     formatWorkspaceLastSegment: (cwd: string) =>
       cwd ? cwd.split(/[/\\]/).filter(Boolean).pop() ?? '' : '',
+    formatTokenCount: (n: number) => {
+      if (n >= 1000) {
+        return `${Math.round(n / 100) / 10}k`;
+      }
+      return `${Math.round(n)}`;
+    },
     truncateGoal: (desc: string, max = GOAL_MAX_LENGTH) =>
       desc.length > max ? `${desc.slice(0, max)}…` : desc,
   };

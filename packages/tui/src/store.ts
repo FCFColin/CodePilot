@@ -38,40 +38,55 @@ export interface ThemeColors {
   readonly success: string;
   readonly diffAdded: string;
   readonly diffRemoved: string;
+  readonly tagBgOrange: string;
+  readonly tagBgBlue: string;
+  readonly tagText: string;
+  readonly separator: string;
+  readonly accentCyan: string;
 }
 
 const darkColors: ThemeColors = {
-  background: '#0a0a0a',
-  backgroundPanel: '#1a1b26',
-  backgroundElement: '#2a2b36',
-  border: '#333344',
-  borderActive: '#555577',
-  text: '#d4d4d4',
-  textMuted: '#6b6b6b',
-  primary: '#7aa2f7',
-  secondary: '#bb9af7',
-  error: '#f7768e',
-  warning: '#e0af68',
-  success: '#9ece6a',
+  background: '#1e1e2e',
+  backgroundPanel: '#282a36',
+  backgroundElement: '#313244',
+  border: '#45475a',
+  borderActive: '#f97316',
+  text: '#cdd6f4',
+  textMuted: '#6c7086',
+  primary: '#f97316',
+  secondary: '#fab387',
+  error: '#f38ba8',
+  warning: '#f9e2af',
+  success: '#a6e3a1',
   diffAdded: '#73daca',
-  diffRemoved: '#f7768e',
+  diffRemoved: '#f38ba8',
+  tagBgOrange: '#d97706',
+  tagBgBlue: '#3b82f6',
+  tagText: '#ffffff',
+  separator: '#313244',
+  accentCyan: '#67e8f9',
 };
 
 const lightColors: ThemeColors = {
   background: '#ffffff',
   backgroundPanel: '#f3f4f6',
   backgroundElement: '#e5e7eb',
-  border: '#e5e7eb',
-  borderActive: '#9ca3af',
+  border: '#d1d5db',
+  borderActive: '#f97316',
   text: '#1a1a1a',
   textMuted: '#6b7280',
-  primary: '#7aa2f7',
-  secondary: '#bb9af7',
+  primary: '#f97316',
+  secondary: '#ea580c',
   error: '#dc2626',
   warning: '#d97706',
   success: '#16a34a',
   diffAdded: '#059669',
   diffRemoved: '#dc2626',
+  tagBgOrange: '#d97706',
+  tagBgBlue: '#3b82f6',
+  tagText: '#ffffff',
+  separator: '#e5e7eb',
+  accentCyan: '#0891b2',
 };
 
 export interface ThemeState {

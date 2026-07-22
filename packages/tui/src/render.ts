@@ -53,15 +53,15 @@ export interface TuiRenderConfig {
 export const DEFAULT_RENDER_CONFIG: Required<TuiRenderConfig> = {
   targetFps: 60,
   useKittyKeyboard: {},
-  useMouse: false,
+  useMouse: true,
   exitOnCtrlC: false,
   gatherStats: false,
   autoFocus: false,
   openConsoleOnError: false,
   externalOutputMode: 'passthrough',
   screenMode: 'alternate-screen',
-  enableMouseSelection: false,
-  enableOsc52: false,
+  enableMouseSelection: true,
+  enableOsc52: true,
   enableImeCursor: false,
   enableBracketedPaste: false,
 };
@@ -156,6 +156,7 @@ export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<C
     autoFocus: merged.autoFocus,
     openConsoleOnError: merged.openConsoleOnError,
     useMouse: merged.useMouse,
+    enableMouseMovement: true,
   });
 }
 
@@ -275,6 +276,31 @@ export function startTui(
         yield* terminalManager.altScreen.enter();
       }
       // SIGCONT / SIGTSTP 信号绑定由 altScreen.enter() 内部完成 (见 alt-screen.ts)
+
+      // 鼠标选择 + OSC52 copy-on-select: 监听 SELECTION 事件
+      if (merged.enableMouseSelection && merged.enableOsc52) {
+        const { CliRenderEvents, ClipboardTarget } = yield* Effect.promise(() =>
+          import('@opentui/core').then((m) => ({
+            CliRenderEvents: m.CliRenderEvents,
+            ClipboardTarget: m.ClipboardTarget,
+          })),
+        );
+        const onSelectionChange = () => {
+          const sel = renderer.getSelection();
+          if (sel && sel.isActive && !sel.isDragging) {
+            const text = sel.getSelectedText();
+            if (text) {
+              renderer.copyToClipboardOSC52(text, ClipboardTarget.Select);
+            }
+          }
+        };
+        renderer.on(CliRenderEvents.SELECTION, onSelectionChange);
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            renderer.off(CliRenderEvents.SELECTION, onSelectionChange);
+          }),
+        );
+      }
     }
 
     yield* Effect.tryPromise({

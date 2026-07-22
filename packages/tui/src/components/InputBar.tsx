@@ -114,6 +114,7 @@ export function InputBar(props: InputBarProps = {}) {
 
   return (
     <box flexShrink={0} flexDirection="column" backgroundColor={theme.colors().background}>
+      <box height={1} backgroundColor={theme.colors().separator} flexShrink={0} />
       <Show when={input().startsWith('/') && visibleSlashCommands().length > 0}>
         <box flexShrink={0} flexDirection="column" backgroundColor={theme.colors().background}>
           <For each={visibleSlashCommands()}>
@@ -136,7 +137,7 @@ export function InputBar(props: InputBarProps = {}) {
           </For>
         </box>
       </Show>
-      <box flexShrink={0} flexDirection="row" paddingX={1} paddingY={0}>
+      <box flexShrink={0} flexDirection="row" paddingX={1} paddingY={1}>
         <text fg={theme.colors().textMuted}>{'> '}</text>
         <input
           ref={inputRef}

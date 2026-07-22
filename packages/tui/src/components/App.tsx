@@ -1,6 +1,6 @@
-// components/App.tsx - 根组件 (15 层 Provider 嵌套, Task 4.5 削减自原 28 层)
+// components/App.tsx - 根组件 (16 层 Provider 嵌套, Task 4.5 削减自原 28 层)
 //
-// 15 层 Provider 嵌套顺序 (从外到内):
+// 16 层 Provider 嵌套顺序 (从外到内):
 //  1 ImeCursorContext.Provider       (SolidJS Context, IME 光标管理)
 //  2 ExitProvider                    (退出 reason + callback)
 //  3 TuiPathsProvider                (cwd/home/state/worktree)
@@ -15,7 +15,8 @@
 // 12 PromptHistoryProvider           (输入历史, InputBar + HistoryProvider 消费)
 // 13 HistoryProvider                 (聚合 9+11+12, 约束保留)
 // 14 GoalProvider                    (goal 模式状态, StatusBar 消费)
-// 15 StreamProvider                  (消息流控制器, MessageList 消费)
+// 15 ToolCallProvider                (工具调用控制器, ToolCallView 消费)
+// 16 StreamProvider                  (消息流控制器, MessageList 消费)
 //
 // 设计:
 // - 错误边界 (SolidJS ErrorBoundary) 是隐式层, 不计入 15
@@ -61,6 +62,7 @@ import type { KeymapState } from '../keymap';
 import { StatusBar } from './StatusBar';
 import { HistoryFileProvider } from './HistoryProvider';
 import { StreamProvider, type StreamController } from './MessageList';
+import { ToolCallProvider, type ToolCallController } from './ToolCallView';
 import { ImeCursorContext, type ImeCursorManager } from '../terminal/ime-cursor';
 
 // ---------------------------------------------------------------------------
@@ -83,6 +85,7 @@ export interface AppProps {
   readonly onSendMessage?: (text: string) => void;
   readonly onSessionClick?: (sessionID: string) => void;
   readonly streamController?: StreamController;
+  readonly toolCallController?: ToolCallController;
   readonly goalState?: GoalState;
   readonly imeCursorManager?: ImeCursorManager | null;
   readonly initialModel?: { providerID: string; modelID: string };
@@ -135,9 +138,9 @@ function AppContent(props: {
   const route = useRoute();
   const theme = useTheme();
   return (
-    <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background}>
+    <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background} {...({ selectable: true } as any)}>
       <Show when={route.data().type === 'settings'}>
-        <box flexGrow={1} justifyContent="center" alignItems="center">
+        <box flexGrow={1} justifyContent="center" alignItems="center" {...({ selectable: true } as any)}>
           <text fg={theme.colors().textMuted}>⚙️ Settings (P2-2: 路由扩展占位)</text>
         </box>
       </Show>
@@ -145,7 +148,7 @@ function AppContent(props: {
         <SessionList />
       </Show>
       <Show when={route.data().type === 'help'}>
-        <box flexGrow={1} justifyContent="center" alignItems="center">
+        <box flexGrow={1} justifyContent="center" alignItems="center" {...({ selectable: true } as any)}>
           <text fg={theme.colors().textMuted}>❓ Help (P2-2: 路由扩展占位)</text>
         </box>
       </Show>
@@ -183,17 +186,20 @@ function AppContentWithOptionalHistoryFile(props: {
   onSendMessage?: (text: string) => void;
   onSessionClick?: (sessionID: string) => void;
   streamController?: StreamController;
+  toolCallController?: ToolCallController;
   recentSessions?: ReadonlyArray<RecentSession>;
 }) {
-  // P2-2.2: StreamProvider 始终包裹, 注入外部 controller (若提供)
+  // P2-2.2: StreamProvider + ToolCallProvider 始终包裹, 注入外部 controller (若提供)
   const content = (
-    <StreamProvider controller={props.streamController}>
-      <AppContent
-        onSendMessage={props.onSendMessage}
-        onSessionClick={props.onSessionClick}
-        recentSessions={props.recentSessions}
-      />
-    </StreamProvider>
+    <ToolCallProvider controller={props.toolCallController}>
+      <StreamProvider controller={props.streamController}>
+        <AppContent
+          onSendMessage={props.onSendMessage}
+          onSessionClick={props.onSessionClick}
+          recentSessions={props.recentSessions}
+        />
+      </StreamProvider>
+    </ToolCallProvider>
   );
 
   if (props.useHistoryFile) {
@@ -238,6 +244,7 @@ export function App(props: AppProps) {
                                     onSendMessage={props.onSendMessage}
                                     onSessionClick={props.onSessionClick}
                                     streamController={props.streamController}
+                                    toolCallController={props.toolCallController}
                                     recentSessions={props.recentSessions}
                                   />
                                 </GoalProvider>
@@ -261,7 +268,7 @@ export function App(props: AppProps) {
 // ---------------------------------------------------------------------------
 // 渲染计数 (用于测试 Provider 是否正确挂载)
 // Task 4.5: 原 28 层 (仅 28-list) 削减为 12 层 (28-list 范围内保留的 Provider).
-// 完整嵌套 (含 ImeCursorContext + GoalProvider + StreamProvider) 共 15 层.
+// 完整嵌套 (含 ImeCursorContext + GoalProvider + ToolCallProvider + StreamProvider) 共 16 层.
 // ---------------------------------------------------------------------------
 
 export const PROVIDER_COUNT = 12;

@@ -11,9 +11,9 @@
 //   - 其他: textMuted
 // - 展开后: 调用 PerToolView, 纯缩进文本, 无背景色块
 //
-// - ToolCallProvider 在外层注入 tool call controller (addCall/updateCall)
-// - useToolCallController() 通过 Context 读取 controller
-// - 向后兼容: createToolCallController() 保留供测试/外部使用
+// - ToolCallProvider 在外层注入 tool call controller (calls/addCall/updateCall/removeCall/clearCalls)
+// - ToolCallView 组件优先通过 useContext 获取 controller, 无 Provider 时使用内部 signal
+// - createToolCallController() 工厂函数供外部创建 controller 注入
 
 import {
   createSignal,
@@ -24,6 +24,7 @@ import {
   createMemo,
   batch,
   type ParentProps,
+  type Accessor,
 } from 'solid-js';
 import { useTheme } from './context';
 import { PerToolView } from './PerToolViews';
@@ -38,7 +39,7 @@ export interface ToolCall {
 }
 
 export interface ToolCallViewProps {
-  /** 工具调用列表 (默认为 signal 内部维护) */
+  /** 工具调用列表 (默认为 signal 内部维护或从 Context 获取) */
   readonly toolCalls?: ReadonlyArray<ToolCall>;
 }
 
@@ -46,20 +47,27 @@ export interface ToolCallViewProps {
 // ToolCallController Context (T6.1: 替代 globalThis.__codepilotToolCallView)
 // ---------------------------------------------------------------------------
 
-export interface ToolCallControllerValue {
+export interface ToolCallController {
+  readonly calls: Accessor<ReadonlyArray<ToolCall>>;
   readonly addCall: (call: ToolCall) => void;
   readonly updateCall: (id: string, updates: Partial<ToolCall>) => void;
+  readonly removeCall: (id: string) => void;
+  readonly clearCalls: () => void;
 }
 
-const ToolCallContext = createContext<ToolCallControllerValue>();
+const ToolCallContext = createContext<ToolCallController>();
 
 /**
  * ToolCallProvider: 在外层包裹, 提供 tool call controller 给内部组件消费。
+ *
+ * P2-2.2: 支持外部注入 controller (类似 StreamProvider 模式),
+ * 外部 controller 通常由 createToolCallController() 创建。
  */
-export function ToolCallProvider(props: ParentProps) {
+export function ToolCallProvider(props: ParentProps<{ readonly controller?: ToolCallController }>) {
   const [internalCalls, setInternalCalls] = createSignal<ToolCall[]>([]);
 
-  const controller: ToolCallControllerValue = {
+  const internalController: ToolCallController = {
+    calls: internalCalls,
     addCall: (call: ToolCall) => batch(() => setInternalCalls((prev) => [...prev, call])),
     updateCall: (id: string, updates: Partial<ToolCall>) =>
       batch(() =>
@@ -67,7 +75,12 @@ export function ToolCallProvider(props: ParentProps) {
           prev.map((c) => (c.id === id ? { ...c, ...updates } : c)),
         ),
       ),
+    removeCall: (id: string) =>
+      batch(() => setInternalCalls((prev) => prev.filter((c) => c.id !== id))),
+    clearCalls: () => batch(() => setInternalCalls([])),
   };
+
+  const controller = props.controller ?? internalController;
 
   return <ToolCallContext.Provider value={controller}>{props.children}</ToolCallContext.Provider>;
 }
@@ -76,7 +89,7 @@ export function ToolCallProvider(props: ParentProps) {
  * useToolCallController: 获取 ToolCallProvider 注入的 controller。
  * 必须在 <ToolCallProvider> 内部调用, 否则抛错。
  */
-export function useToolCallController(): ToolCallControllerValue {
+export function useToolCallController(): ToolCallController {
   const value = useContext(ToolCallContext);
   if (!value) {
     throw new Error('useToolCallController must be used within a <ToolCallProvider>');
@@ -264,7 +277,14 @@ export function ToolCallView(props: ToolCallViewProps = {}) {
   const [expanded, setExpanded] = createSignal<Set<string>>(new Set());
   const [internalCalls, setInternalCalls] = createSignal<ToolCall[]>([]);
 
-  const toolCalls = createMemo(() => props.toolCalls ?? internalCalls());
+  // 优先使用 Context 注入的 controller; 未注入时使用本地 signal (向后兼容)
+  const injected = useContext(ToolCallContext);
+
+  const toolCalls = createMemo(() => {
+    if (props.toolCalls) return props.toolCalls;
+    if (injected) return injected.calls();
+    return internalCalls();
+  });
 
   const toggleExpand = (id: string) => {
     setExpanded((prev) => {
@@ -275,16 +295,21 @@ export function ToolCallView(props: ToolCallViewProps = {}) {
     });
   };
 
+  // 本地模式下的 add/update (注入模式由外部通过 controller 驱动)
   const addCall = (call: ToolCall) => {
-    batch(() => {
-      setInternalCalls((prev) => [...prev, call]);
-    });
+    if (!injected) {
+      batch(() => {
+        setInternalCalls((prev) => [...prev, call]);
+      });
+    }
   };
 
   const updateCall = (id: string, updates: Partial<ToolCall>) => {
-    batch(() => {
-      setInternalCalls((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)));
-    });
+    if (!injected) {
+      batch(() => {
+        setInternalCalls((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)));
+      });
+    }
   };
 
   return (
@@ -305,10 +330,19 @@ export function ToolCallView(props: ToolCallViewProps = {}) {
 }
 
 /** 格式化工具参数 */
+const HIDDEN_TOOL_ARGS = new Set(['max_tokens', 'maxTokens', 'temperature', 'top_p', 'topP', 'stream']);
+
 export function formatArgs(args: Record<string, unknown>): string {
   if (!args || Object.keys(args).length === 0) return '';
+  const filtered: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (!HIDDEN_TOOL_ARGS.has(k)) {
+      filtered[k] = v;
+    }
+  }
+  if (Object.keys(filtered).length === 0) return '';
   const parts: string[] = [];
-  for (const [key, value] of Object.entries(args)) {
+  for (const [key, value] of Object.entries(filtered)) {
     if (typeof value === 'string') {
       const display = value.length <= 40 ? value : value.slice(0, 37) + '...';
       parts.push(`${key}="${display}"`);
@@ -325,17 +359,15 @@ export function formatArgs(args: Record<string, unknown>): string {
   return parts.join(', ');
 }
 
-/** 控制器 (用于测试) */
-export function createToolCallController() {
+/** 工厂函数: 创建独立的 tool call controller (用于测试和外部注入) */
+export function createToolCallController(): ToolCallController {
   const [calls, setCalls] = createSignal<ToolCall[]>([]);
   return {
     calls,
-    add: (call: ToolCall) => setCalls((prev) => [...prev, call]),
-    update: (id: string, updates: Partial<ToolCall>) =>
-      setCalls((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c))),
-    remove: (id: string) => setCalls((prev) => prev.filter((c) => c.id !== id)),
-    clear: () => setCalls([]),
+    addCall: (call: ToolCall) => batch(() => setCalls((prev) => [...prev, call])),
+    updateCall: (id: string, updates: Partial<ToolCall>) =>
+      batch(() => setCalls((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)))),
+    removeCall: (id: string) => batch(() => setCalls((prev) => prev.filter((c) => c.id !== id))),
+    clearCalls: () => batch(() => setCalls([])),
   };
 }
-
-export type ToolCallController = ReturnType<typeof createToolCallController>;
