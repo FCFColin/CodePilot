@@ -58,20 +58,21 @@ export async function runDebugCapture(win: BrowserWindow): Promise<void> {
     null;
   let crashed: { reason: string; exitCode: number } | null = null;
 
-  // 收集 renderer console 日志 (Electron 42: 使用 event 对象属性)
-  win.webContents.on('console-message', (event) => {
-    const e = event as unknown as {
+  // 收集 renderer console 日志 (Electron 42: details 参数包含 message/level/lineNumber)
+  win.webContents.on('console-message', (details, _level, _message, _line, _sourceId) => {
+    const e = details as unknown as {
       level: number | string;
       message: string;
       lineNumber: number;
-      sourceId: string;
+      sourceId?: string;
     };
     // Electron 42: level 可能是数字 (0-3) 或字符串 ("verbose"/"info"/"warning"/"error")
     const levelStr =
       typeof e.level === 'string'
         ? e.level
         : (['verbose', 'info', 'warning', 'error'][e.level] ?? 'unknown');
-    mainProcessLogs.push(`[renderer:${levelStr}] ${e.message} (${e.sourceId}:${e.lineNumber})`);
+    const sid = e.sourceId ?? _sourceId ?? 'unknown';
+    mainProcessLogs.push(`[renderer:${levelStr}] ${e.message} (${sid}:${e.lineNumber})`);
   });
 
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {

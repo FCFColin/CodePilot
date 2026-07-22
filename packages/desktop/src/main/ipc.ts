@@ -154,7 +154,7 @@ export function registerIpcHandlers(
     }
   });
   // ─── Desktop Menu Action (Task 5: Windows 自绘菜单 / macOS 原生菜单复用) ──
-  ipcMain.handle('run-desktop-menu-action', (event, action: string) => {
+  ipcMain.handle('run-desktop-menu-action', async (event, action: string) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return;
     switch (action) {
@@ -183,8 +183,24 @@ export function registerIpcHandlers(
         break;
       }
       case 'file.new-window': /* TODO: 多窗口支持 */ break;
-      case 'file.open-folder': win.webContents.send('menu-command', 'file.open-folder'); break;
-      case 'help.check-updates': /* TODO: 自动更新 */ break;
+      case 'file.open-folder': {
+        const result = await dialog.showOpenDialog(win, {
+          properties: ['openDirectory'],
+          title: 'Open Folder',
+        });
+        if (!result.canceled && result.filePaths.length > 0) {
+          win.webContents.send('menu-command', 'file.open-folder', result.filePaths[0]);
+        }
+        break;
+      }
+      case 'help.check-updates': {
+        try {
+          await updater.checkForUpdates();
+        } catch (err) {
+          console.warn('[ipc] check-updates failed:', err);
+        }
+        break;
+      }
       case 'edit.copy': win.webContents.copy(); break;
       case 'edit.cut': win.webContents.cut(); break;
       case 'edit.paste': win.webContents.paste(); break;

@@ -65,6 +65,11 @@ async function main(): Promise<void> {
   // 导致 utilityProcess event loop 空闲后 exit code=0 退出。
   let httpServerRef: ReturnType<typeof createServer> | null = null;
 
+  // fix-sidecar-exit: Electron utilityProcess 在 event loop 空闲时会自动退出（exit code=0）。
+  // HTTP Server 的 listen() 和 parentPort.on('message') 在 utilityProcess 中不足以保持 event loop alive。
+  // 必须在 Effect.runPromise 之前注册 keepalive timer，否则 event loop 可能在 .then() 微任务执行前退出。
+  const keepAlive = setInterval(() => {}, 60_000);
+
   // 后台异步初始化
   Effect.runPromise(
     Effect.gen(function* () {
@@ -72,6 +77,11 @@ async function main(): Promise<void> {
         buildSidecarLayer().then((layer) => memoizeSidecarLayer(layer)),
       );
       yield* Effect.promise(() => loadSidecarConfig(memoizedLayer));
+      // 配置加载后刷新 provider 注册表（LLMProviderRegistryLive 构建时 config 尚未加载）
+      yield* Effect.gen(function* () {
+        const registry = yield* provider.LLMProviderRegistry;
+        yield* registry.reloadFromConfig();
+      }).pipe(Effect.provide(memoizedLayer));
       yield* Effect.promise(() => initSidecarToolRegistry(memoizedLayer));
       yield* Effect.gen(function* () {
         const registry = yield* provider.LLMProviderRegistry;
@@ -117,13 +127,7 @@ async function main(): Promise<void> {
         });
       }
     }),
-  ).then(() => {
-    // fix-sidecar-exit: Electron utilityProcess 在 event loop 空闲时会自动退出（exit code=0）。
-    // HTTP Server 的 listen() 在 utilityProcess 中不足以保持 event loop alive，
-    // 需要一个 ref'd interval 显式保持 alive。间隔 60s 即可，callback 为空操作。
-    // 根因：utilityProcess 基于 Node.js 但 event loop 行为与普通 process 不同。
-    setInterval(() => {}, 60_000);
-  }).catch((err) => {
+  ).catch((err) => {
     const msg = `sidecar init error: ${err instanceof Error ? err.message : String(err)}`;
     console.error(`[sidecar-entry] ${msg}`);
     try {

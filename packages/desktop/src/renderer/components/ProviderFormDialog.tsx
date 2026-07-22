@@ -1,9 +1,9 @@
-// components/ProviderFormDialog.tsx — Provider 配置表单对话框 (Task 7)
+// components/ProviderFormDialog.tsx — Opencode 风格 Provider 配置表单对话框
 //
 // 职责:
 //   - 新增 / 编辑 Provider 配置（写入 ~/.config/codepilot/config.json）
-//   - 字段: providerID / type / base_url / api_key / model / max_tokens / temperature / top_p / stream
-//   - 校验: providerID 非空且唯一（编辑模式除外）/ api_key 非空 / base_url 合法 URL（可选）
+//   - 字段: providerID / name / type / base_url / api_key / model / max_tokens / temperature / top_p / stream
+//   - 校验: providerID 非空且唯一（编辑模式除外）/ base_url 合法 URL（可选）
 //   - api_key 显示/隐藏切换（password / text）
 //   - 提交调用 platform.api.setProvider(id, config) IPC
 //
@@ -70,6 +70,7 @@ export function ProviderFormDialog(props: ProviderFormDialogProps): JSX.Element 
   // 表单状态（新增模式用默认值，编辑模式从 initial 预填充）
   const initialConfig = (): Record<string, unknown> => props.initial?.config ?? {};
   const [providerId, setProviderId] = createSignal<string>(props.initial?.id ?? '');
+  const [displayName, setDisplayName] = createSignal<string>(pickStr(initialConfig(), 'name', ''));
   const [type, setType] = createSignal<ProviderConfigForm['type']>(
     (pickStr(initialConfig(), 'type', 'openai-compat') as ProviderConfigForm['type']) ??
       'openai-compat',
@@ -77,7 +78,7 @@ export function ProviderFormDialog(props: ProviderFormDialogProps): JSX.Element 
   const [baseUrl, setBaseUrl] = createSignal<string>(pickStr(initialConfig(), 'base_url', ''));
   const [apiKey, setApiKey] = createSignal<string>(pickStr(initialConfig(), 'api_key', ''));
   const [model, setModel] = createSignal<string>(pickStr(initialConfig(), 'model', ''));
-  const [maxTokens, setMaxTokens] = createSignal<number>(pickNum(initialConfig(), 'max_tokens', 8192));
+  const [maxTokens, setMaxTokens] = createSignal<number>(pickNum(initialConfig(), 'max_tokens', 200000));
   const [temperature, setTemperature] = createSignal<number>(
     pickNum(initialConfig(), 'temperature', 0.7),
   );
@@ -98,11 +99,9 @@ export function ProviderFormDialog(props: ProviderFormDialogProps): JSX.Element 
     if (!isEdit() && props.existingIds.includes(id)) {
       return `Provider ID "${id}" 已存在`;
     }
-    if (!apiKey().trim()) return 'API Key 不能为空';
     const url = baseUrl().trim();
     if (url) {
       try {
-        // 简单 URL 校验（允许 http/https/自定义协议）
         // eslint-disable-next-line no-new
         new URL(url);
       } catch {
@@ -133,9 +132,9 @@ export function ProviderFormDialog(props: ProviderFormDialogProps): JSX.Element 
     try {
       const id = providerId().trim();
       // 构造完整 ProviderConfig 对象（snake_case，与 config/schema.ts 对齐）
-      // thinking / connect_timeout / request_timeout 用 schema 默认值（不传时 ConfigManager.update 不会覆盖）
       const config: Record<string, unknown> = {
         type: type(),
+        name: displayName().trim() || id,
         base_url: baseUrl().trim(),
         api_key: apiKey().trim(),
         model: model().trim(),
@@ -168,145 +167,178 @@ export function ProviderFormDialog(props: ProviderFormDialogProps): JSX.Element 
       }}
     >
       <form class="provider-form-dialog__content" onSubmit={handleSubmit}>
-        <h2 class="settings-page__section-title">
-          {isEdit() ? '编辑 Provider' : '新增 Provider'}
-        </h2>
-
-        <div class="provider-form-field">
-          <label for="provider-form-id">Provider ID *</label>
-          <input
-            id="provider-form-id"
-            class="provider-form-input"
-            type="text"
-            placeholder="如: openai / anthropic / deepseek"
-            value={providerId()}
-            onInput={(e) => setProviderId(e.currentTarget.value)}
-            disabled={isEdit()}
-            required
-          />
+        <div class="provider-form-dialog__header">
+          <h2 class="provider-form-dialog__title">
+            {isEdit() ? '编辑 Provider' : '自定义 Provider'}
+          </h2>
         </div>
 
-        <div class="provider-form-field">
-          <label for="provider-form-type">Type</label>
-          <select
-            id="provider-form-type"
-            class="provider-form-select"
-            value={type()}
-            onChange={(e) =>
-              setType(e.currentTarget.value as ProviderConfigForm['type'])
-            }
-          >
-            <option value="openai-compat">openai-compat</option>
-            <option value="openai">openai</option>
-            <option value="anthropic">anthropic</option>
-          </select>
-        </div>
+        <div class="provider-form-dialog__body">
+          <p class="provider-form-dialog__hint">
+            配置与 OpenAI 兼容的提供商。请查看
+            <a
+              href="https://docs.codepilot.dev/providers"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="provider-form-dialog__link"
+            >
+              提供商配置文档
+            </a>。
+          </p>
 
-        <div class="provider-form-field">
-          <label for="provider-form-base-url">Base URL</label>
-          <input
-            id="provider-form-base-url"
-            class="provider-form-input"
-            type="text"
-            placeholder="https://api.openai.com/v1"
-            value={baseUrl()}
-            onInput={(e) => setBaseUrl(e.currentTarget.value)}
-          />
-        </div>
-
-        <div class="provider-form-field">
-          <label for="provider-form-api-key">API Key *</label>
-          <div style={{ display: 'flex', gap: '4px' }}>
+          <div class="provider-form-field">
+            <label for="provider-form-id">提供商 ID *</label>
             <input
-              id="provider-form-api-key"
+              id="provider-form-id"
               class="provider-form-input"
-              style={{ flex: '1' }}
-              type={showApiKey() ? 'text' : 'password'}
-              placeholder="sk-..."
-              value={apiKey()}
-              onInput={(e) => setApiKey(e.currentTarget.value)}
+              type="text"
+              placeholder="如: openai / anthropic / deepseek"
+              value={providerId()}
+              onInput={(e) => setProviderId(e.currentTarget.value)}
+              disabled={isEdit()}
               required
             />
-            <button
-              type="button"
-              class="settings-page__button"
-              onClick={() => setShowApiKey(!showApiKey())}
-              aria-label={showApiKey() ? '隐藏 API Key' : '显示 API Key'}
-            >
-              {showApiKey() ? '👁' : '👁‍🗨'}
-            </button>
+            <span class="provider-form-field__help">
+              使用小写字母、数字、连字符或下划线
+            </span>
           </div>
-        </div>
 
-        <div class="provider-form-field">
-          <label for="provider-form-model">Model</label>
-          <input
-            id="provider-form-model"
-            class="provider-form-input"
-            type="text"
-            placeholder="如: gpt-4o / claude-3-5-sonnet / deepseek-chat"
-            value={model()}
-            onInput={(e) => setModel(e.currentTarget.value)}
-          />
-        </div>
-
-        <div class="provider-form-field">
-          <label for="provider-form-max-tokens">Max Tokens</label>
-          <input
-            id="provider-form-max-tokens"
-            class="provider-form-input"
-            type="number"
-            min="1"
-            value={maxTokens()}
-            onInput={(e) => setMaxTokens(Number(e.currentTarget.value))}
-          />
-        </div>
-
-        <div class="provider-form-field">
-          <label for="provider-form-temperature">Temperature (0-2)</label>
-          <input
-            id="provider-form-temperature"
-            class="provider-form-input"
-            type="number"
-            min="0"
-            max="2"
-            step="0.1"
-            value={temperature()}
-            onInput={(e) => setTemperature(Number(e.currentTarget.value))}
-          />
-        </div>
-
-        <div class="provider-form-field">
-          <label for="provider-form-top-p">Top P (0-1)</label>
-          <input
-            id="provider-form-top-p"
-            class="provider-form-input"
-            type="number"
-            min="0"
-            max="1"
-            step="0.05"
-            value={topP()}
-            onInput={(e) => setTopP(Number(e.currentTarget.value))}
-          />
-        </div>
-
-        <div class="provider-form-field provider-form-checkbox">
-          <label for="provider-form-stream">
+          <div class="provider-form-field">
+            <label for="provider-form-name">显示名称</label>
             <input
-              id="provider-form-stream"
-              type="checkbox"
-              checked={stream()}
-              onChange={(e) => setStream(e.currentTarget.checked)}
+              id="provider-form-name"
+              class="provider-form-input"
+              type="text"
+              placeholder="我的 AI 提供商"
+              value={displayName()}
+              onInput={(e) => setDisplayName(e.currentTarget.value)}
             />
-            Stream（流式响应）
-          </label>
+          </div>
+
+          <div class="provider-form-field">
+            <label for="provider-form-type">Type</label>
+            <select
+              id="provider-form-type"
+              class="provider-form-select"
+              value={type()}
+              onChange={(e) =>
+                setType(e.currentTarget.value as ProviderConfigForm['type'])
+              }
+            >
+              <option value="openai-compat">openai-compat</option>
+              <option value="openai">openai</option>
+              <option value="anthropic">anthropic</option>
+            </select>
+          </div>
+
+          <div class="provider-form-field">
+            <label for="provider-form-base-url">基础 URL</label>
+            <input
+              id="provider-form-base-url"
+              class="provider-form-input"
+              type="text"
+              placeholder="https://api.openai.com/v1"
+              value={baseUrl()}
+              onInput={(e) => setBaseUrl(e.currentTarget.value)}
+            />
+          </div>
+
+          <div class="provider-form-field">
+            <label for="provider-form-api-key">API 密钥</label>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              <input
+                id="provider-form-api-key"
+                class="provider-form-input"
+                style={{ flex: '1' }}
+                type={showApiKey() ? 'text' : 'password'}
+                placeholder="sk-..."
+                value={apiKey()}
+                onInput={(e) => setApiKey(e.currentTarget.value)}
+              />
+              <button
+                type="button"
+                class="settings-page__button"
+                onClick={() => setShowApiKey(!showApiKey())}
+                aria-label={showApiKey() ? '隐藏 API Key' : '显示 API Key'}
+              >
+                {showApiKey() ? '👁' : '👁‍🗨'}
+              </button>
+            </div>
+            <span class="provider-form-field__help">
+              可选。如果你通过请求头管理认证，可留空。
+            </span>
+          </div>
+
+          <div class="provider-form-field">
+            <label for="provider-form-model">Model</label>
+            <input
+              id="provider-form-model"
+              class="provider-form-input"
+              type="text"
+              placeholder="如: gpt-4o / claude-3-5-sonnet / deepseek-chat"
+              value={model()}
+              onInput={(e) => setModel(e.currentTarget.value)}
+            />
+          </div>
+
+          <div class="provider-form-field">
+            <label for="provider-form-max-tokens">Max Tokens</label>
+            <input
+              id="provider-form-max-tokens"
+              class="provider-form-input"
+              type="number"
+              min="1"
+              value={maxTokens()}
+              onInput={(e) => setMaxTokens(Number(e.currentTarget.value))}
+            />
+          </div>
+
+          <div class="provider-form-field">
+            <label for="provider-form-temperature">Temperature (0-2)</label>
+            <input
+              id="provider-form-temperature"
+              class="provider-form-input"
+              type="number"
+              min="0"
+              max="2"
+              step="0.1"
+              value={temperature()}
+              onInput={(e) => setTemperature(Number(e.currentTarget.value))}
+            />
+          </div>
+
+          <div class="provider-form-field">
+            <label for="provider-form-top-p">Top P (0-1)</label>
+            <input
+              id="provider-form-top-p"
+              class="provider-form-input"
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              value={topP()}
+              onInput={(e) => setTopP(Number(e.currentTarget.value))}
+            />
+          </div>
+
+          <div class="provider-form-field provider-form-checkbox">
+            <label for="provider-form-stream">
+              <input
+                id="provider-form-stream"
+                type="checkbox"
+                checked={stream()}
+                onChange={(e) => setStream(e.currentTarget.checked)}
+              />
+              Stream（流式响应）
+            </label>
+          </div>
+
+          <Show when={error()}>
+            <p class="provider-form-error">{error()}</p>
+          </Show>
         </div>
 
-        <Show when={error()}>
-          <p class="provider-form-error">{error()}</p>
-        </Show>
-
-        <div class="provider-form-actions">
+        <div class="provider-form-dialog__footer">
           <button
             type="button"
             class="settings-page__button"
@@ -317,9 +349,8 @@ export function ProviderFormDialog(props: ProviderFormDialogProps): JSX.Element 
           </button>
           <button
             type="submit"
-            class="settings-page__button"
+            class="settings-page__button settings-page__button--primary"
             disabled={submitting()}
-            style={{ background: 'var(--accent)', color: '#fff', 'border-color': 'var(--accent)' }}
           >
             {submitting() ? '保存中…' : isEdit() ? '保存' : '新增'}
           </button>

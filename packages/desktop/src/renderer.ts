@@ -54,12 +54,9 @@ function pushLog(level: string, ...args: unknown[]): void {
 function renderLoading(): void {
   if (!root) return;
   root.innerHTML = `
-    <div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;background:#0d1117;color:#e6edf3;font-family:system-ui,-apple-system,sans-serif">
-      <div style="width:32px;height:32px;border:3px solid #30363d;border-top-color:#58a6ff;border-radius:50%;animation:codepilot-spin 0.8s linear infinite"></div>
-      <h1 style="margin:0;font-size:1.25rem;font-weight:600">CodePilot Desktop</h1>
-      <p style="margin:0;opacity:0.6;font-size:0.875rem">正在初始化…</p>
+    <div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0d1117;color:#e6edf3;font-family:system-ui,-apple-system,sans-serif">
+      <h1 style="margin:0;font-size:1.5rem;font-weight:600;letter-spacing:-0.02em">CodePilot</h1>
     </div>
-    <style>@keyframes codepilot-spin{to{transform:rotate(360deg)}}</style>
   `;
 }
 

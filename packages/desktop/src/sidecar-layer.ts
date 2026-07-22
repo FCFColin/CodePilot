@@ -178,6 +178,10 @@ export async function buildSidecarLayer(options?: {
     baseLayer,
     providerLayer,
     agentLoopLayer,
+    // P0-5 fix: AgentEventBusLive 必须在最终 mergeAll 中暴露，
+    // 否则 AgentLoopService.run 的 R 通道找不到 AgentEventBus。
+    // 与 cli/app.ts line 200 对齐。
+    agent.AgentEventBusLive,
     SessionStatusLive,
     serverAdapterLayer,
     // Task 1.7: ToolExecutorServiceLive 构建期强依赖 ToolRegistryService，用 provideMerge 注入 ToolRegistryLive。

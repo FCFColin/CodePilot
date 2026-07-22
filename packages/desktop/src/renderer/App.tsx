@@ -41,6 +41,7 @@ import { createQueryClientOptions } from './context/query-client';
 import { CommandPalette, type CommandItem } from './components/command-palette';
 import { usePersistedRoute } from './hooks/use-persisted-route';
 import { AppLayout, HomePage, SessionPage, SettingsPage } from './pages';
+import { DesktopThemeSync } from './platform-adapter';
 
 // ─── 致命错误界面 ───────────────────────────────────────────────────────
 
@@ -107,6 +108,7 @@ export function AppBaseProviders(props: AppBaseProvidersProps): JSX.Element {
     >
       <PlatformProvider platformAPI={props.platformAPI} platformKind={props.platformKind}>
         <ThemeContextProvider initialMode={props.initialTheme ?? 'dark'}>
+          <DesktopThemeSync />
           <ThemeProvider>
             <QueryClientProvider client={getQueryClient()}>
               <SessionProvider>

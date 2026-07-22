@@ -9,7 +9,7 @@
 //   debug-capture.ts — --debug-bg 模式诊断采集
 
 import { homedir } from 'node:os';
-import { app } from 'electron';
+import { app, dialog } from 'electron';
 import contextMenu from 'electron-context-menu';
 
 import { createMenu } from './menu';
@@ -17,6 +17,7 @@ import {
   getLastFocusedWindow,
   registerRendererProtocol,
   setDockIcon,
+  setAppQuitting,
   restoreMainWindows,
   setWindowRegistryPersistence,
   setDebugBgMode,
@@ -42,7 +43,69 @@ import { startSidecar } from './main/sidecar';
 import { runDebugCapture } from './main/debug-capture';
 
 async function main(): Promise<void> {
+  console.log('[main] process starting', {
+    pid: process.pid,
+    platform: process.platform,
+    arch: process.arch,
+    nodeVersion: process.version,
+    argv: process.argv,
+    cwd: process.cwd(),
+    execPath: process.execPath,
+  });
+
+  process.on('uncaughtException', (error: Error) => {
+    const log = getLogger();
+    log.error('[main] uncaughtException:', error);
+    log.error('[main] uncaughtException stack:', error.stack);
+    console.error('[main] uncaughtException:', error);
+    if (app.isReady()) {
+      dialog.showErrorBox(
+        'CodePilot Fatal Error',
+        `An unexpected error occurred:\n\n${error.message}\n\n${error.stack ?? ''}`,
+      );
+    }
+  });
+
+  process.on('unhandledRejection', (reason: unknown) => {
+    const log = getLogger();
+    const error = reason instanceof Error ? reason : new Error(String(reason));
+    log.error('[main] unhandledRejection:', error);
+    log.error('[main] unhandledRejection stack:', error.stack);
+    console.error('[main] unhandledRejection:', error);
+  });
+
+  app.on('render-process-gone', (event, webContents, details) => {
+    const log = getLogger();
+    log.error('[main] app:render-process-gone', {
+      reason: details.reason,
+      exitCode: details.exitCode,
+      url: webContents.getURL(),
+    });
+    console.error('[main] app:render-process-gone', details);
+  });
+
+  app.on('child-process-gone', (event, details) => {
+    const log = getLogger();
+    log.error('[main] app:child-process-gone', {
+      type: details.type,
+      reason: details.reason,
+      exitCode: details.exitCode,
+      serviceName: details.serviceName,
+      name: details.name,
+    });
+    console.error('[main] app:child-process-gone', details);
+
+    if (details.type === 'GPU') {
+      log.error('[main] GPU process crashed', {
+        reason: details.reason,
+        exitCode: details.exitCode,
+      });
+    }
+  });
+
   contextMenu({ showSaveImageAs: true, showLookUpSelection: false, showSearchWithGoogle: false });
+
+  console.log('[main] contextMenu initialized, configuring app paths');
 
   // macOS apps run in `/` which can break ripgrep path resolution.
   try {
@@ -59,15 +122,28 @@ async function main(): Promise<void> {
     version: app.getVersion(),
     packaged: app.isPackaged,
     channel: CHANNEL,
+    pid: process.pid,
+    platform: process.platform,
+    arch: process.arch,
+    nodeVersion: process.version,
   });
 
-  if (!requestSingleInstance()) return;
+  log.info('[main] requesting single instance lock');
+  if (!requestSingleInstance()) {
+    log.warn('[main] another instance is running, exiting');
+    return;
+  }
+  log.info('[main] registering app event handlers');
   registerAppEventHandlers();
 
+  log.info('[main] waiting for app.whenReady()');
   await app.whenReady();
+  log.info('[main] app is ready');
 
   // KV store + Providers
+  log.info('[main] initializing KV store backend');
   const kvStore = await createElectronKVStoreBackend();
+  log.info('[main] initializing 5 core providers');
   const providers = initProviders(kvStore);
   log.info('[main] 5 core providers initialized', {
     tuiConfig: providers.tuiConfig.getAll(),
@@ -79,24 +155,31 @@ async function main(): Promise<void> {
   // Auto-updater (packaged only; dev falls back to memory backend)
   let updater: UpdaterController;
   try {
+    log.info('[main] initializing updater backend', { packaged: app.isPackaged });
     const backend = app.isPackaged
       ? await createElectronUpdaterBackend()
       : createMemoryUpdaterBackend();
     updater = createUpdater(backend);
+    log.info('[main] updater initialized successfully');
   } catch (err) {
     log.warn('[main] updater init failed, using memory backend:', String(err));
     updater = createUpdater(createMemoryUpdaterBackend());
   }
 
+  log.info('[main] registering protocol and dock icon');
   app.setAsDefaultProtocolClient('codepilot');
   registerRendererProtocol();
   setDockIcon();
 
+  log.info('[main] setting window registry persistence');
   setWindowRegistryPersistence(createKVStoreWindowPersistence(kvStore));
+  log.info('[main] registering IPC handlers');
   registerIpcHandlers(kvStore, updater, providers);
 
   // Sidecar (utilityProcess.fork + IPC)
+  log.info('[main] starting sidecar process');
   startSidecar();
+  log.info('[main] sidecar started');
 
   // Restore windows + create menu
   if (DEBUG_BG) {
@@ -104,32 +187,53 @@ async function main(): Promise<void> {
     log.info('[main] debug-bg mode active', { output: DEBUG_OUTPUT, waitMs: DEBUG_WAIT });
   }
 
+  log.info('[main] restoring main windows');
   const windows = restoreMainWindows();
+  log.info('[main] windows restored', { count: windows.length });
   if (windows.length) {
+    log.info('[main] creating menu');
     createMenu({
       trigger: (id: string) => {
         const win = getLastFocusedWindow();
         if (win) win.webContents.send('menu-command', id);
       },
       relaunch: () => {
-        import('./window').then(({ setAppQuitting }) => {
-          setAppQuitting();
-          app.relaunch();
-          app.exit(0);
-        });
+        setAppQuitting();
+        app.relaunch();
+        app.exit(0);
       },
     });
+    log.info('[main] menu created');
   }
 
   if (DEBUG_BG && windows.length > 0) {
+    log.info('[main] starting debug capture');
     void runDebugCapture(windows[0]!).catch((err) => {
       log.error('[main] debug capture failed:', err);
       app.exit(1);
     });
   }
+
+  log.info('[main] startup complete');
 }
 
-void main().catch((error) => {
-  console.error('[main] fatal', error);
-  app.exit(1);
+void main().catch((error: Error) => {
+  const log = getLogger();
+  log.error('[main] fatal startup error:', error);
+  log.error('[main] fatal startup error stack:', error.stack);
+  console.error('[main] fatal startup error:', error);
+
+  const showErrorAndExit = () => {
+    dialog.showErrorBox(
+      'CodePilot Fatal Error',
+      `A fatal error occurred during startup:\n\n${error.message}\n\n${error.stack ?? ''}`,
+    );
+    app.exit(1);
+  };
+
+  if (app.isReady()) {
+    showErrorAndExit();
+  } else {
+    app.on('ready', showErrorAndExit);
+  }
 });

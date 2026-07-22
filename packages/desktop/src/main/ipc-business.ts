@@ -41,28 +41,51 @@ export function registerBusinessIpcHandlers(): void {
     },
   );
   ipcMain.handle('session:create', async (_event, title?: string): Promise<{ id: string }> => {
-    return await callSidecar<{ id: string }>('/sessions', {
-      method: 'POST',
-      body: { title },
-    });
+    try {
+      return await callSidecar<{ id: string }>('/sessions', {
+        method: 'POST',
+        body: { title },
+      });
+    } catch (error) {
+      if (error instanceof SidecarNotReadyError) {
+        log.warn('[main] session:create: sidecar not ready');
+        throw new Error('sidecar not ready');
+      }
+      log.error('[main] session:create failed', error);
+      throw error;
+    }
   });
   ipcMain.handle('session:delete', async (_event, id: string): Promise<void> => {
-    // body 必须包含 id: callSidecar 不会从 path 提取 :id, 需在 params 中显式传递
-    // (sidecar-entry.ts session:delete 期望 { id: string })
-    await callSidecar<void>(`/sessions/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      body: { id },
-    });
+    try {
+      await callSidecar<void>(`/sessions/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        body: { id },
+      });
+    } catch (error) {
+      if (error instanceof SidecarNotReadyError) {
+        log.warn('[main] session:delete: sidecar not ready');
+        throw new Error('sidecar not ready');
+      }
+      log.error('[main] session:delete failed', error);
+      throw error;
+    }
   });
   ipcMain.handle(
     'session:update',
     async (_event, id: string, updates: { title?: string }): Promise<void> => {
-      // body 必须包含 id: callSidecar 不会从 path 提取 :id, 需在 params 中显式传递
-      // (sidecar-entry.ts session:update 期望 { id: string, title: string })
-      await callSidecar<void>(`/sessions/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: { id, ...updates },
-      });
+      try {
+        await callSidecar<void>(`/sessions/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: { id, ...updates },
+        });
+      } catch (error) {
+        if (error instanceof SidecarNotReadyError) {
+          log.warn('[main] session:update: sidecar not ready');
+          throw new Error('sidecar not ready');
+        }
+        log.error('[main] session:update failed', error);
+        throw error;
+      }
     },
   );
   // P5-6: 会话状态查询 — GET /sessions/:id/status → session:status:get
@@ -119,13 +142,31 @@ export function registerBusinessIpcHandlers(): void {
     }
   });
   ipcMain.handle('config:set', async (_event, key: string, value: unknown): Promise<void> => {
-    await callSidecar<void>('/config', {
-      method: 'PUT',
-      body: { key, value },
-    });
+    try {
+      await callSidecar<void>('/config', {
+        method: 'PUT',
+        body: { key, value },
+      });
+    } catch (error) {
+      if (error instanceof SidecarNotReadyError) {
+        log.warn('[main] config:set: sidecar not ready');
+        throw new Error('sidecar not ready');
+      }
+      log.error('[main] config:set failed', error);
+      throw error;
+    }
   });
   ipcMain.handle('config:reset', async (): Promise<void> => {
-    await callSidecar<void>('/config/reset', { method: 'POST' });
+    try {
+      await callSidecar<void>('/config/reset', { method: 'POST' });
+    } catch (error) {
+      if (error instanceof SidecarNotReadyError) {
+        log.warn('[main] config:reset: sidecar not ready');
+        throw new Error('sidecar not ready');
+      }
+      log.error('[main] config:reset failed', error);
+      throw error;
+    }
   });
   ipcMain.handle(
     'provider:list',
@@ -164,10 +205,19 @@ export function registerBusinessIpcHandlers(): void {
     },
   );
   ipcMain.handle('provider:set-default', async (_event, id: string): Promise<void> => {
-    await callSidecar<void>('/providers/default', {
-      method: 'PUT',
-      body: { provider: id },
-    });
+    try {
+      await callSidecar<void>('/providers/default', {
+        method: 'PUT',
+        body: { provider: id },
+      });
+    } catch (error) {
+      if (error instanceof SidecarNotReadyError) {
+        log.warn('[main] provider:set-default: sidecar not ready');
+        throw new Error('sidecar not ready');
+      }
+      log.error('[main] provider:set-default failed', error);
+      throw error;
+    }
   });
   // ─── Task 7: Provider 配置 CRUD（新增/更新/删除/列出完整配置） ──────
   // provider:set            — 新增/更新单个 provider 配置，写回 ~/.config/codepilot/config.json
@@ -176,17 +226,35 @@ export function registerBusinessIpcHandlers(): void {
   ipcMain.handle(
     'provider:set',
     async (_event, id: string, config: unknown): Promise<void> => {
-      await callSidecar<void>(`/providers/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        body: { id, config },
-      });
+      try {
+        await callSidecar<void>(`/providers/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: { id, config },
+        });
+      } catch (error) {
+        if (error instanceof SidecarNotReadyError) {
+          log.warn('[main] provider:set: sidecar not ready');
+          throw new Error('sidecar not ready');
+        }
+        log.error('[main] provider:set failed', error);
+        throw error;
+      }
     },
   );
   ipcMain.handle('provider:delete', async (_event, id: string): Promise<void> => {
-    await callSidecar<void>(`/providers/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      body: { id },
-    });
+    try {
+      await callSidecar<void>(`/providers/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        body: { id },
+      });
+    } catch (error) {
+      if (error instanceof SidecarNotReadyError) {
+        log.warn('[main] provider:delete: sidecar not ready');
+        throw new Error('sidecar not ready');
+      }
+      log.error('[main] provider:delete failed', error);
+      throw error;
+    }
   });
   ipcMain.handle(
     'provider:list-configs',

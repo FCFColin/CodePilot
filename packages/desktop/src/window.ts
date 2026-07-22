@@ -15,11 +15,20 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, nativeImage, protocol, net } from 'electron';
 import windowState from 'electron-window-state';
+import { getLogger } from './logging';
 import {
   createWindowRegistry,
   type WindowRegistry,
   type WindowRegistryPersistence,
 } from './window-registry';
+
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+}
+
+if (process.env.CODEPILOT_DISABLE_GPU) {
+  app.disableHardwareAcceleration();
+}
 
 // ─── 路径常量 ─────────────────────────────────────────────────────────
 const root = dirname(fileURLToPath(import.meta.url));
@@ -143,11 +152,25 @@ export function isDebugBgMode(): boolean {
 }
 
 export function createMainWindow(id: string = randomUUID()): BrowserWindow {
+  const log = getLogger();
+  log.info('[window] creating main window', { id });
+
   const state = windowState({
     file: `window-state-${id.replace(/[^a-zA-Z0-9._-]/g, '-')}.json`,
     defaultWidth: 1280,
     defaultHeight: 800,
   });
+
+  log.info('[window] window state loaded', {
+    id,
+    x: state.x,
+    y: state.y,
+    width: state.width,
+    height: state.height,
+  });
+
+  const preloadPath = resolvePreloadPath();
+  log.info('[window] preload path resolved', { id, preloadPath });
 
   const win = new BrowserWindow({
     x: state.x,
@@ -177,23 +200,78 @@ export function createMainWindow(id: string = randomUUID()): BrowserWindow {
         }
       : {}),
     webPreferences: {
-      preload: resolvePreloadPath(),
+      preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     },
   });
 
+  log.info('[window] BrowserWindow created', { id, webContentsId: win.webContents.id });
+
   state.manage(win);
   registerWindow(win, id);
-  loadWindow(win, 'index.html');
 
-  win.once('ready-to-show', () => {
-    // 后台调试模式: 不显示窗口, 保持隐藏以便后台采集诊断信息
-    if (!debugBgMode) {
-      win.show();
+  win.on('unresponsive', () => {
+    log.error('[window] window unresponsive', { id });
+    console.error('[window] window unresponsive', { id });
+  });
+
+  win.on('responsive', () => {
+    log.info('[window] window responsive again', { id });
+    console.log('[window] window responsive again', { id });
+  });
+
+  win.on('show', () => {
+    log.info('[window] window shown', { id });
+    console.log('[window] window shown', { id });
+  });
+
+  win.webContents.on('preload-error', (event, preloadPath, error) => {
+    log.error('[window] preload-error', { id, preloadPath, error: error.message, stack: error.stack });
+    console.error('[window] preload-error', { id, preloadPath, error });
+  });
+
+  win.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    const levelMap: Record<number, 'error' | 'warn' | 'info'> = {
+      3: 'error',
+      2: 'warn',
+      1: 'info',
+      0: 'info',
+    };
+    const logLevel = levelMap[level] ?? 'info';
+    if (logLevel === 'error') {
+      log.error('[window] renderer console:', { id, level: logLevel, message, line, sourceId });
+      console.error('[window] renderer console.error:', message, `(${sourceId}:${line})`);
+    } else if (logLevel === 'warn') {
+      log.warn('[window] renderer console:', { id, level: logLevel, message, line, sourceId });
     }
   });
+
+  win.once('ready-to-show', () => {
+    log.info('[window] ready-to-show event', { id, debugBgMode });
+    console.log('[window] ready-to-show', { id, debugBgMode });
+    if (!debugBgMode) {
+      log.info('[window] calling win.show()', { id });
+      win.show();
+      log.info('[window] win.show() called', { id });
+    } else {
+      log.info('[window] debugBgMode active, not showing window', { id });
+    }
+  });
+
+  win.webContents.on('did-fail-load', (_event, code, desc, url) => {
+    log.error('[window] did-fail-load', { id, code, desc, url });
+    console.error('[window] did-fail-load', { code, desc, url });
+  });
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    log.error('[window] render-process-gone', { id, ...details });
+    console.error('[window] render-process-gone', details);
+  });
+
+  log.info('[window] loading window content', { id });
+  loadWindow(win, 'index.html');
 
   return win;
 }
@@ -261,12 +339,13 @@ function iconPath() {
 }
 
 function loadWindow(win: BrowserWindow, html: string) {
+  const log = getLogger();
   const devUrl = process.env.ELECTRON_RENDERER_URL;
-  if (devUrl) {
-    void win.loadURL(new URL(html, devUrl).toString());
-    return;
-  }
-  void win.loadURL(`${rendererProtocol}://${rendererHost}/${html}`);
+  const winId = windowIDs.get(win);
+  const url = devUrl ? new URL(html, devUrl).toString() : `${rendererProtocol}://${rendererHost}/${html}`;
+  log.info('[window] loadWindow', { id: winId, html, devUrl: devUrl ?? '(none)', url });
+  console.log('[window] loadWindow', { id: winId, html, url });
+  void win.loadURL(url);
 }
 
 // ─── OpenTUI dylib 加载 (ADR-023 FFI+Zig 全量路径) ──────────────────────

@@ -8,6 +8,14 @@ import { App } from './renderer/App';
 import { electronPlatformAPI } from './renderer/platform-adapter';
 import './renderer/app.css';
 
+window.onerror = (message, source, lineno, colno, error) => {
+  console.error('[renderer] Uncaught error:', { message, source, lineno, colno, error });
+};
+
+window.onunhandledrejection = (event) => {
+  console.error('[renderer] Unhandled promise rejection:', event.reason);
+};
+
 const root = document.getElementById('root');
 if (root) {
   root.innerHTML = '';
