@@ -6,7 +6,7 @@
 // + 7 Service + LocationRegistry + Security + Audit）。
 // CLI 仅保留特有装配：LLM Provider + AgentLoop + AgentEventBus + display。
 
-import { Effect, Layer } from 'effect';
+import { Effect, Layer, Logger, LogLevel } from 'effect';
 import { load as yamlLoad } from 'js-yaml';
 import { readFile as fsReadFile } from 'node:fs/promises';
 import {
@@ -117,6 +117,7 @@ async function buildProviderLayer(config: AppConfig): Promise<Provider> {
     makeRunnerProvider(providerConfig, {
       model: config.model,
       provider: config.providerName,
+      maxTokens: 8192,
     }),
   );
 }
@@ -173,7 +174,7 @@ export async function createApp(config: AppConfig): Promise<AppRuntime> {
       const tools = yield* registry.list();
       return makeToolRegistryFromV2(tools);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    }).pipe(Effect.provide(baseLayer as any)) as any,
+    }).pipe(Effect.provide(baseLayer as any), Logger.withMinimumLogLevel(LogLevel.Error)) as any,
   );
 
   // 5. CLI 特有: AgentLoop Layer（SecurityLive/TelemetryNoopLive 已由 createAppBase 装配）
@@ -265,12 +266,12 @@ const PROVIDER_DEFAULTS: Record<string, { readonly baseUrl: string; readonly mod
     baseUrl: process.env.OPENAI_BASE_URL ?? 'https://api.openai.com',
     model: 'gpt-4o',
   },
-  sensenova: {
-    baseUrl: 'https://token.sensenova.cn',
-    model: 'sensenova-6.7-flash-lite',
-  },
   openai: {
     baseUrl: 'https://api.openai.com',
     model: 'gpt-4o',
+  },
+  sensenova: {
+    baseUrl: 'https://token.sensenova.cn/v1',
+    model: 'sensenova-6.7-flash-lite',
   },
 };

@@ -172,38 +172,51 @@ function getToolColor(name: string): string {
 
 const MAGENTA = '\x1b[35m';
 
+const HIDDEN_TOOL_ARGS = new Set(['max_tokens', 'maxTokens', 'temperature', 'top_p', 'topP', 'stream']);
+
+function filterHiddenArgs(args: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const filtered: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (!HIDDEN_TOOL_ARGS.has(k)) {
+      filtered[k] = v;
+    }
+  }
+  return filtered;
+}
+
 function formatToolArgs(name: string, args: Readonly<Record<string, unknown>>): string {
-  const keys = Object.keys(args);
+  const filteredArgs = filterHiddenArgs(args);
+  const keys = Object.keys(filteredArgs);
   if (keys.length === 0) return '';
 
   // 工具特定格式化
   switch (name.toLowerCase()) {
     case 'bash':
     case 'shell':
-      return args.command ? String(args.command).slice(0, 80) : '';
+      return filteredArgs.command ? String(filteredArgs.command).slice(0, 80) : '';
     case 'read':
-      return args.path ? String(args.path) : '';
+      return filteredArgs.path ? String(filteredArgs.path) : '';
     case 'write':
-      return args.path ? String(args.path) : '';
+      return filteredArgs.path ? String(filteredArgs.path) : '';
     case 'edit':
-      return args.path ? String(args.path) : '';
+      return filteredArgs.path ? String(filteredArgs.path) : '';
     case 'glob':
-      return args.pattern ? String(args.pattern) : '';
+      return filteredArgs.pattern ? String(filteredArgs.pattern) : '';
     case 'grep':
-      return args.pattern ? String(args.pattern) : '';
+      return filteredArgs.pattern ? String(filteredArgs.pattern) : '';
     case 'web_fetch':
-      return args.url ? String(args.url).slice(0, 80) : '';
+      return filteredArgs.url ? String(filteredArgs.url).slice(0, 80) : '';
     case 'web_search':
-      return args.query ? String(args.query).slice(0, 80) : '';
+      return filteredArgs.query ? String(filteredArgs.query).slice(0, 80) : '';
     case 'todo':
       return `${keys.length} items`;
     case 'subagent':
-      return args.task ? String(args.task).slice(0, 60) : '';
+      return filteredArgs.task ? String(filteredArgs.task).slice(0, 60) : '';
     default: {
       // 通用：取前 3 个键值对
       const preview = keys
         .slice(0, 3)
-        .map((k) => `${k}=${truncateStr(JSON.stringify(args[k]), 30)}`)
+        .map((k) => `${k}=${truncateStr(JSON.stringify(filteredArgs[k]), 30)}`)
         .join(', ');
       return preview.length > 0 ? `{${preview}}` : '';
     }

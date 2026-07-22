@@ -25,6 +25,7 @@ import {
   createKeymapState,
   createMessageListController,
   createGoalState,
+  createToolCallController,
   runTui as runTuiEffect,
   type RecentSession,
 } from '@codepilot/tui';
@@ -33,11 +34,19 @@ import type { AppRuntime } from './app';
 const { SessionStore, AgentLoopService } = agent;
 
 function setupUtf8Encoding(): void {
-  process.stdout.setDefaultEncoding?.('utf8');
-  process.stdin.setDefaultEncoding?.('utf8');
+  if (typeof (process.stdout as any).setEncoding === 'function') {
+    (process.stdout as any).setEncoding('utf8');
+  }
+  if (typeof (process.stdin as any).setEncoding === 'function') {
+    (process.stdin as any).setEncoding('utf8');
+  }
   if (process.platform === 'win32') {
     try {
-      execSync('chcp 65001', { stdio: 'pipe' });
+      execSync('chcp 65001', { stdio: 'inherit' });
+    } catch {}
+    try {
+      process.env.LANG = 'en_US.UTF-8';
+      process.env.LC_ALL = 'en_US.UTF-8';
     } catch {}
   }
 }
@@ -78,12 +87,8 @@ export async function runTui(app: AppRuntime): Promise<void> {
           updatedAt: s.updatedAt,
         })) satisfies ReadonlyArray<RecentSession>;
       }).pipe(
-        Effect.catchAll((e) =>
-          Effect.sync(() => {
-            // eslint-disable-next-line no-console
-            console.error('[tui] 加载最近会话失败:', e);
-            return [] as ReadonlyArray<RecentSession>;
-          }),
+        Effect.catchAll(() =>
+          Effect.succeed([] as ReadonlyArray<RecentSession>),
         ),
         Logger.withMinimumLogLevel(LogLevel.Error),
       ),
@@ -93,6 +98,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
 
   const keymap = createKeymapState();
   const streamController = createMessageListController();
+  const toolCallController = createToolCallController();
   const goalState = createGoalState();
 
   const ensureSession = async (): Promise<string> => {
@@ -159,11 +165,38 @@ export async function runTui(app: AppRuntime): Promise<void> {
               case 'thinking_delta':
                 streamController.appendThinking(ev.text);
                 break;
+              case 'tool_call': {
+                const callId = `tc-${Date.now()}`;
+                toolCallController.addCall({
+                  id: callId,
+                  name: ev.name,
+                  args: ev.arguments as Record<string, unknown>,
+                  status: 'running',
+                });
+                break;
+              }
+              case 'tool_result': {
+                const calls = toolCallController.calls();
+                const targetCall = [...calls].reverse().find(
+                  (c) => c.name === ev.name && (c.status === 'running' || c.status === 'pending'),
+                );
+                if (targetCall) {
+                  toolCallController.updateCall(targetCall.id, {
+                    status: ev.success ? 'completed' : 'failed',
+                    result: ev.result,
+                    success: ev.success,
+                  });
+                }
+                break;
+              }
+              case 'usage':
+                break;
               case 'turn_end':
                 streamController.finalize();
                 break;
               case 'error':
                 streamController.pushUserMessage(`[error] ${ev.error}`);
+                streamController.finalize();
                 break;
               case 'goal_achieved':
                 streamController.pushUserMessage(`✓ 目标达成: ${ev.text}`);
@@ -185,6 +218,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
     ).catch((e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e);
       streamController.pushUserMessage(`[fatal] ${msg}`);
+      streamController.finalize();
     });
   };
 
@@ -207,11 +241,38 @@ export async function runTui(app: AppRuntime): Promise<void> {
               case 'thinking_delta':
                 streamController.appendThinking(ev.text);
                 break;
+              case 'tool_call': {
+                const callId = `tc-${Date.now()}`;
+                toolCallController.addCall({
+                  id: callId,
+                  name: ev.name,
+                  args: ev.arguments as Record<string, unknown>,
+                  status: 'running',
+                });
+                break;
+              }
+              case 'tool_result': {
+                const calls = toolCallController.calls();
+                const targetCall = [...calls].reverse().find(
+                  (c) => c.name === ev.name && (c.status === 'running' || c.status === 'pending'),
+                );
+                if (targetCall) {
+                  toolCallController.updateCall(targetCall.id, {
+                    status: ev.success ? 'completed' : 'failed',
+                    result: ev.result,
+                    success: ev.success,
+                  });
+                }
+                break;
+              }
+              case 'usage':
+                break;
               case 'turn_end':
                 streamController.finalize();
                 break;
               case 'error':
                 streamController.pushUserMessage(`[error] ${ev.error}`);
+                streamController.finalize();
                 break;
               case 'goal_achieved':
                 streamController.pushUserMessage(`✓ 目标达成: ${ev.text}`);
@@ -239,6 +300,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
       .catch((e: unknown) => {
         const msg = e instanceof Error ? e.message : String(e);
         streamController.pushUserMessage(`[fatal] ${msg}`);
+        streamController.finalize();
       });
   };
 
@@ -267,12 +329,12 @@ export async function runTui(app: AppRuntime): Promise<void> {
       return;
     }
 
-    streamController.pushUserMessage(text);
     void runAgent(text);
   };
 
   const onSendMessage = (text: string): void => {
-    // T1: HomePage 下发送第一条消息时惰性创建 session，然后跳转并继续处理。
+    streamController.pushUserMessage(text);
+
     if (!sessionId && state.route.data().type === 'home') {
       ensureSession()
         .then(() => sendWithSession(text))
@@ -299,6 +361,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
       onSendMessage,
       onSessionClick: loadSession,
       streamController,
+      toolCallController,
       goalState,
       initialModel,
       recentSessions,
@@ -312,6 +375,8 @@ export async function runTui(app: AppRuntime): Promise<void> {
           targetFps: 60,
           externalOutputMode: 'passthrough',
           useMouse: true,
+          enableMouseSelection: true,
+          enableOsc52: true,
           // T7 修复: split-footer 模式会在 TUI 下方保留一段终端主屏区域,
           // 导致用户的 shell 提示符 (含 posh-git / oh-my-posh 的 git 状态信息,
           // 如 "Git: master commit '777f414'") 泄漏到 TUI 界面下方,
