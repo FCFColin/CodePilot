@@ -38,14 +38,31 @@ export function WindowsAppMenu() {
   const handleItemClick = (item: DeskMenuItem) => {
     if (item.disabled) return;
     if (item.type === 'separator') return;
-    if (item.href) {
-      window.open(item.href, '_blank', 'noopener');
-    } else if (item.action) {
-      void platform.api.runDesktopMenuAction?.(item.action);
-    } else if (item.role) {
-      // role 类型项（Edit 菜单）：将 role 映射为 edit.<role-with-dash> action
-      const roleAction = `edit.${item.role === 'selectAll' ? 'select-all' : item.role}`;
-      void platform.api.runDesktopMenuAction?.(roleAction);
+    console.log('[WindowsAppMenu] handleItemClick:', { action: item.action, role: item.role, label: item.label });
+    try {
+      if (item.href) {
+        window.open(item.href, '_blank', 'noopener');
+      } else if (item.action) {
+        if (typeof platform.api.runDesktopMenuAction !== 'function') {
+          console.error('[WindowsAppMenu] runDesktopMenuAction is not available on platform.api');
+        } else {
+          void platform.api.runDesktopMenuAction(item.action).catch((err) => {
+            console.error('[WindowsAppMenu] runDesktopMenuAction failed for action:', item.action, err);
+          });
+        }
+      } else if (item.role) {
+        const roleAction = `edit.${item.role === 'selectAll' ? 'select-all' : item.role}`;
+        console.log('[WindowsAppMenu] mapped role to action:', { role: item.role, roleAction });
+        if (typeof platform.api.runDesktopMenuAction !== 'function') {
+          console.error('[WindowsAppMenu] runDesktopMenuAction is not available on platform.api');
+        } else {
+          void platform.api.runDesktopMenuAction(roleAction).catch((err) => {
+            console.error('[WindowsAppMenu] runDesktopMenuAction failed for roleAction:', roleAction, err);
+          });
+        }
+      }
+    } catch (err) {
+      console.error('[WindowsAppMenu] handleItemClick error:', err);
     }
     closeMenu();
   };

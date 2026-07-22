@@ -1,40 +1,66 @@
-// pages/settings.tsx — 设置页骨架 (P3-5)
+// pages/settings.tsx — Opencode V2 风格设置页
 //
 // 职责:
-//   - 展示应用设置入口 (主题切换 / 平台信息 / 返回首页)
-//   - 复用 ThemeProvider (P3-3) 的命名主题列表, 提供下拉切换
-//   - Provider 配置 UI (Task 7): 列表 + 新增/编辑表单 + 删除确认
-//   - 占位: Settings 5 层合并 (P7-6) 待后续任务实现
-//
-// 路由: /settings (由 app.tsx 装配)
-//
-// 设计:
-//   - 依赖 useTheme (必须在 ThemeProvider 内, app.tsx 已装配)
-//   - 依赖 usePlatform (展示平台种类 + Provider 配置 CRUD)
-//   - 使用 @solidjs/router 的 A 组件提供返回首页链接
+//   - 左侧垂直导航栏（通用 / 提供商 / 高级设置）
+//   - 右侧内容面板，使用 SettingsList + SettingsRow 行布局
+//   - Provider 配置：已连接 / 热门 / 自定义 provider 分区
+//   - 主题切换、平台信息、返回首页
 
 import { For, Show, createEffect, createSignal, onMount, type JSX } from 'solid-js';
 import { A } from '@solidjs/router';
 import { usePlatform, useTheme } from '../context';
 import { ProviderFormDialog } from '../components/ProviderFormDialog';
 
-/**
- * 设置页 — 应用设置入口骨架。
- *
- * 当前功能:
- *   - 主题切换 (命名主题下拉, 复用 ThemeProvider)
- *   - 平台信息展示
- *   - 返回首页链接
- *   - Provider 配置 UI (Task 7: 列表 + 新增/编辑表单 + 删除确认)
- *
- * 占位 (后续任务实现):
- *   - Settings 5 层合并 (P7-6)
- */
+type SettingsTab = 'general' | 'providers' | 'advanced';
+
+interface NavItem {
+  readonly id: SettingsTab;
+  readonly label: string;
+  readonly icon: string;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'general', label: '通用', icon: '⚙' },
+  { id: 'providers', label: '提供商', icon: '🔌' },
+  { id: 'advanced', label: '高级设置', icon: '🔧' },
+];
+
+// ─── SettingsRow 组件 ──────────────────────────────────────────────────
+
+interface SettingsRowProps {
+  readonly title: string;
+  readonly description?: string;
+  readonly children: JSX.Element;
+}
+
+function SettingsRow(props: SettingsRowProps): JSX.Element {
+  return (
+    <div class="settings-row">
+      <div class="settings-row__text">
+        <span class="settings-row__title">{props.title}</span>
+        <Show when={props.description}>
+          <span class="settings-row__description">{props.description}</span>
+        </Show>
+      </div>
+      <div class="settings-row__control">{props.children}</div>
+    </div>
+  );
+}
+
+// ─── SettingsList 组件 ─────────────────────────────────────────────────
+
+function SettingsList(props: { readonly children: JSX.Element }): JSX.Element {
+  return <div class="settings-list">{props.children}</div>;
+}
+
+// ─── SettingsPage 主组件 ───────────────────────────────────────────────
+
 export function SettingsPage(): JSX.Element {
   const platform = usePlatform();
   const theme = useTheme();
+  const [activeTab, setActiveTab] = createSignal<SettingsTab>('general');
 
-  // ─── Provider 配置状态 (Task 7) ──────────────────────────────
+  // Provider 配置状态
   const [providers, setProviders] = createSignal<Record<string, Record<string, unknown>>>({});
   const [loadingProviders, setLoadingProviders] = createSignal(true);
   const [providerError, setProviderError] = createSignal<string | null>(null);
@@ -52,7 +78,6 @@ export function SettingsPage(): JSX.Element {
     document.title = '设置 - CodePilot';
   });
 
-  /** 加载 provider 配置列表（listProviderConfigs 返回 Record<id, ProviderConfig>）。 */
   async function refreshProviders() {
     if (!platform.api.listProviderConfigs) {
       setLoadingProviders(false);
@@ -74,16 +99,13 @@ export function SettingsPage(): JSX.Element {
     void refreshProviders();
   });
 
-  /** 已存在的 provider ID 列表（用于新增模式唯一性校验）。 */
   const existingIds = () => Object.keys(providers());
 
-  /** 点击"新增 Provider"按钮。 */
   function handleAdd() {
     setEditingProvider(null);
     setShowForm(true);
   }
 
-  /** 点击"编辑"按钮。 */
   function handleEdit(id: string) {
     const config = providers()[id];
     if (!config) return;
@@ -91,25 +113,21 @@ export function SettingsPage(): JSX.Element {
     setShowForm(true);
   }
 
-  /** 表单保存成功后回调（刷新列表 + 关闭表单）。 */
   function handleFormSaved() {
     setShowForm(false);
     setEditingProvider(null);
     void refreshProviders();
   }
 
-  /** 表单取消。 */
   function handleFormCancel() {
     setShowForm(false);
     setEditingProvider(null);
   }
 
-  /** 点击"删除"按钮（打开确认对话框）。 */
   function handleDeleteClick(id: string) {
     setDeletingProvider({ id, name: id });
   }
 
-  /** 确认删除。 */
   async function handleDeleteConfirm() {
     const target = deletingProvider();
     if (!target) return;
@@ -123,36 +141,24 @@ export function SettingsPage(): JSX.Element {
     }
   }
 
-  /** 取消删除。 */
   function handleDeleteCancel() {
     setDeletingProvider(null);
   }
 
-  return (
-    <section class="settings-page" aria-label="设置">
-      <header class="settings-page__header">
-        <h1 class="settings-page__title">设置</h1>
-        <A href="/" class="settings-page__back">
-          ← 返回首页
-        </A>
-      </header>
+  // ─── 通用设置面板 ──────────────────────────────────────────────────────
 
-      <div class="settings-page__sections">
-        {/* ─── 主题 ─────────────────────────────────────────────── */}
-        <section class="settings-page__section" aria-label="主题">
-          <h2 class="settings-page__section-title">主题</h2>
-          <p class="settings-page__hint">
-            当前主题: <strong>{theme.currentThemeName()}</strong> (模式: {theme.mode()})
-          </p>
-          <label class="settings-page__field">
-            <span class="settings-page__label">切换主题</span>
+  const GeneralPanel = (): JSX.Element => (
+    <div class="settings-panel">
+      <h2 class="settings-panel__title">通用</h2>
+
+      <div class="settings-panel__section">
+        <h3 class="settings-panel__section-title">外观</h3>
+        <SettingsList>
+          <SettingsRow title="主题" description={`当前: ${theme.currentThemeName()} (模式: ${theme.mode()})`}>
             <select
               class="settings-page__select"
               value={theme.currentThemeName()}
-              onChange={(e) => {
-                const name = e.currentTarget.value;
-                theme.setTheme(name);
-              }}
+              onChange={(e) => theme.setTheme(e.currentTarget.value)}
             >
               <For each={theme.themes()}>
                 {(t) => (
@@ -163,97 +169,188 @@ export function SettingsPage(): JSX.Element {
                 )}
               </For>
             </select>
-          </label>
-          <button class="settings-page__button" onClick={() => theme.toggleMode()}>
-            切换暗/亮模式
-          </button>
-        </section>
-
-        {/* ─── 平台信息 ─────────────────────────────────────────── */}
-        <section class="settings-page__section" aria-label="平台信息">
-          <h2 class="settings-page__section-title">平台信息</h2>
-          <dl class="settings-page__info">
-            <dt>平台种类</dt>
-            <dd>{platform.kind}</dd>
-          </dl>
-        </section>
-
-        {/* ─── Provider 配置 (Task 7) ──────────────────────────── */}
-        <section class="settings-page__section" aria-label="Provider 配置">
-          <h2 class="settings-page__section-title">Provider 配置</h2>
-          <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', 'margin-bottom': '12px' }}>
-            <p class="settings-page__hint" style={{ margin: '0' }}>
-              管理已配置的 Provider（新增/编辑/删除，写回 ~/.config/codepilot/config.json）
-            </p>
-            <button
-              class="settings-page__button"
-              onClick={handleAdd}
-              style={{ background: 'var(--accent)', color: '#fff', 'border-color': 'var(--accent)' }}
-            >
-              + 新增 Provider
+          </SettingsRow>
+          <SettingsRow title="颜色模式" description="切换暗色/亮色模式">
+            <button class="settings-page__button" onClick={() => theme.toggleMode()}>
+              切换暗/亮模式
             </button>
-          </div>
-
-          <Show when={loadingProviders()}>
-            <p class="settings-page__placeholder">加载 Provider 列表…</p>
-          </Show>
-
-          <Show when={providerError()}>
-            <p class="provider-form-error" style={{ 'margin-bottom': '8px' }}>
-              {providerError()}
-            </p>
-          </Show>
-
-          <Show when={!loadingProviders() && !providerError()}>
-            <Show
-              when={existingIds().length > 0}
-              fallback={
-                <p class="settings-page__placeholder">
-                  暂无 Provider，点击"新增 Provider"添加。
-                </p>
-              }
-            >
-              <div class="provider-list">
-                <For each={Object.entries(providers())}>
-                  {([id, config]) => (
-                    <div class="provider-card">
-                      <div class="provider-card__info">
-                        <span class="provider-card__name">{id}</span>
-                        <span class="provider-card__meta">
-                          {String(config.type ?? '-')} · {String(config.model || config.base_url || '-')}
-                        </span>
-                      </div>
-                      <div class="provider-card__actions">
-                        <button
-                          class="settings-page__button"
-                          onClick={() => handleEdit(id)}
-                        >
-                          编辑
-                        </button>
-                        <button
-                          class="settings-page__button"
-                          onClick={() => handleDeleteClick(id)}
-                          style={{ color: 'var(--error)', 'border-color': 'var(--error)' }}
-                        >
-                          删除
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </For>
-              </div>
-            </Show>
-          </Show>
-        </section>
-
-        {/* ─── 占位: 高级设置 (P7-6) ───────────────────────────── */}
-        <section class="settings-page__section" aria-label="高级设置">
-          <h2 class="settings-page__section-title">高级设置</h2>
-          <p class="settings-page__placeholder">Settings 5 层合并将在 P7-6 实现。</p>
-        </section>
+          </SettingsRow>
+        </SettingsList>
       </div>
 
-      {/* ─── Provider 表单对话框 (Task 7) ──────────────────────── */}
+      <div class="settings-panel__section">
+        <h3 class="settings-panel__section-title">平台</h3>
+        <SettingsList>
+          <SettingsRow title="平台种类" description="当前运行平台">
+            <span class="settings-row__value">{platform.kind}</span>
+          </SettingsRow>
+        </SettingsList>
+      </div>
+    </div>
+  );
+
+  // ─── 提供商设置面板 ────────────────────────────────────────────────────
+
+  const ProvidersPanel = (): JSX.Element => (
+    <div class="settings-panel">
+      <div class="settings-panel__header">
+        <h2 class="settings-panel__title">提供商</h2>
+        <button
+          class="settings-page__button settings-page__button--primary"
+          onClick={handleAdd}
+        >
+          + 新增 Provider
+        </button>
+      </div>
+
+      <Show when={loadingProviders()}>
+        <p class="settings-page__placeholder">加载 Provider 列表…</p>
+      </Show>
+
+      <Show when={providerError()}>
+        <p class="provider-form-error" style={{ 'margin-bottom': '8px' }}>
+          {providerError()}
+        </p>
+      </Show>
+
+      <Show when={!loadingProviders() && !providerError()}>
+        {/* 已连接的提供商 */}
+        <div class="settings-panel__section">
+          <h3 class="settings-panel__section-title">已连接的提供商</h3>
+          <Show
+            when={existingIds().length > 0}
+            fallback={
+              <SettingsList>
+                <SettingsRow title="暂无提供商" description="点击下方按钮添加自定义提供商">
+                  <span />
+                </SettingsRow>
+              </SettingsList>
+            }
+          >
+            <SettingsList>
+              <For each={Object.entries(providers())}>
+                {([id, config]) => (
+                  <SettingsRow
+                    title={id}
+                    description={`${String(config.type ?? '-')} · ${String(config.model || config.base_url || '-')}`}
+                  >
+                    <div class="provider-card__actions">
+                      <button class="settings-page__button" onClick={() => handleEdit(id)}>
+                        编辑
+                      </button>
+                      <button
+                        class="settings-page__button settings-page__button--danger"
+                        onClick={() => handleDeleteClick(id)}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </SettingsRow>
+                )}
+              </For>
+            </SettingsList>
+          </Show>
+        </div>
+
+        {/* 热门提供商（占位，后续可对接真实 provider registry） */}
+        <div class="settings-panel__section">
+          <h3 class="settings-panel__section-title">热门提供商</h3>
+          <SettingsList>
+            <SettingsRow title="OpenAI" description="使用 GPT-4o / GPT-4o-mini 或 API 密钥连接">
+              <button class="settings-page__button" onClick={handleAdd}>
+                + 连接
+              </button>
+            </SettingsRow>
+            <SettingsRow title="Anthropic" description="使用 Claude 3.5 Sonnet / Opus 或 API 密钥连接">
+              <button class="settings-page__button" onClick={handleAdd}>
+                + 连接
+              </button>
+            </SettingsRow>
+            <SettingsRow title="DeepSeek" description="使用 DeepSeek-V3 / DeepSeek-R1 或 API 密钥连接">
+              <button class="settings-page__button" onClick={handleAdd}>
+                + 连接
+              </button>
+            </SettingsRow>
+          </SettingsList>
+        </div>
+
+        {/* 自定义提供商 */}
+        <div class="settings-panel__section">
+          <h3 class="settings-panel__section-title">自定义提供商</h3>
+          <SettingsList>
+            <SettingsRow
+              title="OpenAI 兼容"
+              description="配置与 OpenAI 兼容的自定义提供商"
+            >
+              <button class="settings-page__button" onClick={handleAdd}>
+                + 连接
+              </button>
+            </SettingsRow>
+          </SettingsList>
+        </div>
+      </Show>
+    </div>
+  );
+
+  // ─── 高级设置面板 ──────────────────────────────────────────────────────
+
+  const AdvancedPanel = (): JSX.Element => (
+    <div class="settings-panel">
+      <h2 class="settings-panel__title">高级设置</h2>
+      <SettingsList>
+        <SettingsRow
+          title="配置文件路径"
+          description="Provider 配置写回 ~/.config/codepilot/config.json"
+        >
+          <span class="settings-row__value">~/.config/codepilot/</span>
+        </SettingsRow>
+      </SettingsList>
+    </div>
+  );
+
+  return (
+    <section class="settings-page-v2" aria-label="设置">
+      {/* 左侧导航栏 */}
+      <aside class="settings-nav">
+        <div class="settings-nav__header">
+          <A href="/" class="settings-nav__back">
+            ← 返回首页
+          </A>
+        </div>
+        <nav class="settings-nav__items" aria-label="设置导航">
+          <For each={NAV_ITEMS}>
+            {(item) => (
+              <button
+                class="settings-nav__item"
+                classList={{ 'settings-nav__item--active': activeTab() === item.id }}
+                onClick={() => setActiveTab(item.id)}
+                aria-current={activeTab() === item.id ? 'page' : undefined}
+              >
+                <span class="settings-nav__icon">{item.icon}</span>
+                <span class="settings-nav__label">{item.label}</span>
+              </button>
+            )}
+          </For>
+        </nav>
+        <div class="settings-nav__footer">
+          <span>CodePilot Desktop</span>
+        </div>
+      </aside>
+
+      {/* 右侧内容面板 */}
+      <div class="settings-content">
+        <Show when={activeTab() === 'general'}>
+          <GeneralPanel />
+        </Show>
+        <Show when={activeTab() === 'providers'}>
+          <ProvidersPanel />
+        </Show>
+        <Show when={activeTab() === 'advanced'}>
+          <AdvancedPanel />
+        </Show>
+      </div>
+
+      {/* Provider 表单对话框 */}
       <Show when={showForm()}>
         <ProviderFormDialog
           initial={editingProvider() ?? undefined}
@@ -263,7 +360,7 @@ export function SettingsPage(): JSX.Element {
         />
       </Show>
 
-      {/* ─── Provider 删除确认对话框 (Task 7) ─────────────────── */}
+      {/* Provider 删除确认对话框 */}
       <Show when={deletingProvider()}>
         {(target) => (
           <div
@@ -282,9 +379,8 @@ export function SettingsPage(): JSX.Element {
                   取消
                 </button>
                 <button
-                  class="settings-page__button"
+                  class="settings-page__button settings-page__button--danger"
                   onClick={() => void handleDeleteConfirm()}
-                  style={{ background: 'var(--error)', color: '#fff', 'border-color': 'var(--error)' }}
                 >
                   确认删除
                 </button>

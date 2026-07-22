@@ -29,6 +29,10 @@ export interface SessionContextValue {
   readonly sessions: () => SessionInfo[];
   /** 当前活动会话 ID (null 表示未选中)。 */
   readonly currentSessionId: () => string | null;
+  /** 是否正在加载会话列表。 */
+  readonly isLoading: () => boolean;
+  /** sidecar 是否已就绪。 */
+  readonly isReady: () => boolean;
   /** 切换活动会话。 */
   readonly selectSession: (id: string) => void;
   /** 重新加载会话列表。 */
@@ -93,15 +97,28 @@ export function SessionProvider(props: ParentProps) {
   const platform = usePlatform();
   const [currentSessionId, setCurrentSessionId] = createSignal<string | null>(null);
   const [sessions, setSessions] = createSignal<SessionInfo[]>([]);
+  const [isLoading, setIsLoading] = createSignal(true);
+  const [isReady, setIsReady] = createSignal(false);
 
-  /** 重新加载会话列表 (保留 currentSessionId 不变)。 */
-  async function refreshSessions(): Promise<void> {
+  /** 重新加载会话列表 (保留 currentSessionId 不变)，支持重试。 */
+  async function refreshSessions(retryCount = 0): Promise<void> {
+    if (retryCount === 0) {
+      setIsLoading(true);
+    }
     try {
       const raw = await platform.api.listSessions();
       setSessions(sortByUpdatedAtDesc(raw.map(toSessionInfo)));
+      setIsLoading(false);
     } catch (err) {
       console.warn('[Session] listSessions failed', err);
+      if (retryCount < 2) {
+        setTimeout(() => {
+          void refreshSessions(retryCount + 1);
+        }, 2000);
+        return;
+      }
       setSessions([]);
+      setIsLoading(false);
     }
   }
 
@@ -150,14 +167,25 @@ export function SessionProvider(props: ParentProps) {
     setCurrentSessionId(id);
   }
 
-  // 挂载时自动加载会话列表
+  // 挂载时先等待 sidecar 就绪，再加载会话列表
   onMount(() => {
-    void refreshSessions();
+    void (async () => {
+      try {
+        await platform.api.awaitInitialization();
+        setIsReady(true);
+        await refreshSessions();
+      } catch (err) {
+        console.error('[Session] awaitInitialization failed', err);
+        setIsLoading(false);
+      }
+    })();
   });
 
   const value: SessionContextValue = {
     sessions,
     currentSessionId,
+    isLoading,
+    isReady,
     selectSession,
     refreshSessions,
     createSession,

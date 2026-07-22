@@ -19,21 +19,25 @@ function TabBar(): JSX.Element {
     }
   };
 
-  const handleCloseTab = async (e: MouseEvent, tab: TabInfo) => {
+  const handleCloseTab = (e: MouseEvent, tab: TabInfo) => {
+    e.stopImmediatePropagation();
     e.stopPropagation();
     e.preventDefault();
-    const closed = await tabs.closeTab(tab.id);
-    if (closed) {
-      const active = tabs.activeTabId();
-      if (active) {
-        const activeTab = tabs.tabs().find((t) => t.id === active);
-        if (activeTab) {
-          navigate(tabHref(activeTab));
+    const doClose = async () => {
+      const closed = await tabs.closeTab(tab.id);
+      if (closed) {
+        const active = tabs.activeTabId();
+        if (active) {
+          const activeTab = tabs.tabs().find((t) => t.id === active);
+          if (activeTab) {
+            navigate(tabHref(activeTab));
+          }
+        } else {
+          navigate('/');
         }
-      } else {
-        navigate('/');
       }
-    }
+    };
+    void doClose();
   };
 
   const isTabActive = (tab: TabInfo): boolean => {
@@ -66,7 +70,7 @@ function TabBar(): JSX.Element {
               <span class="app-tab-bar__tab-title">{tab.title}</span>
               <button
                 class="app-tab-bar__tab-close"
-                onClick={(e) => void handleCloseTab(e, tab)}
+                onClick={(e) => handleCloseTab(e, tab)}
               >
                 ×
               </button>

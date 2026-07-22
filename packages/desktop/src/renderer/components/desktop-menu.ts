@@ -48,7 +48,6 @@ export const DESKTOP_MENU: DeskMenuItem[] = [
     type: 'command',
     platforms: ['macos', 'windows'],
     submenu: [
-      { id: 'file.new-window', label: 'New Window', type: 'command', platforms: ['macos', 'windows'], accelerator: 'CmdOrCtrl+N', action: 'file.new-window', disabled: true },
       { id: 'file.open-folder', label: 'Open Folder...', type: 'command', platforms: ['macos', 'windows'], accelerator: 'CmdOrCtrl+O', action: 'file.open-folder' },
       { id: 'file.separator1', label: '', type: 'separator', platforms: ['macos', 'windows'] },
       { id: 'file.close', label: 'Close Window', type: 'command', platforms: ['macos', 'windows'], accelerator: 'CmdOrCtrl+W', action: 'file.close' },
@@ -106,7 +105,7 @@ export const DESKTOP_MENU: DeskMenuItem[] = [
       { id: 'help.docs', label: 'Documentation', type: 'command', platforms: ['macos', 'windows'], href: 'https://codepilot.dev/docs' },
       { id: 'help.report-issue', label: 'Report Issue', type: 'command', platforms: ['macos', 'windows'], href: 'https://github.com/codepilot/codepilot/issues' },
       { id: 'help.separator1', label: '', type: 'separator', platforms: ['macos', 'windows'] },
-      { id: 'help.check-updates', label: 'Check for Updates', type: 'command', platforms: ['macos', 'windows'], action: 'help.check-updates', disabled: true },
+      { id: 'help.check-updates', label: 'Check for Updates', type: 'command', platforms: ['macos', 'windows'], action: 'help.check-updates' },
     ],
   },
 ];
