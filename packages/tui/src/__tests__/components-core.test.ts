@@ -360,14 +360,14 @@ describe('components/ToolCallView.tsx - 工具调用展示', () => {
     expect(c.calls().length).toBe(0);
   });
 
-  it('createToolCallController add/update/remove/clear', () => {
+  it('createToolCallController addCall/updateCall/removeCall/clearCalls', () => {
     const c = createToolCallController();
-    c.add({ id: 'call-1', name: 'read', args: { path: 'foo.ts' }, status: 'pending' });
+    c.addCall({ id: 'call-1', name: 'read', args: { path: 'foo.ts' }, status: 'pending' });
     expect(c.calls().length).toBe(1);
-    c.update('call-1', { status: 'completed', success: true, result: 'OK' });
+    c.updateCall('call-1', { status: 'completed', success: true, result: 'OK' });
     expect(c.calls()[0]!.status).toBe('completed');
     expect(c.calls()[0]!.success).toBe(true);
-    c.remove('call-1');
+    c.removeCall('call-1');
     expect(c.calls().length).toBe(0);
   });
 });

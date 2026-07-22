@@ -228,22 +228,8 @@ export const makeRunTurnAttempt = (
                 .searchTools(query, 10)
                 .pipe(Effect.catchAllCause(() => Effect.succeed([] as readonly unknown[])));
               if (deferred.length > 0) {
-                // 把 deferred 工具元数据合并到 tools（带 defer_loading 标记）
-                const deferredDefs = (
-                  deferred as ReadonlyArray<{
-                    readonly name: string;
-                    readonly description: string;
-                    readonly inputSchema?: Record<string, unknown>;
-                  }>
-                ).map((t) => ({
-                  name: t.name,
-                  description: t.description,
-                  input_schema: t.inputSchema ?? { type: 'object' },
-                  defer_loading: true as const,
-                }));
-                tools = [...baseTools, ...deferredDefs];
                 yield* Effect.logDebug(
-                  `[SessionRunner] tool_search injected ${deferredDefs.length} deferred tools ` +
+                  `[SessionRunner] tool_search found ${deferred.length} deferred tools but lazy loading is not implemented yet; skipping injection ` +
                     `(query=${JSON.stringify(query).slice(0, 60)}, deferredTokens=${deferredTokens}, ` +
                     `maxTokens=${maxTokens}, sessionId=${sessionID})`,
                 ).pipe(Effect.catchAllCause(() => Effect.void));
