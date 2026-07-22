@@ -353,8 +353,9 @@ export function createServer(
 
   return {
     async start() {
-      return new Promise((resolve) => {
+      return new Promise<void>((resolve, reject) => {
         server = httpCreateServer(handleRequest);
+        server!.on('error', reject);
         server!.listen(port, hostname, () => {
           const addr = server!.address();
           actualPort = typeof addr === 'object' && addr ? addr.port : port;

@@ -16,13 +16,22 @@ import type { ToolCallStatus } from './ui-types';
 // 工具参数格式化（提取自 Desktop ToolCallCard.tsx）
 // ============================================================================
 
-/** 格式化工具参数为 JSON 字符串（缩进 2 空格，截断超长值）。 */
+const HIDDEN_TOOL_ARGS = new Set(['max_tokens', 'maxTokens', 'temperature', 'top_p', 'topP', 'stream']);
+
+/** 格式化工具参数为 JSON 字符串（缩进 2 空格，截断超长值，过滤内部参数）。 */
 export function formatArgs(args: Record<string, unknown>): string {
   if (!args || Object.keys(args).length === 0) return '';
+  const filtered: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (!HIDDEN_TOOL_ARGS.has(k)) {
+      filtered[k] = v;
+    }
+  }
+  if (Object.keys(filtered).length === 0) return '';
   try {
-    return JSON.stringify(args, null, 2);
+    return JSON.stringify(filtered, null, 2);
   } catch {
-    return String(args);
+    return String(filtered);
   }
 }
 

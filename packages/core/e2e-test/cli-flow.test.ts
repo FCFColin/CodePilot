@@ -382,7 +382,7 @@ describe("CLI e2e — configFromArgs", () => {
     const config = configFromArgs({ provider: "sensenova" })
     expect(config.providerName).toBe("sensenova")
     expect(config.providerType).toBe("openai-compat")
-    expect(config.baseUrl).toBe("https://token.sensenova.cn")
+    expect(config.baseUrl).toBe("https://token.sensenova.cn/v1")
     expect(config.model).toBe("sensenova-6.7-flash-lite")
   })
 

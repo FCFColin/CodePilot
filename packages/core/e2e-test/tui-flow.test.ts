@@ -711,8 +711,8 @@ describe("TUI e2e — DEFAULT_RENDER_CONFIG", () => {
     expect(DEFAULT_RENDER_CONFIG.targetFps).toBe(60)
   })
 
-  it("默认 useMouse=false, exitOnCtrlC=false, autoFocus=false", () => {
-    expect(DEFAULT_RENDER_CONFIG.useMouse).toBe(false)
+  it("默认 useMouse=true, exitOnCtrlC=false, autoFocus=false", () => {
+    expect(DEFAULT_RENDER_CONFIG.useMouse).toBe(true)
     expect(DEFAULT_RENDER_CONFIG.exitOnCtrlC).toBe(false)
     expect(DEFAULT_RENDER_CONFIG.autoFocus).toBe(false)
   })
