@@ -94,7 +94,7 @@ export const makeAnthropicMessagesProtocol = (): Protocol => {
       }
       const body: Record<string, unknown> = {
         model: req.model.model,
-        max_tokens: req.maxTokens,
+        max_tokens: req.maxTokens && req.maxTokens > 0 ? req.maxTokens : 8192,
         temperature: req.temperature,
         messages,
         stream: req.stream,

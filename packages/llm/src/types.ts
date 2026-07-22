@@ -171,7 +171,7 @@ export const LLMRequest = Schema.Struct({
   systemPrompt: Schema.String,
   tools: Schema.Array(Schema.Unknown),
   stream: Schema.Boolean,
-  maxTokens: Schema.Number,
+  maxTokens: Schema.optional(Schema.Number),
   temperature: Schema.Number,
   /**
    * Thinking/推理配置（Task P1-10）。

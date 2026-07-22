@@ -109,9 +109,9 @@ const makeOpenAIChatProtocolImpl = (type: ProtocolType): Protocol => {
         model: req.model.model,
         messages,
         stream: req.stream,
-        max_tokens: req.maxTokens,
         temperature: req.temperature,
       };
+      if (req.maxTokens && req.maxTokens > 0) body.max_tokens = req.maxTokens;
       if (req.tools.length > 0) body.tools = req.tools;
       return body;
     },

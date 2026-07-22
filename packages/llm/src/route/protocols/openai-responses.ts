@@ -121,9 +121,9 @@ export const makeOpenAIResponsesProtocol = (): Protocol => {
         model: req.model.model,
         input: buildInputItems(req),
         stream: req.stream,
-        max_output_tokens: req.maxTokens,
         temperature: req.temperature,
       };
+      if (req.maxTokens && req.maxTokens > 0) body.max_output_tokens = req.maxTokens;
       if (req.systemPrompt) body.instructions = req.systemPrompt;
       if (req.tools.length > 0) body.tools = buildResponsesTools(req.tools);
       return body;

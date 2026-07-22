@@ -49,7 +49,7 @@ export class ProviderConfig extends Schema.Class<ProviderConfig>('ProviderConfig
   api_key: Schema.optional(SecretBranded),
   base_url: req(Schema.String, () => ''),
   model: req(Schema.String, () => ''),
-  max_tokens: req(Schema.Int.pipe(Schema.positive()), () => 8192),
+  max_tokens: req(Schema.Int.pipe(Schema.positive()), () => 200000),
   temperature: req(Schema.Number.pipe(Schema.between(0, 2)), () => 0.7),
   top_p: req(Schema.Number.pipe(Schema.between(0, 1)), () => 1.0),
   stream: req(Schema.Boolean, () => true),

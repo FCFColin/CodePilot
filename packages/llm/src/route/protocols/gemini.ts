@@ -157,10 +157,11 @@ export const makeGeminiProtocol = (): Protocol => {
       if (req.systemPrompt) {
         body.systemInstruction = { parts: [{ text: req.systemPrompt }] };
       }
-      body.generationConfig = {
-        maxOutputTokens: req.maxTokens,
+      const generationConfig: Record<string, unknown> = {
         temperature: req.temperature,
       };
+      if (req.maxTokens && req.maxTokens > 0) generationConfig.maxOutputTokens = req.maxTokens;
+      body.generationConfig = generationConfig;
       if (req.tools.length > 0) {
         body.tools = [{ functionDeclarations: buildGeminiTools(req.tools) }];
       }

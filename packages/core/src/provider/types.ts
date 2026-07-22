@@ -11,7 +11,8 @@ import type { ThinkingConfig, ProviderConfig } from '@codepilot/llm';
 /** 默认配置 */
 export const DEFAULT_PROVIDER_CONFIG: Partial<Omit<ProviderConfig, 'type'>> = {
   apiKey: '',
-  maxTokens: 8192,
+  // maxTokens 不设默认值：不同模型有不同默认 max_tokens，强制设置反而可能导致输出截断或API错误
+  // maxTokens: 8192,
   temperature: 0.7,
   topP: 1.0,
   stream: true,

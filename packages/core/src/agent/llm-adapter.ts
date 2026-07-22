@@ -175,7 +175,7 @@ export function adaptLLMProviderToRunner(
           systemPrompt: params.systemPrompt,
           tools,
           stream: true,
-          maxTokens: config.maxTokens ?? 8192,
+          maxTokens: config.maxTokens,
           temperature: config.temperature ?? 0,
         };
 
@@ -298,7 +298,7 @@ export function adaptLLMClientToRunner(
             readonly inputSchema: unknown;
           }[],
           stream: true as const,
-          maxTokens: config.maxTokens ?? 8192,
+          maxTokens: config.maxTokens,
           temperature: config.temperature ?? 0,
         };
 
