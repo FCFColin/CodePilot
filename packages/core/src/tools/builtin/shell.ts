@@ -1,14 +1,14 @@
 import { exec } from 'node:child_process';
 import { Effect } from 'effect';
-import { BashInput, toInputSchema } from '@codepilot/tool';
-import { PowerShellInput, toInputSchema as toInputSchemaPs } from '../../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { BashInput } from '@codepilot/tool';
+import { PowerShellInput } from '../../schema';
+import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import { decodeInput as makeDecoder } from '@codepilot/tool';
 import { decodeInput as makeDecoderPs } from '../../utils';
 import { SandboxService } from '@codepilot/security';
 import type { ValidationResult } from '@codepilot/security';
 import type { ToolV2 } from '@codepilot/tool';
-import { makeV2FromLegacy, toolDefinitionToV2 } from '../registry/v2-bridge';
+import { makeV2FromLegacy } from '../registry/v2-bridge';
 import { analyzeCommandSafety, regexBasedSafetyCheck } from './bash-ast';
 
 /**
@@ -222,27 +222,6 @@ export function executeBash(
   });
 }
 
-export const BashTool: ToolDefinition = {
-  name: bashName,
-  description: bashDescription,
-  inputSchema: toInputSchema(BashInput),
-  execute: executeBash,
-  isConcurrencySafe: () => false,
-  isReadOnly: (input) => {
-    const cmd = ((input as Record<string, unknown>)?.command as string) ?? '';
-    // 只读命令检测（ls/cat/git log 等）
-    return /^(\s*(ls|cat|head|tail|wc|grep|find|git\s+(log|diff|status|show)|echo)\b)/i.test(cmd);
-  },
-  isDestructive: (input) => {
-    const cmd = ((input as Record<string, unknown>)?.command as string) ?? '';
-    return isDangerousCommand(cmd).isDangerous;
-  },
-  maxResultSizeChars: 50000,
-  getActivityDescription: (input) => {
-    const cmd = (input as Record<string, unknown>)?.command as string;
-    return cmd ? `Bash: ${cmd}` : null;
-  },
-};
 // ============================================================================
 // power_shell 工具 — Windows PowerShell 执行
 // ============================================================================
@@ -312,24 +291,12 @@ export function executePowerShell(
   });
 }
 
-export const PowerShellTool: ToolDefinition = {
-  name: psName,
-  description: psDescription,
-  inputSchema: toInputSchemaPs(PowerShellInput),
-  execute: executePowerShell,
-  maxResultSizeChars: 10000,
-};
-
 // ============================================================================
 // V2 Tool Definitions（Task 16: 迁移到 Tool.make 工厂）
 // ============================================================================
 
 /**
  * Bash tool V2 — 通过 Tool.make 工厂构造的 opaque ToolV2。
- *
- * 与 legacy BashTool 并行：
- * - legacy BashTool: ToolDefinition，继续通过 ToolRegistryService 注册（向后兼容）
- * - V2 BashToolV2: ToolV2，通过 LocationRegistry 注册（Task 14）
  *
  * V2 execute 内部调用 legacy executeBash（保留业务逻辑）。
  * 未集成 ManagedFiles（bash output 已有 MAX_CAPTURE_BYTES 截断）。
@@ -346,7 +313,9 @@ export const BashToolV2: ToolV2<typeof BashInput.Type, unknown> = makeV2FromLega
  *
  * 未集成 ManagedFiles（output 已由 MAX_CAPTURE_BYTES 截断至 1MB）。
  */
-export const PowerShellToolV2: ToolV2<typeof PowerShellInput.Type, unknown> = toolDefinitionToV2(
-  PowerShellTool,
-  PowerShellInput,
-);
+export const PowerShellToolV2: ToolV2<typeof PowerShellInput.Type, unknown> = makeV2FromLegacy({
+  name: psName,
+  description: psDescription,
+  input: PowerShellInput,
+  execute: executePowerShell,
+});

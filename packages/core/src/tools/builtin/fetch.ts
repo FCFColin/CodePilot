@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import { FetchInput, toInputSchema } from '@codepilot/tool';
-import { WebFetchInput, toInputSchema as toInputSchemaWf } from '../../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { FetchInput } from '@codepilot/tool';
+import { WebFetchInput } from '../../schema';
+import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import { decodeInput as makeDecoder } from '@codepilot/tool';
 import { decodeInput as makeDecoderWf } from '../../utils';
 import type { ToolV2 } from '@codepilot/tool';
@@ -141,20 +141,6 @@ function executeFetch(
   });
 }
 
-export const FetchTool: ToolDefinition = {
-  name: fetchName,
-  description: fetchDescription,
-  inputSchema: toInputSchema(FetchInput),
-  execute: executeFetch,
-  isConcurrencySafe: () => true,
-  isReadOnly: () => true,
-  isDestructive: () => false,
-  maxResultSizeChars: 50000,
-  getActivityDescription: (input) => {
-    const u = (input as Record<string, unknown>)?.url;
-    return u ? `Fetching ${String(u)}` : null;
-  },
-};
 // ============================================================================
 // web_fetch 工具 — HTTP/HTTPS fetch，返回 text，含端口限制 + 重定向处理
 // ============================================================================
@@ -378,12 +364,6 @@ export function execute(
   });
 }
 
-export const WebFetchTool: ToolDefinition = {
-  name,
-  description: webFetchDescription,
-  inputSchema: toInputSchemaWf(WebFetchInput),
-  execute,
-};
 // ============================================================================
 // V2 Tool Definitions（Task 16: 迁移到 Tool.make 工厂）
 // ============================================================================

@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import { WebSearchInput, toInputSchema } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { WebSearchInput } from '../schema';
+import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '@codepilot/tool';
 import { PinnedDnsService } from '@codepilot/security';
@@ -172,13 +172,6 @@ export function execute(
     });
   });
 }
-
-export const WebSearchTool: ToolDefinition = {
-  name,
-  description,
-  inputSchema: toInputSchema(WebSearchInput),
-  execute,
-};
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）

@@ -1,6 +1,6 @@
 import { Effect, Ref } from 'effect';
-import { TodoInput, toInputSchema } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { TodoInput } from '../schema';
+import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '@codepilot/tool';
 import { makeV2FromLegacy } from './registry/v2-bridge';
@@ -218,13 +218,6 @@ export function execute(
     }
   });
 }
-
-export const TodoTool: ToolDefinition = {
-  name,
-  description,
-  inputSchema: toInputSchema(TodoInput),
-  execute,
-};
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）

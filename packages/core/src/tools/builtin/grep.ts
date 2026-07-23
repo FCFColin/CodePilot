@@ -3,8 +3,8 @@ import { promises as fsPromises } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Effect, Ref } from 'effect';
-import { GrepInput, toInputSchema } from '@codepilot/tool';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { GrepInput } from '@codepilot/tool';
+import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import { decodeInput as makeDecoder, guardPathWithSandbox } from '@codepilot/tool';
 import type { ToolV2 } from '@codepilot/tool';
 import type { SandboxService } from '@codepilot/security';
@@ -12,20 +12,13 @@ import { makeV2FromLegacy } from '../registry/v2-bridge';
 import { globToRegex, readDirSafe } from './_utils';
 
 /**
- * Grep tool + ripgrep 引擎合并实现（Task P2-6）。
- *
- * 原结构：`grep.ts`（212 行，工具定义）+ `ripgrep.ts`（442 行，内部引擎模块）。
- * 合并后：单文件 ~650 行，ripgrep 作为 grep 的内部引擎。
+ * Grep tool + ripgrep 引擎（Task 13: ripgrep.ts 已合并回本文件）。
  *
  * ripgrep 引擎三模式检测（顺序：system → builtin → embedded）：
  * - `system`  — 自动发现系统 `rg`，防 PATH 劫持（用绝对路径 + 可信目录白名单）
  * - `builtin` — 项目内置的 `rg` 二进制（vendor/ripgrep/<arch>-<platform>/rg[.exe]），当前未内置
  * - `embedded`— fallback 模式，不执行 rg；调用方走原 fsPromises 递归实现
  */
-
-// ============================================================================
-// ripgrep 引擎 — 类型
-// ============================================================================
 
 export type RipgrepMode = 'system' | 'builtin' | 'embedded';
 
@@ -44,15 +37,10 @@ export interface RipgrepMatch {
   text: string;
 }
 
-// ============================================================================
-// ripgrep 引擎 — 常量
-// ============================================================================
-
 const isWindows = process.platform === 'win32';
 
 /**
  * 可信目录白名单（防 PATH 劫持）。
- *
  * 仅当 `which rg` / `where rg` 返回的绝对路径以这些前缀开头时，才信任该 rg。
  * 用户可控目录（如 scoop 的 %USERPROFILE%\scoop\、当前工作目录）不在白名单内，
  * 避免恶意 `./rg.exe` 或被篡改的 PATH 指向劫持命令执行。
@@ -86,30 +74,14 @@ const BUILTIN_RG_ROOT = path.resolve(
   'ripgrep',
 );
 
-/** execFile 输出缓冲上限（20MB；大型 monorepo 可能产生大量匹配） */
-const MAX_BUFFER = 20 * 1024 * 1024;
-
-/** rg 进程默认超时（毫秒） */
-const DEFAULT_TIMEOUT_MS = 30_000;
-
-/** which/where 发现 rg 的超时（毫秒） */
-const DETECT_TIMEOUT_MS = 5_000;
-
-// ============================================================================
-// ripgrep 引擎 — 缓存
-// ============================================================================
+const MAX_BUFFER = 20 * 1024 * 1024; // execFile 输出缓冲上限（20MB）
+const DEFAULT_TIMEOUT_MS = 30_000; // rg 进程默认超时
+const DETECT_TIMEOUT_MS = 5_000; // which/where 发现 rg 的超时
 
 /** 缓存已检测的 config，避免每次 grep 都重新 spawn which/where */
 let cachedConfig: RipgrepConfig | null = null;
 
-// ============================================================================
-// ripgrep 引擎 — PATH 劫持防护
-// ============================================================================
-
-/**
- * 校验路径是否在可信目录白名单内（不区分大小写）。
- * 防止恶意 `./rg.exe` 或被篡改的 PATH 指向劫持。
- */
+/** 校验路径是否在可信目录白名单内（不区分大小写）。 */
 function isTrustedPath(p: string): boolean {
   if (!p) return false;
   const lower = p.toLowerCase();
@@ -117,21 +89,11 @@ function isTrustedPath(p: string): boolean {
   return dirs.some((d) => lower.startsWith(d));
 }
 
-// ============================================================================
-// ripgrep 引擎 — 模式 1: system（发现系统 rg）
-// ============================================================================
-
 /**
  * 发现系统 rg 的绝对路径。
- *
- * - POSIX: `which rg`
- * - Windows: `where rg`（返回多个，取第一个）
- *
- * 防护：
- * 1. 用 which/where 解析绝对路径（不依赖 PATH 执行 rg，避免 `./rg.exe` 劫持）
- * 2. 校验路径在可信目录白名单内
- * 3. 不在白名单 → 返回 null（触发 embedded fallback）
- *
+ * - POSIX: `which rg`；Windows: `where rg`（返回多个，取第一个）
+ * 防护：用 which/where 解析绝对路径 + 校验路径在可信目录白名单内。
+ * 不在白名单 → 返回 null（触发 embedded fallback）。
  * @returns RipgrepConfig 或 null（未发现 / 不可信）
  */
 export function detectSystemRipgrep(): Effect.Effect<RipgrepConfig | null> {
@@ -181,15 +143,10 @@ export function detectSystemRipgrep(): Effect.Effect<RipgrepConfig | null> {
     });
   });
 }
-// ============================================================================
-// ripgrep 引擎 — 模式 2: builtin（项目内置 rg 二进制）
-// ============================================================================
 
 /**
  * 检测项目内置 rg 二进制路径（vendor/ripgrep/<arch>-<platform>/rg[.exe]）。
- *
  * 当前 CodePilot 未内置 rg 二进制，此函数始终返回 null。
- * 未来添加 vendor 二进制后自动启用 builtin 模式。
  */
 function detectBuiltinRipgrep(): Effect.Effect<RipgrepConfig | null> {
   const ext = isWindows ? '.exe' : '';
@@ -208,21 +165,11 @@ function detectBuiltinRipgrep(): Effect.Effect<RipgrepConfig | null> {
   }).pipe(Effect.catchAll(() => Effect.succeed(null)));
 }
 
-// ============================================================================
-// ripgrep 引擎 — 模式 3: embedded（不执行 rg，由调用方走 fsPromises）
-// ============================================================================
-
 const EMBEDDED_CONFIG: RipgrepConfig = { mode: 'embedded', binaryPath: '' };
-
-// ============================================================================
-// ripgrep 引擎 — 统一入口：getRipgrepConfig
-// ============================================================================
 
 /**
  * 获取 ripgrep 配置（三模式检测顺序：system → builtin → embedded）。
- *
- * 结果在进程内缓存，避免每次 grep 都重新 spawn which/where。
- * 强制重检测可调用 {@link resetRipgrepConfig}。
+ * 结果在进程内缓存；强制重检测可调用 {@link resetRipgrepConfig}。
  */
 export function getRipgrepConfig(): Effect.Effect<RipgrepConfig> {
   return Effect.gen(function* () {
@@ -253,24 +200,9 @@ export function resetRipgrepConfig(): void {
   cachedConfig = null;
 }
 
-// ============================================================================
-// ripgrep 引擎 — 执行 ripgrep
-// ============================================================================
-
 /**
- * 执行 ripgrep。
- *
- * 仅 `system` / `builtin` 模式可用；`embedded` 模式直接 fail（调用方应走 fsPromises）。
- *
- * 退出码语义：
- * - 0 = 有匹配（stdout 是结果）
- * - 1 = 无匹配（成功，stdout 为空）
- * - 2+ = 错误（参数错误 / 文件不存在 / 权限等）
- *
- * @param config  由 getRipgrepConfig 返回的配置
- * @param args     ripgrep 参数（如 `["-n", "-H", "--color", "never", "-e", pattern, root]`）
- * @param cwd      rg 的工作目录
- * @param timeoutMs 超时（默认 30s）
+ * 执行 ripgrep。仅 `system` / `builtin` 模式可用；`embedded` 模式直接 fail。
+ * 退出码：0 = 有匹配；1 = 无匹配（成功）；2+ = 错误。
  */
 export function runRipgrep(
   config: RipgrepConfig,
@@ -355,21 +287,10 @@ export function runRipgrep(
   });
 }
 
-// ============================================================================
-// ripgrep 引擎 — 输出解析（文本模式：path:line:text）
-// ============================================================================
-
 /**
  * 解析 ripgrep 文本输出。
- *
- * 优先按 NUL 分隔解析（配合 `--null` 参数，格式 `path\0line:content`），
- * 彻底避免路径（Windows 盘符 `C:`）与内容中的 `:` 与分隔符歧义。
- *
- * 无 NUL 时 fallback 到文本解析（`path:line:content`，从右往左取两个 `:`），
- * 该 fallback 在 content 含 `:` 时不完美，仅用于兼容不带 `--null` 的调用。
- *
- * @param output  ripgrep stdout
- * @param root    搜索根目录（用于把相对路径解析为绝对路径）
+ * 优先按 NUL 分隔解析（`path\0line:content`），避免路径/内容中 `:` 歧义。
+ * 无 NUL 时 fallback 到文本解析（`path:line:content`，从右往左取两个 `:`）。
  */
 export function parseRipgrepOutput(output: string, root: string): RipgrepMatch[] {
   if (!output) return [];
@@ -409,26 +330,10 @@ export function parseRipgrepOutput(output: string, root: string): RipgrepMatch[]
   return matches;
 }
 
-// ============================================================================
-// ripgrep 引擎 — 便捷：构建 ripgrep 参数
-// ============================================================================
-
 /**
  * 把 grep 工具的输入映射为 ripgrep 参数。
- *
- * 行为对齐原 grep.ts：
- * - `-n` 行号、`-H` 总是显示文件名、`--color never` 无颜色
- * - `--null` 路径后用 NUL 分隔（避免路径/内容中的 `:` 与分隔符歧义，跨平台稳健）
- * - 默认遵循 .gitignore（ripgrep 默认行为，跳过 node_modules 等）
- * - 默认不搜隐藏文件（与原实现一致）
- * - 区分大小写（与原 `new RegExp(pattern)` 一致；如需大小写不敏感，调用方可加 `-i`）
- * - `-e pattern` 防止 pattern 以 `-` 开头被误认为参数
- * - `--glob <include>` 实现 include 过滤（basename 匹配，与原 globToRegex 一致）
- *
- * @param pattern  正则
- * @param root     搜索根（绝对路径）
- * @param include  可选 basename glob（如 "*.ts"）
- * @param extraArgs 额外 ripgrep 参数（如 `["-i"]`、`["--hidden"]`）
+ * `-n`/`-H`/`--color never`/`--null` 基础参数；默认遵循 .gitignore、不搜隐藏文件、区分大小写。
+ * `-e pattern` 防止 pattern 以 `-` 开头被误认为参数；`--glob <include>` 实现 include 过滤。
  */
 export function buildRipgrepArgs(
   pattern: string,
@@ -443,16 +348,10 @@ export function buildRipgrepArgs(
   args.push('-e', pattern, root);
   return args;
 }
-// ============================================================================
-// grep 工具定义
-// ============================================================================
 
-/**
- * Grep tool — search file contents by regular expression. Minimal
- * implementation: walks the root directory, reads each matching file,
- * and emits per-line matches with line numbers. The include glob filters
- * files by basename.
- */
+// ============================================================================
+// grep 工具定义 + V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// ============================================================================
 
 export const name = 'grep';
 const DEFAULT_LIMIT = 1000;
@@ -589,31 +488,7 @@ export function execute(
   });
 }
 
-export const GrepTool: ToolDefinition = {
-  name,
-  description,
-  inputSchema: toInputSchema(GrepInput),
-  execute,
-  isConcurrencySafe: () => true,
-  isReadOnly: () => true,
-  isDestructive: () => false,
-  maxResultSizeChars: 5000,
-  getActivityDescription: (input) => {
-    const p = (input as Record<string, unknown>)?.pattern;
-    return p ? `Grep ${String(p)}` : null;
-  },
-};
-
-// ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
-// ============================================================================
-
-/**
- * Grep tool V2 — 通过 Tool.make 构造的 opaque ToolV2。
- *
- * 集成 ManagedFiles（managedFiles: true）：大量匹配结果时，若 output 超过 100KB 阈值，
- * 写入 Managed File 并返回 `managed://<id>` URI。
- */
+/** Grep tool V2 — opaque ToolV2；managedFiles: true 时 output 超 100KB 写入 Managed File。 */
 export const GrepToolV2: ToolV2<typeof GrepInput.Type, unknown> = makeV2FromLegacy({
   name,
   description,

@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
 import { RepoMapService } from '../repomap';
 import { RepoMapInput } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '@codepilot/tool';
-import { toolDefinitionToV2 } from './registry/v2-bridge';
+import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * repomap tool — 生成代码库结构地图（迁移自 Python repomap/mapper.py）。
@@ -38,51 +38,53 @@ export interface RepoMapToolDeps {
 }
 
 /**
- * 创建 repomap 工具实例。
+ * repomap 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
  *
  * @param deps.repomap RepoMapService 实例
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
  */
-export const makeRepoMapTool = (deps: RepoMapToolDeps): ToolDefinition => ({
-  name,
-  description,
-  execute: (rawInput: unknown, _ctx: ToolContext): Effect.Effect<ToolResult, ToolError> =>
-    Effect.gen(function* () {
-      const input = yield* decodeInput(rawInput);
-      if (!input.rootPath || !input.rootPath.trim()) {
-        return yield* Effect.fail(ToolError.validation(name, 'rootPath parameter is required'));
-      }
+export const executeRepoMapTool = (
+  deps: RepoMapToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    if (!input.rootPath || !input.rootPath.trim()) {
+      return yield* Effect.fail(ToolError.validation(name, 'rootPath parameter is required'));
+    }
 
-      const repoMap = input.query
-        ? yield* deps.repomap
-            .buildForQuery(input.rootPath, input.query)
-            .pipe(
-              Effect.mapError((err) =>
-                ToolError.execution(name, `RepoMap build failed: ${err.message}`, err),
-              ),
-            )
-        : yield* deps.repomap
-            .build(input.rootPath)
-            .pipe(
-              Effect.mapError((err) =>
-                ToolError.execution(name, `RepoMap build failed: ${err.message}`, err),
-              ),
-            );
+    const repoMap = input.query
+      ? yield* deps.repomap
+          .buildForQuery(input.rootPath, input.query)
+          .pipe(
+            Effect.mapError((err) =>
+              ToolError.execution(name, `RepoMap build failed: ${err.message}`, err),
+            ),
+          )
+      : yield* deps.repomap
+          .build(input.rootPath)
+          .pipe(
+            Effect.mapError((err) =>
+              ToolError.execution(name, `RepoMap build failed: ${err.message}`, err),
+            ),
+          );
 
-      const output =
-        `# Repository Map: ${input.rootPath}\n` +
-        (input.query ? `Query: ${input.query}\n` : '') +
-        `Files: ${repoMap.entries.length}\n\n` +
-        `--- Map ---\n${repoMap.text || '(empty)'}`;
-      return textResult(output, {
-        metadata: {
-          rootPath: input.rootPath,
-          query: input.query,
-          fileCount: repoMap.entries.length,
-          signatureHash: repoMap.hash,
-        },
-      });
-    }),
-});
+    const output =
+      `# Repository Map: ${input.rootPath}\n` +
+      (input.query ? `Query: ${input.query}\n` : '') +
+      `Files: ${repoMap.entries.length}\n\n` +
+      `--- Map ---\n${repoMap.text || '(empty)'}`;
+    return textResult(output, {
+      metadata: {
+        rootPath: input.rootPath,
+        query: input.query,
+        fileCount: repoMap.entries.length,
+        signatureHash: repoMap.hash,
+      },
+    });
+  });
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
@@ -91,10 +93,18 @@ export const makeRepoMapTool = (deps: RepoMapToolDeps): ToolDefinition => ({
 /**
  * 创建 repomap 工具 V2 实例（opaque ToolV2）。
  *
+ * V2 通过 makeV2FromLegacy 桥接，内部调用 executeRepoMapTool（保留业务逻辑）。
+ *
  * 集成 ManagedFiles（managedFiles: true）：大型仓库的 repoMap.text 可能超过 100KB 阈值，
  * 写入 Managed File 并返回 `managed://<id>` URI。
  */
 export const makeRepoMapToolV2 = (
   deps: RepoMapToolDeps,
 ): ToolV2<typeof RepoMapInput.Type, unknown> =>
-  toolDefinitionToV2(makeRepoMapTool(deps), RepoMapInput, { managedFiles: true });
+  makeV2FromLegacy({
+    name,
+    description,
+    input: RepoMapInput,
+    execute: (rawInput, ctx) => executeRepoMapTool(deps, rawInput, ctx),
+    managedFiles: true,
+  });

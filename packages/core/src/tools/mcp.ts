@@ -1,9 +1,9 @@
-import { Context, Effect, Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import { McpClientService, syncMcpToolsToDeferredPool } from '@codepilot/mcp';
 import { McpInput } from '../schema';
 import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import type { ToolV2 } from '@codepilot/tool';
-import { toolDefinitionToV2 } from './registry/v2-bridge';
+import { makeV2FromLegacy } from './registry/v2-bridge';
 import { ToolSearchService } from './tool-search';
 
 /**
@@ -47,41 +47,36 @@ export interface McpToolDeps {
 }
 
 /**
- * 创建 mcp 工具实例。
+ * mcp 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
  *
  * @param deps.client McpClientService 实例（来自 Layer 装配）
- *
- * 用法:
- * ```ts
- * const client = yield* McpClientService
- * const mcpTool = makeMcpTool({ client })
- * yield* registry.register(mcpTool)
- * ```
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
  */
-export const makeMcpTool = (deps: McpToolDeps): ToolDefinition => ({
-  name,
-  description,
-  execute: (rawInput: unknown, _ctx: ToolContext): Effect.Effect<ToolResult, ToolError> =>
-    Effect.gen(function* () {
-      const input = yield* decodeInput(rawInput);
-      const result = yield* deps.client
-        .callTool(input.toolName ?? '', input.args as Record<string, unknown>)
-        .pipe(
-          Effect.mapError((err) =>
-            ToolError.execution(name, `MCP call failed: ${String(err)}`, err),
-          ),
-        );
-      const meta = `Server: ${result.server}\nTool: ${result.tool}\n\n---\n\n`;
-      return textResult(meta + result.output, {
+export const executeMcpTool = (
+  deps: McpToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    const result = yield* deps.client
+      .callTool(input.toolName ?? '', input.args as Record<string, unknown>)
+      .pipe(
+        Effect.mapError((err) =>
+          ToolError.execution(name, `MCP call failed: ${String(err)}`, err),
+        ),
+      );
+    const meta = `Server: ${result.server}\nTool: ${result.tool}\n\n---\n\n`;
+    return textResult(meta + result.output, {
+      isError: result.isError,
+      metadata: {
+        server: result.server,
+        tool: result.tool,
         isError: result.isError,
-        metadata: {
-          server: result.server,
-          tool: result.tool,
-          isError: result.isError,
-        },
-      });
-    }),
-});
+      },
+    });
+  });
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
@@ -90,15 +85,16 @@ export const makeMcpTool = (deps: McpToolDeps): ToolDefinition => ({
 /**
  * 创建 mcp 工具 V2 实例（opaque ToolV2）。
  *
- * 与 legacy makeMcpTool 并行：
- * - legacy makeMcpTool(deps): ToolDefinition，继续通过 ToolRegistryService 注册
- * - V2 makeMcpToolV2(deps): ToolV2，通过 LocationRegistry 注册（Task 14）
- *
- * V2 通过 toolDefinitionToV2 桥接，内部调用 legacy execute（保留业务逻辑）。
+ * V2 通过 makeV2FromLegacy 桥接，内部调用 executeMcpTool（保留业务逻辑）。
  * 未集成 ManagedFiles（mcp output 由远程工具决定，已在 client 层处理）。
  */
 export const makeMcpToolV2 = (deps: McpToolDeps): ToolV2<typeof McpInput.Type, unknown> =>
-  toolDefinitionToV2(makeMcpTool(deps), McpInput);
+  makeV2FromLegacy({
+    name,
+    description,
+    input: McpInput,
+    execute: (rawInput, ctx) => executeMcpTool(deps, rawInput, ctx),
+  });
 
 // ============================================================================
 // Task P1-3: MCP 工具 → ToolSearchService deferred pool 集成

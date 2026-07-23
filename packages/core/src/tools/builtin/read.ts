@@ -1,8 +1,8 @@
 import { promises as fsPromises } from 'node:fs';
 import path from 'node:path';
 import { Effect } from 'effect';
-import { ReadInput, toInputSchema } from '@codepilot/tool';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { ReadInput } from '@codepilot/tool';
+import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import { decodeInput as makeDecoder, guardPathWithSandbox } from '@codepilot/tool';
 import type { ToolV2 } from '@codepilot/tool';
 import type { SandboxService } from '@codepilot/security';
@@ -103,23 +103,6 @@ export function execute(
     return textResult(output, { metadata: { type: 'file', path: target } });
   });
 }
-
-export const ReadTool: ToolDefinition = {
-  name,
-  description,
-  inputSchema: toInputSchema(ReadInput),
-  execute,
-  // Phase 3: 控制特性
-  isConcurrencySafe: () => true,
-  isReadOnly: () => true,
-  isDestructive: () => false,
-  maxResultSizeChars: Infinity, // read 不截断（已分页）
-  // Phase 3: 渲染提示
-  getActivityDescription: (input) => {
-    const p = (input as Record<string, unknown>)?.path;
-    return p ? `Reading ${String(p)}` : null;
-  },
-};
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）

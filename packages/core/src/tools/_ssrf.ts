@@ -13,6 +13,7 @@
 
 import { Effect } from 'effect';
 import { ToolError } from '@codepilot/tool';
+import { isPrivateIpLiteral } from '@codepilot/security';
 
 /**
  * 解析 URL 并校验协议为 http/https。失败返回 ToolError.validation。
@@ -37,31 +38,15 @@ export const assertHttpUrl = (url: string, toolName: string): Effect.Effect<URL,
 
 /**
  * 私有/保留 IP 同步检测（迁移自 Python codepilot_security.ssrf.is_private_ip）。
- * 覆盖: IPv4 私有段 + loopback + link-local + IPv6 loopback + 主机名形式。
  *
  * 用于重定向校验等无法走异步 PinnedDnsService 的场景（如 web_fetch 重定向 Location 头解析）。
+ * IP 字面量检测委托给 `@codepilot/security` 的 `isPrivateIpLiteral`（权威实现，含 CGNAT）。
  * 异步场景应优先使用 `@codepilot/security` 的 `isPrivateHost`（异步版本）。
  */
 export function isPrivateHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   // 主机名形式
   if (h === 'localhost' || h.endsWith('.localhost')) return true;
-  if (h === '0.0.0.0' || h === '::' || h === '::1') return true;
-  // IPv4
-  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const [a, b] = [parseInt(v4[1], 10), parseInt(v4[2], 10)];
-    if (a === 10) return true;
-    if (a === 127) return true;
-    if (a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-    if (a >= 224) return true; // multicast/reserved
-  }
-  // IPv6 ULA
-  if (h.startsWith('fc') || h.startsWith('fd')) return true;
-  if (h.startsWith('fe80')) return true;
-  return false;
+  // IP 字面量检测委托给 @codepilot/security 的权威实现
+  return isPrivateIpLiteral(h);
 }

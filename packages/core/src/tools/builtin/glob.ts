@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { Effect } from 'effect';
 import { globToRegex, readDirSafe } from './_utils';
-import { GlobInput, toInputSchema } from '@codepilot/tool';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { GlobInput } from '@codepilot/tool';
+import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
 import { decodeInput as makeDecoder, guardPathWithSandbox } from '@codepilot/tool';
 import type { ToolV2 } from '@codepilot/tool';
 import type { SandboxService } from '@codepilot/security';
@@ -64,21 +64,6 @@ export function execute(
     });
   });
 }
-
-export const GlobTool: ToolDefinition = {
-  name,
-  description,
-  inputSchema: toInputSchema(GlobInput),
-  execute,
-  isConcurrencySafe: () => true,
-  isReadOnly: () => true,
-  isDestructive: () => false,
-  maxResultSizeChars: 5000,
-  getActivityDescription: (input) => {
-    const p = (input as Record<string, unknown>)?.pattern;
-    return p ? `Glob ${String(p)}` : null;
-  },
-};
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）

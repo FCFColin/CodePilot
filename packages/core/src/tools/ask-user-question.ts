@@ -1,9 +1,8 @@
 import { Effect } from 'effect';
 import { QuestionService } from '@codepilot/tool';
-import { AskUserQuestionInput, toInputSchema } from '../schema';
+import { AskUserQuestionInput } from '../schema';
 import {
   type ToolContext,
-  type ToolDefinition,
   ToolError,
   type ToolResult,
   type ToolV2,
@@ -11,7 +10,7 @@ import {
   textResult,
 } from '@codepilot/tool';
 import { decodeInput as makeDecoder } from '../utils';
-import { toolDefinitionToV2 } from './registry/v2-bridge';
+import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * ask_user_question tool — 向用户提出结构化多选问题。
@@ -82,77 +81,80 @@ function parseMultiSelectAnswer(
 }
 
 // ---------------------------------------------------------------------------
-// 工具工厂
+// 工具执行函数
 // ---------------------------------------------------------------------------
 
-export function makeAskUserQuestionTool(deps: AskUserQuestionToolDeps): ToolDefinition {
-  const decodeInput = makeDecoder(name, AskUserQuestionInput);
+const decodeInput = makeDecoder(name, AskUserQuestionInput);
 
-  return {
-    name,
-    description,
-    inputSchema: toInputSchema(AskUserQuestionInput),
+/**
+ * ask_user_question 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ *
+ * @param deps.questionService QuestionService 实例
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
+ */
+export const executeAskUserQuestionTool = (
+  deps: AskUserQuestionToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
 
-    execute: (rawInput: unknown, _ctx: ToolContext): Effect.Effect<ToolResult, ToolError> =>
-      Effect.gen(function* () {
-        const input = yield* decodeInput(rawInput);
+    // 校验：至少 1 个问题
+    if (input.questions.length === 0) {
+      return errorResult('ask_user_question: 至少需要 1 个问题');
+    }
 
-        // 校验：至少 1 个问题
-        if (input.questions.length === 0) {
-          return errorResult('ask_user_question: 至少需要 1 个问题');
-        }
+    // 校验：每个问题至少 2 个选项
+    for (const q of input.questions) {
+      if (q.options.length < 2) {
+        return errorResult(`ask_user_question: 问题 "${q.id}" 至少需要 2 个选项`);
+      }
+    }
 
-        // 校验：每个问题至少 2 个选项
-        for (const q of input.questions) {
-          if (q.options.length < 2) {
-            return errorResult(`ask_user_question: 问题 "${q.id}" 至少需要 2 个选项`);
-          }
-        }
+    const answers: Record<string, string | string[]> = {};
 
-        const answers: Record<string, string | string[]> = {};
+    for (const q of input.questions) {
+      const optionLabels = q.options.map((o) => o.label);
+      const allowMultiple = q.allowMultiple ?? false;
 
-        for (const q of input.questions) {
-          const optionLabels = q.options.map((o) => o.label);
-          const allowMultiple = q.allowMultiple ?? false;
+      if (allowMultiple) {
+        // 多选：使用 allowFreeText=true，提示用户输入逗号分隔编号
+        const multiPrompt = `${q.prompt}\n（请输入选项编号，多个用逗号分隔，如 "1,3"）`;
+        const raw = yield* deps.questionService
+          .ask(
+            multiPrompt,
+            optionLabels,
+            true, // allowFreeText: 用户可输入 "1,3" 格式
+          )
+          .pipe(
+            Effect.mapError((e) =>
+              ToolError.execution(name, `问题 "${q.id}" 获取回答失败: ${e.message}`),
+            ),
+          );
+        const selectedIds = parseMultiSelectAnswer(raw, q.options);
+        answers[q.id] = selectedIds;
+      } else {
+        // 单选：使用 allowFreeText=false，用户只能选择编号
+        const answer = yield* deps.questionService
+          .ask(q.prompt, optionLabels, false)
+          .pipe(
+            Effect.mapError((e) =>
+              ToolError.execution(name, `问题 "${q.id}" 获取回答失败: ${e.message}`),
+            ),
+          );
+        // QuestionService.ask 返回的是 label，映射回 id
+        const selected = q.options.find((o) => o.label === answer);
+        answers[q.id] = selected?.id ?? answer;
+      }
+    }
 
-          if (allowMultiple) {
-            // 多选：使用 allowFreeText=true，提示用户输入逗号分隔编号
-            const multiPrompt = `${q.prompt}\n（请输入选项编号，多个用逗号分隔，如 "1,3"）`;
-            const raw = yield* deps.questionService
-              .ask(
-                multiPrompt,
-                optionLabels,
-                true, // allowFreeText: 用户可输入 "1,3" 格式
-              )
-              .pipe(
-                Effect.mapError((e) =>
-                  ToolError.execution(name, `问题 "${q.id}" 获取回答失败: ${e.message}`),
-                ),
-              );
-            const selectedIds = parseMultiSelectAnswer(raw, q.options);
-            answers[q.id] = selectedIds;
-          } else {
-            // 单选：使用 allowFreeText=false，用户只能选择编号
-            const answer = yield* deps.questionService
-              .ask(q.prompt, optionLabels, false)
-              .pipe(
-                Effect.mapError((e) =>
-                  ToolError.execution(name, `问题 "${q.id}" 获取回答失败: ${e.message}`),
-                ),
-              );
-            // QuestionService.ask 返回的是 label，映射回 id
-            const selected = q.options.find((o) => o.label === answer);
-            answers[q.id] = selected?.id ?? answer;
-          }
-        }
-
-        const output = JSON.stringify(answers, null, 2);
-        return textResult(output, {
-          metadata: { answers },
-        });
-      }),
-  };
-}
+    const output = JSON.stringify(answers, null, 2);
+    return textResult(output, {
+      metadata: { answers },
+    });
+  });
 
 // ============================================================================
 // V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
@@ -161,9 +163,15 @@ export function makeAskUserQuestionTool(deps: AskUserQuestionToolDeps): ToolDefi
 /**
  * 创建 ask_user_question 工具 V2 实例（opaque ToolV2）。
  *
+ * V2 通过 makeV2FromLegacy 桥接，内部调用 executeAskUserQuestionTool（保留业务逻辑）。
  * 未集成 ManagedFiles（output 为 JSON answers，不会超阈值）。
  */
 export const makeAskUserQuestionToolV2 = (
   deps: AskUserQuestionToolDeps,
 ): ToolV2<typeof AskUserQuestionInput.Type, unknown> =>
-  toolDefinitionToV2(makeAskUserQuestionTool(deps), AskUserQuestionInput);
+  makeV2FromLegacy({
+    name,
+    description,
+    input: AskUserQuestionInput,
+    execute: (rawInput, ctx) => executeAskUserQuestionTool(deps, rawInput, ctx),
+  });
