@@ -4,7 +4,7 @@
 //   - resolveElectronAPI(): 从 window.api 获取 ElectronAPI (缺失时抛错)
 //   - electronPlatformAPI: PlatformAPI 适配器 (ElectronAPI 子集, 供 @codepilot/app 使用)
 //   - useElectronAPI(): 返回完整 ElectronAPI (供 desktop 特有组件使用)
-//   - DesktopThemeSync: 主题持久化 + data-theme + 原生 titlebar/背景色同步
+//   - DesktopThemeSync: 原生 titlebar/背景色同步 (Source of Truth = ThemeProvider)
 //
 // 设计:
 //   - ElectronAPI 是 PlatformAPI 的超集, electronPlatformAPI 直接转发 (类型 narrowing)
@@ -13,11 +13,17 @@
 //   - desktop 特有组件 (Updater/Onboarding/ProviderConfig/FileTree) 需要 PlatformAPI
 //     子集之外的方法 (openDirectoryPicker/listDir/updater*/provider*),
 //     通过 useElectronAPI() 直接访问完整 ElectronAPI
-//   - @codepilot/ui 的 ThemeContextProvider 仅管理 signal (无持久化/DOM 应用),
-//     desktop 需在 AppBaseProviders 内部用 DesktopThemeSync 补齐持久化 + 原生窗口同步
+//   - ThemeProvider (renderer/context) 是 Source of Truth:
+//     * 管理命名主题 + CSS 变量注入 + data-theme 属性 + 持久化 (namespace="theme", key="name")
+//   - DesktopThemeSync 负责:
+//     * 监听 useTheme().mode() 变化 → 同步原生 titlebar / 窗口背景色
+//     * 同步 mode 给 @codepilot/ui 的 ThemeContextProvider (保持兼容)
+//     * 不做持久化 (ThemeProvider 已处理), 不重复设置 data-theme (ThemeProvider 已处理)
+//   - DesktopThemeSync 必须在 ThemeProvider 内部使用 (由 AppBaseProviders 保证)
 
-import { createEffect, onMount, type JSX } from 'solid-js';
+import { createEffect, type JSX } from 'solid-js';
 import { useThemeContext } from '../ui/context';
+import { useTheme } from './context';
 import type { PlatformAPI } from './context';
 import type { ElectronAPI } from '../preload';
 
@@ -65,53 +71,42 @@ export function useElectronAPI(): ElectronAPI {
   return electronAPI;
 }
 
-// ─── 主题持久化 + 原生窗口同步 ─────────────────────────────────────────
+// ─── 原生窗口同步 ─────────────────────────────────────────────────────
 
-/** 主题对应的窗口背景色 (与 app.css 中 --background-base 一致)。 */
+/**
+ * 主题对应的窗口背景色 (与 ThemeDefinition colors.background 一致)。
+ * DARK_THEME: background=#0a0a0a, LIGHT_THEME: background=#ffffff
+ */
 const THEME_BACKGROUND_COLORS: Record<'dark' | 'light', string> = {
-  dark: '#1a1a1a',
+  dark: '#0a0a0a',
   light: '#ffffff',
 };
 
 /**
- * DesktopThemeSync — 主题持久化 + 原生 titlebar/背景色同步。
+ * DesktopThemeSync — 原生 titlebar/背景色同步。
  *
- * @codepilot/ui 的 ThemeContextProvider 仅管理 signal (无持久化/DOM 应用),
- * desktop 需补齐 (迁移自原 context/Theme.tsx):
- *   1. onMount: 读取 storeGet("theme","current") 覆盖初始主题
- *   2. createEffect: 主题变化时同步:
- *      - document.documentElement.dataset.theme (CSS 变量切换)
- *      - setTitlebar (原生 titlebar 同步)
- *      - setBackgroundColor (窗口背景色同步)
- *      - storeSet (持久化)
+ * 必须在 ThemeProvider 内部使用 (依赖 useTheme hook)。
+ * ThemeProvider 是 Source of Truth，负责：
+ *   - 命名主题管理 + CSS 变量注入
+ *   - document.documentElement.dataset.theme 设置
+ *   - 持久化 (namespace="theme", key="name")
+ *   - 同步 mode 给 ThemeContextProvider
  *
- * 必须在 ThemeContextProvider 内部使用 (AppBaseProviders 已包含)。
- * titlebar/背景色/持久化失败不阻塞 UI (CSS 变量切换始终生效)。
+ * 本组件只负责桌面端原生窗口侧的副作用：
+ *   1. setTitlebar: 原生标题栏颜色同步
+ *   2. setBackgroundColor: 窗口背景色同步 (用于窗口 resize/加载瞬间的底色)
+ *
+ * 同时在 mode 变化时同步 ThemeContextProvider 的 mode (保持 @codepilot/ui 内部组件兼容)。
  */
 export function DesktopThemeSync(): JSX.Element {
-  const theme = useThemeContext();
+  const theme = useTheme();
+  const uiTheme = useThemeContext();
 
-  // 加载持久化主题偏好 (首次启动无偏好时保持默认暗色)
-  onMount(() => {
-    void electronAPI
-      .storeGet('theme', 'current')
-      .then((stored) => {
-        if (stored === 'light' || stored === 'dark') {
-          theme.setMode(stored);
-        }
-      })
-      .catch(() => {
-        // 读取持久化失败, 保持默认暗色
-      });
-  });
-
-  // 主题变化时同步副作用 (data-theme + titlebar + 背景色 + 持久化)
   createEffect(() => {
     const mode = theme.mode();
-    document.documentElement.dataset.theme = mode;
+    uiTheme.setMode(mode);
     void electronAPI.setTitlebar({ mode }).catch(() => {});
     void electronAPI.setBackgroundColor(THEME_BACKGROUND_COLORS[mode]).catch(() => {});
-    void electronAPI.storeSet('theme', 'current', mode).catch(() => {});
   });
 
   return null;

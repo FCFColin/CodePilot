@@ -142,22 +142,43 @@ export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<C
   }
 
   // FFI / Bun-native 路径: 创建 OpenTUI 原生渲染器
-  const opentuiCore = await import('@opentui/core');
-  const createCliRenderer =
-    opentuiCore.createCliRenderer as typeof import('@opentui/core').createCliRenderer;
+  // 抑制原生库初始化期间的 console 输出（如 "fast-check" 诊断消息），
+  // 防止其干扰 TUI alternate-screen 渲染。
+  const origLog = console.log;
+  const origInfo = console.info;
+  const origWarn = console.warn;
+  const origDebug = console.debug;
+  const noop = () => {};
+  console.log = noop;
+  console.info = noop;
+  console.warn = noop;
+  console.debug = noop;
 
-  return createCliRenderer({
-    externalOutputMode: merged.externalOutputMode,
-    screenMode: merged.screenMode,
-    targetFps: merged.targetFps,
-    gatherStats: merged.gatherStats,
-    exitOnCtrlC: merged.exitOnCtrlC,
-    useKittyKeyboard: merged.useKittyKeyboard === false ? undefined : merged.useKittyKeyboard,
-    autoFocus: merged.autoFocus,
-    openConsoleOnError: merged.openConsoleOnError,
-    useMouse: merged.useMouse,
-    enableMouseMovement: true,
-  });
+  let renderer: CliRenderer;
+  try {
+    const opentuiCore = await import('@opentui/core');
+    const createCliRenderer =
+      opentuiCore.createCliRenderer as typeof import('@opentui/core').createCliRenderer;
+
+    renderer = await createCliRenderer({
+      externalOutputMode: merged.externalOutputMode,
+      screenMode: merged.screenMode,
+      targetFps: merged.targetFps,
+      gatherStats: merged.gatherStats,
+      exitOnCtrlC: merged.exitOnCtrlC,
+      useKittyKeyboard: merged.useKittyKeyboard === false ? undefined : merged.useKittyKeyboard,
+      autoFocus: merged.autoFocus,
+      openConsoleOnError: merged.openConsoleOnError,
+      useMouse: merged.useMouse,
+      enableMouseMovement: true,
+    });
+  } finally {
+    console.log = origLog;
+    console.info = origInfo;
+    console.warn = origWarn;
+    console.debug = origDebug;
+  }
+  return renderer;
 }
 
 // ---------------------------------------------------------------------------

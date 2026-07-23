@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from 'electron';
 import { getLogger } from '../logging';
-import { getLastFocusedWindow, setBackgroundColor, setAppQuitting, setTitlebar } from '../window';
+import { getLastFocusedWindow, setBackgroundColor, performRelaunch, setTitlebar } from '../window';
 import { getDefaultServerUrl, setDefaultServerUrl, type KVStoreBackend } from '../store';
 import { type UpdaterController, type UpdateStatus } from '../updater';
 import { type DesktopProviders, type TuiConfig } from '../provider-layers';
@@ -170,7 +170,7 @@ export function registerIpcHandlers(
       case 'view.zoom-out': win.webContents.setZoomFactor(Math.max(0.5, win.webContents.getZoomFactor() - 0.1)); break;
       case 'view.reset-zoom': win.webContents.setZoomFactor(1); break;
       case 'view.fullscreen': win.setFullScreen(!win.isFullScreen()); break;
-      case 'app.relaunch': app.relaunch(); app.exit(0); break;
+      case 'app.relaunch': performRelaunch(); break;
       case 'app.quit': app.quit(); break;
       case 'app.settings': win.webContents.send('menu-command', 'settings'); break;
       case 'app.about': {
@@ -354,9 +354,7 @@ export function registerIpcHandlers(
 
   // ─── Relaunch ──────────────────────────────────────────────────────
   ipcMain.on('relaunch', () => {
-    setAppQuitting();
-    app.relaunch();
-    app.exit(0);
+    performRelaunch();
   });
 
   // ─── Zoom (与 pinch-zoom-enabled-changed / zoom-factor-changed 事件配合) ─

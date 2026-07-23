@@ -58,10 +58,22 @@ protocol.registerSchemesAsPrivileged([
 
 // ─── 状态 ─────────────────────────────────────────────────────────────
 let backgroundColor: string | undefined;
-let relaunchHandler = () => {
+
+export function performRelaunch() {
   setAppQuitting();
-  app.relaunch();
+  if (!app.isPackaged) {
+    app.relaunch({
+      execPath: process.execPath,
+      args: process.argv.slice(1),
+    });
+  } else {
+    app.relaunch();
+  }
   app.exit(0);
+}
+
+let relaunchHandler = () => {
+  performRelaunch();
 };
 const windowIDs = new WeakMap<BrowserWindow, string>();
 

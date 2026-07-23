@@ -9,8 +9,9 @@
 //                   + usePersistedRoute (P3-5, URL 持久化 + 启动恢复)
 //
 // 与 desktop 原版差异:
-//   - Theme 双层: @codepilot/ui/context ThemeContextProvider (暗/亮 mode, layout 用)
-//     + 本包 ThemeProvider (P3-3, 36+ 命名主题 + CSS 变量, 命令面板/设置页用)
+//   - Theme 统一: ThemeProvider (renderer/context) 为 Source of Truth, 管理命名主题
+//     + CSS 变量注入 + data-theme + 持久化; ThemeContextProvider (@codepilot/ui) 作为
+//     兼容层保留, 由 ThemeProvider 双向同步 mode
 //   - QueryClientProvider (P3-4): 注入 @tanstack/solid-query, 为后续 useQuery/
 //     useMutation 改造提供缓存/loading state/去重基础设施
 //   - TabsProvider (P3-1): 多 Tab 会话模型, 包裹路由
@@ -22,7 +23,7 @@
 
 import { ErrorBoundary, Show, createSignal, type JSX, type ParentProps } from 'solid-js';
 import { MemoryRouter, Navigate, Route, useNavigate } from '@solidjs/router';
-import { ThemeContextProvider, useThemeContext } from '../ui/context';
+import { ThemeContextProvider } from '../ui/context';
 import { QueryClient, QueryClientProvider } from '@tanstack/solid-query';
 import {
   PlatformProvider,
@@ -32,6 +33,7 @@ import {
   TabsProvider,
   useTabs,
   useSession,
+  useTheme,
   draftHref,
   type PlatformAPI,
   type PlatformKind,
@@ -92,8 +94,9 @@ export interface AppBaseProvidersProps extends ParentProps {
  * AppBaseProviders — 基础 Provider 矩阵。
  *
  * 嵌套顺序 (外 → 内):
- *   ErrorBoundary → PlatformProvider → ThemeContextProvider (ui, mode)
- *     → ThemeProvider (P3-3, 命名主题) → QueryClientProvider (P3-4)
+ *   ErrorBoundary → PlatformProvider → ThemeContextProvider (ui, 兼容层)
+ *     → ThemeProvider (命名主题, Source of Truth) → DesktopThemeSync
+ *     → QueryClientProvider (P3-4)
  *     → SessionProvider → AgentProvider → children
  *
  * 任何渲染错误 (含 platformAPI 缺失等) 由 ErrorBoundary 捕获渲染 FatalError。
@@ -108,8 +111,8 @@ export function AppBaseProviders(props: AppBaseProvidersProps): JSX.Element {
     >
       <PlatformProvider platformAPI={props.platformAPI} platformKind={props.platformKind}>
         <ThemeContextProvider initialMode={props.initialTheme ?? 'dark'}>
-          <DesktopThemeSync />
           <ThemeProvider>
+            <DesktopThemeSync />
             <QueryClientProvider client={getQueryClient()}>
               <SessionProvider>
                 <AgentProvider>{props.children}</AgentProvider>
@@ -147,7 +150,7 @@ function AppRouterShell(props: ParentProps): JSX.Element {
   const navigate = useNavigate();
   const session = useSession();
   const tabs = useTabs();
-  const theme = useThemeContext();
+  const theme = useTheme();
   const [paletteOpen, setPaletteOpen] = createSignal(false);
 
   // P3-5: 持久化当前路由 + 启动时恢复上次路由
@@ -220,7 +223,7 @@ function AppRouterShell(props: ParentProps): JSX.Element {
  * AppInterface — 应用界面 (TabsProvider + 路由 + 布局 + 全局 UI)。
  *
  * 必须在 AppBaseProviders 内部使用 (依赖 usePlatform / useSession / useAgent /
- * useThemeContext / ThemeProvider / QueryClientProvider)。
+ * useTheme / ThemeProvider / QueryClientProvider)。
  *
  * 嵌套: TabsProvider → MemoryRouter (root=AppRouterShell)
  *   (TabsProvider 在路由外, 因其纯状态管理不依赖路由; 路由内组件通过

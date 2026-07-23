@@ -3,7 +3,6 @@
 // Phase 4: TUI 组件层 (SolidJS + OpenTUI Renderable)
 export * from './renderer-detector';
 export * from './test-renderable';
-export * from './ui-data';
 
 export * from './renderers/fallback';
 

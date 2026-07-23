@@ -6,7 +6,7 @@
 // - home 路由显示引导文案 (非"骨架"字样), session 路由显示完整对话面板
 
 import { Show, createMemo, onCleanup, batch } from 'solid-js';
-import { useRoute, useTheme, useOpencodeKeymap, useLocal, useTuiPaths } from './context';
+import { useRoute, useTheme, useOpencodeKeymap } from './context';
 import { MessageList } from './MessageList';
 import { InputBar } from './InputBar';
 import { ToolCallView } from './ToolCallView';
@@ -29,6 +29,8 @@ export interface ChatPanelProps {
   readonly onSendMessage?: (text: string) => void;
   /** 首页最近会话点击回调。 */
   readonly onSessionClick?: (sessionID: string) => void;
+  /** 首页清除旧会话回调。 */
+  readonly onClearOldSessions?: () => void;
   /** 首页显示的最近会话列表。 */
   readonly recentSessions?: ReadonlyArray<RecentSession>;
 }
@@ -37,31 +39,11 @@ export function ChatPanel(props: ChatPanelProps = {}) {
   const route = useRoute();
   const theme = useTheme();
   const keymap = useOpencodeKeymap();
-  const local = useLocal();
-  const paths = useTuiPaths();
   const slashCommands = useCommandSlashes(keymap.keymap);
 
   const sessionID = createMemo(() => {
     const r = route.data();
     return r.type === 'session' ? r.sessionID : undefined;
-  });
-
-  const shortModelLabel = createMemo(() => {
-    const m = local.model();
-    if (!m) return 'no-model';
-    return m.modelID;
-  });
-
-  const shortSessionID = createMemo(() => {
-    const id = sessionID();
-    if (!id) return '';
-    return id.length > 12 ? id.slice(0, 12) + '…' : id;
-  });
-
-  const workspaceLastSegment = createMemo(() => {
-    const cwd = paths?.cwd ?? '';
-    if (!cwd) return '';
-    return cwd.split(/[/\\]/).filter(Boolean).pop() ?? '';
   });
 
   // 流式输出节流: 16ms 内的多次更新合并为一次 batch()
@@ -114,31 +96,21 @@ export function ChatPanel(props: ChatPanelProps = {}) {
   };
 
   return (
-    <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background} {...({ selectable: true } as any)}>
+    <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background}>
       <Show
         when={sessionID()}
         fallback={
-          <box flexGrow={1} minHeight={0} flexDirection="column" overflow="hidden" backgroundColor={theme.colors().background} {...({ selectable: true } as any)}>
+          <box flexGrow={1} minHeight={0} flexDirection="column" overflow="hidden" backgroundColor={theme.colors().background}>
             <HomePage
               recentSessions={props.recentSessions}
               onSessionClick={props.onSessionClick}
+              onClearOldSessions={props.onClearOldSessions}
               onTipClick={handleTipClick}
             />
           </box>
         }
       >
-        <box flexGrow={1} minHeight={0} flexDirection="column" overflow="hidden" backgroundColor={theme.colors().background} {...({ selectable: true } as any)}>
-          <box flexShrink={0} flexDirection="row" backgroundColor={theme.colors().backgroundPanel} paddingX={1}>
-            <box flexGrow={1} flexBasis={0} justifyContent="flex-start">
-              <text fg={theme.colors().primary}>{shortModelLabel()}</text>
-            </box>
-            <box flexGrow={1} flexBasis={0} justifyContent="center">
-              <text fg={theme.colors().textMuted}>{shortSessionID()}</text>
-            </box>
-            <box flexGrow={1} flexBasis={0} justifyContent="flex-end">
-              <text fg={theme.colors().textMuted}>{workspaceLastSegment()}</text>
-            </box>
-          </box>
+        <box flexGrow={1} minHeight={0} flexDirection="column" overflow="hidden" backgroundColor={theme.colors().background}>
           <MessageList sessionID={sessionID()!} onStreamThrottle={scheduleFlush} />
           <ToolCallView />
         </box>

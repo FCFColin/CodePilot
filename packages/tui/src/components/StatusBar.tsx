@@ -7,6 +7,14 @@ import { StreamContext } from './MessageList';
 const APP_VERSION = 'v0.1.0';
 const GOAL_MAX_LENGTH = 20;
 
+/** 格式化 token 数量（>=1000 显示为 x.xk）。 */
+function formatTokenCount(n: number): string {
+  if (n >= 1000) {
+    return `${Math.round(n / 100) / 10}k`;
+  }
+  return `${Math.round(n)}`;
+}
+
 export function StatusBar() {
   const route = useRoute();
   const local = useLocal();
@@ -55,13 +63,6 @@ export function StatusBar() {
     return (fromMessages + fromStreaming) / 4;
   });
 
-  const formatTokenCount = (n: number) => {
-    if (n >= 1000) {
-      return `${Math.round(n / 100) / 10}k`;
-    }
-    return `${Math.round(n)}`;
-  };
-
   const tokenLabel = createMemo(() => {
     return `${formatTokenCount(inputTokens())}/${formatTokenCount(outputTokens())}`;
   });
@@ -74,19 +75,23 @@ export function StatusBar() {
     isStreaming() ? '#000000' : theme.colors().tagText
   );
 
+  const centerLabel = createMemo(() => {
+    const model = shortModelLabel();
+    const workspace = workspaceLastSegment();
+    if (model && workspace) return `${model} · ${workspace}`;
+    return model || workspace || '';
+  });
+
   const rightTagContent = createMemo(() => {
-    if (isStreaming()) return 'Processing...';
+    if (isStreaming()) return 'Processing…';
     if (isHome()) return `CodePilot ${APP_VERSION}`;
     return tokenLabel();
   });
 
-  void shortModelLabel;
-  void workspaceLastSegment;
-
   return (
     <box flexShrink={0} flexDirection="row" width="100%">
       <box justifyContent="flex-start" flexDirection="row" alignItems="center">
-        <box backgroundColor={theme.colors().primary} paddingX={2} paddingY={0}>
+        <box backgroundColor={theme.colors().tagBgOrange} paddingX={2} paddingY={0}>
           <text fg={theme.colors().tagText}>{permissionMode()}</text>
         </box>
         <Show when={isSession()}>
@@ -94,7 +99,7 @@ export function StatusBar() {
         </Show>
       </box>
       <box flexGrow={1} justifyContent="center" alignItems="center">
-        <Show when={isGoalActive()}>
+        <Show when={isGoalActive()} fallback={<text fg={theme.colors().textMuted}>{centerLabel()}</text>}>
           <text fg={theme.colors().warning}>{goalLabel()}</text>
         </Show>
       </box>
@@ -114,12 +119,7 @@ export function createStatusBarController() {
       model ? model.modelID : 'no-model',
     formatWorkspaceLastSegment: (cwd: string) =>
       cwd ? cwd.split(/[/\\]/).filter(Boolean).pop() ?? '' : '',
-    formatTokenCount: (n: number) => {
-      if (n >= 1000) {
-        return `${Math.round(n / 100) / 10}k`;
-      }
-      return `${Math.round(n)}`;
-    },
+    formatTokenCount,
     truncateGoal: (desc: string, max = GOAL_MAX_LENGTH) =>
       desc.length > max ? `${desc.slice(0, max)}…` : desc,
   };

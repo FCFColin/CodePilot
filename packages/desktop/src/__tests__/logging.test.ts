@@ -10,7 +10,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configureLogging, getLogger, _resetForTesting, type LogLevel } from '../logging';
+import { EventEmitter } from 'node:events';
+import { configureLogging, getLogger, _resetForTesting, installStdioEpipeGuard, type LogLevel } from '../logging';
 
 // 辅助: 生成今日日期字符串 (与 logging.ts resolvePathFn 一致)
 function todayDate(): string {
@@ -20,6 +21,12 @@ function todayDate(): string {
 // 辅助: 创建唯一临时目录
 function uniqueTempDir(prefix = 'codepilot-log-test-'): string {
   return mkdtempSync(join(tmpdir(), prefix));
+}
+
+// 辅助: 创建 mock writable stream (基于 EventEmitter, 实现 NodeJS.WritableStream 接口的最小子集)
+// 仅用于 installStdioEpipeGuard 测试 — 需要 .on / .emit / .listenerCount, 不需要真实 write/end.
+function createMockStream(): NodeJS.WritableStream {
+  return new EventEmitter() as unknown as NodeJS.WritableStream;
 }
 
 describe('configureLogging - 基本配置', () => {
@@ -230,5 +237,74 @@ describe('configureLogging - 文件写入集成', () => {
     const content = readFileSync(expectedPath, 'utf-8');
     expect(content).not.toContain(infoMessage);
     expect(content).toContain(warnMessage);
+  });
+});
+
+describe('installStdioEpipeGuard', () => {
+  // 注意: installStdioEpipeGuard 使用模块级 installedStreams Set 追踪幂等性.
+  // 每个用例通过 createMockStream() 创建独立 mock 流, 避免跨用例污染.
+
+  it('幂等性: 多次调用不会为同一流叠加 error 监听器', () => {
+    const stream = createMockStream();
+    const before = stream.listenerCount('error');
+    expect(before).toBe(0);
+
+    installStdioEpipeGuard([stream]);
+    const afterFirst = stream.listenerCount('error');
+    expect(afterFirst).toBe(1);
+
+    // 第二次调用 — 同一流, 不应增加监听器数量
+    installStdioEpipeGuard([stream]);
+    const afterSecond = stream.listenerCount('error');
+    expect(afterSecond).toBe(1);
+  });
+
+  it('EPIPE 错误被吞掉 (不抛出异常)', () => {
+    const stream = createMockStream();
+    installStdioEpipeGuard([stream]);
+
+    const epipeErr = Object.assign(new Error('write EPIPE'), {
+      code: 'EPIPE',
+      message: 'EPIPE: broken pipe',
+    });
+
+    // emit('error', ...) 在有监听器时不会抛出默认 "Unhandled error"
+    // 我们的监听器对 EPIPE return (吞掉), 因此 emit 不应抛出
+    expect(() => stream.emit('error', epipeErr)).not.toThrow();
+  });
+
+  it('EPIPE 错误 (仅 message 含 EPIPE, 无 code 字段) 也被吞掉', () => {
+    const stream = createMockStream();
+    installStdioEpipeGuard([stream]);
+
+    const epipeErr = new Error('something EPIPE happened');
+    // 无 code 字段, 但 message 包含 EPIPE
+    expect(() => stream.emit('error', epipeErr)).not.toThrow();
+  });
+
+  it('非 EPIPE 错误不被吞掉 (重新抛出, 触发正常错误处理)', () => {
+    const stream = createMockStream();
+    installStdioEpipeGuard([stream]);
+
+    const enoentErr = Object.assign(new Error('no such file'), {
+      code: 'ENOENT',
+    });
+
+    // 监听器对非 EPIPE 错误执行 throw err, 因此 emit 应抛出该错误
+    expect(() => stream.emit('error', enoentErr)).toThrow(enoentErr);
+  });
+
+  it('可为多个流安装守卫 (批量传入)', () => {
+    const streamA = createMockStream();
+    const streamB = createMockStream();
+
+    installStdioEpipeGuard([streamA, streamB]);
+
+    expect(streamA.listenerCount('error')).toBe(1);
+    expect(streamB.listenerCount('error')).toBe(1);
+  });
+
+  it('空数组参数不抛错', () => {
+    expect(() => installStdioEpipeGuard([])).not.toThrow();
   });
 });

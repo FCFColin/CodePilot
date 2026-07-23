@@ -1,6 +1,6 @@
-// components/App.tsx - 根组件 (16 层 Provider 嵌套, Task 4.5 削减自原 28 层)
+// components/App.tsx - 根组件 (17 层 Provider 嵌套, Task 4.5 削减自原 28 层)
 //
-// 16 层 Provider 嵌套顺序 (从外到内):
+// 17 层 Provider 嵌套顺序 (从外到内):
 //  1 ImeCursorContext.Provider       (SolidJS Context, IME 光标管理)
 //  2 ExitProvider                    (退出 reason + callback)
 //  3 TuiPathsProvider                (cwd/home/state/worktree)
@@ -8,18 +8,19 @@
 //  5 ToastProvider                   (toast 通知队列)
 //  6 RouteProvider                   (当前路由)
 //  7 ThemeProvider                   (主题)
-//  8 LocalProvider                   (agent/model/permissionMode 本地态)
-//  9 PromptStashProvider             (输入暂存, InputBar + HistoryProvider 消费)
-// 10 DialogProvider                  (对话框状态, CommandPalette/ConfirmDialog 消费)
-// 11 FrecencyProvider                (文件访问频次, HistoryProvider 消费)
-// 12 PromptHistoryProvider           (输入历史, InputBar + HistoryProvider 消费)
-// 13 HistoryProvider                 (聚合 9+11+12, 约束保留)
-// 14 GoalProvider                    (goal 模式状态, StatusBar 消费)
-// 15 ToolCallProvider                (工具调用控制器, ToolCallView 消费)
-// 16 StreamProvider                  (消息流控制器, MessageList 消费)
+//  8 DimensionsProvider              (终端尺寸, HomePage 响应式布局消费)
+//  9 LocalProvider                   (agent/model/permissionMode 本地态)
+// 10 PromptStashProvider             (输入暂存, InputBar + HistoryProvider 消费)
+// 11 DialogProvider                  (对话框状态, CommandPalette/ConfirmDialog 消费)
+// 12 FrecencyProvider                (文件访问频次, HistoryProvider 消费)
+// 13 PromptHistoryProvider           (输入历史, InputBar + HistoryProvider 消费)
+// 14 HistoryProvider                 (聚合 10+12+13, 约束保留)
+// 15 GoalProvider                    (goal 模式状态, StatusBar 消费)
+// 16 ToolCallProvider                (工具调用控制器, ToolCallView 消费)
+// 17 StreamProvider                  (消息流控制器, MessageList 消费)
 //
 // 设计:
-// - 错误边界 (SolidJS ErrorBoundary) 是隐式层, 不计入 15
+// - 错误边界 (SolidJS ErrorBoundary) 是隐式层, 不计入 16
 // - AppContent (ChatPanel + StatusBar) 居于最内层
 // - Task 4.5 删除了 16 个零消费空壳 Provider (原 28 层中仅为对齐 OpenCode 而存在):
 //   Epilogue / TuiTerminalEnvironment / TuiStartup / Clipboard / Args / KV /
@@ -42,6 +43,7 @@ import {
   ToastProvider,
   RouteProvider,
   ThemeProvider,
+  DimensionsProvider,
   LocalProvider,
   PromptStashProvider,
   DialogProvider,
@@ -84,6 +86,7 @@ export interface AppProps {
   readonly useHistoryFile?: boolean;
   readonly onSendMessage?: (text: string) => void;
   readonly onSessionClick?: (sessionID: string) => void;
+  readonly onClearOldSessions?: () => void;
   readonly streamController?: StreamController;
   readonly toolCallController?: ToolCallController;
   readonly goalState?: GoalState;
@@ -133,14 +136,15 @@ function AppErrorBoundary(props: ParentProps) {
 function AppContent(props: {
   onSendMessage?: (text: string) => void;
   onSessionClick?: (sessionID: string) => void;
+  onClearOldSessions?: () => void;
   recentSessions?: ReadonlyArray<RecentSession>;
 }) {
   const route = useRoute();
   const theme = useTheme();
   return (
-    <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background} {...({ selectable: true } as any)}>
+    <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background}>
       <Show when={route.data().type === 'settings'}>
-        <box flexGrow={1} justifyContent="center" alignItems="center" {...({ selectable: true } as any)}>
+        <box flexGrow={1} justifyContent="center" alignItems="center">
           <text fg={theme.colors().textMuted}>⚙️ Settings (P2-2: 路由扩展占位)</text>
         </box>
       </Show>
@@ -148,7 +152,7 @@ function AppContent(props: {
         <SessionList />
       </Show>
       <Show when={route.data().type === 'help'}>
-        <box flexGrow={1} justifyContent="center" alignItems="center" {...({ selectable: true } as any)}>
+        <box flexGrow={1} justifyContent="center" alignItems="center">
           <text fg={theme.colors().textMuted}>❓ Help (P2-2: 路由扩展占位)</text>
         </box>
       </Show>
@@ -162,6 +166,7 @@ function AppContent(props: {
         <ChatPanel
           onSendMessage={props.onSendMessage}
           onSessionClick={props.onSessionClick}
+          onClearOldSessions={props.onClearOldSessions}
           recentSessions={props.recentSessions}
         />
       </Show>
@@ -185,6 +190,7 @@ function AppContentWithOptionalHistoryFile(props: {
   cwd: string;
   onSendMessage?: (text: string) => void;
   onSessionClick?: (sessionID: string) => void;
+  onClearOldSessions?: () => void;
   streamController?: StreamController;
   toolCallController?: ToolCallController;
   recentSessions?: ReadonlyArray<RecentSession>;
@@ -196,6 +202,7 @@ function AppContentWithOptionalHistoryFile(props: {
         <AppContent
           onSendMessage={props.onSendMessage}
           onSessionClick={props.onSessionClick}
+          onClearOldSessions={props.onClearOldSessions}
           recentSessions={props.recentSessions}
         />
       </StreamProvider>
@@ -230,30 +237,33 @@ export function App(props: AppProps) {
               <ToastProvider>
                 <RouteProvider initialRoute={props.initialRoute}>
                   <ThemeProvider mode={props.themeMode ?? 'dark'}>
-                    <LocalProvider initialModel={props.initialModel}>
-                      <PromptStashProvider>
-                        <DialogProvider>
-                          <FrecencyProvider>
-                            <PromptHistoryProvider>
-                              <HistoryProvider>
-                                <GoalProvider state={goalState}>
-                                  <AppContentWithOptionalHistoryFile
-                                    useHistoryFile={Boolean(props.useHistoryFile)}
-                                    stateDir={paths().state}
-                                    cwd={paths().cwd}
-                                    onSendMessage={props.onSendMessage}
-                                    onSessionClick={props.onSessionClick}
-                                    streamController={props.streamController}
-                                    toolCallController={props.toolCallController}
-                                    recentSessions={props.recentSessions}
-                                  />
-                                </GoalProvider>
-                              </HistoryProvider>
-                            </PromptHistoryProvider>
-                          </FrecencyProvider>
-                        </DialogProvider>
-                      </PromptStashProvider>
-                    </LocalProvider>
+                    <DimensionsProvider state={props.state.dimensions}>
+                      <LocalProvider initialModel={props.initialModel}>
+                        <PromptStashProvider>
+                          <DialogProvider>
+                            <FrecencyProvider>
+                              <PromptHistoryProvider>
+                                <HistoryProvider>
+                                  <GoalProvider state={goalState}>
+                                    <AppContentWithOptionalHistoryFile
+                                      useHistoryFile={Boolean(props.useHistoryFile)}
+                                      stateDir={paths().state}
+                                      cwd={paths().cwd}
+                                      onSendMessage={props.onSendMessage}
+                                      onSessionClick={props.onSessionClick}
+                                      onClearOldSessions={props.onClearOldSessions}
+                                      streamController={props.streamController}
+                                      toolCallController={props.toolCallController}
+                                      recentSessions={props.recentSessions}
+                                    />
+                                  </GoalProvider>
+                                </HistoryProvider>
+                              </PromptHistoryProvider>
+                            </FrecencyProvider>
+                          </DialogProvider>
+                        </PromptStashProvider>
+                      </LocalProvider>
+                    </DimensionsProvider>
                   </ThemeProvider>
                 </RouteProvider>
               </ToastProvider>
@@ -267,11 +277,11 @@ export function App(props: AppProps) {
 
 // ---------------------------------------------------------------------------
 // 渲染计数 (用于测试 Provider 是否正确挂载)
-// Task 4.5: 原 28 层 (仅 28-list) 削减为 12 层 (28-list 范围内保留的 Provider).
-// 完整嵌套 (含 ImeCursorContext + GoalProvider + ToolCallProvider + StreamProvider) 共 16 层.
+// Task 4.5: 原 28 层 (仅 28-list) 削减为 13 层 (28-list 范围内保留的 Provider).
+// 完整嵌套 (含 ImeCursorContext + DimensionsProvider + GoalProvider + ToolCallProvider + StreamProvider) 共 17 层.
 // ---------------------------------------------------------------------------
 
-export const PROVIDER_COUNT = 12;
+export const PROVIDER_COUNT = 13;
 
 export const PROVIDER_NAMES = [
   'ExitProvider',
@@ -280,6 +290,7 @@ export const PROVIDER_NAMES = [
   'ToastProvider',
   'RouteProvider',
   'ThemeProvider',
+  'DimensionsProvider',
   'LocalProvider',
   'PromptStashProvider',
   'DialogProvider',

@@ -1,19 +1,23 @@
-// context/theme.tsx — 命名主题上下文 (P3-3)
+// context/theme.tsx — 命名主题上下文 (P3-3, Task 4+5 修复双主题同步)
 //
 // 职责:
 //   - 管理 6 个内置 JSON 主题 + dark/light 常量 = 8 个核心主题 + 用户自定义主题的注册表
 //   - 当前主题名 (currentThemeName) 的响应式 signal
-//   - 持久化: 通过 PlatformAPI.storeGet/storeSet 保存主题名 (namespace="theme",
-//     key="name")，与 desktop 的 mode 持久化 (key="current") 解耦互不干扰
+//   - 持久化: 通过 PlatformAPI.storeGet/storeSet 保存主题名 (namespace="theme", key="name")
+//     作为唯一持久化来源; DesktopThemeSync 不再写入 key="current"
 //   - CSS 变量注入: createEffect 监听当前主题，将 resolveTheme() 产出的 CSS 变量
 //     写入 document.documentElement.style，使主题切换即时全局生效
+//   - data-theme 属性: createEffect 中统一设置 document.documentElement.dataset.theme
+//   - 同步 mode 给 @codepilot/ui 的 ThemeContextProvider (保持 UI 组件兼容):
+//     * createEffect 中调用 useThemeContext().setMode(theme.mode)
+//     * onMount 恢复持久化主题后也同步一次
 //   - 提供 useTheme() hook 供命令面板 / 设置页消费
 //
 // 与 @codepilot/ui/context 的 ThemeContextProvider 关系:
-//   - app.tsx 仍使用 ui 的 ThemeContextProvider 管理暗/亮 mode (P1-5)
-//   - 本 Provider 是其超集: 管理命名主题并解析为完整 ThemeDefinition
-//   - 通过内联 CSS 变量 (优先级高于 app.css 的 :root[data-theme] 规则) 生效
-//   - 不修改 app.tsx; 由后续任务将该 Provider 接入 Provider 矩阵
+//   - ThemeProvider 是 Source of Truth (管理命名主题、CSS 变量、data-theme、持久化)
+//   - ThemeContextProvider 仅保留为 @codepilot/ui 内部组件可能依赖的兼容层
+//   - ThemeProvider 通过 useThemeContext().setMode() 双向同步 mode
+//   - 所有消费者 (命令面板/toggle-theme等) 应使用 useTheme() 而非 useThemeContext()
 
 import {
   createSignal,
@@ -34,12 +38,13 @@ import {
   type ThemeMode,
 } from '../../ui/theme';
 import { usePlatform } from './Platform';
+import { useThemeContext } from '../../ui/context';
 
 // ─── 持久化键 ──────────────────────────────────────────────────────────
 
 /** 主题持久化 namespace (与 desktop KVStoreBackend 对齐)。 */
 const THEME_STORE_NAME = 'theme';
-/** 主题名持久化 key (与 mode 的 "current" key 区分)。 */
+/** 主题名持久化 key (唯一持久化来源, 原 "current" key 已废弃)。 */
 const THEME_NAME_KEY = 'name';
 /** 默认主题名 (首次启动 / 无持久化偏好 / 名称失效时回退)。 */
 const DEFAULT_THEME_NAME = 'dark';
@@ -103,31 +108,32 @@ export interface ThemeProviderProps extends ParentProps {
 }
 
 /**
- * ThemeProvider — 命名主题上下文 Provider。
+ * ThemeProvider — 命名主题上下文 Provider (Source of Truth)。
  *
- * 必须在 PlatformProvider 内部使用 (依赖 storeGet/storeSet 持久化)。
+ * 必须在 PlatformProvider 和 ThemeContextProvider 内部使用
+ * (依赖 storeGet/storeSet 持久化 + useThemeContext 同步)。
  *
  * @example
  * <PlatformProvider platformAPI={api}>
- *   <ThemeProvider initialThemeName="dracula">
- *     <SettingsPage />
- *   </ThemeProvider>
+ *   <ThemeContextProvider>
+ *     <ThemeProvider>
+ *       <DesktopThemeSync />
+ *       <App />
+ *     </ThemeProvider>
+ *   </ThemeContextProvider>
  * </PlatformProvider>
  */
 export function ThemeProvider(props: ThemeProviderProps): JSX.Element {
   const platform = usePlatform();
+  const uiTheme = useThemeContext();
 
-  // 内置主题 (稳定引用, 模块级只加载一次)
   const builtin = loadBuiltinThemes();
-  // 自定义主题 (信号驱动, 可运行时追加)
   const [customThemes, setCustomThemes] = createSignal<ThemeDefinition[]>([]);
 
-  // 当前主题名
   const [currentName, setCurrentName] = createSignal<string>(
     props.initialThemeName ?? DEFAULT_THEME_NAME,
   );
 
-  // 名称 → 定义 的查找 memo (内置 + 自定义)
   const registry = createMemo<Map<string, ThemeDefinition>>(() => {
     const map = new Map<string, ThemeDefinition>();
     for (const t of builtin) map.set(t.name, t);
@@ -135,7 +141,6 @@ export function ThemeProvider(props: ThemeProviderProps): JSX.Element {
     return map;
   });
 
-  // 当前主题定义 (回退到默认 dark 主题, 保证永不缺失)
   const currentTheme = createMemo<ThemeDefinition>(() => {
     const found = registry().get(currentName());
     return found ?? getThemeByName(DEFAULT_THEME_NAME) ?? builtin[0]!;
@@ -143,7 +148,10 @@ export function ThemeProvider(props: ThemeProviderProps): JSX.Element {
 
   // ─── 持久化恢复 ────────────────────────────────────────────────────
   onMount(() => {
-    if (props.restorePersisted === false) return;
+    if (props.restorePersisted === false) {
+      uiTheme.setMode(currentTheme().mode);
+      return;
+    }
     void platform.api
       .storeGet(THEME_STORE_NAME, THEME_NAME_KEY)
       .then((stored) => {
@@ -153,10 +161,13 @@ export function ThemeProvider(props: ThemeProviderProps): JSX.Element {
       })
       .catch(() => {
         // 读取持久化失败, 保持初始主题
+      })
+      .finally(() => {
+        uiTheme.setMode(currentTheme().mode);
       });
   });
 
-  // ─── CSS 变量注入 + data-theme 同步 ────────────────────────────────
+  // ─── CSS 变量注入 + data-theme 同步 + ThemeContextProvider 同步 ──
   createEffect(() => {
     const theme = currentTheme();
     const vars = resolveTheme(theme);
@@ -166,6 +177,7 @@ export function ThemeProvider(props: ThemeProviderProps): JSX.Element {
     }
     root.dataset.theme = theme.mode;
     root.dataset.themeName = theme.name;
+    uiTheme.setMode(theme.mode);
   });
 
   // ─── 动作 ─────────────────────────────────────────────────────────
@@ -181,7 +193,6 @@ export function ThemeProvider(props: ThemeProviderProps): JSX.Element {
   const toggleMode = (): void => {
     const cur = currentTheme();
     const targetMode: ThemeMode = cur.mode === 'dark' ? 'light' : 'dark';
-    // 选同系列相反模式的第一个内置主题; 找不到则回退到默认 dark/light
     const next =
       builtin.find((t) => t.mode === targetMode) ??
       getThemeByName(targetMode === 'dark' ? 'dark' : 'light');
@@ -191,7 +202,6 @@ export function ThemeProvider(props: ThemeProviderProps): JSX.Element {
   const loadCustomTheme = (obj: unknown, apply = true): ThemeDefinition => {
     const def = loadThemeFromObject(obj);
     setCustomThemes((prev) => {
-      // 同名覆盖
       const filtered = prev.filter((t) => t.name !== def.name);
       return [...filtered, def];
     });

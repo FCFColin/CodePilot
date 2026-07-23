@@ -68,7 +68,13 @@ export function ToolCallProvider(props: ParentProps<{ readonly controller?: Tool
 
   const internalController: ToolCallController = {
     calls: internalCalls,
-    addCall: (call: ToolCall) => batch(() => setInternalCalls((prev) => [...prev, call])),
+    addCall: (call: ToolCall) =>
+      batch(() =>
+        setInternalCalls((prev) => {
+          if (prev.some((c) => c.id === call.id)) return prev;
+          return [...prev, call];
+        }),
+      ),
     updateCall: (id: string, updates: Partial<ToolCall>) =>
       batch(() =>
         setInternalCalls((prev) =>
@@ -252,8 +258,14 @@ function ToolCallItem(props: ToolCallItemProps) {
 
   return (
     <box flexDirection="column">
-      <box flexDirection="row">
-        <text fg={dotColor()} onMouseDown={props.onToggle}>
+      <box
+        flexDirection="row"
+        onMouseDown={props.onToggle}
+        onKeyDown={(key: { name?: string }) => {
+          if (key.name === 'enter') props.onToggle();
+        }}
+      >
+        <text fg={dotColor()}>
           ● {brief()}
         </text>
         <Show when={!props.isExpanded}>
@@ -364,7 +376,14 @@ export function createToolCallController(): ToolCallController {
   const [calls, setCalls] = createSignal<ToolCall[]>([]);
   return {
     calls,
-    addCall: (call: ToolCall) => batch(() => setCalls((prev) => [...prev, call])),
+    addCall: (call: ToolCall) =>
+      batch(() =>
+        setCalls((prev) => {
+          // 防御性去重：避免同一 id 被多次追加到列表（上游事件重复 emit 时的兜底）
+          if (prev.some((c) => c.id === call.id)) return prev;
+          return [...prev, call];
+        }),
+      ),
     updateCall: (id: string, updates: Partial<ToolCall>) =>
       batch(() => setCalls((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)))),
     removeCall: (id: string) => batch(() => setCalls((prev) => prev.filter((c) => c.id !== id))),

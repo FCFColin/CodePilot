@@ -14,12 +14,9 @@
 import { describe, it, expect } from 'bun:test';
 import {
   generateUnifiedDiff,
-  renderDiff,
-  renderNewFile,
-  buildDiffText,
+  detectDiffLineType,
   DEFAULT_DIFF_MAX_LINES,
-} from '../../ui-data/diff-view';
-import { detectDiffLineType } from '../../ui-data/types';
+} from '@codepilot/shared';
 
 // ---------------------------------------------------------------------------
 // 等价 controller: 复刻 DiffViewer.tsx 的 createDiffViewerController 行为
@@ -86,21 +83,6 @@ describe('T6.7.1 DiffView 四场景', () => {
       expect(c.hasDiff).toBe(true);
       const types = Array.from({ length: c.lineCount }, (_, i) => c.typeAt(i));
       expect(types).toContain('added');
-    });
-
-    it('新增文件场景对应 renderNewFile (全部绿色 + 前缀)', () => {
-      const panel = renderNewFile('hello\nworld');
-      // renderNewFile 返回 RichPanel, 标题 "New File", 边框 "green"
-      expect(panel.title).toBe('New File');
-      expect(panel.borderStyle).toBe('green');
-      // 内容应为 RichText (assembled from styled + plain parts)
-      expect(typeof panel.content).toBe('object');
-      const content = panel.content as { parts: ReadonlyArray<{ text: string; style?: string }> };
-      // 应有 + hello / + world 行 (绿色)
-      const addedParts = content.parts.filter((p) => p.style === 'green');
-      expect(addedParts.length).toBe(2);
-      expect(addedParts[0]!.text).toBe('+ hello');
-      expect(addedParts[1]!.text).toBe('+ world');
     });
   });
 
@@ -266,27 +248,9 @@ describe('T6.7.1 DiffView 四场景', () => {
       expect(c.hasDiff).toBe(false);
     });
 
-    it('空 diff 时 renderDiff 返回 (无差异) 面板', () => {
-      const panel = renderDiff('same', 'same');
-      // diffLines.length === 0 时使用 styledText("(无差异)", "dim italic")
-      expect(panel.title).toBe('Diff');
-      expect(panel.borderStyle).toBe('blue');
-      const content = panel.content as { parts: ReadonlyArray<{ text: string; style?: string }> };
-      const noDiffPart = content.parts.find((p) => p.text === '(无差异)');
-      expect(noDiffPart).toBeDefined();
-      expect(noDiffPart!.style).toBe('dim italic');
-    });
-
     it('空 diff 时 generateUnifiedDiff 返回空数组', () => {
       expect(generateUnifiedDiff('same', 'same')).toEqual([]);
       expect(generateUnifiedDiff('', '')).toEqual([]);
-    });
-
-    it('空 diff 时 buildDiffText 处理空数组不抛错', () => {
-      expect(() => buildDiffText([])).not.toThrow();
-      const text = buildDiffText([]);
-      // 应返回空 RichText (无 parts)
-      expect(text.parts.length).toBe(0);
     });
 
     it('仅有空白字符差异仍判定为有 diff', () => {
@@ -340,34 +304,5 @@ describe('T6.7 DiffView 截断行为', () => {
   it('DEFAULT_DIFF_MAX_LINES = 50', () => {
     expect(DEFAULT_DIFF_MAX_LINES).toBe(50);
     // 与 DIFF_MAX_LINES (DiffViewer.tsx 导出) 对齐
-  });
-
-  it('buildDiffText 超过 maxLines 截断并提示 omitted', () => {
-    // 构造 100 行 diff
-    const diffLines = Array.from({ length: 100 }, (_, i) => `+line ${i}`);
-    const text = buildDiffText(diffLines, 50);
-    // 截断提示: "... [N more lines omitted]"
-    const omittedPart = text.parts.find((p) => p.text.includes('more lines omitted'));
-    expect(omittedPart).toBeDefined();
-    // omitted = 100 - 50 = 50
-    expect(omittedPart!.text).toContain('50');
-  });
-
-  it('buildDiffText 不超过 maxLines 不截断', () => {
-    const diffLines = Array.from({ length: 10 }, (_, i) => `+line ${i}`);
-    const text = buildDiffText(diffLines, 50);
-    const omittedPart = text.parts.find((p) => p.text.includes('more lines omitted'));
-    expect(omittedPart).toBeUndefined();
-  });
-
-  it('renderNewFile 超过 maxLines 截断', () => {
-    // 构造 60 行新文件内容
-    const content = Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n');
-    const panel = renderNewFile(content, 50);
-    const content_obj = panel.content as { parts: ReadonlyArray<{ text: string; style?: string }> };
-    const omittedPart = content_obj.parts.find((p) => p.text.includes('more lines omitted'));
-    expect(omittedPart).toBeDefined();
-    // omitted = 60 - 50 = 10
-    expect(omittedPart!.text).toContain('10');
   });
 });

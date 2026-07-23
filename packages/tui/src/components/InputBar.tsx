@@ -146,8 +146,13 @@ export function InputBar(props: InputBarProps = {}) {
           on:keydown={handleKeyDown}
           on:enter={handleSubmit}
           placeholder="Ask anything..."
+          textColor={theme.colors().text}
+          placeholderColor={theme.colors().textMuted}
           flexGrow={1}
         />
+        <Show when={input().length > 0}>
+          <text fg={theme.colors().textMuted}> Send ↵</text>
+        </Show>
       </box>
     </box>
   );

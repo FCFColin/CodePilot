@@ -27,12 +27,13 @@ export function SessionPage(): JSX.Element {
   const tabs = useTabsOptional();
   const navigate = useNavigate();
 
-  const currentId = createMemo(() => {
-    const id = params.id;
+  const currentId = createMemo(() => params.id);
+
+  createEffect(() => {
+    const id = currentId();
     if (id && id !== session.currentSessionId()) {
       session.selectSession(id);
     }
-    return id;
   });
 
   const currentTitle = createMemo(() => {

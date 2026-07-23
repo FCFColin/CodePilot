@@ -232,7 +232,9 @@ export function createTabsStore(options: CreateTabsStoreOptions = {}): TabsConte
   const updateTabTitle = (tabId: string, title: string): void => {
     const trimmed = title.trim();
     if (trimmed.length === 0) return;
-    if (indexOf(tabId) < 0) return;
+    const idx = indexOf(tabId);
+    if (idx < 0) return;
+    if (tabs()[idx]!.title === trimmed) return;
     setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, title: trimmed } : t)));
   };
 

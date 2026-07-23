@@ -17,7 +17,7 @@ import {
   getLastFocusedWindow,
   registerRendererProtocol,
   setDockIcon,
-  setAppQuitting,
+  performRelaunch,
   restoreMainWindows,
   setWindowRegistryPersistence,
   setDebugBgMode,
@@ -30,7 +30,7 @@ import {
   type UpdaterController,
 } from './updater';
 import { initProviders, type DesktopProviders } from './provider-layers';
-import { getLogger } from './logging';
+import { configureLogging, getLogger, installStdioEpipeGuard } from './logging';
 
 import { DEBUG_BG, DEBUG_OUTPUT, DEBUG_WAIT, CHANNEL } from './main/state';
 import {
@@ -42,7 +42,16 @@ import { registerIpcHandlers } from './main/ipc';
 import { startSidecar } from './main/sidecar';
 import { runDebugCapture } from './main/debug-capture';
 
+function isEpipeError(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false;
+  const err = error as { code?: string; message?: string };
+  return err.code === 'EPIPE' || (err.message?.includes('EPIPE') ?? false);
+}
+
 async function main(): Promise<void> {
+  configureLogging({ enableConsole: !app.isPackaged });
+  installStdioEpipeGuard();
+
   console.log('[main] process starting', {
     pid: process.pid,
     platform: process.platform,
@@ -54,10 +63,22 @@ async function main(): Promise<void> {
   });
 
   process.on('uncaughtException', (error: Error) => {
-    const log = getLogger();
-    log.error('[main] uncaughtException:', error);
-    log.error('[main] uncaughtException stack:', error.stack);
-    console.error('[main] uncaughtException:', error);
+    if (isEpipeError(error)) {
+      // EPIPE on stdout/stderr is non-fatal (parent terminal closed the pipe).
+      // Best-effort file log, do NOT show dialog (dialog itself may trigger more EPIPE).
+      try {
+        getLogger().error('[main] EPIPE (non-fatal, swallowed):', error.message);
+      } catch {}
+      return;
+    }
+
+    try {
+      const log = getLogger();
+      log.error('[main] uncaughtException:', error);
+      log.error('[main] uncaughtException stack:', error.stack);
+      console.error('[main] uncaughtException:', error);
+    } catch {}
+
     if (app.isReady()) {
       dialog.showErrorBox(
         'CodePilot Fatal Error',
@@ -198,9 +219,7 @@ async function main(): Promise<void> {
         if (win) win.webContents.send('menu-command', id);
       },
       relaunch: () => {
-        setAppQuitting();
-        app.relaunch();
-        app.exit(0);
+        performRelaunch();
       },
     });
     log.info('[main] menu created');
@@ -218,10 +237,12 @@ async function main(): Promise<void> {
 }
 
 void main().catch((error: Error) => {
-  const log = getLogger();
-  log.error('[main] fatal startup error:', error);
-  log.error('[main] fatal startup error stack:', error.stack);
-  console.error('[main] fatal startup error:', error);
+  try {
+    const log = getLogger();
+    log.error('[main] fatal startup error:', error);
+    log.error('[main] fatal startup error stack:', error.stack);
+    console.error('[main] fatal startup error:', error);
+  } catch {}
 
   const showErrorAndExit = () => {
     dialog.showErrorBox(

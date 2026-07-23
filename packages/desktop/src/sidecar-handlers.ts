@@ -314,6 +314,13 @@ export function createSidecarHandlers(ctx: Context.Context<any>): Record<string,
           yield* cfg.update({ providers: { [id]: configObj } });
           // 写回 ~/.config/codepilot/config.json
           yield* cfg.save();
+          // 刷新内存注册表，使新 provider 立即可用（best-effort，失败不阻断）
+          const registry = yield* provider.LLMProviderRegistry;
+          yield* registry.reloadFromConfig().pipe(
+            Effect.catchAll((err) =>
+              Effect.logError('[sidecar] provider:set reloadFromConfig failed', err),
+            ),
+          );
           return { ok: true, id };
         }).pipe(
           Effect.provide(ctx),
@@ -335,6 +342,13 @@ export function createSidecarHandlers(ctx: Context.Context<any>): Record<string,
             .pipe(Effect.catchAll(() => cfg.load({ skipEnvFile: true })));
           // deleteProvider 内部会清空 active（若被删的是 active）并 save() 写回文件
           yield* cfg.deleteProvider(id);
+          // 刷新内存注册表，移除已删除的 provider（best-effort，失败不阻断）
+          const registry = yield* provider.LLMProviderRegistry;
+          yield* registry.reloadFromConfig().pipe(
+            Effect.catchAll((err) =>
+              Effect.logError('[sidecar] provider:delete reloadFromConfig failed', err),
+            ),
+          );
           return { ok: true, id };
         }).pipe(
           Effect.provide(ctx),

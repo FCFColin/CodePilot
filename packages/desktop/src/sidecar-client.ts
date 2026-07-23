@@ -13,6 +13,7 @@ import {
   type RpcDispatcher,
   type RpcPending,
 } from './sidecar-rpc';
+import { getLogger } from './logging';
 
 // Re-export protocol types for consumers
 export type {
@@ -205,8 +206,14 @@ export function createSidecarClient(options: SidecarClientOptions): SidecarClien
       });
 
       child.on('exit', (code: number) => {
-        // 可观测性: 记录 sidecar utilityProcess 的 exit code（main 进程 console 会被 electron-log 捕获）
-        console.error(`[sidecar-client] utilityProcess exit code=${code}`);
+        // 可观测性: 通过 electron-log 持久化 sidecar utilityProcess exit code 到日志文件
+        // （console.error 不会被 electron-log 捕获，stdout 断裂时日志会丢失）
+        const log = getLogger();
+        if (code === 0) {
+          log.info('[sidecar-client] utilityProcess exit (clean)', { code });
+        } else {
+          log.error('[sidecar-client] utilityProcess exit', { code });
+        }
         dispatcher.rejectAll(`sidecar exited with code ${code}`);
         if (startTimer) {
           clearTimeout(startTimer);

@@ -1,20 +1,16 @@
-﻿import { For, Show, createMemo } from 'solid-js';
-import { useLocal, useTuiPaths, useTheme } from './context';
+import { For, Show, createMemo, type ParentProps } from 'solid-js';
+import { useLocal, useTuiPaths, useTheme, useDimensions } from './context';
 import type { RecentSession } from '../store';
 
 const MAX_RECENT_SESSIONS = 5;
+const WIDE_LAYOUT_COLUMNS = 100;
 
-const ROBOT_ASCII = [
-  '   *         *',
-  ' *             *',
-  '    ┌─────┐',
-  '    │ ● ● │',
-  '    │  ─  │',
-  '    └──┬──┘',
-  '      ││',
-  '     ─┘└─',
-  ' *             *',
-  '   *         *',
+const GHOST_ASCII = [
+  '    .-"-.   ',
+  '   / o o \  ',
+  '  |   <   | ',
+  '   \  ~  /  ',
+  '    `---´   ',
 ] as const;
 
 function formatRelativeTime(timestamp: number): string {
@@ -47,12 +43,17 @@ export interface HomePageProps {
   readonly recentSessions?: ReadonlyArray<RecentSession>;
   readonly onSessionClick?: (sessionID: string) => void;
   readonly onTipClick?: (text: string) => void;
+  readonly onClearOldSessions?: () => void;
 }
 
 export function HomePage(props: HomePageProps) {
   const local = useLocal();
   const paths = useTuiPaths();
   const theme = useTheme();
+  const dimensions = useDimensions();
+
+  const userName = process.env.USER || process.env.USERNAME || 'User';
+  const isWide = createMemo(() => dimensions.width() >= WIDE_LAYOUT_COLUMNS);
 
   const modelDisplay = createMemo(() => {
     const m = local.model();
@@ -73,131 +74,131 @@ export function HomePage(props: HomePageProps) {
     return cwd;
   });
 
+  const handleTipClick = (text: string) => {
+    props.onTipClick?.(text);
+  };
+
   return (
     <box
       flexGrow={1}
+      minHeight={0}
       flexDirection="column"
-      paddingLeft={2}
-      paddingRight={2}
-      {...({ selectable: true } as any)}
+      overflow="hidden"
     >
-      <box flexDirection="row" alignItems="baseline">
-        <text fg={theme.colors().primary}>CodePilot</text>
-        <text fg={theme.colors().textMuted}> v0.1.0</text>
-      </box>
-
-      <box
-        height={1}
-        width="100%"
-        backgroundColor={theme.colors().primary}
-        marginTop={1}
-        marginBottom={1}
-      />
-
       <box
         flexGrow={1}
-        borderStyle="single"
-        borderColor={theme.colors().primary}
-        padding={2}
-        flexDirection="row"
+        minHeight={0}
+        flexDirection={isWide() ? 'row' : 'column'}
+        overflow="hidden"
       >
+        {/* Left column: welcome + ASCII + info */}
         <box
-          flexGrow={3}
+          flexGrow={isWide() ? 3 : 1}
+          flexShrink={0}
           flexDirection="column"
           alignItems="center"
           justifyContent="center"
+          paddingX={1}
+          paddingY={0}
         >
-          <text fg={theme.colors().text}>Welcome back!</text>
+          <text fg={theme.colors().text}>Welcome back, {userName}!</text>
 
-          <box height={1} />
+          <box flexDirection="column" alignItems="center" marginY={0}>
+            <For each={GHOST_ASCII}>
+              {(line) => <text fg={theme.colors().accentCyan}>{line}</text>}
+            </For>
+          </box>
 
-          <For each={ROBOT_ASCII}>
-            {(line) => (
-              <text fg={theme.colors().accentCyan}>{line}</text>
-            )}
-          </For>
-
-          <box height={2} />
-
-          <box flexDirection="row">
-            <text fg={theme.colors().textMuted}>{truncate(modelDisplay(), 25)}</text>
-            <text fg={theme.colors().textMuted}> · </text>
-            <text fg={theme.colors().textMuted}>{truncate(cwdDisplay(), 40)}</text>
+          <box flexDirection="column" alignItems="center">
+            <text fg={theme.colors().textMuted}>{modelDisplay()}</text>
+            <Show when={isWide()}>
+              <text fg={theme.colors().textMuted}>{cwdDisplay()}</text>
+            </Show>
+            <Show when={!isWide()}>
+              <box flexDirection="row">
+                <text fg={theme.colors().textMuted}>{truncate(cwdDisplay(), 40)}</text>
+              </box>
+            </Show>
           </box>
         </box>
 
+        {/* Right column: tips + recent activity */}
         <box
-          width={1}
-          backgroundColor={theme.colors().border}
-        />
-
-        <box
-          flexGrow={2}
+          flexGrow={isWide() ? 2 : 1}
+          flexShrink={0}
           flexDirection="column"
-          paddingLeft={2}
+          paddingX={1}
+          paddingY={0}
+          overflow="hidden"
         >
-          <text fg={theme.colors().primary}>Tips for getting started</text>
-          <box height={1} />
+          <Section title="Tips for getting started" theme={theme} titleColor={theme.colors().textMuted}>
+            <box flexDirection="row" marginBottom={1} onMouseDown={() => handleTipClick('/init')}>
+              <text fg={theme.colors().textMuted}>Run </text>
+              <text fg={theme.colors().primary}>/init</text>
+              <text fg={theme.colors().textMuted}> to create CLAUDE.md</text>
+            </box>
+            <box flexDirection="row" marginBottom={1} onMouseDown={() => handleTipClick('/plan')}>
+              <text fg={theme.colors().textMuted}>Use </text>
+              <text fg={theme.colors().primary}>/plan</text>
+              <text fg={theme.colors().textMuted}> to enter plan mode</text>
+            </box>
+            <box flexDirection="row" marginBottom={1} onMouseDown={() => handleTipClick('?')}>
+              <text fg={theme.colors().textMuted}>Press </text>
+              <text fg={theme.colors().primary}>?</text>
+              <text fg={theme.colors().textMuted}> for help</text>
+            </box>
+          </Section>
 
-          <box flexDirection="row">
-            <text fg={theme.colors().textMuted}>Type </text>
-            <text
-              fg={theme.colors().primary}
-              onMouseDown={() => props.onTipClick?.('/help')}
+          <Section title="Recent activity" theme={theme} titleColor={theme.colors().accentCyan}>
+            <Show
+              when={recentSessions().length > 0}
+              fallback={<text fg={theme.colors().textMuted}>No recent activity</text>}
             >
-              /help
-            </text>
-            <text fg={theme.colors().textMuted}> for commands</text>
-          </box>
-
-          <box flexDirection="row">
-            <text fg={theme.colors().textMuted}>Press </text>
-            <text
-              fg={theme.colors().primary}
-              onMouseDown={() => props.onTipClick?.('?')}
-            >
-              ?
-            </text>
-            <text fg={theme.colors().textMuted}> for shortcuts</text>
-          </box>
-
-          <box height={1} />
-
-          <box
-            height={1}
-            width="100%"
-            backgroundColor={theme.colors().border}
-          />
-
-          <box height={1} />
-
-          <text fg={theme.colors().primary}>Recent activity</text>
-          <box height={1} />
-
-          <Show
-            when={recentSessions().length > 0}
-            fallback={<text fg={theme.colors().textMuted}>No recent activity</text>}
-          >
-            <For each={recentSessions()}>
-              {(session) => {
-                const time = formatRelativeTime(session.updatedAt);
-                const title = formatSessionTitle(session);
-                return (
-                  <box flexDirection="row">
-                    <text fg={theme.colors().textMuted}>{time} · </text>
-                    <text
-                      fg={theme.colors().primary}
+              <For each={recentSessions()}>
+                {(session) => {
+                  const time = formatRelativeTime(session.updatedAt);
+                  const title = formatSessionTitle(session);
+                  return (
+                    <box
+                      flexDirection="row"
+                      width="100%"
                       onMouseDown={() => props.onSessionClick?.(session.id)}
                     >
-                      {truncate(title, 30)}
-                    </text>
-                  </box>
-                );
-              }}
-            </For>
+                      <text fg={theme.colors().textMuted}>{time}</text>
+                      <text fg={theme.colors().textMuted}> · </text>
+                      <text fg={theme.colors().primary}>{truncate(title, 30)}</text>
+                    </box>
+                  );
+                }}
+              </For>
+            </Show>
+          </Section>
+
+          <Show when={props.onClearOldSessions}>
+            <box
+              flexDirection="row"
+              width="100%"
+              marginTop={1}
+              onMouseDown={() => props.onClearOldSessions?.()}
+            >
+              <text fg={theme.colors().textMuted}>Clear old sessions</text>
+            </box>
           </Show>
         </box>
       </box>
+    </box>
+  );
+}
+
+function Section(props: ParentProps<{
+  title: string;
+  theme: ReturnType<typeof useTheme>;
+  titleColor?: string;
+}>) {
+  return (
+    <box flexDirection="column" marginBottom={1}>
+      <text fg={props.titleColor ?? props.theme.colors().text}>{props.title}</text>
+      {props.children}
     </box>
   );
 }

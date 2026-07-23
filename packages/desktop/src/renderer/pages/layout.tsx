@@ -62,19 +62,23 @@ function TabBar(): JSX.Element {
       >
         <For each={tabs.tabs()}>
           {(tab) => (
-            <A
-              href={tabHref(tab)}
+            <div
               class="app-tab-bar__tab"
               classList={{ 'app-tab-bar__tab--active': isTabActive(tab) }}
             >
-              <span class="app-tab-bar__tab-title">{tab.title}</span>
+              <A
+                href={tabHref(tab)}
+                class="app-tab-bar__tab-link"
+              >
+                <span class="app-tab-bar__tab-title">{tab.title}</span>
+              </A>
               <button
                 class="app-tab-bar__tab-close"
                 onClick={(e) => handleCloseTab(e, tab)}
               >
                 ×
               </button>
-            </A>
+            </div>
           )}
         </For>
       </div>

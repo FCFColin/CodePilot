@@ -71,13 +71,56 @@ export function StreamProvider(props: ParentProps<{ readonly controller?: Stream
   const [streamingText, setStreamingText] = createSignal('');
   const [streamingThinking, setStreamingThinking] = createSignal('');
 
+  // 16ms 节流（~60 FPS）：与 createMessageListController 保持一致
+  const STREAM_THROTTLE_MS = 16;
+  let pendingText = '';
+  let pendingThinking = '';
+  let lastFlush = 0;
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const flushPending = () => {
+    lastFlush = Date.now();
+    flushTimer = undefined;
+    batch(() => {
+      if (pendingText.length > 0) {
+        setStreamingText((prev) => prev + pendingText);
+        pendingText = '';
+      }
+      if (pendingThinking.length > 0) {
+        setStreamingThinking((prev) => prev + pendingThinking);
+        pendingThinking = '';
+      }
+    });
+  };
+
+  const scheduleFlush = () => {
+    if (flushTimer) return;
+    const now = Date.now();
+    const elapsed = now - lastFlush;
+    if (elapsed >= STREAM_THROTTLE_MS) {
+      flushPending();
+    } else {
+      flushTimer = setTimeout(flushPending, STREAM_THROTTLE_MS - elapsed);
+    }
+  };
+
   const internalController: StreamController = {
     messages,
     streamingText,
     streamingThinking,
-    appendText: (delta: string) => batch(() => setStreamingText((prev) => prev + delta)),
-    appendThinking: (delta: string) => batch(() => setStreamingThinking((prev) => prev + delta)),
-    pushUserMessage: (text: string) =>
+    appendText: (delta: string) => {
+      pendingText += delta;
+      scheduleFlush();
+    },
+    appendThinking: (delta: string) => {
+      pendingThinking += delta;
+      scheduleFlush();
+    },
+    pushUserMessage: (text: string) => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushPending();
+      }
       batch(() =>
         setMessages((prev) => [
           ...prev,
@@ -88,14 +131,24 @@ export function StreamProvider(props: ParentProps<{ readonly controller?: Stream
             timestamp: Date.now(),
           },
         ]),
-      ),
-    loadMessages: (msgs: ReadonlyArray<ChatMessage>) =>
+      );
+    },
+    loadMessages: (msgs: ReadonlyArray<ChatMessage>) => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushPending();
+      }
       batch(() => {
         setMessages(msgs.slice());
         setStreamingText('');
         setStreamingThinking('');
-      }),
-    finalize: () =>
+      });
+    },
+    finalize: () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushPending();
+      }
       batch(() => {
         const text = streamingText();
         const thinking = streamingThinking();
@@ -113,7 +166,8 @@ export function StreamProvider(props: ParentProps<{ readonly controller?: Stream
         }
         setStreamingText('');
         setStreamingThinking('');
-      }),
+      });
+    },
   };
 
   // P2-2.2: 优先使用外部注入的 controller, 否则使用内部创建的
@@ -232,8 +286,22 @@ export function MessageList(props: MessageListProps) {
       <For each={visibleMessages()}>
         {(msg, index) => (
           <box flexDirection="column" marginTop={index() === 0 ? 0 : 1}>
+            <box flexDirection="row" marginBottom={1}>
+              <Show when={msg.role === 'user'}>
+                <text fg={theme.colors().primary}>{'[You]'}</text>
+              </Show>
+              <Show when={msg.role === 'assistant'}>
+                <text fg={theme.colors().accentCyan}>{'[Assistant]'}</text>
+              </Show>
+              <Show when={msg.role === 'system'}>
+                <text fg={theme.colors().warning}>{'[System]'}</text>
+              </Show>
+              <Show when={msg.role === 'tool'}>
+                <text fg={theme.colors().secondary}>{'[Tool]'}</text>
+              </Show>
+            </box>
             <Show when={msg.role === 'user'}>
-              <text fg={theme.colors().text}>{`> ${msg.content}`}</text>
+              <text fg={theme.colors().text}>{msg.content}</text>
             </Show>
             <Show when={msg.role === 'assistant'}>
               <Show when={msg.thinking}>
@@ -242,13 +310,19 @@ export function MessageList(props: MessageListProps) {
               <text fg={theme.colors().text}>{msg.content}</text>
             </Show>
             <Show when={msg.role === 'system'}>
-              <text fg={theme.colors().warning}>{`! ${msg.content}`}</text>
+              <text fg={theme.colors().warning}>{msg.content}</text>
+            </Show>
+            <Show when={msg.role === 'tool'}>
+              <text fg={theme.colors().text}>{msg.content}</text>
             </Show>
           </box>
         )}
       </For>
       <Show when={streamingText() || streamingThinking()}>
         <box flexDirection="column" marginTop={visibleMessages().length === 0 ? 0 : 1}>
+          <box flexDirection="row" marginBottom={1}>
+            <text fg={theme.colors().accentCyan}>{'[Assistant]'}</text>
+          </box>
           <Show when={streamingThinking()}>
             <text fg={theme.colors().textMuted}>{`  ${streamingThinking()}`}</text>
           </Show>
@@ -265,20 +339,68 @@ export function createMessageListController() {
   const [streamingText, setStreamingText] = createSignal('');
   const [streamingThinking, setStreamingThinking] = createSignal('');
 
+  // 16ms 节流（~60 FPS）：高频 text_delta 累积后批量更新 signal，避免 OpenTUI 渲染过载
+  const STREAM_THROTTLE_MS = 16;
+  let pendingText = '';
+  let pendingThinking = '';
+  let lastFlush = 0;
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const flushPending = () => {
+    lastFlush = Date.now();
+    flushTimer = undefined;
+    batch(() => {
+      if (pendingText.length > 0) {
+        setStreamingText((p) => p + pendingText);
+        pendingText = '';
+      }
+      if (pendingThinking.length > 0) {
+        setStreamingThinking((p) => p + pendingThinking);
+        pendingThinking = '';
+      }
+    });
+  };
+
+  const scheduleFlush = () => {
+    if (flushTimer) return;
+    const now = Date.now();
+    const elapsed = now - lastFlush;
+    if (elapsed >= STREAM_THROTTLE_MS) {
+      flushPending();
+    } else {
+      flushTimer = setTimeout(flushPending, STREAM_THROTTLE_MS - elapsed);
+    }
+  };
+
   return {
     messages,
     streamingText,
     streamingThinking,
-    appendText: (delta: string) => batch(() => setStreamingText((p) => p + delta)),
-    appendThinking: (delta: string) => batch(() => setStreamingThinking((p) => p + delta)),
-    pushUserMessage: (text: string) =>
+    appendText: (delta: string) => {
+      pendingText += delta;
+      scheduleFlush();
+    },
+    appendThinking: (delta: string) => {
+      pendingThinking += delta;
+      scheduleFlush();
+    },
+    pushUserMessage: (text: string) => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushPending();
+      }
       batch(() =>
         setMessages((prev) => [
           ...prev,
           { id: `msg-${Date.now()}`, role: 'user' as const, content: text, timestamp: Date.now() },
         ]),
-      ),
-    finalize: () =>
+      );
+    },
+    finalize: () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushPending();
+      }
       batch(() => {
         const text = streamingText();
         const thinking = streamingThinking();
@@ -296,19 +418,30 @@ export function createMessageListController() {
         }
         setStreamingText('');
         setStreamingThinking('');
-      }),
-    reset: () =>
+      });
+    },
+    reset: () => {
+      if (flushTimer) clearTimeout(flushTimer);
+      flushTimer = undefined;
+      pendingText = '';
+      pendingThinking = '';
       batch(() => {
         setMessages([]);
         setStreamingText('');
         setStreamingThinking('');
-      }),
-    loadMessages: (msgs: ReadonlyArray<ChatMessage>) =>
+      });
+    },
+    loadMessages: (msgs: ReadonlyArray<ChatMessage>) => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushPending();
+      }
       batch(() => {
         setMessages(msgs.slice());
         setStreamingText('');
         setStreamingThinking('');
-      }),
+      });
+    },
   };
 }
 

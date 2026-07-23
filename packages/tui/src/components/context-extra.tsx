@@ -13,6 +13,7 @@ import {
   createGoalState,
   type ThemeMode,
   type GoalState,
+  type TerminalDimensions,
 } from '../store';
 
 // 15. PermissionState (type only, Provider deleted Task 4.5: 0 consumers)
@@ -55,6 +56,15 @@ export interface DataState {
 export const { use: useTheme, provider: ThemeProvider } = createSimpleContext({
   name: 'Theme',
   init: (props: { mode?: ThemeMode }) => createThemeState(props.mode ?? 'dark'),
+});
+
+// 19.5 DimensionsProvider
+export const { use: useDimensions, provider: DimensionsProvider } = createSimpleContext<
+  TerminalDimensions,
+  { state: TerminalDimensions }
+>({
+  name: 'Dimensions',
+  init: (props) => props.state,
 });
 
 // 20. LocalProvider

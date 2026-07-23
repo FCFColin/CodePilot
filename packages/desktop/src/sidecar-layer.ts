@@ -7,12 +7,12 @@ import {
   agent,
   provider,
   BuiltinToolsV2Layer,
-  MultiAgentToolsLayer,
   LocationRegistry,
   LocationRegistryLive,
   makeToolRegistryFromV2,
   ToolExecutorServiceLive,
   ToolRegistryLive,
+  ToolRegistryService,
   ConfigManager,
   ConfigManagerLive,
   ConfigOverrideStoreLive,
@@ -83,8 +83,19 @@ export async function initSidecarToolRegistry(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ctx: Context.Context<any>,
 ): Promise<void> {
-  if (!sidecarToolBundle) return;
-  await Effect.runPromise(sidecarToolBundle.init(ctx));
+  const bundle = sidecarToolBundle;
+  if (!bundle) return;
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* bundle.init(ctx);
+      // Task 1.5 修复：将 V2 桥接的 stub ToolDefinition 同步注册到 V1 ToolRegistryService，
+      // 使 ToolExecutorServiceLive.execute 能按 name 找到工具（走 Tool.settle 路径）。
+      const tools = bundle.registry.list();
+      const registry = yield* ToolRegistryService;
+      yield* Effect.forEach(tools, (tool) => registry.register(tool), { discard: true });
+      yield* Effect.log(`[sidecar] ToolRegistryService filled: ${tools.length} tools`);
+    }).pipe(Effect.provide(ctx)),
+  );
 }
 
 function makeSidecarAgentLoopLayer() {
@@ -105,22 +116,19 @@ function makeSidecarAgentLoopLayer() {
 // ─── V2 工具注册层 — 供 buildSidecarLayer / buildTestSidecarLayer 共用 ────
 
 /**
- * V2 工具注册 Layer — 注册 BuiltinToolsV2 + MultiAgentTools 到 LocationRegistry。
+ * V2 工具注册 Layer — 注册 BuiltinToolsV2 到 LocationRegistry。
  *
- * Task 8/11 (v2-cleanup-activate-v1): 接通 opaque Tool V2 + 多智能体编排。
+ * Task 8/11 (v2-cleanup-activate-v1): 接通 opaque Tool V2。
  * 与 legacy ToolRegistry 桥接并行，V2 工具通过 LocationRegistry 解析。
  */
 function makeV2ToolsLayer() {
-  return Layer.provideMerge(
-    Layer.mergeAll(BuiltinToolsV2Layer, MultiAgentToolsLayer),
-    LocationRegistryLive,
-  );
+  return Layer.provideMerge(BuiltinToolsV2Layer, LocationRegistryLive);
 }
 
 // ─── Layer 构建 ─────────────────────────────────────────────────
 
 // unify-entry-layer-v1: buildSidecarLayer 改用扩展后的 createAppBase，获得全部工具+服务。
-// createAppBase 已装配: builtin V1+V2 + extended + multi-agent + advanced + 7 Service
+// createAppBase 已装配: builtin V1+V2 + extended + advanced + 7 Service
 // + LocationRegistry + SecurityLive + AuditLogService。
 // desktop 仅保留特有装配: ConfigManager + LLMProviderRegistry + AgentLoop + SessionStatus + ServerAdapter。
 //

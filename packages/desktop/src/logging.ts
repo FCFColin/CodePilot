@@ -92,4 +92,44 @@ export function _resetForTesting(): void {
   configured = false;
 }
 
+/**
+ * 已安装 EPIPE 守卫的流集合 (幂等性追踪).
+ * 每个流只安装一次 error 监听器, 重复调用 installStdioEpipeGuard 不会叠加监听器.
+ */
+const installedStreams = new Set<NodeJS.WritableStream>();
+
+/**
+ * Install EPIPE error guards on process.stdout and process.stderr.
+ *
+ * 当父进程 (如 electron-vite dev / 终端) 关闭 stdout/stderr 管道读端时,
+ * 后续写入会触发 EPIPE 错误. 若没有 error 监听器, 该错误会经 uncaughtException
+ * 使主进程崩溃. 本守卫吞掉 EPIPE 错误 (GUI 进程在终端关闭后仍应继续运行),
+ * 其他错误则重新抛出以走正常错误处理路径.
+ *
+ * 幂等: 可安全多次调用, 每个流只安装一个监听器.
+ *
+ * 用法: 在 main.ts 的 main() 最开头, 紧跟 configureLogging() 之后调用一次.
+ *
+ * @param streams 可选, 默认为 [process.stdout, process.stderr] (过滤 null/undefined).
+ *                测试可传入 mock 流以隔离验证.
+ */
+export function installStdioEpipeGuard(
+  streams: NodeJS.WritableStream[] = (
+    [process.stdout, process.stderr] as (NodeJS.WritableStream | null | undefined)[]
+  ).filter((s): s is NodeJS.WritableStream => s != null),
+): void {
+  for (const stream of streams) {
+    if (installedStreams.has(stream)) continue;
+    stream.on('error', (err: Error & { code?: string }) => {
+      if (err.code === 'EPIPE' || err.message?.includes('EPIPE')) {
+        // 吞掉 EPIPE — 父管道已关闭, 对 GUI 进程非致命
+        return;
+      }
+      // 非 EPIPE: 重新抛出以触发正常错误处理 (uncaughtException)
+      throw err;
+    });
+    installedStreams.add(stream);
+  }
+}
+
 export { log };
