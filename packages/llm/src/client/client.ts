@@ -1,29 +1,29 @@
 // packages/llm/src/client/client.ts
 // LLMClient interface + makeLLMClient 工厂
 //
-// makeLLMClient(route) 是实际执行者，对应一条 Route（protocol+endpoint+auth+framing）。
+// 从原 client.ts 精简（Task 6.2）：辅助函数拆出到兄弟文件，本文件保留：
+// - LLMClient interface（公共类型）
+// - makeLLMClient(route) 工厂（generate + stream 实现）
 //
-// 韧性模块桥接（Task 4.6 P3 已启用）：
-// makeLLMClient(route, resilience?) 内部 fetch 调用用 CircuitBreaker.withCircuitBreaker
-// + RateLimiter.withRateLimiter 包裹（当 resilience 配置提供对应 Service 实例时）。
-// resilience 为可选参数：未提供时退化为直接 fetch（向后兼容 makeLLMClient(route) 调用）。
-// service.ts 的 LLMLive 通过 Effect.serviceOption(CircuitBreaker | RateLimiter) 可选解析
-// 韧性服务并传入；装配 CircuitBreakerLayer / RateLimiterLayer 后自动启用，未装配时
-// 退化为直接 fetch（向后兼容旧调用方）。
+// 拆出的兄弟文件：
+// - ./request   — toProviderRequest（client LLMRequest → types.ts LLMRequest）
+// - ./response  — normalizeFinishReason + mergePartials（响应合并）
+// - ./errors    — trySync + mapAuthError + formatHttpError（错误映射）
+//
+// makeLLMClient(route) 是实际执行者，对应一条 Route（protocol+endpoint+auth+framing）。
 //
 // generate(req) 执行流程：
 //   1. route.protocol.formatRequest(toProviderRequest(req)) → provider-native body
 //   2. route.endpoint.resolve(protocol.type, req.model) → URL
 //   3. route.auth.apply(headers, {model}) → 认证后的 headers
 //   4. Effect.tryPromise(() => fetch(url, {POST, headers, body}))
-//      → 经 CircuitBreaker + RateLimiter 包裹（若提供）
 //      → Response
 //   5. response.json() → unknown
 //   6. route.protocol.parseStreamChunk(json) → Partial<ProviderResponse>[]
 //   7. mergePartials(partials) → LLMResponse
 //
 // stream(req) 执行流程：
-//   1-4. 同 generate（强制 stream:true，fetch 同样经韧性包裹）
+//   1-4. 同 generate（强制 stream:true）
 //   5. 读取 response.body 作为 ReadableStream
 //   6. 解析 SSE 帧（data: 行 + \n\n 分隔）
 //   7. 每个 data JSON 调 route.protocol.parseStreamChunk → partials
@@ -33,14 +33,12 @@
 import { Effect, Stream } from 'effect';
 import type { Route, StreamFormat } from '../route';
 import { ProtocolError } from '../route/protocol';
-import { RouteAuthError } from '../route/auth';
-import type { ProviderResponse, LLMRequest as ProviderLLMRequest } from '../types';
-import type { CircuitBreakerService } from '../circuit-breaker';
-import type { RateLimiterService } from '../rate-limiter';
-import { withCircuitBreaker, CircuitBreakerOpenError } from '../circuit-breaker';
-import { withRateLimiter } from '../rate-limiter';
-import type { LLMRequest, LLMResponse, LLMStreamPart, LLMToolCall } from './types';
+import type { ProviderResponse } from '../types';
+import type { LLMRequest, LLMResponse, LLMStreamPart } from './types';
 import { LLMError } from './service';
+import { toProviderRequest } from './request';
+import { normalizeFinishReason, mergePartials } from './response';
+import { trySync, mapAuthError, formatHttpError } from './errors';
 
 // ============================================================================
 // LLMClient interface
@@ -52,207 +50,10 @@ export interface LLMClient {
 }
 
 // ============================================================================
-// 辅助：client LLMRequest → types.ts LLMRequest（供 Protocol.formatRequest 消费）
-// ----------------------------------------------------------------------------
-// Protocol.formatRequest 期望 types.ts 的 LLMRequest（model 为 ProviderModel 对象）。
-// 此处做字段适配：model string → {provider:"", model}（provider 信息由 Route 持有，
-// protocol 不依赖 provider 字段）。
-// ============================================================================
-
-const toProviderRequest = (req: LLMRequest): ProviderLLMRequest =>
-  ({
-    model: { provider: '', model: req.model },
-    messages: req.messages.map((m) => ({
-      role: m.role,
-      content: typeof m.content === 'string' ? m.content : (m.content as unknown as object[]),
-    })),
-    systemPrompt: req.systemPrompt ?? '',
-    tools: req.tools ? [...req.tools] : [],
-    stream: req.stream ?? false,
-    maxTokens: req.maxTokens,
-    temperature: req.temperature ?? 0,
-  }) as unknown as ProviderLLMRequest;
-
-// ============================================================================
-// 辅助：normalizeFinishReason — provider stopReason → LLMResponse.finishReason
-// ============================================================================
-
-const normalizeFinishReason = (
-  reason: string | undefined,
-): 'stop' | 'length' | 'tool-calls' | 'content-filter' => {
-  switch (reason) {
-    case 'stop':
-      return 'stop';
-    case 'length':
-    case 'max_tokens':
-      return 'length';
-    case 'tool_calls':
-      return 'tool-calls';
-    case 'content_filter':
-      return 'content-filter';
-    default:
-      return 'stop';
-  }
-};
-
-// ============================================================================
-// 辅助：mergePartials — 合并 Partial<ProviderResponse>[] → LLMResponse
-// ============================================================================
-
-const mergePartials = (partials: readonly Partial<ProviderResponse>[]): LLMResponse => {
-  let content = '';
-  const toolCalls: LLMToolCall[] = [];
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let finishReason: 'stop' | 'length' | 'tool-calls' | 'content-filter' = 'stop';
-
-  for (const p of partials) {
-    if (typeof p.text === 'string') content += p.text;
-    if (p.toolCalls) {
-      for (const tc of p.toolCalls) {
-        toolCalls.push({
-          id: tc.id,
-          name: tc.name,
-          args: tc.arguments,
-        });
-      }
-    }
-    if (p.usage) {
-      promptTokens += p.usage.inputTokens;
-      completionTokens += p.usage.outputTokens;
-    }
-    if (typeof p.stopReason === 'string' && p.stopReason) {
-      finishReason = normalizeFinishReason(p.stopReason);
-    }
-  }
-
-  return {
-    content,
-    toolCalls,
-    usage: { promptTokens, completionTokens },
-    finishReason,
-  };
-};
-
-// ============================================================================
-// 辅助：trySync — 将同步抛出的 ProtocolError / 其他 Error 转为 LLMError
-// ----------------------------------------------------------------------------
-// trySync 是防御性辅助函数：当前 7 个 protocol 实现已完整，不再抛 ProtocolError；
-// 但为兼容未来可能新增的 stub protocol（Task 11 之后扩展），仍用 Effect.try
-// 捕获同步 throw 并映射为 LLMError typed error（在 Effect 上下文中，同步 throw
-// 会变成 defect 而非 typed error，需要显式捕获以保持错误通道统一）。
-// ============================================================================
-
-const trySync = <A>(fn: () => A, model: string, label: string): Effect.Effect<A, LLMError> =>
-  Effect.try({
-    try: fn,
-    catch: (e) =>
-      e instanceof ProtocolError
-        ? new LLMError({
-            message: `${label}: protocol error (${e.protocol}): ${e.message}`,
-            model,
-            cause: e,
-          })
-        : new LLMError({
-            message: `${label}: unexpected error: ${e instanceof Error ? e.message : String(e)}`,
-            model,
-            cause: e,
-          }),
-  });
-
-// ============================================================================
-// 辅助：将 RouteAuthError 映射为 LLMError
-// ============================================================================
-
-const mapAuthError =
-  (model: string) =>
-  (e: RouteAuthError): LLMError =>
-    new LLMError({
-      message: `auth error (${e.authType}): ${e.message}`,
-      model,
-      cause: e,
-    });
-
-// ============================================================================
-// 辅助：构建 HTTP 错误信息（包含状态码、状态文本和响应 body 片段）
-// ============================================================================
-
-const formatHttpError = async (
-  label: string,
-  response: Response,
-  model: string,
-): Promise<LLMError> => {
-  let bodySnippet = '';
-  try {
-    const text = await response.text();
-    bodySnippet = text.length > 500 ? text.slice(0, 500) + '...' : text;
-  } catch {
-    bodySnippet = '(failed to read response body)';
-  }
-  return new LLMError({
-    message: `${label}: HTTP ${response.status} ${response.statusText}${bodySnippet ? `: ${bodySnippet}` : ''}`,
-    model,
-  });
-};
-
-// ============================================================================
-// 韧性模块桥接 — Task 11 改造点 3
-// ----------------------------------------------------------------------------
-// applyResilience 将一个 fetch Effect 用 CircuitBreaker + RateLimiter 包裹。
-// - breaker: 熔断器，失败累积达阈值后短路请求（CircuitBreakerOpenError）
-// - limiter: 限流器，控制单位时间内的请求数（阻塞等待，不引入新错误）
-// 两者均未提供时，applyResilience 为恒等映射（向后兼容 makeLLMClient(route) 单参调用）。
-// CircuitBreakerOpenError 映射为 LLMError，保持 generate / stream 的错误通道统一。
-// ============================================================================
-
-/** makeLLMClient 的韧性配置（可选）。 */
-export interface LLMClientResilience {
-  /** 熔断器 Service 实例（来自 makeCircuitBreaker）。未提供则不启用熔断保护。 */
-  readonly breaker?: CircuitBreakerService;
-  /** 限流器 Service 实例（来自 makeRateLimiter）。未提供则不启用限流。 */
-  readonly limiter?: RateLimiterService;
-}
-
-const mapResilienceError =
-  (model: string) =>
-  (e: LLMError | CircuitBreakerOpenError): LLMError =>
-    e instanceof CircuitBreakerOpenError
-      ? new LLMError({
-          message: `circuit breaker open: ${e.message}`,
-          model,
-          cause: e,
-        })
-      : e;
-
-/**
- * 用 CircuitBreaker + RateLimiter 包裹一个 fetch Effect。
- * 顺序：limiter.acquire（阻塞等待令牌）→ breaker.allowCall → fetch → recordSuccess/Failure。
- * 等价于 withCircuitBreaker(withRateLimiter(eff, limiter), breaker)。
- * CircuitBreakerOpenError 经 mapResilienceError 映射回 LLMError，保持错误通道统一。
- */
-const applyResilience = <A>(
-  eff: Effect.Effect<A, LLMError>,
-  resilience: LLMClientResilience | undefined,
-  model: string,
-): Effect.Effect<A, LLMError> => {
-  if (!resilience) return eff;
-  let wrapped = eff;
-  if (resilience.limiter) {
-    wrapped = withRateLimiter(wrapped, resilience.limiter);
-  }
-  if (resilience.breaker) {
-    wrapped = withCircuitBreaker(wrapped, resilience.breaker).pipe(
-      Effect.mapError(mapResilienceError(model)),
-    );
-  }
-  return wrapped;
-};
-
-// ============================================================================
 // makeLLMClient — 工厂
 // ============================================================================
 
-export const makeLLMClient = (route: Route, resilience?: LLMClientResilience): LLMClient => {
+export const makeLLMClient = (route: Route): LLMClient => {
   const generate = (req: LLMRequest): Effect.Effect<LLMResponse, LLMError> =>
     Effect.gen(function* () {
       // 1. formatRequest（防御性 trySync，捕获潜在 ProtocolError）
@@ -274,7 +75,7 @@ export const makeLLMClient = (route: Route, resilience?: LLMClientResilience): L
         .apply(baseHeaders, { model: req.model })
         .pipe(Effect.mapError(mapAuthError(req.model)));
 
-      // 4. fetch（经 CircuitBreaker + RateLimiter 包裹，若 resilience 提供）
+      // 4. fetch
       const fetchEffect = Effect.tryPromise({
         try: () =>
           fetch(url, {
@@ -290,14 +91,14 @@ export const makeLLMClient = (route: Route, resilience?: LLMClientResilience): L
             cause: e,
           }),
       });
-      const response = yield* applyResilience(fetchEffect, resilience, req.model);
+      const response = yield* fetchEffect;
 
       if (!response.ok) {
         return yield* Effect.tryPromise({
-          try: () => formatHttpError('generate', response, req.model),
+          try: () => formatHttpError('generate', response, req.model, url),
           catch: (e) =>
             new LLMError({
-              message: `generate: HTTP ${response.status} ${response.statusText} (failed to read error body: ${e instanceof Error ? e.message : String(e)})`,
+              message: `generate: HTTP ${response.status} ${response.statusText} (${url}) (failed to read error body: ${e instanceof Error ? e.message : String(e)})`,
               model: req.model,
               cause: e,
             }),
@@ -350,7 +151,7 @@ export const makeLLMClient = (route: Route, resilience?: LLMClientResilience): L
         .apply(baseHeaders, { model: req.model })
         .pipe(Effect.mapError(mapAuthError(req.model)));
 
-      // 4. fetch（经 CircuitBreaker + RateLimiter 包裹，若 resilience 提供）
+      // 4. fetch
       const fetchEffect = Effect.tryPromise({
         try: () =>
           fetch(url, {
@@ -366,14 +167,14 @@ export const makeLLMClient = (route: Route, resilience?: LLMClientResilience): L
             cause: e,
           }),
       });
-      const response = yield* applyResilience(fetchEffect, resilience, req.model);
+      const response = yield* fetchEffect;
 
       if (!response.ok) {
         return yield* Effect.tryPromise({
-          try: () => formatHttpError('stream', response, req.model),
+          try: () => formatHttpError('stream', response, req.model, url),
           catch: (e) =>
             new LLMError({
-              message: `stream: HTTP ${response.status} ${response.statusText} (failed to read error body: ${e instanceof Error ? e.message : String(e)})`,
+              message: `stream: HTTP ${response.status} ${response.statusText} (${url}) (failed to read error body: ${e instanceof Error ? e.message : String(e)})`,
               model: req.model,
               cause: e,
             }),
@@ -476,20 +277,26 @@ export const makeLLMClient = (route: Route, resilience?: LLMClientResilience): L
         // 注：processPartials / safeParseStreamChunk 必须在 Stream.async 回调内
         // 定义，才能闭包捕获 emit（之前的 emit 作用域 bug 导致 stream 测试失败）
         const processPartials = (partials: readonly Partial<ProviderResponse>[]): void => {
+          const seenToolCallIds = new Set<string>();
           for (const p of partials) {
             if (typeof p.text === 'string' && p.text) {
               emit.single({ type: 'text-delta', text: p.text });
             }
             if (p.toolCalls) {
               for (const tc of p.toolCalls) {
-                emit.single({
-                  type: 'tool-call',
-                  toolCall: {
-                    id: tc.id,
-                    name: tc.name,
-                    args: tc.arguments,
-                  },
-                });
+                // 防御性去重：某些 OpenAI 兼容 provider 可能在同一 chunk 中同时返回
+                // finish_reason='tool_calls' 和 message.tool_calls，导致重复的 toolCalls。
+                if (tc.id && !seenToolCallIds.has(tc.id)) {
+                  seenToolCallIds.add(tc.id);
+                  emit.single({
+                    type: 'tool-call',
+                    toolCall: {
+                      id: tc.id,
+                      name: tc.name,
+                      args: tc.arguments,
+                    },
+                  });
+                }
               }
             }
             if (typeof p.stopReason === 'string' && p.stopReason) {
