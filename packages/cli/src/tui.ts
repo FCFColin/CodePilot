@@ -17,7 +17,7 @@
 // - 终端 resize 监听同步到 dimensions state
 
 import { Effect, Stream, Logger, LogLevel, Layer } from 'effect';
-import { execSync } from 'node:child_process';
+import { exec } from 'node:child_process';
 import { agent } from '@codepilot/core';
 import {
   App,
@@ -30,8 +30,12 @@ import {
   type RecentSession,
 } from '@codepilot/tui';
 import type { AppRuntime } from './app';
+import {
+  updateSessionTitle,
+  generateConciseTitle,
+} from './tui-title';
 
-const { SessionStore, AgentLoopService } = agent;
+const { SessionStore, AgentLoopService, makeSessionId } = agent;
 
 function setupUtf8Encoding(): void {
   if (typeof (process.stdout as any).setEncoding === 'function') {
@@ -42,7 +46,7 @@ function setupUtf8Encoding(): void {
   }
   if (process.platform === 'win32') {
     try {
-      execSync('chcp 65001', { stdio: 'inherit' });
+      exec('chcp 65001', () => {});
     } catch {}
     try {
       process.env.LANG = 'en_US.UTF-8';
@@ -56,9 +60,13 @@ export async function runTui(app: AppRuntime): Promise<void> {
 
   // T1: 在 TUI 模式下禁用 Effect 默认 stdout logger, 防止 INFO/DEBUG 日志覆盖终端输入。
   // 错误仍由外层 catch 捕获并推送为 system 消息; 非 TUI CLI 路径不受影响。
+  // Task 4 (v7): 添加 Logger.minimumLogLevel(LogLevel.None) 全局静音，
+  // 确保 stdout 不再出现 level=INFO / [cli] 等 Effect logger 噪音。
+  // 所有 effect 均使用 Logger.withMinimumLogLevel(LogLevel.None) 局部覆盖，彻底静音。
   const tuiLayer = Layer.mergeAll(
     app.layer,
     Logger.replace(Logger.defaultLogger, Logger.none),
+    Logger.minimumLogLevel(LogLevel.None),
   ) as unknown as typeof app.layer;
 
   const initialModel = { providerID: app.config.providerName, modelID: app.config.model };
@@ -67,6 +75,9 @@ export async function runTui(app: AppRuntime): Promise<void> {
   // session 将在用户发送第一条消息后通过 ensureSession() 惰性创建。
   let sessionId: string | undefined;
   let ensureSessionPromise: Promise<string> | undefined;
+  // Task 6: 首条用户消息与标题生成状态
+  let firstUserInput: string | undefined;
+  let hasGeneratedTitle = false;
 
   const state = createTuiState({
     themeMode: 'dark',
@@ -76,21 +87,42 @@ export async function runTui(app: AppRuntime): Promise<void> {
   state.dimensions.setSize(process.stdout.columns ?? 80, process.stdout.rows ?? 24);
 
   // 启动时异步加载最近会话，用于 HomePage 展示（失败时静默回退为空列表）。
+  // Task 6: 过滤空标题且无消息的会话，最多返回 5 条。
   const recentSessions: ReadonlyArray<RecentSession> = await Effect.runPromise(
     Effect.provide(
       Effect.gen(function* () {
         const store = yield* SessionStore;
         const sessions = yield* store.listSessions();
-        return sessions.map((s) => ({
+        const isEmptyTitle = (title: string) =>
+          !title?.trim() ||
+          /^Session\s+\d+/i.test(title) ||
+          title === 'New session' ||
+          title === 'Untitled session';
+        const withStats = yield* Effect.all(
+          sessions.map((s) =>
+            store
+              .stats(s.id)
+              .pipe(
+                Effect.map((st) => ({ session: s, stats: st })),
+                Effect.catchAll(() =>
+                  Effect.succeed({ session: s, stats: { totalTokens: 0, messageCount: 0 } }),
+                ),
+              ),
+          ),
+          { concurrency: 5 },
+        );
+        const filtered = withStats
+          .filter(({ session, stats }) => !(isEmptyTitle(session.title) && stats.messageCount === 0))
+          .map(({ session }) => session)
+          .slice(0, 5);
+        return filtered.map((s) => ({
           id: s.id,
           title: s.title,
           updatedAt: s.updatedAt,
         })) satisfies ReadonlyArray<RecentSession>;
       }).pipe(
-        Effect.catchAll(() =>
-          Effect.succeed([] as ReadonlyArray<RecentSession>),
-        ),
-        Logger.withMinimumLogLevel(LogLevel.Error),
+        Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<RecentSession>)),
+        Logger.withMinimumLogLevel(LogLevel.None),
       ),
       tuiLayer,
     ),
@@ -99,7 +131,46 @@ export async function runTui(app: AppRuntime): Promise<void> {
   const keymap = createKeymapState();
   const streamController = createMessageListController();
   const toolCallController = createToolCallController();
+  // Task 3.4: 维护待完成的工具调用队列，按 FIFO 顺序匹配 tool_result
+  const pendingToolCalls: Array<{ id: string; name: string }> = [];
   const goalState = createGoalState();
+
+  // Task 3.4: 工具调用事件统一处理，按 FIFO 顺序匹配 tool_call / tool_result
+  const handleToolCall = (ev: {
+    name: string;
+    arguments: Readonly<Record<string, unknown>>;
+    id?: string;
+  }): void => {
+    // 使用 provider 提供的原始 id 生成稳定 callId，避免同一 tool call 被重复 emit 时
+    // 产生多个不同的 UI 条目。
+    const callId = ev.id
+      ? `tc-${ev.id}`
+      : `tc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    // 防御性去重：如果该 callId 已经存在（同一事件被重复 emit），直接忽略
+    if (pendingToolCalls.some((c) => c.id === callId)) return;
+    pendingToolCalls.push({ id: callId, name: ev.name });
+    toolCallController.addCall({
+      id: callId,
+      name: ev.name,
+      args: ev.arguments as Record<string, unknown>,
+      status: 'running',
+    });
+  };
+
+  const handleToolResult = (ev: {
+    name: string;
+    result: string;
+    success: boolean;
+  }): void => {
+    const idx = pendingToolCalls.findIndex((c) => c.name === ev.name);
+    if (idx === -1) return;
+    const [call] = pendingToolCalls.splice(idx, 1);
+    toolCallController.updateCall(call.id, {
+      status: ev.success ? 'completed' : 'failed',
+      result: ev.result,
+      success: ev.success,
+    });
+  };
 
   const ensureSession = async (): Promise<string> => {
     if (sessionId) return sessionId;
@@ -109,7 +180,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
         Effect.gen(function* () {
           const store = yield* SessionStore;
           return yield* store.create();
-        }).pipe(Logger.withMinimumLogLevel(LogLevel.Error)),
+        }).pipe(Logger.withMinimumLogLevel(LogLevel.None)),
         tuiLayer,
       ),
     ).then((sid) => {
@@ -129,15 +200,20 @@ export async function runTui(app: AppRuntime): Promise<void> {
         Effect.provide(
           Effect.gen(function* () {
             const store = yield* SessionStore;
-            return yield* store.context(sessionID as any);
-          }).pipe(Logger.withMinimumLogLevel(LogLevel.Error)),
+            const sid = makeSessionId(sessionID);
+            const existing = yield* store.get(sid);
+            if (existing == null) {
+              throw new Error('Session not found in DB: ' + sessionID);
+            }
+            return yield* store.context(sid);
+          }).pipe(Logger.withMinimumLogLevel(LogLevel.None)),
           tuiLayer,
         ),
       );
       type ChatMessageList = Parameters<typeof streamController.loadMessages>[0];
       const chatMessages: ChatMessageList = messages.map((msg) => ({
         id: msg.id,
-        role: msg.role === 'tool' ? 'system' : msg.role,
+        role: msg.role,
         content: msg.content,
         thinking: msg.thinking || undefined,
         timestamp: msg.createdAt,
@@ -147,7 +223,17 @@ export async function runTui(app: AppRuntime): Promise<void> {
       state.route.navigate({ type: 'session', sessionID });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      streamController.pushUserMessage(`[error] 加载会话失败: ${msg}`);
+      let category = 'Unknown';
+      if (msg.includes('not found')) {
+        category = 'NotFound';
+      } else if (
+        msg.includes('SQL') ||
+        msg.includes('database') ||
+        msg.includes('DB')
+      ) {
+        category = 'DB';
+      }
+      streamController.pushUserMessage(`[Session Error] ${category}: ${msg}`);
     }
   };
 
@@ -165,34 +251,32 @@ export async function runTui(app: AppRuntime): Promise<void> {
               case 'thinking_delta':
                 streamController.appendThinking(ev.text);
                 break;
-              case 'tool_call': {
-                const callId = `tc-${Date.now()}`;
-                toolCallController.addCall({
-                  id: callId,
-                  name: ev.name,
-                  args: ev.arguments as Record<string, unknown>,
-                  status: 'running',
-                });
+              case 'tool_call':
+                handleToolCall(ev);
                 break;
-              }
-              case 'tool_result': {
-                const calls = toolCallController.calls();
-                const targetCall = [...calls].reverse().find(
-                  (c) => c.name === ev.name && (c.status === 'running' || c.status === 'pending'),
-                );
-                if (targetCall) {
-                  toolCallController.updateCall(targetCall.id, {
-                    status: ev.success ? 'completed' : 'failed',
-                    result: ev.result,
-                    success: ev.success,
-                  });
-                }
+              case 'tool_result':
+                handleToolResult(ev);
                 break;
-              }
               case 'usage':
                 break;
               case 'turn_end':
                 streamController.finalize();
+                // Task 6: 第一条完整 LLM 回复结束后，异步生成简写标题
+                if (!hasGeneratedTitle && firstUserInput && sessionId) {
+                  hasGeneratedTitle = true;
+                  const messages = streamController.messages();
+                  const assistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+                  const assistantResponse = assistantMsg?.content ?? '';
+                  generateConciseTitle(firstUserInput, assistantResponse, app, tuiLayer)
+                    .then((title) => {
+                      if (title) {
+                        return updateSessionTitle(sessionId!, title, tuiLayer);
+                      }
+                    })
+                    .catch(() => {
+                      // 标题生成失败保留临时标题，不阻断主流程
+                    });
+                }
                 break;
               case 'error':
                 streamController.pushUserMessage(`[error] ${ev.error}`);
@@ -208,7 +292,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
     });
     Effect.runPromise(
       Effect.provide(
-        program.pipe(Logger.withMinimumLogLevel(LogLevel.Error)) as unknown as Effect.Effect<
+        program.pipe(Logger.withMinimumLogLevel(LogLevel.None)) as unknown as Effect.Effect<
           void,
           never,
           never
@@ -241,30 +325,12 @@ export async function runTui(app: AppRuntime): Promise<void> {
               case 'thinking_delta':
                 streamController.appendThinking(ev.text);
                 break;
-              case 'tool_call': {
-                const callId = `tc-${Date.now()}`;
-                toolCallController.addCall({
-                  id: callId,
-                  name: ev.name,
-                  args: ev.arguments as Record<string, unknown>,
-                  status: 'running',
-                });
+              case 'tool_call':
+                handleToolCall(ev);
                 break;
-              }
-              case 'tool_result': {
-                const calls = toolCallController.calls();
-                const targetCall = [...calls].reverse().find(
-                  (c) => c.name === ev.name && (c.status === 'running' || c.status === 'pending'),
-                );
-                if (targetCall) {
-                  toolCallController.updateCall(targetCall.id, {
-                    status: ev.success ? 'completed' : 'failed',
-                    result: ev.result,
-                    success: ev.success,
-                  });
-                }
+              case 'tool_result':
+                handleToolResult(ev);
                 break;
-              }
               case 'usage':
                 break;
               case 'turn_end':
@@ -284,7 +350,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
     });
     Effect.runPromise(
       Effect.provide(
-        program.pipe(Logger.withMinimumLogLevel(LogLevel.Error)) as unknown as Effect.Effect<
+        program.pipe(Logger.withMinimumLogLevel(LogLevel.None)) as unknown as Effect.Effect<
           void,
           never,
           never
@@ -336,7 +402,11 @@ export async function runTui(app: AppRuntime): Promise<void> {
     streamController.pushUserMessage(text);
 
     if (!sessionId && state.route.data().type === 'home') {
+      // Task 6: 记录首条用户消息并设置临时标题
+      firstUserInput = text;
+      const tempTitle = text.trim().slice(0, 24) || 'New session';
       ensureSession()
+        .then((sid) => updateSessionTitle(sid, tempTitle, tuiLayer))
         .then(() => sendWithSession(text))
         .catch((e: unknown) => {
           const msg = e instanceof Error ? e.message : String(e);
@@ -351,6 +421,48 @@ export async function runTui(app: AppRuntime): Promise<void> {
     state.dimensions.setSize(process.stdout.columns ?? 80, process.stdout.rows ?? 24);
   process.stdout.on('resize', onResize);
 
+  // Task 6: 清除旧会话（超过 30 天无消息，或最近 5 条以外的空会话）
+  const onClearOldSessions = async (): Promise<void> => {
+    await Effect.runPromise(
+      Effect.provide(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const sessions = yield* store.listSessions();
+          const now = Date.now();
+          const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
+          const isEmptyTitle = (title: string) =>
+            !title?.trim() ||
+            /^Session\s+\d+/i.test(title) ||
+            title === 'New session' ||
+            title === 'Untitled session';
+
+          // 优先归档超过 30 天且无消息的空会话
+          for (const s of sessions) {
+            const stats = yield* store.stats(s.id).pipe(
+              Effect.catchAll(() => Effect.succeed({ totalTokens: 0, messageCount: 0 })),
+            );
+            if (isEmptyTitle(s.title) && stats.messageCount === 0 && s.updatedAt < thirtyDaysAgo) {
+              yield* store.archive(s.id).pipe(Effect.catchAllCause(() => Effect.void));
+            }
+          }
+
+          // 归档除最近 5 条以外的空会话（同样要求无消息，避免破坏数据）
+          const emptySessions = sessions.filter((s) => isEmptyTitle(s.title));
+          const toArchive = emptySessions.slice(5);
+          for (const s of toArchive) {
+            const stats = yield* store.stats(s.id).pipe(
+              Effect.catchAll(() => Effect.succeed({ totalTokens: 0, messageCount: 0 })),
+            );
+            if (stats.messageCount === 0) {
+              yield* store.archive(s.id).pipe(Effect.catchAllCause(() => Effect.void));
+            }
+          }
+        }).pipe(Logger.withMinimumLogLevel(LogLevel.None)),
+        tuiLayer,
+      ),
+    );
+  };
+
   const treeFactory: () => unknown = () =>
     App({
       state,
@@ -360,6 +472,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
       themeMode: 'dark',
       onSendMessage,
       onSessionClick: loadSession,
+      onClearOldSessions,
       streamController,
       toolCallController,
       goalState,
@@ -385,7 +498,7 @@ export async function runTui(app: AppRuntime): Promise<void> {
           // 与 render.ts DEFAULT_RENDER_CONFIG 默认行为一致。
           screenMode: 'alternate-screen',
         }),
-      ).pipe(Logger.withMinimumLogLevel(LogLevel.Error)),
+      ).pipe(Logger.withMinimumLogLevel(LogLevel.None)),
     );
   } finally {
     process.stdout.off('resize', onResize);

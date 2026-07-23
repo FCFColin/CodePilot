@@ -2,12 +2,11 @@
 // 应用组装根 — Effect Layer 组装所有组件
 //
 // unify-entry-layer-v1: CLI 改用 createAppBase 统一装配层，移除 6 个手工 helper。
-// createAppBase 装配全部工具+服务（builtin V1+V2 + extended + multi-agent + advanced
+// createAppBase 装配全部工具+服务（builtin V1+V2 + extended + advanced
 // + 7 Service + LocationRegistry + Security + Audit）。
 // CLI 仅保留特有装配：LLM Provider + AgentLoop + AgentEventBus + display。
 
 import { Effect, Layer, Logger, LogLevel } from 'effect';
-import { load as yamlLoad } from 'js-yaml';
 import { readFile as fsReadFile } from 'node:fs/promises';
 import {
   createAppBase,
@@ -18,6 +17,7 @@ import {
   makeToolRegistryFromV2,
   ToolExecutorServiceLive,
   ToolRegistryLive,
+  ToolRegistryService,
   SkillError,
 } from '@codepilot/core';
 // apiKey 统一为 string
@@ -73,9 +73,15 @@ export interface AppRuntime {
  *
  * 解析失败时返回空对象（与原正则实现行为一致）。
  */
+let _yamlLoad: ((input: string, options?: unknown) => unknown) | null = null;
+
 const cliYamlParse = (text: string): unknown => {
   try {
-    const result = yamlLoad(text);
+    if (_yamlLoad === null) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      _yamlLoad = require('js-yaml').load as (input: string, options?: unknown) => unknown;
+    }
+    const result = _yamlLoad!(text);
     return result && typeof result === 'object' ? result : {};
   } catch {
     return {};
@@ -133,7 +139,7 @@ async function buildProviderLayer(config: AppConfig): Promise<Provider> {
  *
  * 装配流程:
  * 1. buildProviderLayer — CLI 特有：从 config 创建 LLM Provider 适配器
- * 2. createAppBase — 统一装配：全部工具+服务（builtin V2 + extended + multi-agent + advanced
+ * 2. createAppBase — 统一装配：全部工具+服务（builtin V2 + extended + advanced
  *    + 7 Service + LocationRegistry + Security + Audit）
  * 3. 从 baseLayer 提取完整同步 ToolRegistry（LocationRegistry.list + makeToolRegistryFromV2）供 AgentLoop 使用
  * 4. makeAgentLoopLive — CLI 特有：AgentLoop Layer
@@ -177,6 +183,29 @@ export async function createApp(config: AppConfig): Promise<AppRuntime> {
     }).pipe(Effect.provide(baseLayer as any), Logger.withMinimumLogLevel(LogLevel.Error)) as any,
   );
 
+  // 4a. 构建已填充的 ToolRegistryService Layer
+  // Task 1.5 修复：ToolExecutorServiceLive 通过 ToolRegistryService 查找工具，
+  // 但 ToolRegistryLive 初始为空。需将 V2 桥接的 stub ToolDefinition 注册到
+  // ToolRegistryService，使工具执行路径能找到工具。
+  function makeFilledToolRegistryLayer(
+    tools: ReadonlyArray<ToolDefinition>,
+  ): Layer.Layer<ToolRegistryService> {
+    const registration = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const registry = yield* ToolRegistryService;
+        yield* Effect.forEach(tools, (tool) =>
+          registry.register(tool).pipe(
+            Effect.catchAllCause((cause) =>
+              Effect.logWarning(`[cli] ToolRegistryService register failed: ${tool.name}`, cause),
+            ),
+          ),
+        );
+
+      }),
+    ).pipe(Layer.provide(ToolRegistryLive));
+    return Layer.mergeAll(ToolRegistryLive, registration);
+  }
+
   // 5. CLI 特有: AgentLoop Layer（SecurityLive/TelemetryNoopLive 已由 createAppBase 装配）
   const agentLayer = makeAgentLoopLive({
     provider,
@@ -190,6 +219,12 @@ export async function createApp(config: AppConfig): Promise<AppRuntime> {
     workdir: config.workspace,
   });
 
+  // Task 3.1 修复：将 makeFilledToolRegistryLayer 显式加入 mergeAll，确保
+  // ToolRegistryService 被暴露到 Context。此前仅用 Layer.provide(ToolExecutorServiceLive, ...)
+  // 包裹，导致 ToolRegistryService 仅作为内部依赖使用，未进入最终 Layer 输出，
+  // 使 ToolExecutorService.execute 运行时 yield* ToolRegistryService 失败。
+  const filledRegistryLayer = makeFilledToolRegistryLayer(toolRegistry.list());
+
   // 6. mergeAll: baseLayer + agentLayer + AgentEventBusLive
   // Task 1.5 (codebase-deep-slim-v2): 注入 ToolExecutorServiceLive 激活 V2 路径
   // （baseLayer 已提供 LocationRegistry + SecurityService 满足其依赖）。
@@ -199,7 +234,8 @@ export async function createApp(config: AppConfig): Promise<AppRuntime> {
     baseLayer,
     Layer.provide(agentLayer, Layer.mergeAll(baseLayer, AgentEventBusLive)),
     AgentEventBusLive,
-    Layer.provide(ToolExecutorServiceLive, ToolRegistryLive),
+    filledRegistryLayer,
+    Layer.provide(ToolExecutorServiceLive, filledRegistryLayer),
   ) as unknown as Layer.Layer<AgentLoopService | AgentSessionStore | AgentBus, unknown, never>;
 
   return { config, layer: fullLayer, display, toolRegistry };
