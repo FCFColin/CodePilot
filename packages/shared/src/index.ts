@@ -9,9 +9,7 @@
 
 export * from './ui-types';
 export * from './types';
-export * from './props';
 export * from './utils';
-export * from './stream';
 export * from './diff';
 // Task P1-9: 跨端共享的图像处理纯函数与类型（validation / resizer / store / types）
 export * as image from './image';

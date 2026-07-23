@@ -8,15 +8,12 @@
 // - generateObject(opts): 强制 tool call 结构化输出，返回解码后的 A
 //
 // LLMLive 内部通过 RouteConfig.resolve(model) 解析 Route，再用 makeLLMClient(route)
-// 执行实际调用。韧性服务（CircuitBreaker / RateLimiter）通过 Effect.serviceOption
-// 可选注入：装配时启用熔断 + 限流保护，未装配时退化为直接 fetch（向后兼容）。
+// 执行实际调用。
 
 import { Context, Effect, Layer, Schema, Stream } from 'effect';
 import type { Route } from '../route';
 import type { LLMMessage, LLMRequest, LLMRequestInput, LLMResponse, LLMStreamPart } from './types';
-import { makeLLMClient, type LLMClientResilience } from './client';
-import { CircuitBreaker } from '../circuit-breaker';
-import { RateLimiter } from '../rate-limiter';
+import { makeLLMClient } from './client';
 import {
   generateObjectImpl,
   runGenerateObject,
@@ -135,14 +132,6 @@ export const buildRequest = (input: LLMRequestInput): LLMRequest => {
 // ----------------------------------------------------------------------------
 // 依赖 RouteConfig：内部根据 req.model 解析 Route，再用 makeLLMClient(route) 执行。
 // generateObject 通过 generateObjectImpl 委托，内部复用 generateFn。
-//
-// 韧性服务可选注入（Task 4.6 P3）：
-// 通过 Effect.serviceOption(CircuitBreaker | RateLimiter) 解析可选韧性服务，
-// 装配时返回 Some(Service)，未装配时返回 None。两者均 Some 时构造完整
-// LLMClientResilience；任一 Some 时构造部分配置；均 None 时 resilience=undefined，
-// makeLLMClient 退化为直接 fetch（向后兼容旧调用方）。
-// 韧性服务在 LLMLive 构造期解析一次，所有 generate/stream 调用共享同一实例
-// （CircuitBreaker 熔断状态 / RateLimiter 限流计数跨请求共享）。
 // ============================================================================
 
 export const LLMLive: Layer.Layer<LLM, never, RouteConfig> = Layer.effect(
@@ -150,33 +139,19 @@ export const LLMLive: Layer.Layer<LLM, never, RouteConfig> = Layer.effect(
   Effect.gen(function* () {
     const routeConfig = yield* RouteConfig;
 
-    // 可选注入韧性服务（CircuitBreaker / RateLimiter）
-    // Effect.serviceOption 在服务未装配时返回 Option.none()，不阻断 Layer 构造
-    const breakerOpt = yield* Effect.serviceOption(CircuitBreaker);
-    const limiterOpt = yield* Effect.serviceOption(RateLimiter);
-
-    // 构造 LLMClientResilience：任一服务存在则构造对象，均不存在则 undefined
-    const resilience: LLMClientResilience | undefined =
-      breakerOpt._tag === 'Some' || limiterOpt._tag === 'Some'
-        ? {
-            breaker: breakerOpt._tag === 'Some' ? breakerOpt.value : undefined,
-            limiter: limiterOpt._tag === 'Some' ? limiterOpt.value : undefined,
-          }
-        : undefined;
-
     const requestFn = (input: LLMRequestInput): LLMRequest => buildRequest(input);
 
     const generateFn = (req: LLMRequest): Effect.Effect<LLMResponse, LLMError> =>
       Effect.gen(function* () {
         const route = yield* routeConfig.resolve(req.model);
-        const client = makeLLMClient(route, resilience);
+        const client = makeLLMClient(route);
         return yield* client.generate(req);
       });
 
     const streamFn = (req: LLMRequest): Effect.Effect<Stream.Stream<LLMStreamPart>, LLMError> =>
       Effect.gen(function* () {
         const route = yield* routeConfig.resolve(req.model);
-        const client = makeLLMClient(route, resilience);
+        const client = makeLLMClient(route);
         return yield* client.stream(req);
       });
 

@@ -73,28 +73,3 @@ export function retryEffect<A, E, R>(
   );
 }
 
-/**
- * 兼容 OpenCode retry() 命令式签名的 Promise 适配（用于桥接非 Effect 代码）。
- * 语义与 OpenCode util/retry.ts 完全一致。
- */
-export async function retry<T>(fn: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
-  const {
-    attempts = 3,
-    delay = 500,
-    factor = 2,
-    maxDelay = 10000,
-    retryIf = isTransientError,
-  } = options;
-  let lastError: unknown;
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      if (attempt === attempts - 1 || !retryIf(error)) throw error;
-      const wait = Math.min(delay * Math.pow(factor, attempt), maxDelay);
-      await new Promise((resolve) => setTimeout(resolve, wait));
-    }
-  }
-  throw lastError;
-}

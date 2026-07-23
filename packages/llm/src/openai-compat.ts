@@ -86,6 +86,11 @@ export const OPENAI_COMPAT_PRESETS: Readonly<Record<string, OpenAICompatPreset>>
     displayName: 'Azure OpenAI',
     apiVersion: AZURE_API_VERSION,
   },
+  sensenova: {
+    baseUrl: 'https://token.sensenova.cn/v1',
+    id: 'sensenova',
+    displayName: 'SenseNova',
+  },
 };
 
 /**

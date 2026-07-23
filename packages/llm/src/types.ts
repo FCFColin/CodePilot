@@ -31,6 +31,7 @@ export type ProviderType =
   | 'deepseek'
   | 'ollama'
   | 'lmstudio'
+  | 'sensenova'
   | 'mock';
 
 /**

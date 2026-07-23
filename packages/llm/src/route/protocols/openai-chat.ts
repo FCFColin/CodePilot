@@ -80,7 +80,22 @@ const makeOpenAIChatProtocolImpl = (type: ProtocolType): Protocol => {
         const msg = req.messages[i];
         const content = msg.content;
         if (content !== null && typeof content === 'object' && 'role' in content) {
-          messages.push(content as Record<string, unknown>);
+          const obj = content as Record<string, unknown>;
+          if (Array.isArray(obj['tool_calls'])) {
+            const validTc = (obj['tool_calls'] as Record<string, unknown>[]).filter(
+              (tc) => {
+                const fn = tc['function'] as Record<string, unknown> | undefined;
+                return fn && fn['name'] && String(fn['name']).length > 0;
+              },
+            );
+            if (validTc.length > 0) {
+              messages.push({ ...obj, tool_calls: validTc });
+            } else {
+              messages.push({ role: obj['role'], content: obj['content'] ?? '' });
+            }
+          } else {
+            messages.push(obj);
+          }
           continue;
         }
         // Task P1-9: 最后一条 user 消息追加 vision 图像为 image_url content block
@@ -140,8 +155,10 @@ const makeOpenAIChatProtocolImpl = (type: ProtocolType): Protocol => {
           const idx = tc.index ?? 0;
           const cur = pending.get(idx) ?? { id: '', name: '', arguments: '' };
           pending.set(idx, {
-            id: tc.id ?? cur.id,
-            name: tc.function?.name ?? cur.name,
+            id: tc.id || cur.id,
+            // 用 || 而非 ?? 防御空字符串 name：某些 provider 可能发送
+            // function.name="" 的 delta，此时应回退到已累积的 name 而非覆盖为空
+            name: tc.function?.name || cur.name,
             arguments: cur.arguments + (tc.function?.arguments ?? ''),
           });
         }

@@ -19,7 +19,7 @@ import { LLMProvider } from '../provider';
 // ============================================================================
 
 describe('OPENAI_COMPAT_PRESETS', () => {
-  it('应含 9 个 OpenAI 兼容预设', () => {
+  it('应含 10 个 OpenAI 兼容预设', () => {
     const keys = Object.keys(OPENAI_COMPAT_PRESETS).sort();
     expect(keys).toEqual([
       'azure',
@@ -30,6 +30,7 @@ describe('OPENAI_COMPAT_PRESETS', () => {
       'mistral',
       'openai',
       'openrouter',
+      'sensenova',
       'together',
     ]);
   });

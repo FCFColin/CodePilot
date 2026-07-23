@@ -164,37 +164,3 @@ export const syncMcpToolsToDeferredPool = (
     }
     return tools.length;
   });
-
-/**
- * 触发一次完整流程: connectAll → sync to registry。
- * 用于 plugin/bootstrap 场景 (对齐 Python `plugin.register(app)`)。
- */
-export const bootstrapMcpTools: Effect.Effect<
-  { connected: number; registered: number },
-  ToolError,
-  McpClientService | ToolRegistryService
-> = Effect.gen(function* () {
-  const client = yield* McpClientService;
-  const byServer = yield* client
-    .connectAll()
-    .pipe(
-      Effect.mapError((e) => ToolError.execution('(mcp)', `connectAll failed: ${e.message}`, e)),
-    );
-  const connected = Object.keys(byServer).length;
-  const registered = yield* syncMcpToolsToRegistry;
-  return { connected, registered };
-});
-
-// ---------------------------------------------------------------------------
-// Layer: 注册一次性 sync 副作用
-// ---------------------------------------------------------------------------
-
-/**
- * Layer 副作用: 在启动时把 MCP 工具同步到 ToolRegistry。
- * 与 `plugin.register(app)` 等价 — 但在 Effect 上下文中执行。
- */
-export const McpRegistrySyncLive: Layer.Layer<
-  never,
-  ToolError,
-  McpClientService | ToolRegistryService
-> = Layer.effectDiscard(syncMcpToolsToRegistry);

@@ -58,20 +58,6 @@ export function formatTimestamp(ts: number): string {
   return `${h}:${m}:${s}`;
 }
 
-/** 格式化相对时间（如 "3分钟前"）。 */
-export function formatRelativeTime(ts: number): string {
-  const diff = Date.now() - ts;
-  const seconds = Math.floor(diff / 1000);
-  if (seconds < 60) return '刚刚';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}分钟前`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}小时前`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}天前`;
-  return new Date(ts).toLocaleDateString();
-}
-
 // ============================================================================
 // Token 格式化
 // ============================================================================
@@ -102,55 +88,3 @@ export const STATUS_LABEL: Record<ToolCallStatus, string> = {
   completed: '完成',
   failed: '失败',
 };
-
-/** 工具调用状态对应的 CSS 类名。 */
-export const STATUS_CLASS: Record<ToolCallStatus, string> = {
-  pending: 'status-pending',
-  running: 'status-running',
-  completed: 'status-completed',
-  failed: 'status-failed',
-};
-
-// ============================================================================
-// 消息辅助
-// ============================================================================
-
-/** 获取消息的角色显示名。 */
-export function getRoleLabel(role: string): string {
-  switch (role) {
-    case 'user':
-      return '你';
-    case 'assistant':
-      return 'AI';
-    case 'system':
-      return '系统';
-    case 'tool':
-      return '工具';
-    default:
-      return role;
-  }
-}
-
-/** 判断消息是否为错误消息。 */
-export function isErrorMessage(msg: { error?: string; isError?: boolean }): boolean {
-  return Boolean(msg.error || msg.isError);
-}
-
-/** 判断消息是否包含工具调用。 */
-export function hasToolCalls(msg: { toolCalls?: ReadonlyArray<unknown> }): boolean {
-  return Boolean(msg.toolCalls && msg.toolCalls.length > 0);
-}
-
-// ============================================================================
-// 滚动辅助
-// ============================================================================
-
-/** 判断是否应该自动滚动到底部（用户在底部附近时）。 */
-export function shouldAutoScroll(
-  scrollTop: number,
-  scrollHeight: number,
-  clientHeight: number,
-): boolean {
-  const threshold = 100;
-  return scrollHeight - scrollTop - clientHeight < threshold;
-}

@@ -4,25 +4,9 @@
 export * from './types';
 export * from './provider';
 export * from './sse';
-export * from './resilience';
-export * from './rate-limiter';
-export * from './circuit-breaker';
-export * from './failover';
+export { isTransientError, retryEffect, type RetryOptions } from './retry';
 export { convertToolsToOpenAI } from './route/utils/tool-schema';
 export * from './thinking';
-// Task P1-12: mTLS / CA Certs 注入（可选 Context，未注册时不影响现有 provider）
-export {
-  TlsConfigService,
-  TlsConfigServiceLive,
-  TlsConfigError,
-  makeTlsConfigServiceTest,
-  applyTlsToFetchInit,
-  makeNodeDispatcher,
-  tlsFetch,
-  isBunRuntime,
-  type TlsFetchOptions,
-  type FetchInitWithTls,
-} from './tls-config';
 
 // ── Provider 预设配置表（Task P2-4：V1 provider 实现已删除，仅保留预设数据）──
 
@@ -145,5 +129,4 @@ export type {
   GenerateObjectDeps,
   GenerateObjectResponse,
   TokenUsage,
-  LLMClientResilience,
 } from './client';
