@@ -376,19 +376,6 @@ jobs:
           chmod 600 ~/.ssh/aur_rsa
           ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts
 
-      - name: Run publish orchestration
-        run: bun ./scripts/publish.ts
-        env:
-          CODEPILOT_VERSION: ${{ needs.version.outputs.version }}
-          CODEPILOT_RELEASE: ${{ needs.version.outputs.release }}
-          CODEPILOT_CHANNEL: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
-          GH_REPO: ${{ needs.version.outputs.repo }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          AUR_KEY: ${{ secrets.AUR_KEY }}
-          NPM_CONFIG_PROVENANCE: "false"
-          LATEST_YML_DIR: /tmp/latest-yml
-
       - name: Upload Electron release assets to GitHub Release
         run: |
           gh release upload "v${{ needs.version.outputs.version }}" \

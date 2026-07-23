@@ -6,11 +6,11 @@
 
 ### 前置要求
 
-- [Bun](https://bun.sh/) >= 1.2.0
-- [Node.js](https://nodejs.org/) >= 26（TUI FFI 渲染 / Electron sidecar 需要，ADR-022/023）
+- [Bun](https://bun.sh/) >= 1.3.0
+- [Node.js](https://nodejs.org/) >= 26（TUI FFI 渲染 / Electron sidecar 需要，ADR-007）
 - Git
 
-> **注意**: Node < 26 时 TUI 将降级为 fallback ANSI 渲染器（功能受限，ADR-023 三态降级策略）。CI 会在 Node < 26 时发出 engine 警告。
+> **注意**: Node < 26 时 TUI 将降级为 fallback ANSI 渲染器（功能受限，ADR-007 三态降级策略）。CI 会在 Node < 26 时发出 engine 警告。
 
 ### 步骤
 
@@ -97,7 +97,7 @@ feat(tools): add web_fetch tool with SSRF protection
 
 fix(security): prevent path traversal via URL encoding
 
-docs(adr): add ADR-023 for opentui native renderer
+docs(adr): document opentui native renderer
 ```
 
 ## PR 提交规范

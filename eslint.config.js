@@ -13,7 +13,7 @@ export default [
       '**/out/**',
       '**/coverage/**',
       '**/node_modules/**',
-      'docs/reference/**',
+      '.reference/**',
     ],
   },
   {

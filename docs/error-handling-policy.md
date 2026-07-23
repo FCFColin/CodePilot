@@ -175,5 +175,5 @@ except Exception:  # 应改为具体的异常类型
 ## 6. 相关文档
 
 - [ADR-002: structlog 日志策略](adr/002-structlog.md)
-- [系统架构文档](architecture.md)
+- [系统架构文档](../ARCHITECTURE.md)
 - 异常定义：`src/codepilot/exceptions.py`

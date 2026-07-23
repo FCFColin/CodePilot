@@ -1,4 +1,4 @@
-﻿# CodePilot 架构设计文档
+# CodePilot 架构设计文档
 
 > **文档定位**: CodePilot 设计规范（What & Why）。
 > **真相源**: 本文档与 docs/CURRENT-STATE.md 共同维护项目架构真相。当前状态以 docs/CURRENT-STATE.md 为准，本文档描述设计原则与决策理由。
@@ -27,32 +27,36 @@ CodePilot 是纯 TypeScript 项目（已完成从早期 Python 原型的全栈�
 
 ## 包结构（Monorepo）
 
-CodePilot 采用 Bun workspace monorepo，`packages/*` 下 10 个 TypeScript 包 + 1 个独立 Python SDK 叶节点：
+CodePilot 采用 Bun workspace monorepo，`packages/*` 下 11 个 TypeScript 包 + 1 个独立 Python SDK 叶节点：
 
 | 包 | npm 名 | 职责 | @codepilot 依赖 |
 |----|--------|------|----------------|
 | `packages/security` | `@codepilot/security` | 安全：sandbox / command filter / approval / SSRF / secret | 0 |
-| `packages/llm` | `@codepilot/llm` | LLM 适配层：15+ Provider 适配 + CircuitBreaker / RateLimiter + 统一类型（含 ProviderResponse） | security |
+| `packages/llm` | `@codepilot/llm` | LLM 适配层：15+ Provider 适配 + CircuitBreaker / RateLimiter + 统一类型（含 ProviderResponse） | shared |
 | `packages/tool` | `@codepilot/tool` | 工具框架：types / registry / executor / service / schema / question / truncate | security |
 | `packages/db` | `@codepilot/db` | 数据库层：Drizzle ORM schema（25 表）/ migrations / DrizzleDbService | 0（仅外部：drizzle-orm、libsql） |
-| `packages/core` | `@codepilot/core` | 核心域：AgentLoop / session / provider / config / commands / git / hooks / subagent / context / memory / repomap / skill / plugin / telemetry / protocol / **全部工具实现**（builtin + advanced + extended） | tool + llm + security + mcp + db |
+| `packages/shared` | `@codepilot/shared` | 跨端共享 UI 工具与类型：ui-types / types / props / utils / stream / diff | 0（仅 peer：solid-js） |
+| `packages/core` | `@codepilot/core` | 核心域：AgentLoop / session / provider / config / commands / git / hooks / subagent / context / memory / repomap / skill / plugin / telemetry / **全部工具实现**（builtin + advanced + extended）+ **server 适配层** | tool + llm + security + mcp + db + server |
 | `packages/mcp` | `@codepilot/mcp` | MCP 客户端 + MCP 工具实现 | tool + security |
 | `packages/cli` | `@codepilot/cli` | CLI 入口：`app.ts` 组合根 + REPL + 参数解析 + 控制台显示 | core + llm + tui + server |
-| `packages/tui` | `@codepilot/tui` | TUI 层：SolidJS 组件树 + OpenTUI 渲染器 + fallback 降级渲染器 | — |
-| `packages/desktop` | `@codepilot/desktop` | Electron 桌面外壳：main / preload + sidecar + renderer | core + llm + tui + server |
+| `packages/tui` | `@codepilot/tui` | TUI 层：SolidJS 组件树 + OpenTUI 渲染器 + fallback 降级渲染器 | shared |
+| `packages/desktop` | `@codepilot/desktop` | Electron 桌面外壳：main / preload + sidecar + renderer | core + llm + server + shared + db |
 | `packages/server` | `@codepilot/server` | HTTP 服务器框架（纯 HTTP，无业务依赖；通过 `createServer(layer)` 接收 Layer） | 0（Layer 作为参数注入） |
 | `packages/sdk-python` | — | Python SDK（独立，不在 TS 构建图内） | 0 |
 
 依赖方向（无循环依赖）：
 
 ```
-cli / desktop → core + llm + tui + server
-core → tool + llm + security + mcp + db
+cli → core + llm + server + tui
+desktop → core + llm + server + shared + db
+core → tool + llm + security + mcp + db + server
 tool → security
 mcp → tool + security
-llm → security
+llm → shared
 db → (external only: drizzle-orm, libsql)
-server → (no @codepilot deps; receives Layer as parameter)
+shared → (external only: solid-js peerDependency)
+tui → shared
+server → (external only: effect)
 ```
 
 **关键边界**：
@@ -164,7 +168,7 @@ Provider 的 `generate` / `stream` 返回 `Effect.Stream<AgentEvent>`，通过 `
 
 事件类型为类型化联合体：`text_delta` / `thinking_delta` / `tool_call` / `tool_result` / `usage` / `error` / `turn_end` / `goal_achieved`。
 
-Provider 适配器实现在 `@codepilot/llm`（`packages/llm/src/`）：OpenAI、Anthropic、Azure、OpenRouter、Groq、Mistral、DeepSeek、Ollama、LMStudio、Together、Google AI、Grok、Bedrock、Vertex、Mock 等 15+ Provider，底层由 `openai-compat.ts` 提供 OpenAI 兼容基类、`anthropic.ts` 提供 Anthropic 原生实现。`@codepilot/core` 的 `makeFailoverProvider`（`packages/core/src/provider/failover.ts`）提供故障切换：健康轮询 + 顺序故障切换 + retry + rateLimit + `Queue.dropping` 背压。
+Provider 适配器实现在 `@codepilot/llm`（`packages/llm/src/`）：OpenAI、Anthropic、Azure、OpenRouter、Groq、Mistral、DeepSeek、Ollama、LMStudio、Together、Google AI、Grok、Bedrock、Vertex、Mock 等 15+ Provider，底层由 `openai-compat.ts`（`OPENAI_COMPAT_PRESETS` 配置表）提供 OpenAI 兼容 Provider 基类、`route/protocols/anthropic-messages.ts` 提供 Anthropic 原生协议。`@codepilot/llm` 的 `makeFailoverProvider`（`packages/llm/src/failover.ts`）提供故障切换：健康轮询 + 顺序故障切换 + retry + rateLimit + `Queue.dropping` 背压。
 
 ---
 

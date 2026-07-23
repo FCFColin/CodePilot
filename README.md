@@ -10,13 +10,13 @@
 
 ## 特性
 
-- **多 Provider 支持（12 个）**: Anthropic / OpenAI / Google / Groq / Mistral / Azure / OpenRouter / Together / DeepSeek / ollama / lmstudio / mock
-- **三层安全模型**: 沙箱执行 + 操作审批 + 输出过滤
+- **多 Provider 支持（15+）**: Anthropic / OpenAI / Google / Groq / Mistral / Azure / OpenRouter / Together / DeepSeek / ollama / lmstudio / mock 等
+- **三层安全模型**: 沙箱执行 + 操作审批 + 输出过滤 + SSRF 防护
 - **Session V2 持久化**: 基于 Drizzle ORM + SQLite，支持会话恢复与检查点
-- **双形态入口**: Electron 桌面应用 + OpenTUI 终端界面 + CLI 命令行
+- **多形态入口**: Electron 桌面应用 + OpenTUI 终端界面 + CLI 命令行 + 纯 HTTP 服务端
 - **Effect-TS 函数式架构**: 基于 Layer / Service / Effect 的可测试架构
 - **Context 智能压缩**: summary / hybrid / L2 分层压缩策略
-- **工具系统**: 基础工具（bash/edit/read/write/grep/glob/fetch）+ 高级工具（web_search/mcp/skill/todo 等）
+- **工具系统**: 基础工具（shell/edit/read/write/grep/glob/fetch）+ 高级工具（web_search/mcp/skill/todo 等）
 - **Skill / Plugin 系统**: 可扩展的技能与插件机制
 - **RepoMap**: 基于 tree-sitter + PageRank 的代码库结构映射
 - **Scheduler**: 内置 cron 调度器支持定时任务
@@ -38,7 +38,6 @@
 | Build | tsup | 8.3+ |
 | Test | bun:test | 内置 |
 | Monorepo | Bun Workspaces | - |
-| FFI | @ff-labs/fff-bun | 0.9+ |
 
 ---
 
@@ -47,7 +46,7 @@
 ### 前置要求
 
 - **Bun** 1.3+（构建与运行时）
-- **Node** 26+（TUI FFI 渲染需要；若使用 Bun+Node 双栈方案，见 ADR-022）
+- **Node** 26+（TUI FFI 渲染 / Electron sidecar 需要）
 - **git**（RepoMap / Checkpoint 功能需要）
 
 ### 安装步骤
@@ -62,6 +61,12 @@ bun install
 
 # 构建全部包
 bun run build
+
+# 开发模式
+bun run dev
+
+# 运行测试
+bun run test
 ```
 
 ---
@@ -84,7 +89,7 @@ codepilot
 bun run tui
 ```
 
-> TUI 使用 OpenTUI 原生渲染器（ADR-023），依赖 Node 26+ 提供 FFI 能力。
+> TUI 使用 OpenTUI 原生渲染器（ADR-007），依赖 Node 26+ 提供 FFI 能力。
 
 ### Desktop 桌面应用
 
@@ -92,7 +97,7 @@ bun run tui
 bun run desktop
 ```
 
-> 基于 Electron 42+ 构建（ADR-026），支持 macOS / Windows / Linux 三平台。
+> 基于 Electron 42+ 构建（ADR-005），支持 macOS / Windows / Linux 三平台。
 
 ### 配置
 
@@ -110,39 +115,47 @@ bun run desktop
 |------|------|
 | `bun run dev` | 开发模式（全部包并行 dev）|
 | `bun run build` | 构建全部包 |
-| `bun test` | 运行测试（core + llm + tui）|
+| `bun run test` | 运行测试 |
 | `bun run lint` | 类型检查（全部包 tsc --noEmit）|
 | `bun run clean` | 清理构建产物 |
 
-### 包结构（Bun Workspaces）
-
-> **#46/#54 修复（2026-07-07）**: 包结构表更新为 10 包（与 `packages/` 目录实际一致）。原表声明 13 包含 `client/` / `ui/` / `web/` 三包实际不存在——`client/` 由 ADR-024 Deferred 解释（服务端架构推迟），`ui/` 与 `web/` 无 ADR 解释已移除。
+### 包结构（Bun Workspaces，11 包）
 
 ```
 packages/
-├── core/              # 核心模块（agent/tool/security/context/provider/db/...）
-├── llm/               # LLM Provider 层（Anthropic/OpenAI 兼容/failover/resilience）
-├── tui/               # 终端界面（OpenTUI + Solid）
-├── cli/               # CLI 入口与 REPL
-├── desktop/           # Electron 桌面应用
-├── codepilot/         # 发布用聚合包（bin 入口）
-├── server/            # 服务端 barrel（ADR-024 Status=Deferred，仅保留包结构占位）
-├── schema/            # 公共 schema 定义
-├── sdk/               # 外部 SDK
-└── plugin/            # 插件运行时
+├── cli/        # CLI 入口（app.ts 组合 root Layer + REPL）
+├── core/       # 核心域：AgentLoop / session / provider / config / commands / git / hooks / subagent / context / memory / repomap / skill / plugin / telemetry / 全部工具实现 / server 适配层 / 14 Schema 模块
+├── db/         # 数据库层：Drizzle ORM schema / migrations / DrizzleDbService
+├── desktop/    # Electron shell + 完整 SolidJS UI（main/preload/sidecar + UI 组件库 + 18 语言 i18n + pages 系统 + shared 组件层）
+├── llm/        # LLM 适配层：15+ Provider 适配 + resilience + 统一类型（含 ProviderResponse）
+├── mcp/        # MCP client + MCP 工具实现
+├── security/   # 安全：sandbox / command filter / approval / SSRF / secret
+├── server/     # 纯 HTTP 服务端框架（零 @codepilot 业务依赖）：native http + 手写路由 + SSE + Auth/CORS
+├── shared/     # 跨端共享 UI 工具与类型：ui-types / types / props / utils / stream / diff
+├── tool/       # 工具框架（仅类型/registry/executor/service/schema）
+└── tui/        # 终端 UI：SolidJS + OpenTUI 渲染器
 ```
 
-**规划中未实现的包**（不计入 10 包，待 ADR-024 重新激活时实施）:
+依赖方向（无循环依赖）：
 
-- `client/` — 客户端协议（ADR-025 已 Accepted 但依赖 ADR-024 重新激活）
-- `ui/` — 共享 UI 组件（无 ADR，待后续规划）
-- `web/` — Web 界面（无 ADR，待后续规划）
+```
+cli → core + llm + server + tui
+desktop → core + llm + server + shared + db
+core → tool + llm + security + mcp + db + server
+tool → security
+mcp → tool + security
+llm → shared
+db → (外部: drizzle-orm, libsql)
+shared → (外部: solid-js peerDependency)
+tui → shared
+server → (外部: effect)
+```
 
 ### 测试
 
 ```bash
 # 运行全部测试
-bun test
+bun run test
 
 # 仅运行 core 包测试
 cd packages/core && bun test
@@ -161,28 +174,15 @@ CodePilot 采用 Effect-TS 的 Layer 模式组织依赖注入：
 
 - **ConfigLayer** / **DbLayer** / **LoggerLayer**: 基础设施层
 - **SessionStoreLive** / **ToolRegistryService** / **ProviderRegistry**: 核心服务层
-- **SecurityLayer**: 安全层（sandbox + approval + filter）
+- **SecurityLayer**: 安全层（sandbox + approval + filter + SSRF）
 
-详细架构见 [`docs/architecture.md`](docs/architecture.md)。
+详细架构见 [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 
-### Drizzle Schema（19 表）
+### Drizzle Schema（25 表）
 
-核心数据模型基于 Drizzle ORM 定义，覆盖：
+核心数据模型基于 Drizzle ORM 定义，按业务域拆分为 4 个子模块（tables-session / tables-provider / tables-tool / tables-misc），覆盖会话、Provider、工具、认证、配置、记忆、知识库、审计、遥测、工作区、调度、RepoMap 等。
 
-| 模块 | 表 |
-|------|----|
-| 会话 | `session` / `session_message` / `session_file` / `session_permission` |
-| Provider | `provider` / `provider_model` |
-| 工具 | `tool` / `tool_call` |
-| 认证 | `auth_token` / `auth_permission` |
-| 配置 | `config` / `config_override` |
-| 记忆 | `memory` / `memory_chunk` |
-| 知识库 | `knowledge_base` / `knowledge_doc` |
-| 审计 | `audit_log` |
-| 遥测 | `telemetry` |
-| 工作区 | `workspace` |
-
-Schema 实现见 [`packages/core/src/db/schema.ts`](packages/core/src/db/schema.ts)。
+Schema 实现见 [`packages/db/src/schema.ts`](packages/db/src/schema.ts)。
 
 ### 三层安全模型
 
@@ -190,20 +190,19 @@ Schema 实现见 [`packages/core/src/db/schema.ts`](packages/core/src/db/schema.
 2. **操作审批（Approval）**: 高风险操作需用户显式确认
 3. **输出过滤（Output Filter）**: 工具输出经安全过滤后再返回模型
 
-安全模块见 [`packages/core/src/security/`](packages/core/src/security/)。
+安全模块见 [`packages/security/`](packages/security/)。
 
 ### ADR 文档
 
-架构决策记录存放于 [`docs/adr/`](docs/adr/)，关键 ADR：
+架构决策记录存放于 [`docs/adr/`](docs/adr/)，共 11 份（ADR-001 ~ ADR-011），关键 ADR：
 
-- [ADR-021](docs/adr/021-tui-evolution.md) - TUI 演进
-- [ADR-022](docs/adr/022-runtime-selection.md) - 运行时选择（Bun + Node 双栈）
-- [ADR-023](docs/adr/023-opentui-native-renderer.md) - OpenTUI 原生渲染器
-- [ADR-024](docs/adr/024-server-architecture.md) - 服务端架构
-- [ADR-025](docs/adr/025-client-protocol.md) - 客户端协议
-- [ADR-026](docs/adr/026-desktop-strategy.md) - Desktop 策略
-- [ADR-027](docs/adr/027-storage-migration.md) - 存储迁移
-- [ADR-028](docs/adr/028-testing-infrastructure.md) - 测试基础设施
+- [ADR-001](docs/adr/001-no-enterprise-telemetry.md) - 禁用企业级遥测
+- [ADR-002](docs/adr/002-event-based-provider-streaming.md) - 基于事件的 Provider 流式
+- [ADR-003](docs/adr/003-tui-architecture.md) - TUI 架构
+- [ADR-004](docs/adr/004-effect-ts-architecture.md) - Effect-TS 全栈架构
+- [ADR-005](docs/adr/005-desktop-strategy.md) - Desktop 策略
+- [ADR-007](docs/adr/007-opentui-terminal-capabilities.md) - OpenTUI 终端能力
+- [ADR-009](docs/adr/009-v1-v2-tool-convergence.md) - V1/V2 工具收敛
 
 ---
 

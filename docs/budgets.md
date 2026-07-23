@@ -3,7 +3,7 @@
 > 本文档定义 CodePilot CLI 的**量化容量指标**和**非功能性性能指标**。
 > 这些数字是工程决策的第一参考系——新增功能时不得突破现有上限（除非明确调整本文件）。
 >
-> 最后更新：2026-07-08 | 版本：0.2.0
+> 最后更新：2026-07-22 | 版本：0.2.0
 
 ---
 
@@ -26,7 +26,7 @@
 | 上限 | 100 KB / 单文件 |
 | 超出后果 | 文件内容被截断 |
 
-**代码位置**：`packages/core/src/tool/builtin/read.ts`
+**代码位置**：`packages/core/src/tools/builtin/read.ts`
 
 ### 指标三：Shell 命令输出上限
 
@@ -36,7 +36,7 @@
 | 输出字节数上限 | 1 MB |
 | 超出后果 | 超过上限部分丢弃，追加 `[output truncated]` 标记 |
 
-**代码位置**：`packages/core/src/tool/builtin/bash.ts`
+**代码位置**：`packages/core/src/tools/builtin/shell.ts`
 
 ### 指标四：上下文窗口占用上限
 
@@ -57,7 +57,7 @@
 | 熔断阈值 | 连续 5 次失败 |
 | 熔断恢复等待 | 60 秒 |
 
-**代码位置**：`packages/llm/src/openai-compat.ts` `packages/llm/src/anthropic.ts` `packages/llm/src/resilience.ts`
+**代码位置**：`packages/llm/src/openai-compat.ts` `packages/llm/src/resilience.ts`
 
 ### 指标六：工具执行超时
 
@@ -74,7 +74,7 @@
 |------|-----|
 | 建议上限 | 50 MB / 单会话文件 |
 
-**代码位置**：`packages/core/src/session/manager.ts` `packages/core/src/session/checkpoint.ts`
+**代码位置**：`packages/core/src/session/store.ts` `packages/core/src/session/checkpoint.ts`
 
 ### 指标八：内存占用上限（参考）
 
@@ -146,4 +146,4 @@
 
 ## 相关文档
 
-- [系统架构文档](architecture.md)
+- [系统架构文档](../ARCHITECTURE.md)
