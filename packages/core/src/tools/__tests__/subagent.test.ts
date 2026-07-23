@@ -7,8 +7,8 @@ import {
   type SubAgentResult,
   type SubAgentTask,
 } from '../../subagent/types';
-import { makeSubagentTool } from '../subagent';
-import { ToolContext } from '@codepilot/tool';
+import { executeSubagentTool, makeSubagentToolV2 } from '../subagent';
+import { Tool, ToolContext } from '@codepilot/tool';
 
 const ctx: ToolContext = {
   sessionID: 's1',
@@ -57,27 +57,29 @@ const makeMockSubagent = (
 const run = (
   deps: { subagent: typeof SubAgentService.Service; tracker: typeof ActiveTrackerService.Service },
   input: unknown,
-) => Effect.runPromise(Effect.either(makeSubagentTool(deps).execute(input, ctx)));
+) => Effect.runPromise(Effect.either(executeSubagentTool(deps, input, ctx)));
 
 describe('makeSubagentTool — definition', () => {
-  it('should produce a valid ToolDefinition', () => {
-    const tool = makeSubagentTool({
+  it('should produce a valid ToolV2', () => {
+    const tool = makeSubagentToolV2({
       subagent: makeMockSubagent(),
       tracker: makeMockTracker(),
     });
     expect(tool.name).toBe('subagent');
-    expect(typeof tool.description).toBe('string');
-    expect(tool.description.length).toBeGreaterThan(0);
-    expect(typeof tool.execute).toBe('function');
+    const info = Tool.info(tool);
+    expect(typeof info.description).toBe('string');
+    expect(info.description.length).toBeGreaterThan(0);
   });
 
   it('should mention parallel tasks in description', () => {
-    const tool = makeSubagentTool({
-      subagent: makeMockSubagent(),
-      tracker: makeMockTracker(),
-    });
-    expect(tool.description).toMatch(/parallel/i);
-    expect(tool.description).toMatch(/subagent/i);
+    const { description } = Tool.info(
+      makeSubagentToolV2({
+        subagent: makeMockSubagent(),
+        tracker: makeMockTracker(),
+      }),
+    );
+    expect(description).toMatch(/parallel/i);
+    expect(description).toMatch(/subagent/i);
   });
 });
 

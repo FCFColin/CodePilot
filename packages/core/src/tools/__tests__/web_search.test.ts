@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import { Effect } from 'effect';
-import { WebSearchTool, execute } from '../web_search';
-import { ToolContext } from '@codepilot/tool';
+import { WebSearchToolV2, execute } from '../web_search';
+import { Tool, ToolContext } from '@codepilot/tool';
 
 const ctx: ToolContext = {
   sessionID: 's1',
@@ -13,16 +13,17 @@ const ctx: ToolContext = {
 const run = (input: unknown) => Effect.runPromise(Effect.either(execute(input, ctx)));
 
 describe('WebSearchTool definition', () => {
-  it('should be a valid ToolDefinition', () => {
-    expect(WebSearchTool.name).toBe('web_search');
-    expect(typeof WebSearchTool.description).toBe('string');
-    expect(WebSearchTool.description.length).toBeGreaterThan(0);
-    expect(typeof WebSearchTool.execute).toBe('function');
+  it('should be a valid ToolV2', () => {
+    expect(WebSearchToolV2.name).toBe('web_search');
+    const info = Tool.info(WebSearchToolV2);
+    expect(typeof info.description).toBe('string');
+    expect(info.description.length).toBeGreaterThan(0);
   });
 
   it('should mention DuckDuckGo and key behaviors in description', () => {
-    expect(WebSearchTool.description).toMatch(/DuckDuckGo/i);
-    expect(WebSearchTool.description).toMatch(/no API key/i);
+    const { description } = Tool.info(WebSearchToolV2);
+    expect(description).toMatch(/DuckDuckGo/i);
+    expect(description).toMatch(/no API key/i);
   });
 });
 

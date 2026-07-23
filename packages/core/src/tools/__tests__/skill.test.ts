@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'bun:test';
 import { Effect } from 'effect';
-import { SkillToolError, makeSkillTool, type SkillActivation, type SkillInfo } from '../skill';
+import { SkillToolError, executeSkillTool, makeSkillToolV2 } from '../skill';
 import {
   SkillService,
   SkillError as CanonicalSkillError,
   type SkillInfo as CanonicalSkillInfo,
 } from '../../skill';
-import { ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '@codepilot/tool';
 
 const ctx: ToolContext = {
   sessionID: 's1',
@@ -53,30 +53,32 @@ const run = (
   yamlParse: (text: string) => unknown = mockYamlParse,
 ) =>
   Effect.runPromise(
-    Effect.either(makeSkillTool({ canonical, readFile, yamlParse }).execute(input, ctx)),
+    Effect.either(executeSkillTool({ canonical, readFile, yamlParse }, input, ctx)),
   );
 
 describe('makeSkillTool — definition', () => {
-  it('should produce a valid ToolDefinition', () => {
-    const tool = makeSkillTool({
+  it('should produce a valid ToolV2', () => {
+    const tool = makeSkillToolV2({
       canonical: makeMockCanonical(),
       readFile: mockReadFile,
       yamlParse: mockYamlParse,
     });
     expect(tool.name).toBe('skill');
-    expect(typeof tool.description).toBe('string');
-    expect(tool.description.length).toBeGreaterThan(0);
-    expect(typeof tool.execute).toBe('function');
+    const info = Tool.info(tool);
+    expect(typeof info.description).toBe('string');
+    expect(info.description.length).toBeGreaterThan(0);
   });
 
   it("should mention 'activate' and 'instructions' in description", () => {
-    const tool = makeSkillTool({
-      canonical: makeMockCanonical(),
-      readFile: mockReadFile,
-      yamlParse: mockYamlParse,
-    });
-    expect(tool.description).toMatch(/activate/i);
-    expect(tool.description).toMatch(/instructions/i);
+    const { description } = Tool.info(
+      makeSkillToolV2({
+        canonical: makeMockCanonical(),
+        readFile: mockReadFile,
+        yamlParse: mockYamlParse,
+      }),
+    );
+    expect(description).toMatch(/activate/i);
+    expect(description).toMatch(/instructions/i);
   });
 });
 

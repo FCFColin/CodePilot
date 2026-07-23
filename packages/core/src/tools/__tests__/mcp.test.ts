@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test';
 import { Effect } from 'effect';
-import { makeMcpTool } from '../mcp';
+import { executeMcpTool, makeMcpToolV2 } from '../mcp';
 import { McpClientService } from '@codepilot/mcp';
 import {
   McpError,
@@ -9,7 +9,7 @@ import {
   type McpToolInfo,
   type McpToolResult,
 } from '@codepilot/mcp';
-import { ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '@codepilot/tool';
 
 const ctx: ToolContext = {
   sessionID: 's1',
@@ -69,20 +69,20 @@ const makeMockClient = (
 });
 
 const run = (client: typeof McpClientService.Service, input: unknown) =>
-  Effect.runPromise(Effect.either(makeMcpTool({ client }).execute(input, ctx)));
+  Effect.runPromise(Effect.either(executeMcpTool({ client }, input, ctx)));
 
 describe('makeMcpTool — definition', () => {
-  it('should produce a valid ToolDefinition', () => {
-    const tool = makeMcpTool({ client: makeMockClient() });
+  it('should produce a valid ToolV2', () => {
+    const tool = makeMcpToolV2({ client: makeMockClient() });
     expect(tool.name).toBe('mcp');
-    expect(typeof tool.description).toBe('string');
-    expect(tool.description.length).toBeGreaterThan(0);
-    expect(typeof tool.execute).toBe('function');
+    const info = Tool.info(tool);
+    expect(typeof info.description).toBe('string');
+    expect(info.description.length).toBeGreaterThan(0);
   });
 
   it('should mention {server}__{tool} naming in description', () => {
-    const tool = makeMcpTool({ client: makeMockClient() });
-    expect(tool.description).toMatch(/\{server\}__\{tool\}/);
+    const { description } = Tool.info(makeMcpToolV2({ client: makeMockClient() }));
+    expect(description).toMatch(/\{server\}__\{tool\}/);
   });
 });
 

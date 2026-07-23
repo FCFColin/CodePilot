@@ -7,8 +7,8 @@ import {
   type MemoryScope,
 } from '../../memory/types';
 import { MemoryService } from '../../memory/service';
-import { makeMemoryTool } from '../memory';
-import { ToolContext } from '@codepilot/tool';
+import { executeMemoryTool, makeMemoryToolV2 } from '../memory';
+import { Tool, ToolContext } from '@codepilot/tool';
 
 const ctx: ToolContext = {
   sessionID: 's1',
@@ -78,25 +78,25 @@ const makeMockMemory = (
 });
 
 const run = (memory: typeof MemoryService.Service, input: unknown) =>
-  Effect.runPromise(Effect.either(makeMemoryTool({ memory }).execute(input, ctx)));
+  Effect.runPromise(Effect.either(executeMemoryTool({ memory }, input, ctx)));
 
 describe('makeMemoryTool — definition', () => {
-  it('should produce a valid ToolDefinition', () => {
-    const tool = makeMemoryTool({ memory: makeMockMemory() });
+  it('should produce a valid ToolV2', () => {
+    const tool = makeMemoryToolV2({ memory: makeMockMemory() });
     expect(tool.name).toBe('memory');
-    expect(typeof tool.description).toBe('string');
-    expect(tool.description.length).toBeGreaterThan(0);
-    expect(typeof tool.execute).toBe('function');
+    const info = Tool.info(tool);
+    expect(typeof info.description).toBe('string');
+    expect(info.description.length).toBeGreaterThan(0);
   });
 
   it('should mention all actions in description', () => {
-    const tool = makeMemoryTool({ memory: makeMockMemory() });
-    expect(tool.description).toMatch(/add/);
-    expect(tool.description).toMatch(/get/);
-    expect(tool.description).toMatch(/list/);
-    expect(tool.description).toMatch(/delete/);
-    expect(tool.description).toMatch(/clear/);
-    expect(tool.description).toMatch(/render/);
+    const { description } = Tool.info(makeMemoryToolV2({ memory: makeMockMemory() }));
+    expect(description).toMatch(/add/);
+    expect(description).toMatch(/get/);
+    expect(description).toMatch(/list/);
+    expect(description).toMatch(/delete/);
+    expect(description).toMatch(/clear/);
+    expect(description).toMatch(/render/);
   });
 });
 

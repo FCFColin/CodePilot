@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { Effect } from 'effect';
-import { TodoTool, clearAllTodos, execute } from '../todo';
-import { ToolContext } from '@codepilot/tool';
+import { TodoToolV2, clearAllTodos, execute } from '../todo';
+import { Tool, ToolContext } from '@codepilot/tool';
 
 const ctx: ToolContext = {
   sessionID: 's1',
@@ -19,19 +19,20 @@ beforeEach(async () => {
 });
 
 describe('TodoTool definition', () => {
-  it('should be a valid ToolDefinition', () => {
-    expect(TodoTool.name).toBe('todo');
-    expect(typeof TodoTool.description).toBe('string');
-    expect(TodoTool.description.length).toBeGreaterThan(0);
-    expect(typeof TodoTool.execute).toBe('function');
+  it('should be a valid ToolV2', () => {
+    expect(TodoToolV2.name).toBe('todo');
+    const info = Tool.info(TodoToolV2);
+    expect(typeof info.description).toBe('string');
+    expect(info.description.length).toBeGreaterThan(0);
   });
 
   it('should mention all supported actions in description', () => {
-    expect(TodoTool.description).toMatch(/add/);
-    expect(TodoTool.description).toMatch(/list/);
-    expect(TodoTool.description).toMatch(/update/);
-    expect(TodoTool.description).toMatch(/remove/);
-    expect(TodoTool.description).toMatch(/clear/);
+    const { description } = Tool.info(TodoToolV2);
+    expect(description).toMatch(/add/);
+    expect(description).toMatch(/list/);
+    expect(description).toMatch(/update/);
+    expect(description).toMatch(/remove/);
+    expect(description).toMatch(/clear/);
   });
 });
 

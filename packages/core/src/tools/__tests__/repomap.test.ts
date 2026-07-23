@@ -2,8 +2,8 @@ import { describe, it, expect } from 'bun:test';
 import { Effect } from 'effect';
 import { RepoMap, RepoMapError, Symbol } from '../../repomap/types';
 import { RepoMapService } from '../../repomap/service';
-import { makeRepoMapTool } from '../repomap';
-import { ToolContext } from '@codepilot/tool';
+import { executeRepoMapTool, makeRepoMapToolV2 } from '../repomap';
+import { Tool, ToolContext } from '@codepilot/tool';
 
 const ctx: ToolContext = {
   sessionID: 's1',
@@ -45,21 +45,21 @@ const makeMockRepomap = (
 });
 
 const run = (repomap: typeof RepoMapService.Service, input: unknown) =>
-  Effect.runPromise(Effect.either(makeRepoMapTool({ repomap }).execute(input, ctx)));
+  Effect.runPromise(Effect.either(executeRepoMapTool({ repomap }, input, ctx)));
 
 describe('makeRepoMapTool — definition', () => {
-  it('should produce a valid ToolDefinition', () => {
-    const tool = makeRepoMapTool({ repomap: makeMockRepomap() });
+  it('should produce a valid ToolV2', () => {
+    const tool = makeRepoMapToolV2({ repomap: makeMockRepomap() });
     expect(tool.name).toBe('repomap');
-    expect(typeof tool.description).toBe('string');
-    expect(tool.description.length).toBeGreaterThan(0);
-    expect(typeof tool.execute).toBe('function');
+    const info = Tool.info(tool);
+    expect(typeof info.description).toBe('string');
+    expect(info.description.length).toBeGreaterThan(0);
   });
 
   it('should mention PageRank and workspace root in description', () => {
-    const tool = makeRepoMapTool({ repomap: makeMockRepomap() });
-    expect(tool.description).toMatch(/PageRank/i);
-    expect(tool.description).toMatch(/workspace/i);
+    const { description } = Tool.info(makeRepoMapToolV2({ repomap: makeMockRepomap() }));
+    expect(description).toMatch(/PageRank/i);
+    expect(description).toMatch(/workspace/i);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import { Effect, Layer } from 'effect';
-import { WebFetchTool, execute } from '../builtin/fetch';
-import { ToolContext } from '@codepilot/tool';
+import { WebFetchToolV2, execute } from '../builtin/fetch';
+import { Tool, ToolContext } from '@codepilot/tool';
 import { PinnedDnsService } from '@codepilot/security';
 
 // Mock PinnedDnsService — 公网 URL 测试用
@@ -25,16 +25,17 @@ const run = (input: unknown) =>
   Effect.runPromise(Effect.either(execute(input, ctx).pipe(Effect.provide(MockPinnedDnsLive))));
 
 describe('WebFetchTool definition', () => {
-  it('should be a valid ToolDefinition', () => {
-    expect(WebFetchTool.name).toBe('web_fetch');
-    expect(typeof WebFetchTool.description).toBe('string');
-    expect(WebFetchTool.description.length).toBeGreaterThan(0);
-    expect(typeof WebFetchTool.execute).toBe('function');
+  it('should be a valid ToolV2', () => {
+    expect(WebFetchToolV2.name).toBe('web_fetch');
+    const info = Tool.info(WebFetchToolV2);
+    expect(typeof info.description).toBe('string');
+    expect(info.description.length).toBeGreaterThan(0);
   });
 
   it('should mention SSRF protection and port restrictions in description', () => {
-    expect(WebFetchTool.description).toMatch(/SSRF/i);
-    expect(WebFetchTool.description).toMatch(/80\/443/);
+    const { description } = Tool.info(WebFetchToolV2);
+    expect(description).toMatch(/SSRF/i);
+    expect(description).toMatch(/80\/443/);
   });
 });
 
