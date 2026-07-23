@@ -2,8 +2,6 @@ import { describe, it, expect } from 'bun:test';
 import { Clock, Console, Effect } from 'effect';
 import { runTest, makeCapturingConsole, makeFixedClock, type CapturedLog } from '../test-effect';
 import {
-  EvalRunner,
-  makeEvalCase,
   sampleConfig,
   sampleMessages,
   sampleToolContext,
@@ -89,79 +87,5 @@ describe('fixtures', () => {
   it('sampleMessages should contain 3 entries', () => {
     expect(sampleMessages.length).toBe(3);
     expect(sampleMessages[0].role).toBe('system');
-  });
-});
-
-describe('EvalRunner', () => {
-  it('should pass when all expectations met', () => {
-    const runner = new EvalRunner();
-    const case_ = makeEvalCase('test-pass', 'do something', {
-      expectedTools: ['bash', 'read'],
-      expectedFiles: ['src/index.ts'],
-      expectedOutputContains: ['done'],
-    });
-    const result = runner.evaluate(
-      case_,
-      ['bash', 'read', 'edit'],
-      ['src/index.ts'],
-      'Task done successfully',
-      100,
-    );
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-    expect(result.errors).toEqual([]);
-  });
-
-  it('should fail when expected tools missing', () => {
-    const runner = new EvalRunner();
-    const case_ = makeEvalCase('test-missing-tool', 'do something', {
-      expectedTools: ['bash', 'write'],
-    });
-    const result = runner.evaluate(case_, ['bash'], [], 'output', 50);
-    expect(result.passed).toBe(false);
-    expect(result.score).toBeLessThan(1.0);
-    expect(result.errors.some((e) => e.includes('write'))).toBe(true);
-  });
-
-  it('should fail when expected output missing', () => {
-    const runner = new EvalRunner();
-    const case_ = makeEvalCase('test-output', 'do something', {
-      expectedOutputContains: ['SUCCESS'],
-    });
-    const result = runner.evaluate(case_, [], [], 'task failed', 50);
-    expect(result.passed).toBe(false);
-    expect(result.errors.some((e) => e.includes('SUCCESS'))).toBe(true);
-  });
-
-  it('should generate a Markdown report', () => {
-    const runner = new EvalRunner();
-    const passCase = makeEvalCase('pass-case', 'do', { expectedTools: ['bash'] });
-    const failCase = makeEvalCase('fail-case', 'do', { expectedTools: ['bash'] });
-    const results = [
-      runner.evaluate(passCase, ['bash'], [], 'ok', 100),
-      runner.evaluate(failCase, [], [], 'nope', 50),
-    ];
-    const report = runner.generateReport(results);
-    expect(report).toContain('# 评估报告');
-    expect(report).toContain('总用例数: 2');
-    expect(report).toContain('pass-case');
-    expect(report).toContain('fail-case');
-    expect(report).toContain('✅');
-    expect(report).toContain('❌');
-  });
-
-  it('should add and retrieve cases', () => {
-    const runner = new EvalRunner();
-    const case_ = makeEvalCase('c1', 'p1');
-    runner.addCase(case_);
-    expect(runner.getCases().length).toBe(1);
-    expect(runner.getCases()[0].name).toBe('c1');
-  });
-
-  it('makeEvalCase should use defaults', () => {
-    const case_ = makeEvalCase('default', 'prompt');
-    expect(case_.maxTurns).toBe(10);
-    expect(case_.category).toBe('general');
-    expect(case_.expectedTools).toEqual([]);
   });
 });

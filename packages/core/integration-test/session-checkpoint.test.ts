@@ -5,7 +5,6 @@
  * - SessionStoreTestLive: create/get/append/context/stats/save/archive
  * - InMemoryCheckpointLive: create/restore/list (不依赖 GitService)
  * - findCheckpointForRun 纯函数
- * - SessionExportService: renderMarkdown / renderJSON / sanitizeArguments / redactMessageContent
  *
  * 全部使用内存 Layer, 不连接真实 SQLite / Git。
  */
@@ -20,11 +19,6 @@ const {
   CheckpointLive,
   InMemoryCheckpointLive,
   findCheckpointForRun,
-  renderMarkdown,
-  renderJSON,
-  exportSession,
-  sanitizeArguments,
-  redactMessageContent,
   SessionError,
 } = session;
 import type { Checkpoint, CheckpointKind } from '../src/session/types';
@@ -342,170 +336,6 @@ describe('会话 / 检查点集成测试 (T1.H.1)', () => {
       const list = [makeCp(1), makeCp(3), makeCp(5)];
       const found = findCheckpointForRun(list, 100);
       expect(found?.runCount).toBe(5);
-    });
-  });
-
-  describe('SessionExportService 纯函数', () => {
-    it('renderMarkdown 生成包含元数据与对话历史的文本', () => {
-      const record = {
-        sessionId: 'sess-1',
-        startTime: '2024-01-01T00:00:00Z',
-        endTime: null,
-        workspaceRoot: '/ws',
-        messages: [
-          { role: 'user', content: 'hi' },
-          { role: 'assistant', content: 'hello' },
-        ],
-        toolCalls: [],
-        tokenUsage: { inputTokens: 10, outputTokens: 20, total: 30 },
-        provider: 'openai',
-        model: 'gpt-4',
-        schemaVersion: 1,
-      };
-      const md = renderMarkdown(record as never);
-      expect(md).toContain('CodePilot 会话记录');
-      expect(md).toContain('sess-1');
-      expect(md).toContain('hi');
-      expect(md).toContain('hello');
-      expect(md).toContain('元数据');
-      expect(md).toContain('对话历史');
-    });
-
-    it('renderJSON 返回合法 JSON 字符串', () => {
-      const record = {
-        sessionId: 'sess-1',
-        startTime: '2024-01-01T00:00:00Z',
-        endTime: null,
-        workspaceRoot: '/ws',
-        messages: [],
-        toolCalls: [],
-        tokenUsage: { inputTokens: 0, outputTokens: 0, total: 0 },
-        provider: '',
-        model: '',
-        schemaVersion: 1,
-      };
-      const json = renderJSON(record as never);
-      const parsed = JSON.parse(json);
-      expect(parsed.sessionId).toBe('sess-1');
-    });
-
-    it('renderMarkdown 含工具调用汇总', () => {
-      const record = {
-        sessionId: 'sess-1',
-        startTime: '',
-        endTime: null,
-        workspaceRoot: '',
-        messages: [],
-        toolCalls: [
-          {
-            toolName: 'read_file',
-            arguments: { path: '/x' },
-            result: 'content',
-            durationMs: 100,
-            timestamp: '2024-01-01',
-          },
-        ],
-        tokenUsage: { inputTokens: 0, outputTokens: 0, total: 0 },
-        provider: '',
-        model: '',
-        schemaVersion: 1,
-      };
-      const md = renderMarkdown(record as never);
-      expect(md).toContain('工具调用汇总');
-      expect(md).toContain('read_file');
-    });
-  });
-
-  describe('sanitizeArguments / redactMessageContent', () => {
-    it('sanitizeArguments 替换敏感顶层 key', () => {
-      const result = sanitizeArguments({
-        api_key: 'sk-secret',
-        normal: 'ok',
-        password: 'p@ss',
-        nested: { token: 'tok' },
-      });
-      expect(result.api_key).toBe('[REDACTED]');
-      expect(result.password).toBe('[REDACTED]');
-      expect(result.normal).toBe('ok');
-      // 嵌套字典的 token 也被替换
-      expect((result.nested as Record<string, unknown>).token).toBe('[REDACTED]');
-    });
-
-    it('sanitizeArguments 字符串 value 扫描敏感模式', () => {
-      const result = sanitizeArguments({
-        text: 'my api key is sk-1234567890abcdef',
-      });
-      // redactSensitiveValues 应识别模式并替换
-      expect(typeof result.text).toBe('string');
-    });
-
-    it('redactMessageContent 字符串原样返回非敏感内容', () => {
-      const result = redactMessageContent('normal text') as string;
-      expect(result).toBe('normal text');
-    });
-
-    it('redactMessageContent 字符串数组递归处理', () => {
-      const result = redactMessageContent([
-        { type: 'text', text: 'hello' },
-        { type: 'text', text: 'world' },
-      ]) as Array<{ text: string }>;
-      expect(result.length).toBe(2);
-      expect(result[0].text).toBe('hello');
-    });
-  });
-
-  describe('SessionExport 纯函数 (P1-3 SubTask 3.1 降级后)', () => {
-    it('renderMarkdown 生成 Markdown', () => {
-      const record = {
-        sessionId: 'sess-x',
-        startTime: '',
-        endTime: null,
-        workspaceRoot: '',
-        messages: [{ role: 'user', content: 'test' }],
-        toolCalls: [],
-        tokenUsage: { inputTokens: 0, outputTokens: 0, total: 0 },
-        provider: '',
-        model: '',
-        schemaVersion: 1,
-      };
-      const md = renderMarkdown(record as never);
-      expect(md).toContain('test');
-    });
-
-    it('renderJSON 返回 JSON 字符串', () => {
-      const record = {
-        sessionId: 'sess-json',
-        startTime: '',
-        endTime: null,
-        workspaceRoot: '',
-        messages: [],
-        toolCalls: [],
-        tokenUsage: { inputTokens: 0, outputTokens: 0, total: 0 },
-        provider: '',
-        model: '',
-        schemaVersion: 1,
-      };
-      const json = renderJSON(record as never);
-      expect(JSON.parse(json).sessionId).toBe('sess-json');
-    });
-
-    it('exportSession 按 format 选择 markdown 或 json', () => {
-      const record = {
-        sessionId: 'sess-fmt',
-        startTime: '',
-        endTime: null,
-        workspaceRoot: '',
-        messages: [],
-        toolCalls: [],
-        tokenUsage: { inputTokens: 0, outputTokens: 0, total: 0 },
-        provider: '',
-        model: '',
-        schemaVersion: 1,
-      };
-      const md = exportSession(record as never, 'markdown');
-      const json = exportSession(record as never, 'json');
-      expect(md).toContain('CodePilot 会话记录');
-      expect(JSON.parse(json).sessionId).toBe('sess-fmt');
     });
   });
 

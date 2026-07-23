@@ -14,7 +14,6 @@ import { randomUUID } from 'node:crypto';
 import { ContextService, ContextTestLive, security, agent } from '../src';
 const { ApprovalService } = security;
 const { SessionStore, SessionStoreTestLive } = agent;
-import { sanitizeArguments } from '../src/session/manager';
 import { SandboxService } from '@codepilot/security';
 // T8.4 #79: redactSensitiveValues 在 security namespace 未导出（仅在 security/redact.ts 内部）
 // 直接从 redact.ts 导入，对应 Python _redactor.redact_sensitive_values
@@ -222,20 +221,6 @@ describe('核心路径集成测试 (T1.H.1)', () => {
     // T8.4 #79: resolveWorkspacePath 拒绝路径穿越（../ 逃逸 workspace）
     it('resolveWorkspacePath 拒绝路径穿越', () => {
       expect(() => resolveWorkspacePath('../../../etc/passwd', '/workspace')).toThrow();
-    });
-
-    // T8.4 #79: sanitizeArguments 从 session/manager 导入（Python _sanitize_arguments 迁移产物）
-    it('sanitizeArguments 脱敏 api_key/password/token', () => {
-      const sanitized = sanitizeArguments({
-        command: 'echo',
-        api_key: 'secret123',
-        password: 'pass456',
-        token: 'tok789',
-      });
-      expect(sanitized.api_key).toBe('[REDACTED]');
-      expect(sanitized.password).toBe('[REDACTED]');
-      expect(sanitized.token).toBe('[REDACTED]');
-      expect(sanitized.command).toBe('echo');
     });
 
     it('redactSensitiveValues 脱敏 password=', () => {

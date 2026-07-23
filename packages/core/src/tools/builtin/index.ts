@@ -11,13 +11,13 @@ import { WriteToolV2 } from './write';
  * V2 工具注册 Layer 由 tools/index.ts 的 BuiltinToolsV2Layer 提供。
  */
 
-export { BashTool, BashToolV2 } from './shell';
-export { EditTool, EditToolV2 } from './edit';
-export { FetchTool, FetchToolV2 } from './fetch';
-export { GlobTool, GlobToolV2 } from './glob';
-export { GrepTool, GrepToolV2 } from './grep';
-export { ReadTool, ReadToolV2 } from './read';
-export { WriteTool, WriteToolV2 } from './write';
+export { BashToolV2 } from './shell';
+export { EditToolV2 } from './edit';
+export { FetchToolV2 } from './fetch';
+export { GlobToolV2 } from './glob';
+export { GrepToolV2 } from './grep';
+export { ReadToolV2 } from './read';
+export { WriteToolV2 } from './write';
 
 /**
  * V2 built-in tools — 通过 Tool.make 工厂构造的 opaque ToolV2（Task 16）。

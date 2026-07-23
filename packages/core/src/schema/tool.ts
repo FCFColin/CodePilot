@@ -30,3 +30,16 @@ export class ToolCallRequest extends Schema.Class<ToolCallRequest>('ToolCallRequ
   arguments: Schema.Unknown,
   timeout_ms: Schema.optional(Schema.Int.pipe(Schema.positive())),
 }) {}
+
+// ============================================================================
+// MCP Tool Schema (合并自 mcp.ts — McpTool 是工具元信息的一种)
+// MCP 工具元信息跨进程 IPC / 持久化使用
+// ============================================================================
+
+/** MCP 工具描述 (对应 mcp/types.ts McpToolInfo 的 IPC 投影)。 */
+export class McpTool extends Schema.Class<McpTool>('McpTool')({
+  server_name: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  input_schema: Schema.Record({ key: Schema.String, value: Schema.Unknown }),
+}) {}

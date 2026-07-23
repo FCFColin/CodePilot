@@ -1,8 +1,7 @@
-// models Schema 定义 (Pydantic → Effect Schema)
-// : BaseModel → Schema.Class
+// models Schema 定义
 import { Schema } from 'effect';
 
-// 默认值辅助: required 字段 + 构造与解码默认值 (对应 Pydantic Field(default=...))
+// 默认值辅助: required 字段 + 构造与解码默认值
 const req = <A, I, R>(schema: Schema.Schema<A, I, R>, def: () => A) =>
   schema.pipe(
     Schema.optional,

@@ -8,7 +8,7 @@
 // Modules NOT re-exported (zero external agent consumers):
 // - ./pipeline: DEFAULT_SYSTEM_PROMPT / MAX_ITERATIONS / MODE_PRESETS / ... — import from @codepilot/core/agent/pipeline if needed
 // - ./llm-adapter: adaptLLMClientToRunner / makeRunnerProvider / mapLLMEventToAgentEvent — already re-exported from core/src/index.ts
-// - ./plan-mode-v2: PlanRecord / savePlan — import from @codepilot/core/agent/plan-mode-v2 if needed
+// - ./plan-mode-v2: deleted (codebase-deep-slim-v4 Wave 1 — empty stub removed)
 
 // ── from ./types ──
 export { AgentEvent, AgentLoopError, type UICallback, type ToolCall } from './types';

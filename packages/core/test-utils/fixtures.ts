@@ -4,16 +4,11 @@ import { AgentEvent as Ev, type AgentEvent, type ToolCall } from '../src/agent/t
 import type { ProviderResponse } from '@codepilot/llm';
 
 /**
- * 测试 fixtures：常用样本数据 + 评估框架（迁移自 Python testing/vcr.py）。
+ * 测试 fixtures：常用样本数据 + Scripted Provider 测试 mock。
  *
  * 包含两类内容：
  * 1. 常用 fixture（sampleConfig / sampleMessages 等）— 减少测试样板代码
- * 2. EvalCase / EvalResult / EvalRunner — 评估测试用例与运行器
- *
- * 设计参考：
- * - Python `src/codepilot/testing/vcr.py` 中 EvalCase/EvalResult/EvalRunner
- * - ADR-028 (测试基础设施迁移 pytest→bun:test)：用 bun:test 替代 pytest，
- *   EvalRunner 仍以纯 TS 类形式提供，可被 bun:test 调用
+ * 2. makeScriptedProvider — 按预设脚本返回响应的测试 mock
  */
 
 // ---------------------------------------------------------------------------
@@ -50,160 +45,6 @@ export const sampleMessages = [
   { role: 'user', content: 'Hello, world!' },
   { role: 'assistant', content: 'Hi there! How can I help you?' },
 ] as const;
-
-// ---------------------------------------------------------------------------
-// Eval 框架（迁移自 Python vcr.py）
-// ---------------------------------------------------------------------------
-
-/** 评估用例（对应 Python EvalCase）。 */
-export interface EvalCase {
-  readonly name: string;
-  readonly prompt: string;
-  readonly expectedTools: ReadonlyArray<string>;
-  readonly expectedFiles: ReadonlyArray<string>;
-  readonly expectedOutputContains: ReadonlyArray<string>;
-  readonly maxTurns: number;
-  readonly category: string;
-}
-
-/** 评估结果（对应 Python EvalResult）。 */
-export interface EvalResult {
-  readonly caseName: string;
-  readonly passed: boolean;
-  readonly score: number;
-  readonly actualTools: ReadonlyArray<string>;
-  readonly actualFiles: ReadonlyArray<string>;
-  readonly actualOutput: string;
-  readonly errors: ReadonlyArray<string>;
-  readonly durationMs: number;
-}
-
-/** 评估用例构造器（便利工厂）。 */
-export const makeEvalCase = (
-  name: string,
-  prompt: string,
-  opts: {
-    readonly expectedTools?: ReadonlyArray<string>;
-    readonly expectedFiles?: ReadonlyArray<string>;
-    readonly expectedOutputContains?: ReadonlyArray<string>;
-    readonly maxTurns?: number;
-    readonly category?: string;
-  } = {},
-): EvalCase => ({
-  name,
-  prompt,
-  expectedTools: opts.expectedTools ?? [],
-  expectedFiles: opts.expectedFiles ?? [],
-  expectedOutputContains: opts.expectedOutputContains ?? [],
-  maxTurns: opts.maxTurns ?? 10,
-  category: opts.category ?? 'general',
-});
-
-/**
- * EvalRunner — 评估运行器（对应 Python EvalRunner）。
- *
- * 评估逻辑：
- * - 检查 expectedTools 是否全部出现在 actualTools 中（缺一项 -0.3 分）
- * - 检查 expectedFiles 是否全部出现在 actualFiles 中（缺一项 -0.3 分）
- * - 检查 expectedOutputContains 是否全部出现在 actualOutput 中（缺一项 -0.2 分）
- * - 通过条件：score >= 0.7 且无 errors
- */
-export class EvalRunner {
-  private readonly cases: EvalCase[] = [];
-
-  addCase(case_: EvalCase): void {
-    this.cases.push(case_);
-  }
-
-  getCases(): ReadonlyArray<EvalCase> {
-    return [...this.cases];
-  }
-
-  evaluate(
-    case_: EvalCase,
-    actualTools: ReadonlyArray<string>,
-    actualFiles: ReadonlyArray<string>,
-    actualOutput: string,
-    durationMs: number = 0,
-  ): EvalResult {
-    const errors: string[] = [];
-    let score = 1.0;
-
-    if (case_.expectedTools.length > 0) {
-      const missing = case_.expectedTools.filter((t) => !actualTools.includes(t));
-      if (missing.length > 0) {
-        errors.push(`缺少期望工具调用: ${missing.join(', ')}`);
-        score -= 0.3;
-      }
-    }
-
-    if (case_.expectedFiles.length > 0) {
-      const missing = case_.expectedFiles.filter((f) => !actualFiles.includes(f));
-      if (missing.length > 0) {
-        errors.push(`缺少期望文件变更: ${missing.join(', ')}`);
-        score -= 0.3;
-      }
-    }
-
-    if (case_.expectedOutputContains.length > 0) {
-      const outputLower = actualOutput.toLowerCase();
-      for (const expected of case_.expectedOutputContains) {
-        if (!outputLower.includes(expected.toLowerCase())) {
-          errors.push(`输出缺少期望内容: ${expected}`);
-          score -= 0.2;
-        }
-      }
-    }
-
-    score = Math.max(0.0, score);
-    const passed = score >= 0.7 && errors.length === 0;
-
-    return {
-      caseName: case_.name,
-      passed,
-      score,
-      actualTools,
-      actualFiles,
-      actualOutput: actualOutput.slice(0, 500),
-      errors,
-      durationMs,
-    };
-  }
-
-  /**
-   * 生成 Markdown 格式评估报告（对应 Python EvalRunner.generate_report）。
-   */
-  generateReport(results: ReadonlyArray<EvalResult>): string {
-    const total = results.length;
-    const passed = results.filter((r) => r.passed).length;
-    const avgScore = total > 0 ? results.reduce((s, r) => s + r.score, 0) / total : 0;
-    const totalDuration = results.reduce((s, r) => s + r.durationMs, 0);
-
-    const lines: string[] = [
-      '# 评估报告',
-      '',
-      `- 总用例数: ${total}`,
-      `- 通过: ${passed}`,
-      `- 失败: ${total - passed}`,
-      total > 0 ? `- 通过率: ${((passed / total) * 100).toFixed(1)}%` : '- 通过率: N/A',
-      `- 平均得分: ${avgScore.toFixed(2)}`,
-      `- 总耗时: ${totalDuration.toFixed(0)}ms`,
-      '',
-      '## 详细结果',
-      '',
-      '| 用例 | 通过 | 得分 | 耗时 | 错误 |',
-      '|------|------|------|------|------|',
-    ];
-    for (const r of results) {
-      const status = r.passed ? '✅' : '❌';
-      const errors = r.errors.length > 0 ? r.errors.join('; ') : '-';
-      lines.push(
-        `| ${r.caseName} | ${status} | ${r.score.toFixed(2)} | ${r.durationMs.toFixed(0)}ms | ${errors} |`,
-      );
-    }
-    return lines.join('\n');
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Scripted Provider（按预设脚本返回响应的测试 mock）

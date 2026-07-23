@@ -9,13 +9,13 @@ import {
   PROCESS_LOCATION,
 } from './registry/location-registry';
 
-export { BashTool, BashToolV2 } from './builtin/shell';
-export { EditTool, EditToolV2 } from './builtin/edit';
-export { FetchTool, FetchToolV2 } from './builtin/fetch';
-export { GlobTool, GlobToolV2 } from './builtin/glob';
-export { GrepTool, GrepToolV2 } from './builtin/grep';
-export { ReadTool, ReadToolV2 } from './builtin/read';
-export { WriteTool, WriteToolV2 } from './builtin/write';
+export { BashToolV2 } from './builtin/shell';
+export { EditToolV2 } from './builtin/edit';
+export { FetchToolV2 } from './builtin/fetch';
+export { GlobToolV2 } from './builtin/glob';
+export { GrepToolV2 } from './builtin/grep';
+export { ReadToolV2 } from './builtin/read';
+export { WriteToolV2 } from './builtin/write';
 
 // ---------------------------------------------------------------------------
 // V2 Builtin Tools Layer — 注册 allBuiltinsV2 到 LocationRegistry（Task 8）
@@ -62,19 +62,18 @@ import type { ToolV2 } from '@codepilot/tool';
 // 直接导出每个工具（实现 + 工厂函数）
 // ---------------------------------------------------------------------------
 
-export { WebSearchTool, WebSearchToolV2 } from './web_search';
-export { WebFetchTool, WebFetchToolV2 } from './builtin/fetch';
-export { TodoTool, TodoToolV2, clearAllTodos } from './todo';
+export { WebSearchToolV2 } from './web_search';
+export { WebFetchToolV2 } from './builtin/fetch';
+export { TodoToolV2, clearAllTodos } from './todo';
 // McpToolDeps / makeMcpTool 由 @codepilot/mcp 导出, 此处不再重复导出避免冲突
 // 如需直接从 tools 模块导入, 使用 import { makeMcpTool } from "@codepilot/mcp"
 // V2 版本（makeMcpToolV2）从 ./mcp 导出（Task 16）
 export { makeMcpToolV2, type McpToolDeps } from './mcp';
-export { makeSkillTool, makeSkillToolV2, type SkillToolDeps, SkillToolError } from './skill';
-export { makeSubagentTool, makeSubagentToolV2, type SubagentToolDeps } from './subagent';
-export { makeMemoryTool, makeMemoryToolV2, type MemoryToolDeps } from './memory';
-export { makeRepoMapTool, makeRepoMapToolV2, type RepoMapToolDeps } from './repomap';
+export { makeSkillToolV2, type SkillToolDeps, SkillToolError } from './skill';
+export { makeSubagentToolV2, type SubagentToolDeps } from './subagent';
+export { makeMemoryToolV2, type MemoryToolDeps } from './memory';
+export { makeRepoMapToolV2, type RepoMapToolDeps } from './repomap';
 export {
-  makeAskUserQuestionTool,
   makeAskUserQuestionToolV2,
   type AskUserQuestionToolDeps,
 } from './ask-user-question';
@@ -255,9 +254,6 @@ export const ExtendedToolsV2Layer = Layer.effectDiscard(
     }
   }),
 );
-
-// 多智能体工具（Task 26: 5 个 V2 ToolV2，通过 LocationRegistry 注册）
-export * from './multi-agent';
 
 // Task P1-3: ToolSearchService — 延迟工具检索（MCP defer_loading / auto:N 阈值）
 export * from './tool-search';

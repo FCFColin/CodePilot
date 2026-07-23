@@ -5,7 +5,7 @@
 
 import { Schema } from 'effect';
 
-// 默认值辅助：required 字段 + 构造与解码默认值（对应 Pydantic Field(default=...)）
+// 默认值辅助：required 字段 + 构造与解码默认值
 // 注意 withDefaults 期望 def 返回 Exclude<A, undefined>（非 undefined），
 // 此处通过类型断言消除 optional 引入的 undefined 分支
 const req = <A, I, R>(schema: Schema.Schema<A, I, R>, def: () => A) =>
@@ -18,7 +18,7 @@ const req = <A, I, R>(schema: Schema.Schema<A, I, R>, def: () => A) =>
   );
 
 // ============================================================================
-// PluginCapabilities Schema（对应 Python PluginCapabilities — 9 个 boolean 字段）
+// PluginCapabilities Schema — 9 个 boolean 字段
 // ============================================================================
 
 export const PluginCapabilitiesSchema = Schema.Struct({
@@ -34,7 +34,7 @@ export const PluginCapabilitiesSchema = Schema.Struct({
 }).annotations({ identifier: 'PluginCapabilities' });
 
 // ============================================================================
-// PluginManifest Schema（对应 Python PluginManifest）
+// PluginManifest Schema
 // ============================================================================
 
 export const PluginManifestSchema = Schema.Struct({

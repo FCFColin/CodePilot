@@ -5,7 +5,7 @@
 // are re-exported. Internal core code imports directly from ./xxx sub-paths.
 //
 // Modules NO LONGER re-exported (zero external @codepilot/core consumers):
-// - ./commands: CommandRegistryLive/BuiltinCommandsLayer/... (cli has own CommandRegistryLive in cli/src/commands/effect-registry.ts)
+// - ./commands: deleted (codebase-deep-slim-v4 Wave 1 — cli has own CommandRegistryLive in cli/src/commands/effect-registry.ts)
 // - ./lsp: deleted (Task 6.7 — LSP 模块整体移除)
 // - ./scheduler: deleted (Task 6.7 — scheduler 模块整体移除)
 // - ./utils/question: redundant re-export from @codepilot/tool (QuestionLive already exported above)
@@ -14,35 +14,27 @@
 export {
   ToolRegistryLive,
   ToolRegistryService,
-  ToolExecutorService,
   ToolExecutorServiceLive,
   QuestionLive,
   type ToolContext,
-  type ToolDefinition,
-  type ToolRegistryInterface,
-  type ToolRequirements,
-  type ToolError,
-  type ToolResult,
 } from '@codepilot/tool';
 export { McpClientLive, McpClientService } from '@codepilot/mcp';
 
 // ── 本地域 curated re-export ──
 
 // ./memory (cli/commands/server.ts: MemoryLive)
-export { MemoryLive, type MemoryLiveOptions } from './memory';
+export { MemoryLive } from './memory';
 
 // ./repomap (cli/commands/server.ts: RepoMapLive)
-export { RepoMapLive, type RepoMapLiveOptions } from './repomap';
+export { RepoMapLive } from './repomap';
 
 // ./skill (cli/app.ts + cli/commands/server.ts: SkillError, SkillRegistryLive)
 export { SkillError, SkillRegistryLive } from './skill';
 
-// ./plugin (cli/commands/mcp.ts: PluginRegistryService)
+// ./plugin (cli/commands/mcp.ts: PluginService / PluginRegistryService / PluginManifestSchema)
 export {
-  PluginLive,
   PluginService,
   PluginRegistryService,
-  PluginHostService,
   PluginManifestSchema,
 } from './plugin';
 
@@ -56,7 +48,6 @@ export {
   BuiltinToolsV2Layer,
   makeAdvancedToolsV2Layer,
   ExtendedToolsV2Layer,
-  MultiAgentToolsLayer,
 } from './tools';
 
 // ./config (cli/commands/server.ts + desktop/sidecar-layer.ts + desktop/sidecar-handlers.ts)
@@ -92,14 +83,12 @@ export { HookService, ALL_HOOK_EVENTS, ALL_HOOK_DOMAINS } from './hook';
 export { SessionStoreLive, SessionStatusLive, SessionStatusService } from './session';
 
 // ./runtime (cli/app.ts + desktop/sidecar-layer.ts: createAppBase, resolveDbUrl)
-export { createAppBase, resolveDbUrl, type AppBaseOptions } from './runtime';
+export { createAppBase, resolveDbUrl } from './runtime';
 
 // ── 显式 re-export ──
 export {
-  adaptLLMClientToRunner,
   adaptLLMProviderToRunner,
   makeRunnerProvider,
-  mapLLMEventToAgentEvent,
 } from './agent/llm-adapter';
 export { makeToolRegistryFromV2 } from './agent/tool-registry-adapter';
 
@@ -120,43 +109,12 @@ export {
 export {
   LocationRegistry,
   LocationRegistryLive,
-  PROCESS_LOCATION,
-  type Location,
-  type LocationRegistryInterface,
-  LocationRegistryError,
 } from './tools/registry';
 
-// ── ToolSearchService（Task P1-3: 延迟工具检索 / MCP defer_loading）──
-export {
-  ToolSearchService,
-  ToolSearchLive,
-  ToolSearchError,
-  DEFAULT_AUTO_TOOL_SEARCH_PERCENTAGE,
-  CHARS_PER_TOKEN,
-  DEFAULT_CONTEXT_WINDOW_TOKENS,
-  parseToolSearchMode,
-  parseAutoPercentage,
-  getAutoToolSearchPercentage,
-  estimateToolTokens,
-  scoreTool,
-  deferredFromToolDefinition,
-  deferredFromToolV2,
-  type ToolSearchMode,
-  type DeferredTool,
-  type DeferredToolSource,
-  type ToolSearchServiceInterface,
-} from './tools/tool-search';
-export type { ProviderConfig, ProviderType, ThinkingConfig } from '@codepilot/llm';
-// Task P1-10: Ultrathinks / Thinking Budget 关键词触发（纯函数，供 AgentLoop + UI 共用）
-export {
-  hasUltrathinkKeyword,
-  modelSupportsThinking,
-  findThinkingTriggerPositions,
-  buildThinkingConfig,
-  ULTRATHINK_BUDGET_TOKENS,
-  THINK_BUDGET_TOKENS,
-  type ThinkingTrigger,
-} from '@codepilot/llm';
+// Task 4.3: 以下 re-export 已移除（零外部引用，内部代码直接从源文件导入）：
+// - ToolSearchService / ToolSearchLive / ToolSearchError + 工具函数（./tools/tool-search）
+// - ProviderConfig / ProviderType / ThinkingConfig（re-export from @codepilot/llm，canonical home 已提供）
+// - hasUltrathinkKeyword / modelSupportsThinking 等 thinking 触发函数（re-export from @codepilot/llm）
 
 // ── Namespace exports（保留：消费者通过 namespace 访问，改为显式导出需配套修改 cli/desktop 调用方，超出 P1-4 范围）──
 // ./provider — desktop/sidecar-entry.ts + sidecar-rpc.test.ts + sidecar-e2e.test.ts + llm-adapter.ts + cli/commands/server.ts (coreProvider)

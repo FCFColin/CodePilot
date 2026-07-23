@@ -1,5 +1,4 @@
 // models 模块类型定义
-// : Pydantic → Effect Schema, ModelRegistry → ModelRegistryService
 import { Schema } from 'effect';
 
 // ---------------------------------------------------------------------------
@@ -14,7 +13,7 @@ export class ModelRegistryError extends Schema.TaggedError<ModelRegistryError>()
 ) {}
 
 // ---------------------------------------------------------------------------
-// 模型定价 ($/1M tokens, 对应 Python ModelPricing)
+// 模型定价 ($/1M tokens)
 // ---------------------------------------------------------------------------
 
 export interface ModelPricingSnapshot {

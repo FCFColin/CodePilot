@@ -48,7 +48,7 @@ export function decodeInput<S extends Schema.Schema<any>>(
       const result = yield* Effect.either(decode(input));
       if (result._tag === 'Left') {
         return yield* Effect.fail(
-          ToolError.validation(name, `输入校验失败: ${String(result.left)}`),
+          ToolError.validation(name, `输入校验失败: ${String(result.left)}. Received: ${JSON.stringify(input).slice(0, 200)}`),
         );
       }
       return result.right;

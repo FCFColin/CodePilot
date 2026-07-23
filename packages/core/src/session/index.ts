@@ -14,5 +14,4 @@ export * from './types';
 export * from './store';
 export * from './status-service';
 export * from './checkpoint';
-export * from './manager';
 export * from './history';

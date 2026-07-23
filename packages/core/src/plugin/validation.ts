@@ -54,8 +54,6 @@ function isPositiveNumber(val: unknown): val is number {
 /**
  * 验证 PluginManifest 全部字段。
  * 返回 Effect.fail(PluginError) 当验证失败, Effect.void 当通过。
- *
- * 对应 Python PluginManifest 的 Pydantic 校验 (运行时等价)。
  */
 export function validatePluginManifest(manifest: PluginManifest): Effect.Effect<void, PluginError> {
   // 1. name

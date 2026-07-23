@@ -1,10 +1,5 @@
-// Commands — CommandDef registry + CommandService
-
+// commands 模块桶文件 (Task 2.4)
+// CommandV2 Service 轻量版：types + service + template
 export * from './types';
 export * from './service';
-export {
-  CommandRegistryLive,
-  BuiltinCommandsLayer,
-  CommandRegistryWithBuiltins,
-  builtinCommands,
-} from './registry';
+export * from './template';

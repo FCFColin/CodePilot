@@ -106,19 +106,14 @@ const ContextLiveInner = (
       const providers = new Map<string, SystemContextProvider>();
       const providerCache = new Map<string, string>();
 
-      // 初始化 Drizzle 表（通过 migrations 创建，失败不阻塞 Layer 构建）
-      yield* Effect.tryPromise({
-        try: async () => {
-          const db = createDb(options.dbUrl ?? 'file::memory:');
-          await runMigrations(db);
-        },
-        catch: (e) => new ContextError({ message: 'Drizzle 表初始化失败', cause: e }),
-      }).pipe(
-        Effect.catchAllCause((_cause) =>
-          // TUI模式下禁止stdout日志输出；静默处理初始化失败
-          Effect.succeed(undefined),
-        ),
-      );
+      // 延迟迁移：仅在首次写入 context_history 时执行，避免启动时阻塞
+      let migrationsRun = false;
+      const ensureMigrations = async () => {
+        if (migrationsRun) return;
+        migrationsRun = true;
+        const db = createDb(options.dbUrl ?? 'file::memory:');
+        await runMigrations(db);
+      };
 
       const recalculateTokens = (): number => {
         let total = 0;
@@ -173,6 +168,7 @@ const ContextLiveInner = (
           if (config.saveFullHistory) {
             yield* Effect.tryPromise({
               try: async () => {
+                await ensureMigrations();
                 const client = createClient({ url: options.dbUrl ?? 'file::memory:' });
                 const now = new Date().toISOString();
                 for (const msg of snapshot) {

@@ -77,26 +77,11 @@ export const AskUserQuestionInput = Schema.Struct({
 });
 export type AskUserQuestionInputType = typeof AskUserQuestionInput.Type;
 
-// --- ctx_inspect ---
-export const CtxInspectInput = Schema.Struct({
-  field: Schema.optional(Schema.String),
-});
-export type CtxInspectInputType = typeof CtxInspectInput.Type;
-
 // --- sleep ---
 export const SleepInput = Schema.Struct({
   ms: Schema.Number.pipe(Schema.positive()),
 });
 export type SleepInputType = typeof SleepInput.Type;
-
-// --- snip ---
-export const SnipInput = Schema.Struct({
-  action: Schema.Literal('add', 'get', 'list', 'remove', 'clear'),
-  id: Schema.optional(Schema.String),
-  content: Schema.optional(Schema.String),
-  tag: Schema.optional(Schema.String),
-});
-export type SnipInputType = typeof SnipInput.Type;
 
 // --- workflow ---
 export const WorkflowInput = Schema.Struct({
@@ -138,16 +123,6 @@ export const ExitWorktreeInput = Schema.Struct({
 });
 export type ExitWorktreeInputType = typeof ExitWorktreeInput.Type;
 
-// --- notebook_edit ---
-export const NotebookEditInput = Schema.Struct({
-  path: Schema.String,
-  cellId: Schema.optional(Schema.String),
-  cellType: Schema.optional(Schema.Literal('code', 'markdown')),
-  operation: Schema.Literal('insert', 'delete', 'replace'),
-  source: Schema.String,
-});
-export type NotebookEditInputType = typeof NotebookEditInput.Type;
-
 // --- power_shell ---
 export const PowerShellInput = Schema.Struct({
   command: Schema.String,
@@ -167,7 +142,7 @@ export const MemoryInput = Schema.Struct({
 export type MemoryInputType = typeof MemoryInput.Type;
 
 // --- skill ---
-// action 可选，缺省时由 makeSkillTool 默认为 "execute"（见 tools/skill.ts）
+// action 可选，缺省时由 executeSkillTool 默认为 "execute"（见 tools/skill.ts）
 export const SkillInput = Schema.Struct({
   action: Schema.optional(Schema.Literal('list', 'execute', 'info', 'search')),
   skillName: Schema.optional(Schema.String),

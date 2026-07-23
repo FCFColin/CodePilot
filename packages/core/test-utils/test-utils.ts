@@ -5,14 +5,10 @@ import * as nodePath from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 /**
- * 测试工具函数（ADR-028 测试基础设施）。
+ * 测试工具函数（测试基础设施）。
  *
- * 迁移自 CodePilot `test/lib/effect.ts` 中 `awaitWithTimeout` / `pollWithTimeout`，
+ * 提供 `awaitWithTimeout` / `pollWithTimeout`，
  * 并新增 `withTmpdir` / `createTmpFile` 用于临时文件管理。
- *
- * 设计参考：
- * - CodePilot `packages/codepilot/test/lib/effect.ts` 的 awaitWithTimeout/pollWithTimeout
- * - CodePilot `packages/codepilot/test/fixture/fixture.ts` 的 tmpdir 模式
  */
 
 // ---------------------------------------------------------------------------

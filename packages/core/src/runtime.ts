@@ -22,7 +22,6 @@ import {
   BuiltinToolsV2Layer,
   makeAdvancedToolsV2Layer,
   ExtendedToolsV2Layer,
-  MultiAgentToolsLayer,
 } from './tools';
 import { LocationRegistryLive, LocationRegistry } from './tools/registry';
 
@@ -82,7 +81,6 @@ export function resolveDbUrl(filename = 'codepilot.db'): string {
 // - SecurityLive (Sandbox + Approval + OutputFilter + PinnedDns + Ruleset + Evaluator)
 // - BuiltinToolsV2Layer (7 builtin V2 → LocationRegistry，Task 1.7 V1 Layer 已删除)
 // - ExtendedToolsV2Layer (11 extended V2 → LocationRegistry，Task 1.7 V1 Layer 已删除；codebase-deep-slim-v3 阶段 3.1 删除 3 个 YAGNI 工具后 14→11)
-// - MultiAgentToolsLayer (5 multi-agent V2 → LocationRegistry)
 // - AdvancedToolsV2Layer (9 advanced V2 → LocationRegistry，需要 subAgentProvider，Task 1.7 V1 Layer 已删除)
 // - 6 Service Layer (Memory/RepoMap/Mcp/Skill/SubAgent/ActiveTracker/Question)
 // - LocationRegistryLive
@@ -102,8 +100,6 @@ export interface AppBaseOptions {
   readonly enableBuiltinV2?: boolean;
   /** 启用 12 extended 工具（注册到 ToolRegistryService，codebase-deep-slim-v3 阶段 3.1 删除 3 个 YAGNI 后）。默认 true。 */
   readonly enableExtendedTools?: boolean;
-  /** 启用 5 multi-agent V2 工具（注册到 LocationRegistry）。默认 true。 */
-  readonly enableMultiAgentTools?: boolean;
   /**
    * 启用 9 advanced 工具（注册到 ToolRegistryService）。
    * 需要 subAgentProvider；未提供时跳过 advanced 并 log warning。
@@ -158,7 +154,7 @@ const defaultSkillYamlParse = (_text: string): unknown => ({});
  * 装配 CLI 与 desktop 共同的全套工具+服务，输出 Layer 提供:
  * - DrizzleDbService + SessionStore + Telemetry + AuditLogService
  * - SecurityLive (Sandbox/Approval/PinnedDns/Ruleset/Evaluator)
- * - BuiltinTools V1+V2 + Extended + MultiAgent + Advanced（可选）
+ * - BuiltinTools V1+V2 + Extended + Advanced（可选）
  * - 6 Service Layer (Memory/RepoMap/Mcp/Skill/SubAgent/ActiveTracker/Question)
  * - LocationRegistryLive
  *
@@ -189,10 +185,9 @@ export async function createAppBase(
     sandbox: { workspaceRoot: securityWorkspaceRoot },
   }) as AnyLayer;
 
-  // ── 3. V2 工具注册（builtin V2 + extended V2 + multi-agent V2 + advanced V2 → LocationRegistry）─
+  // ── 3. V2 工具注册（builtin V2 + extended V2 + advanced V2 → LocationRegistry）─
   // Task 1.7 (codebase-deep-slim-v2): V1 工具 Layer 全部删除，所有工具统一注册到 LocationRegistry
   const enableBuiltinV2 = options.enableBuiltinV2 ?? true;
-  const enableMultiAgentTools = options.enableMultiAgentTools ?? true;
   const enableExtendedTools = options.enableExtendedTools ?? true;
   const enableAdvancedTools = options.enableAdvancedTools ?? true;
 
@@ -260,7 +255,7 @@ export async function createAppBase(
   // 触发全部工具注册。
   let toolsLocationLayer: AnyLayer | null = null;
 
-  if (enableBuiltinV2 || enableExtendedTools || enableMultiAgentTools || advancedRegistration) {
+  if (enableBuiltinV2 || enableExtendedTools || advancedRegistration) {
     // 构建自包含工具注册层：从 LocationRegistryLive 开始，链式 provideMerge 所有工具注册层
     // Layer.provideMerge(toolLayer, base) 语义：base 提供 toolLayer 的依赖（LocationRegistry），
     // 合并后提供两者服务。链式调用确保每个工具注册层的依赖都由已构建的层满足。
@@ -276,9 +271,6 @@ export async function createAppBase(
     }
     if (enableExtendedTools) {
       current = Layer.provideMerge(ExtendedToolsV2Layer as AnyLayer, current) as AnyLayer;
-    }
-    if (enableMultiAgentTools) {
-      current = Layer.provideMerge(MultiAgentToolsLayer as AnyLayer, current) as AnyLayer;
     }
 
     toolsLocationLayer = current;

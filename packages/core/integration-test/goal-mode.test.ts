@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Goal Mode 集成测试 (T8.3 / #53)
  *
  * 迁移自 Python tests/integration/test_goal_mode.py
@@ -14,7 +14,6 @@
  * - goalMode 不受 maxIterations/maxSessionTokens 限制
  * - goalMode + 工具调用 → 工具执行后继续推进
  * - System prompt 注入 goal 后缀（buildGoalSystemPromptSuffix）
- * - 续行 prompt 落库（buildContinuationPrompt）
  * - goalMode=false 时即使文本含 marker 也不发 goal_achieved 事件
  * - goalMode 未启用时受 maxIterations 限制
  *
@@ -33,7 +32,6 @@ import type { AgentEvent, ProviderResponse, ToolCall, ToolResult } from '../src/
 import {
   GOAL_ACHIEVED_MARKER,
   buildGoalSystemPromptSuffix,
-  buildContinuationPrompt,
 } from '../src/agent/pipeline';
 import { makeDrizzleDbLive } from '@codepilot/db';
 import { makeScriptedProvider } from '../test-utils/fixtures';
@@ -303,8 +301,8 @@ describe('Goal Mode 集成测试 (T8.3 / #53)', () => {
   });
 
   describe('续行循环', () => {
-    it('未完成时调用 buildContinuationPrompt 续行', async () => {
-      // 验证续行 prompt 已写入 session store
+    it('未完成时持续循环续行直到完成', async () => {
+      // 验证续行循环行为
       const provider = makeScriptedProvider({
         responses: [resp('第一步'), resp(`完成 ${GOAL_ACHIEVED_MARKER}`)],
       });
@@ -320,14 +318,6 @@ describe('Goal Mode 集成测试 (T8.3 / #53)', () => {
 
       // 应有 goal_achieved 事件
       expect(events.some((e) => e.type === 'goal_achieved')).toBe(true);
-    });
-
-    it('续行 prompt 文本符合 buildContinuationPrompt 格式', () => {
-      // 纯函数验证（pipeline.ts 已有单测，此处 integration 层重复断言以对齐 audit-v2 I.5）
-      const cont = buildContinuationPrompt();
-      expect(cont).toContain('继续执行');
-      expect(cont).toContain(GOAL_ACHIEVED_MARKER);
-      expect(cont).toContain('不要询问用户');
     });
 
     it('goal 后缀文本符合 buildGoalSystemPromptSuffix 格式', () => {
