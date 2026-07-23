@@ -280,7 +280,10 @@ export const makeToolMaterialization = (config: SessionRunnerConfig): ToolMateri
             const failure = Cause.failureOption(cause);
             const failureErr: unknown = failure._tag === 'Some' ? failure.value : null;
             const msg = failureErr instanceof Error ? failureErr.message : 'Tool execution failed';
-            return Effect.succeed({ output: msg, isError: true } as ToolResult);
+            return Effect.succeed({
+              output: `[ToolMaterialization] ${def.name} failed: ${msg}`,
+              isError: true,
+            } as ToolResult);
           }),
         );
         // 3. toModelOutput 投影 + 截断（输出超长时截断，写入 Managed File 在 Task 5 接入）

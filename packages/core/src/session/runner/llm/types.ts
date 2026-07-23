@@ -30,13 +30,27 @@ import type { ToolContext, ToolDefinition, ToolResult, ToolRequirements } from '
  * stream() 返回 Stream<AgentEvent>，使 LLM 输出实时到达消费者。
  * AgentLoopError 出现在 Effect 通道，流式中的 LLM 错误由适配器转为
  * AgentEvent.error 事件（不中断流）。
+ *
+ * 消息格式完整支持 OpenAI tool use 协议：
+ * - assistant 消息可携带 toolCalls（模型产出的工具调用）
+ * - tool 消息携带 toolCallId（关联到对应的 tool call）
  */
+export interface SessionRunnerLLMMessage {
+  readonly role: 'user' | 'assistant' | 'system' | 'tool';
+  readonly content: string;
+  /** role="assistant" 时携带，模型产出的工具调用 */
+  readonly toolCalls?: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly arguments: Readonly<Record<string, unknown>>;
+  }>;
+  /** role="tool" 时携带，对应被响应的 toolCallId */
+  readonly toolCallId?: string;
+}
+
 export interface SessionRunnerLLM {
   readonly stream: (params: {
-    readonly messages: ReadonlyArray<{
-      readonly role: 'user' | 'assistant' | 'system';
-      readonly content: string;
-    }>;
+    readonly messages: ReadonlyArray<SessionRunnerLLMMessage>;
     readonly systemPrompt: string;
     readonly tools: ReadonlyArray<unknown>;
   }) => Effect.Effect<Stream.Stream<AgentEvent>, never>;
