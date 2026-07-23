@@ -1,9 +1,8 @@
 // packages/core/src/agent/llm-adapter.ts
-// LLM 事件映射 + ProviderResponse 累积逻辑 + V2 LLMClient → SessionRunnerLLM 直接适配
+// LLM 事件映射 + V2 LLMClient → SessionRunnerLLM 直接适配
 //
 // P2-3 重构后：
-// - mapLLMEventToAgentEvent / accumulateLLMEvent / collectEventsFromLLMEvents：
-//   V1 LLMEvent → AgentEvent 映射与累积（保留供非流式场景使用）
+// - mapLLMEventToAgentEvent：V1 LLMEvent → AgentEvent 映射（供 adaptLLMProviderToRunner 使用）
 // - adaptLLMClientToRunner / makeRunnerProvider：
 //   V2 LLMClient → SessionRunnerLLM 直接适配（替代 adaptLLMProvider 双重适配链）
 //   旧路径 V2 LLMClient → LLMStreamPart → LLMEvent → AgentEvent
@@ -23,7 +22,7 @@ import {
   type LLMStreamPart,
   type ProviderConfig,
 } from '@codepilot/llm';
-import type { ProviderResponse, ToolCall, AgentEvent } from './types';
+import type { ToolCall, AgentEvent } from './types';
 import type { SessionRunnerLLM } from '../session/runner/llm/types';
 
 /**
@@ -42,6 +41,7 @@ export function mapLLMEventToAgentEvent(event: LLMEvent): AgentEvent | null {
         type: 'tool_call',
         name: event.name,
         arguments: event.arguments as Record<string, unknown>,
+        id: event.id,
       };
     case 'Usage':
       return {
@@ -52,74 +52,6 @@ export function mapLLMEventToAgentEvent(event: LLMEvent): AgentEvent | null {
     case 'Done':
       return null;
   }
-}
-
-/**
- * 累积型 ProviderResponse 构建器（用于 loop-runner.ts 在流式消费时累积状态）。
- *
- * 每收到一个 LLMEvent 就调用此函数更新累积状态。
- */
-export interface AccumulatedResponse {
-  readonly text: string;
-  readonly thinking: string;
-  readonly toolCalls: ReadonlyArray<ToolCall>;
-  readonly stopReason: string;
-  readonly usage: { readonly inputTokens: number; readonly outputTokens: number };
-}
-
-export function initialAccumulatedResponse(): AccumulatedResponse {
-  return {
-    text: '',
-    thinking: '',
-    toolCalls: [],
-    stopReason: 'stop',
-    usage: { inputTokens: 0, outputTokens: 0 },
-  };
-}
-
-export function accumulateLLMEvent(acc: AccumulatedResponse, event: LLMEvent): AccumulatedResponse {
-  switch (event._tag) {
-    case 'TextDelta':
-      return { ...acc, text: acc.text + event.text };
-    case 'ThinkingDelta':
-      return { ...acc, thinking: acc.thinking + event.text };
-    case 'ToolCall':
-      return {
-        ...acc,
-        toolCalls: [
-          ...acc.toolCalls,
-          { id: event.id, name: event.name, arguments: event.arguments as Record<string, unknown> },
-        ],
-      };
-    case 'Usage':
-      return {
-        ...acc,
-        usage: {
-          inputTokens: acc.usage.inputTokens + event.inputTokens,
-          outputTokens: acc.usage.outputTokens + event.outputTokens,
-        },
-      };
-    case 'Done':
-      return { ...acc, stopReason: event.stopReason };
-  }
-}
-
-/** 将累积结果转为 ProviderResponse（供 handleContinuation 使用）。 */
-export function toProviderResponse(acc: AccumulatedResponse): ProviderResponse {
-  return acc;
-}
-
-/**
- * 将 LLMEvent[] 累积为 ProviderResponse（非流式场景，如 summary 压缩）。
- *
- * 保留供非流式路径使用，AgentLoop 主路径不再调用此函数。
- */
-export function collectEventsFromLLMEvents(events: ReadonlyArray<LLMEvent>): ProviderResponse {
-  let acc = initialAccumulatedResponse();
-  for (const ev of events) {
-    acc = accumulateLLMEvent(acc, ev);
-  }
-  return toProviderResponse(acc);
 }
 
 // ============================================================================
@@ -236,6 +168,7 @@ function streamPartToAgentEvent(part: LLMStreamPart): AgentEvent | null {
     case 'tool-call':
       return {
         type: 'tool_call',
+        id: part.toolCall.id,
         name: part.toolCall.name,
         arguments: part.toolCall.args as Record<string, unknown>,
       };
@@ -285,12 +218,35 @@ export function adaptLLMClientToRunner(
         const tools = isOpenAICompat ? convertToolsToOpenAI(params.tools) : params.tools;
 
         // 构造 V2 LLMRequest（model 为 string，provider 信息由 Route 持有）
+        // 正确映射 SessionRunnerLLMMessage → V2 LLMMessage：
+        // - toolCalls 字段保留（字段名 arguments → args）
+        // - toolCallId 字段保留
+        // - content 空字符串安全处理
         const v2Request = {
           model: config.model,
-          messages: params.messages.map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
+          messages: params.messages.map((m) => {
+            const base = {
+              role: m.role,
+              content: m.content || '',
+            } as const;
+            if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+              return {
+                ...base,
+                toolCalls: m.toolCalls.map((tc) => ({
+                  id: tc.id,
+                  name: tc.name,
+                  args: tc.arguments,
+                })),
+              };
+            }
+            if (m.role === 'tool' && m.toolCallId) {
+              return {
+                ...base,
+                toolCallId: m.toolCallId,
+              };
+            }
+            return base;
+          }),
           systemPrompt: params.systemPrompt,
           tools: tools as unknown as readonly {
             readonly name: string;

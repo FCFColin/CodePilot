@@ -112,6 +112,8 @@ export type AgentEvent =
       readonly type: 'tool_call';
       readonly name: string;
       readonly arguments: Readonly<Record<string, unknown>>;
+      /** 工具调用的原始 provider id，用于 UI 去重与追踪。 */
+      readonly id?: string;
     }
   | {
       readonly type: 'tool_result';
@@ -128,10 +130,15 @@ export type AgentEvent =
 export const AgentEvent = {
   textDelta: (text: string): AgentEvent => ({ type: 'text_delta', text }),
   thinkingDelta: (text: string): AgentEvent => ({ type: 'thinking_delta', text }),
-  toolCall: (name: string, args: Readonly<Record<string, unknown>>): AgentEvent => ({
+  toolCall: (
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    id?: string,
+  ): AgentEvent => ({
     type: 'tool_call',
     name,
     arguments: args,
+    ...(id ? { id } : {}),
   }),
   toolResult: (name: string, result: string, success: boolean): AgentEvent => ({
     type: 'tool_result',

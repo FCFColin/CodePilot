@@ -15,19 +15,7 @@ import {
   type SessionMessage,
 } from '../../session';
 import { AgentEventBusTestLive } from '../event-bus';
-import {
-  GOAL_ACHIEVED_MARKER,
-  MAX_ITERATIONS,
-  UserInputSanitizer,
-  ACT_MODE,
-  PLAN_MODE,
-  ASK_MODE,
-  getModeConfig,
-  getRole,
-  buildGoalSystemPromptSuffix,
-  buildContinuationPrompt,
-} from '../pipeline';
-import { AgentRegistry, AgentRegistryLive } from '../agent-registry';
+import { GOAL_ACHIEVED_MARKER } from '../pipeline';
 import type { AgentEvent, ProviderResponse, ToolCall, ToolResult } from '../types';
 import { AgentEvent as Ev } from '../types';
 import { makeDrizzleDbLive } from '@codepilot/db';

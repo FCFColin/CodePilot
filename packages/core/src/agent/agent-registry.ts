@@ -1,193 +1,197 @@
 /**
- * AgentDefinition — Agent 一等公民定义类型。
+ * AgentV2 — 轻量级 Agent 注册表（Task 3: 重建 AgentRegistry 轻量版）。
  *
- * Agent 一等公民化):
- * - Agent 从隐式的 AgentModeName 升级为可定义、可加载、可切换的一等公民
- * - 每个 Agent 有自己的 systemPrompt、工具集、配置
- * - 可从文件系统加载（agents/ 目录）或由 AgentGenerator 动态生成
+ * 设计来源：opencode agent.ts（111 行），省略 State.Transformable / location node 等复杂逻辑。
  *
- * 与 pipeline.ts 的关系：
- * - pipeline.ts 的 BUILTIN_ROLES（code/plan/ask）迁移为内置 Agent 定义
- * - pipeline.ts 的 getModeConfig/getRole 保留供向后兼容
+ * 职责：
+ * - 维护 Agent 定义注册表（Ref<Map<string, AgentDefinition>>，Fiber 安全）
+ * - 提供 list / get / select / resolve / register 操作
+ * - Live Layer 预注册 3 个内置 agent: build / plan / review
+ *
+ * 与 subagent/types.ts 的团队成员 AgentDefinition 区别：
+ * - 本文件 AgentDefinition 是注册表条目（mode/steps/permissions/model）
+ * - subagent AgentDefinition 是团队协作成员（systemPrompt/teamRole/capabilities）
  */
+import { Context, Effect, Layer, Ref } from 'effect';
+import { Schema } from 'effect';
 
 // ============================================================================
-// TeamRole 类型 — 团队角色
+// AgentMode + AgentDefinition
 // ============================================================================
 
-/**
- * Agent 在团队中的角色。
- * - "leader"：团队领导，负责分解任务、分配工作、汇总结果（可担任 coordinator）
- * - "worker"：执行者，承接 leader 分派的子任务并返回结果
- * - "observer"：观察者，只读访问团队上下文，不执行工具调用
- * - "standalone"：独立 Agent（默认），不归属任何团队
- */
-export type TeamRole = 'leader' | 'worker' | 'observer' | 'standalone';
+/** Agent 运行模式。 */
+export type AgentMode = 'subagent' | 'primary' | 'all';
 
-// ============================================================================
-// AgentDefinition 类型
-// ============================================================================
-
+/** Agent 注册表条目定义。 */
 export interface AgentDefinition {
-  /** Agent 唯一标识。 */
+  /** 唯一标识，如 "build" / "plan"。 */
   readonly id: string;
-  /** 面向用户的名称。 */
-  readonly name: string;
-  /** 何时使用此 Agent 的描述（供 LLM 选择 agent 时参考）。 */
-  readonly description: string;
-  /** System prompt（Agent 专属）。 */
-  readonly systemPrompt: string;
-  /** 允许的工具名列表（undefined = 全部工具）。 */
-  readonly allowedTools?: ReadonlyArray<string>;
-  /** 禁止的工具名列表。 */
-  readonly disallowedTools?: ReadonlyArray<string>;
-  /** 最大单轮工具调用数。 */
-  readonly maxToolCallsPerTurn?: number;
-  /** 最大迭代次数。 */
-  readonly maxIterations?: number;
-  /** 是否只读（plan/ask 模式用）。 */
-  readonly readOnly?: boolean;
-  /**
-   * 团队角色（默认 "standalone"）。
-   * 标识 Agent 在多 Agent 协作中的职责定位。
-   */
-  readonly teamRole?: TeamRole;
-  /**
-   * 所属团队 ID。
-   * - "standalone" 角色时为 undefined
-   * - "leader" / "worker" / "observer" 角色时为团队标识
-   */
-  readonly teamId?: string;
-  /**
-   * 能力标签数组。
-   * 用于 coordinator 任务分配时按能力匹配 agent（如 "code-review" / "test-generation" / "documentation"）。
-   */
-  readonly capabilities?: ReadonlyArray<string>;
-  /**
-   * 是否可担任 coordinator（任务协调者）。
-   * - 仅 "leader" 角色可为 true
-   * - 其他角色（worker / observer / standalone）应为 false 或 undefined
-   */
-  readonly canCoordinate?: boolean;
+  /** 显示名。 */
+  readonly name?: string;
+  /** 何时使用此 Agent 的描述。 */
+  readonly description?: string;
+  /** 系统提示。 */
+  readonly prompt?: string;
+  /** 运行模式，默认 "all"。 */
+  readonly mode?: AgentMode;
+  /** 是否对用户隐藏，默认 false。 */
+  readonly hidden?: boolean;
+  /** 最大步数上限。 */
+  readonly steps?: number;
+  /** 工具白名单（undefined = 全部工具）。 */
+  readonly permissions?: ReadonlyArray<string>;
+  /** 关联模型。 */
+  readonly model?: string;
 }
 
 // ============================================================================
-// 内置 Agent 定义
+// 错误（Schema.TaggedError）
 // ============================================================================
 
-import {
-  DEFAULT_SYSTEM_PROMPT,
-  PLAN_SYSTEM_PROMPT,
-  ASK_SYSTEM_PROMPT,
-  MAX_TOOL_CALLS_PER_TURN,
-} from './pipeline';
+export class AgentNotFoundError extends Schema.TaggedError<AgentNotFoundError>()(
+  'AgentNotFoundError',
+  { id: Schema.String },
+) {}
 
-/** 内置 Agent 列表。 */
-export const BUILTIN_AGENTS: ReadonlyArray<AgentDefinition> = [
+export class DuplicateAgentError extends Schema.TaggedError<DuplicateAgentError>()(
+  'DuplicateAgentError',
+  { id: Schema.String },
+) {}
+
+// ============================================================================
+// AgentV2 Service（Context.Tag 模式）
+// ============================================================================
+
+/** AgentV2 服务接口。 */
+export interface AgentV2Interface {
+  /** 默认 agent id（"build"）。 */
+  readonly defaultID: string;
+  /** 列出全部已注册 agent。 */
+  readonly list: () => Effect.Effect<ReadonlyArray<AgentDefinition>>;
+  /** 按 id 查找，未找到返回 undefined。 */
+  readonly get: (id: string) => Effect.Effect<AgentDefinition | undefined>;
+  /** 选择 agent：无 id 或 id 不存在时回退到 default（永不抛错）。 */
+  readonly select: (id?: string) => Effect.Effect<AgentDefinition>;
+  /** 精确解析：未找到抛 AgentNotFoundError。 */
+  readonly resolve: (id: string) => Effect.Effect<AgentDefinition, AgentNotFoundError>;
+  /** 注册新 agent，id 重复抛 DuplicateAgentError。 */
+  readonly register: (def: AgentDefinition) => Effect.Effect<void, DuplicateAgentError>;
+}
+
+/** AgentV2 — 轻量级 Agent 注册表 Service（Context.Tag 模式）。 */
+export class AgentV2 extends Context.Tag('AgentV2')<AgentV2, AgentV2Interface>() {}
+
+// ============================================================================
+// 内置 Agent
+// ============================================================================
+
+/** 默认 agent id。 */
+export const DEFAULT_AGENT_ID = 'build';
+
+const BUILTIN_AGENTS: ReadonlyArray<AgentDefinition> = [
   {
-    id: 'code',
-    name: 'Code',
-    description: '默认编码 Agent，完整工具访问权限',
-    systemPrompt: DEFAULT_SYSTEM_PROMPT,
-    maxToolCallsPerTurn: MAX_TOOL_CALLS_PER_TURN,
-    readOnly: false,
+    id: 'build',
+    name: 'Build',
+    description: '通用编码 agent，负责实现功能、修复缺陷、重构代码',
+    mode: 'primary',
+    steps: 50,
   },
   {
     id: 'plan',
     name: 'Plan',
-    description: '计划 Agent，仅使用只读工具，用于制定方案',
-    systemPrompt: PLAN_SYSTEM_PROMPT,
-    maxToolCallsPerTurn: 5,
-    readOnly: true,
+    description: '规划 agent，负责分解任务、设计方案、输出实施计划',
+    mode: 'primary',
+    steps: 20,
   },
   {
-    id: 'ask',
-    name: 'Ask',
-    description: '问答 Agent，仅使用只读工具，用于解释代码',
-    systemPrompt: ASK_SYSTEM_PROMPT,
-    maxToolCallsPerTurn: 10,
-    readOnly: true,
+    id: 'review',
+    name: 'Review',
+    description: '审查 agent，作为子代理对代码 / 方案进行评审',
+    mode: 'subagent',
+    steps: 30,
   },
 ];
 
+// ============================================================================
+// Live Layer
+// ============================================================================
+
 /**
- * 内置 Coordinator Agent — 团队领导角色。
+ * AgentV2Live — 预注册 3 个内置 agent (build/plan/review)。
  *
- * 作为多 Agent 协作的默认 coordinator：
- * - teamRole="leader"，canCoordinate=true
- * - 不加入 BUILTIN_AGENTS（保持现有内置 Agent 列表不变）
- * - 由 SubAgentService（Task 22）按需注册到 AgentRegistry
- *
- * 职责：分解任务、按能力匹配 worker、汇总子任务结果。
+ * 内部状态：Ref<Map<string, AgentDefinition>>（Fiber 安全的原子引用）。
+ * select 语义：id 命中则返回；否则回退 default("build")，再回退第一个可选 agent。
  */
-export const BUILTIN_COORDINATOR_AGENT: AgentDefinition = {
-  id: 'coordinator',
-  name: 'Coordinator',
-  description: '团队协调 Agent，负责分解任务、分配给具备对应能力的 worker Agent、并汇总最终结果',
-  systemPrompt: DEFAULT_SYSTEM_PROMPT,
-  maxToolCallsPerTurn: MAX_TOOL_CALLS_PER_TURN,
-  readOnly: false,
-  teamRole: 'leader',
-  teamId: undefined,
-  capabilities: ['coordination', 'task-decomposition', 'result-aggregation'],
-  canCoordinate: true,
-};
-
-// ============================================================================
-// AgentRegistry — Context.Tag Service
-// ============================================================================
-
-import { Context, Effect, Layer, Ref } from 'effect';
-
-export class AgentRegistry extends Context.Tag('AgentRegistry')<
-  AgentRegistry,
-  {
-    /** 根据 ID 获取 Agent 定义。 */
-    readonly get: (id: string) => Effect.Effect<AgentDefinition | null, never>;
-    /** 列出所有已注册的 Agent。 */
-    readonly list: () => Effect.Effect<ReadonlyArray<AgentDefinition>, never>;
-    /** 注册新的 Agent 定义。 */
-    readonly register: (agent: AgentDefinition) => Effect.Effect<void, never>;
-    /** 重新加载 Agent（从文件系统）。 */
-    readonly reload: () => Effect.Effect<void, never>;
-  }
->() {}
-
-// ============================================================================
-// AgentRegistry Live 实现
-// ============================================================================
-
-export const AgentRegistryLive = Layer.effect(
-  AgentRegistry,
+export const AgentV2Live = Layer.effect(
+  AgentV2,
   Effect.gen(function* () {
-    const agentsRef = yield* Ref.make<ReadonlyArray<AgentDefinition>>(BUILTIN_AGENTS);
+    const agentsRef = yield* Ref.make<Map<string, AgentDefinition>>(
+      new Map(BUILTIN_AGENTS.map((a) => [a.id, a])),
+    );
 
-    return AgentRegistry.of({
-      get: (id: string) =>
-        Effect.gen(function* () {
-          const agents = yield* Ref.get(agentsRef);
-          return agents.find((a) => a.id === id) ?? null;
-        }),
+    const selectable = (def: AgentDefinition | undefined): def is AgentDefinition =>
+      def !== undefined && def.mode !== 'subagent' && !def.hidden;
 
-      list: () =>
-        Effect.gen(function* () {
-          return yield* Ref.get(agentsRef);
-        }),
+    const list = (): Effect.Effect<ReadonlyArray<AgentDefinition>> =>
+      Effect.gen(function* () {
+        const map = yield* Ref.get(agentsRef);
+        return Array.from(map.values());
+      });
 
-      register: (agent: AgentDefinition) =>
-        Effect.gen(function* () {
-          yield* Ref.update(agentsRef, (agents) => {
-            const filtered = agents.filter((a) => a.id !== agent.id);
-            return [...filtered, agent];
-          });
-        }),
+    const get = (id: string): Effect.Effect<AgentDefinition | undefined> =>
+      Effect.gen(function* () {
+        const map = yield* Ref.get(agentsRef);
+        return map.get(id);
+      });
 
-      reload: () =>
-        Effect.gen(function* () {
-          // 从文件系统重新加载
-          // 目前仅恢复内置 Agent
-          yield* Ref.set(agentsRef, BUILTIN_AGENTS);
-        }),
+    const resolve = (id: string): Effect.Effect<AgentDefinition, AgentNotFoundError> =>
+      Effect.gen(function* () {
+        const map = yield* Ref.get(agentsRef);
+        const def = map.get(id);
+        if (def === undefined) {
+          yield* Effect.fail(new AgentNotFoundError({ id }));
+        }
+        return def as AgentDefinition;
+      });
+
+    const select = (id?: string): Effect.Effect<AgentDefinition> =>
+      Effect.gen(function* () {
+        const map = yield* Ref.get(agentsRef);
+        if (id !== undefined) {
+          const hit = map.get(id);
+          if (hit !== undefined) return hit;
+        }
+        // 回退到 default ("build")
+        const build = map.get(DEFAULT_AGENT_ID);
+        if (selectable(build)) return build as AgentDefinition;
+        // 再回退到第一个可选 agent
+        for (const def of map.values()) {
+          if (selectable(def)) return def;
+        }
+        // 极端回退：注册表为空或全部不可选
+        return { id: DEFAULT_AGENT_ID, mode: 'primary' };
+      });
+
+    const register = (
+      def: AgentDefinition,
+    ): Effect.Effect<void, DuplicateAgentError> =>
+      Effect.gen(function* () {
+        const map = yield* Ref.get(agentsRef);
+        if (map.has(def.id)) {
+          yield* Effect.fail(new DuplicateAgentError({ id: def.id }));
+        }
+        const next = new Map(map);
+        next.set(def.id, def);
+        yield* Ref.set(agentsRef, next);
+      });
+
+    return AgentV2.of({
+      defaultID: DEFAULT_AGENT_ID,
+      list,
+      get,
+      select,
+      resolve,
+      register,
     });
   }),
 );
