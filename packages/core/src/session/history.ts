@@ -17,22 +17,25 @@
  *   本模块将其抽离为可单测的纯函数，便于后续替换为更复杂的 history 策略
  *   （如分页加载、压缩标记跳过、Generation 一致性校验）。
  *
+ * Tool Use 消息格式（OpenAI 兼容）：
+ * - assistant 消息：{ role: "assistant", content: string, toolCalls?: [...] }
+ * - tool 消息：{ role: "tool", content: string, toolCallId: string }
+ *
  * - 所有 IO 返回 Effect，错误用 SessionStore 的 DrizzleDbError（不引入新错误类型）
  */
 import { Effect } from 'effect';
 import { makeSessionId, SessionStore, type SessionId, type SessionMessage } from './store';
+import type { SessionRunnerLLMMessage } from './runner/llm/types';
 
 // ============================================================================
 // 类型定义
 // ============================================================================
 
-/** LLM 可消费的消息格式（role + content 投影）。 */
-export interface HistoryEntry {
-  readonly role: 'user' | 'assistant' | 'system';
-  readonly content: string;
+/** LLM 可消费的消息格式（完整支持 tool use 协议）。 */
+export type HistoryEntry = SessionRunnerLLMMessage & {
   /** 原始 seq（用于压缩时定位分界点， Runner 消费时可选）。 */
   readonly seq: number;
-}
+};
 
 /** 压缩分区结果。 */
 export interface CompactionPartition {
@@ -49,25 +52,50 @@ export interface CompactionPartition {
 /**
  * 将 SessionMessage 序列投影为 LLM 可消费的 HistoryEntry 序列。
  *
- * - user → user
- * - assistant/tool → assistant（tool 结果合并到 assistant 上下文）
- * - system → system
+ * 正确支持 OpenAI tool use 协议：
+ * - user/system → 直接映射，content 为空则跳过
+ * - assistant：映射 role + content；若有 toolCalls 则携带（保留 id/name/arguments）
+ * - tool：映射 role: 'tool'，content 为工具输出；从 toolResults[0].toolCallId 取关联 ID
  *
- * 跳过空 content（如纯 tool_result 消息由 runner 单独处理）。
+ * 参考 opencode/to-llm-message.ts 的正确格式：
+ * - assistant 消息携带 tool_calls 数组
+ * - tool 消息独立发送，携带 tool_call_id 关联
  */
 export function toHistoryEntries(
   messages: ReadonlyArray<SessionMessage>,
 ): ReadonlyArray<HistoryEntry> {
   const entries: HistoryEntry[] = [];
   for (const m of messages) {
-    if (!m.content || m.content.length === 0) continue;
-    const role: HistoryEntry['role'] =
-      m.role === 'user'
-        ? 'user'
-        : m.role === 'assistant' || m.role === 'tool'
-          ? 'assistant'
-          : 'system';
-    entries.push({ role, content: m.content, seq: m.seq });
+    if (m.role === 'user' || m.role === 'system') {
+      if (!m.content || m.content.length === 0) continue;
+      entries.push({ role: m.role, content: m.content, seq: m.seq });
+    } else if (m.role === 'assistant') {
+      const base: HistoryEntry = {
+        role: 'assistant',
+        content: m.content || '',
+        seq: m.seq,
+      };
+      if (m.toolCalls && m.toolCalls.length > 0) {
+        entries.push({
+          ...base,
+          toolCalls: m.toolCalls.map((tc) => ({
+            id: tc.id,
+            name: tc.name,
+            arguments: tc.arguments,
+          })),
+        });
+      } else {
+        entries.push(base);
+      }
+    } else if (m.role === 'tool') {
+      const toolCallId = m.toolResults?.[0]?.toolCallId;
+      entries.push({
+        role: 'tool',
+        content: m.content || '',
+        toolCallId,
+        seq: m.seq,
+      });
+    }
   }
   return entries;
 }

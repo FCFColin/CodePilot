@@ -100,7 +100,6 @@ export interface SessionTokenUsage {
  * V1 会话记录。
  *
  * 用于 Markdown / JSON 导出与历史兼容; 不与 V2 SessionStore 的 SessionInfo 混用。
- * V2 → V1 转换由 manager.ts 的 `v2ToV1Record` 辅助函数完成。
  */
 export interface SessionRecord {
   readonly sessionId: string;
