@@ -313,7 +313,11 @@ export const ToolExecutorServiceLive = Layer.effect(
             const failure = Cause.failureOption(cause);
             const err = failure._tag === 'Some' ? failure.value : null;
             const msg = err instanceof Error ? err.message : 'Tool execution failed';
-            return Effect.succeed({ output: msg, isError: true } as ToolResult);
+            const inputSummary = JSON.stringify(input).slice(0, 200);
+            return Effect.succeed({
+              output: `[ToolExecutor] ${name} failed: ${msg}. Input: ${inputSummary}`,
+              isError: true,
+            } as ToolResult);
           }),
         ),
 

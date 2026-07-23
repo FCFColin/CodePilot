@@ -18,6 +18,7 @@ import {
   POWERSHELL_DANGEROUS_PATTERNS,
 } from './types';
 import { redactSensitiveValues, redactEnvVars } from './filter';
+import { globToRegex } from './wildcard';
 
 // ---------------------------------------------------------------------------
 // 配置
@@ -322,17 +323,9 @@ class CommandFilter {
     return INTERACTIVE_COMMANDS.has(first.toLowerCase());
   }
 
-  /** glob 风格匹配 (支持 * 和 ?) */
+  /** glob 风格匹配 (支持 * / ? / [seq] / [!seq]，大小写不敏感) */
   private fnmatch(text: string, pattern: string): boolean {
-    // 将 glob pattern 转为正则
-    let re = '^';
-    for (const ch of pattern) {
-      if (ch === '*') re += '.*';
-      else if (ch === '?') re += '.';
-      else re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-    }
-    re += '$';
-    return new RegExp(re, 'i').test(text);
+    return globToRegex(pattern, true).test(text);
   }
 }
 

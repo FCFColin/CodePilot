@@ -37,8 +37,16 @@ export {
 // ── from ./event-bus ──
 export { AgentEventBus, AgentEventBusLive, AgentEventBusTestLive } from './event-bus';
 
-// ── from ./agent-registry (internal consumer: subagent/teammate.ts) ──
-export { type AgentDefinition } from './agent-registry';
+// ── from ./agent-registry (Task 3: AgentV2 轻量注册表) ──
+export {
+  AgentV2,
+  AgentV2Live,
+  AgentNotFoundError,
+  DuplicateAgentError,
+  type AgentDefinition,
+  type AgentMode,
+  type AgentV2Interface,
+} from './agent-registry';
 
 // ── from ./tool-registry-adapter ──
 // Task 1.8 (codebase-deep-slim-v2): V1 makeToolRegistryAdapter 已删除。

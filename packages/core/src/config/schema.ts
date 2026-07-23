@@ -1,7 +1,7 @@
-// config Schema 定义（Pydantic BaseModel → Effect Schema）
+// config Schema 定义
 import { Schema } from 'effect';
 
-// 默认值辅助：required 字段 + 构造与解码默认值（对应 Pydantic Field(default=...)）
+// 默认值辅助：required 字段 + 构造与解码默认值
 const req = <A, I, R>(schema: Schema.Schema<A, I, R>, def: () => A) =>
   schema.pipe(
     Schema.optional,
@@ -32,7 +32,7 @@ export class ThinkingConfig extends Schema.Class<ThinkingConfig>('ThinkingConfig
 }) {}
 
 // ============================================================================
-// ProviderConfig（对应 providers/_config.py ProviderConfig）
+// ProviderConfig
 // ============================================================================
 
 export class ProviderConfig extends Schema.Class<ProviderConfig>('ProviderConfig')({
@@ -289,7 +289,7 @@ export class AgentConfig extends Schema.Class<AgentConfig>('AgentConfig')({
 }) {}
 
 // ============================================================================
-// 顶层 Config（对应 _models.py Config(BaseSettings)）
+// 顶层 Config
 // ============================================================================
 
 export class Config extends Schema.Class<Config>('Config')({

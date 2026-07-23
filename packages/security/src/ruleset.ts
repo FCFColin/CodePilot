@@ -13,6 +13,7 @@
 // 3. CommandFilter 内置黑名单转为内置 deny 规则
 // 4. ApprovalManager.require_approval_for 转为 Ruleset 配置
 import { Context, Effect, Layer } from 'effect';
+import { matchGlob } from './wildcard';
 
 // ---------------------------------------------------------------------------
 // 类型定义
@@ -48,65 +49,11 @@ export const makeRule = (
 ): PermissionRule => ({ permission, pattern, action });
 
 // ---------------------------------------------------------------------------
-// glob 风格匹配
+// glob 风格匹配 — 委托给 ./wildcard 的统一实现 (codebase-deep-slim-v4 Task 14)
 // ---------------------------------------------------------------------------
-
-/**
- * glob 风格匹配，支持通配符 * 和 ?。
- *
- * - pattern="*" 匹配所有
- * - pattern="*.env" 匹配 .env、.env.local 等
- * - pattern="edit" 精确匹配工具名
- *
- * 注: Python fnmatch.fnmatch 在 Linux 上区分大小写，在 Windows 上不区分。
- * 此处统一区分大小写以保证跨平台行为一致 (与 Linux 部署目标对齐)。
- */
-export function matchGlob(pattern: string, value: string): boolean {
-  if (pattern === '*') return true;
-  return globToRegex(pattern).test(value);
-}
-
-/** 将 glob pattern 转为正则 (支持 * / ? / [seq] / [!seq]) */
-function globToRegex(pattern: string): RegExp {
-  let re = '^';
-  let i = 0;
-  const n = pattern.length;
-  while (i < n) {
-    const ch = pattern[i];
-    if (ch === '*') {
-      re += '.*';
-      i++;
-    } else if (ch === '?') {
-      re += '.';
-      i++;
-    } else if (ch === '[') {
-      // 字符类: 找到匹配的 ]
-      let cls = '[';
-      i++;
-      if (i < n && pattern[i] === '!') {
-        cls += '^';
-        i++;
-      }
-      while (i < n && pattern[i] !== ']') {
-        cls += pattern[i];
-        i++;
-      }
-      if (i < n && pattern[i] === ']') {
-        cls += ']';
-        i++;
-        re += cls;
-      } else {
-        // 未闭合的 [ 当作字面量
-        re += '\\[';
-      }
-    } else {
-      re += ch.replace(/[.+^${}()|\\]/g, '\\$&');
-      i++;
-    }
-  }
-  re += '$';
-  return new RegExp(re);
-}
+// matchGlob 从 ./wildcard 导入并重新导出，保持本模块公共 API 不变。
+// globToRegex / matchGlob 的权威实现在 ./wildcard.ts，sandbox.ts 也共用同一实现。
+export { matchGlob };
 
 // ---------------------------------------------------------------------------
 // 纯函数: 评估 / 合并 / 从配置生成

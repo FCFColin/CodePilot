@@ -52,6 +52,19 @@ export function isPrivateIp(ipStr: string): boolean {
   return true;
 }
 
+/**
+ * isPrivateIpLiteral — 纯同步函数，判断 IP 字面量是否为私有/保留地址。
+ *
+ * 与 isPrivateIp 的区别：非 IP 字面量输入返回 false（而非保守的 true），
+ * 适用于 hostname 可能是域名（非 IP）的场景（如重定向校验）。
+ * 不做 DNS 解析。覆盖: IPv4 私有段 + CGNAT + loopback + link-local + IPv6 ULA/loopback/link-local。
+ */
+export function isPrivateIpLiteral(ip: string): boolean {
+  if (net.isIPv4(ip)) return isPrivateIpv4(ip);
+  if (net.isIPv6(ip)) return isPrivateIpv6(ip);
+  return false;
+}
+
 function isPrivateIpv4(ip: string): boolean {
   const parts = ip.split('.').map((p) => parseInt(p, 10));
   if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
@@ -64,6 +77,8 @@ function isPrivateIpv4(ip: string): boolean {
   if (a === 172 && b >= 16 && b <= 31) return true;
   // 192.168.0.0/16
   if (a === 192 && b === 168) return true;
+  // 100.64.0.0/10 (CGNAT)
+  if (a === 100 && b >= 64 && b <= 127) return true;
   // 127.0.0.0/8 (loopback)
   if (a === 127) return true;
   // 169.254.0.0/16 (link-local)

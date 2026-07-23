@@ -1,5 +1,4 @@
 // Security 模块类型定义 (DP-08: 全盘自研三层安全)
-// 来源: packages/codepilot-security/src/codepilot_security/* 迁移
 // 三层架构: Sandbox(Layer1) + ApprovalManager(Layer2) + OutputFilter(Layer3) + SSRF
 import { Schema } from 'effect';
 
@@ -139,7 +138,7 @@ export const DEFAULT_COMMAND_BLACKLIST: ReadonlyArray<string> = [
   ':(){ :|:& };:',
 ];
 
-/** 默认命令白名单 (迁移自 default_command_whitelist) */
+/** 默认命令白名单 */
 export const DEFAULT_COMMAND_WHITELIST: ReadonlyArray<string> = [
   'echo',
   'python',
@@ -232,9 +231,6 @@ export const POWERSHELL_DANGEROUS_PATTERNS: ReadonlyArray<RegExp> = [
 
 /** 破坏性 rm 的危险目标 */
 export const DANGEROUS_RM_TARGETS: ReadonlySet<string> = new Set(['/', '~', '/*', '~/*', '~/']);
-
-/** 内容预览最大长度 */
-export const MAX_CONTENT_PREVIEW = 2000;
 
 /** 工具结果最大长度 */
 export const MAX_TOOL_RESULT_LENGTH = 4000;

@@ -4,9 +4,8 @@
 // 支持: * (任意字符序列), ? (单字符), [abc] (字符类), [!abc] (否定字符类)
 //
 // matchGlob — 区分大小写（默认，适用于 Linux 权限匹配）
-// matchGlobCaseInsensitive — 不区分大小写（适用于 Windows 命令黑名单）
 
-function globToRegex(pattern: string, caseInsensitive: boolean): RegExp {
+export function globToRegex(pattern: string, caseInsensitive: boolean): RegExp {
   let re = '^';
   let i = 0;
   const n = pattern.length;
@@ -48,9 +47,4 @@ function globToRegex(pattern: string, caseInsensitive: boolean): RegExp {
 export function matchGlob(pattern: string, value: string): boolean {
   if (pattern === '*') return true;
   return globToRegex(pattern, false).test(value);
-}
-
-export function matchGlobCaseInsensitive(pattern: string, value: string): boolean {
-  if (pattern === '*') return true;
-  return globToRegex(pattern, true).test(value);
 }

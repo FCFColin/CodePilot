@@ -70,7 +70,10 @@ export {
 export { redactSensitiveValues, redactEnvVars, redactPaths, sanitizeText } from './filter';
 
 // SSRF 工具函数
-export { isPrivateHost } from './ssrf';
+export { isPrivateHost, isPrivateIpLiteral } from './ssrf';
+
+// 通配符匹配工具 (wildcard.ts)
+export { globToRegex } from './wildcard';
 
 // 类型与常量定义 (types.ts)
 export {
@@ -88,7 +91,6 @@ export {
   COMMAND_EXECUTOR_PREFIXES,
   UNCONDITIONAL_EXECUTOR_PREFIXES,
   DANGEROUS_RM_TARGETS,
-  MAX_CONTENT_PREVIEW,
   MAX_TOOL_RESULT_LENGTH,
   DEFAULT_YOLO_TIMEOUT_MINUTES,
   YOLO_CONFIRMATION_TEXT,
