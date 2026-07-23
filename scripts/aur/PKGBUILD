@@ -3,7 +3,7 @@
 #
 # 依据:
 #   - T2.12 §7.3: AUR PKGBUILD 模板
-#   - 由 scripts/publish.ts 在发布时动态填充 pkgver + sha256sums 后 push 到 AUR
+#   - pkgver + sha256sums 由发布流程动态填充后 push 到 AUR
 #
 # 安装 (Arch Linux):
 #   yay -S codepilot-bin
@@ -24,7 +24,7 @@ provides=('codepilot')
 conflicts=('codepilot')
 depends=('ripgrep')
 
-# sha256sums 由 scripts/publish.ts 在发布时动态填充
+# sha256sums 由发布流程动态填充
 source_aarch64=("${pkgname}_${pkgver}_aarch64.tar.gz::https://github.com/codepilot/cli/releases/download/v${pkgver}${_subver}/codepilot-linux-arm64.tar.gz")
 sha256sums_aarch64=('0000000000000000000000000000000000000000000000000000000000000000')
 

@@ -2,9 +2,7 @@
 /**
  * npm 源码包发布脚本 (P8-3) — @codepilot/cli 发布到 npm registry
  *
- * 与 scripts/publish.ts (Phase 7 二进制编排) 互补:
- *   - publish.ts     → 编译二进制 + 12 平台子包 + Docker/AUR/Homebrew (CI 编排)
- *   - publish-npm.ts → @codepilot/cli 源码包 (dist/) 开发者本地发布
+ * @codepilot/cli 源码包 (dist/) 开发者本地发布脚本。
  *
  * 流程: 检查版本 → (可选 bump) → 构建 → 测试 → npm publish
  *

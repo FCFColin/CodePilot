@@ -5,7 +5,7 @@
 #
 # 依据:
 #   - T2.12 §7.3: Homebrew formula 模板
-#   - 由 scripts/publish.ts 在发布时动态填充 sha256 + version 后 push 到 homebrew-tap 仓库
+#   - sha256 + version 由发布流程动态填充后 push 到 homebrew-tap 仓库
 #
 # 安装:
 #   brew tap codepilot/tap
@@ -16,7 +16,7 @@
 class Codepilot < Formula
   desc "AI coding agent built for the terminal"
   homepage "https://github.com/codepilot/cli"
-  # version 与 sha256 由 scripts/publish.ts 在发布时动态替换
+  # version 与 sha256 由发布流程动态替换
   version "0.0.0"
 
   depends_on "ripgrep"
