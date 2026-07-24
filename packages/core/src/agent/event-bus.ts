@@ -23,8 +23,8 @@
  * - shutdown 后 publish 静默成功（解耦生产者/消费者生命周期）
  * - subscribe 返回的 Stream 在 until 信号为 true 或队列关闭时优雅终止
  */
-import { Context, Effect, Layer, Queue, Ref, Stream } from 'effect';
-import type { AgentEvent } from './types';
+import { Context, Duration, Effect, Layer, Queue, Ref, Schema, Stream } from 'effect';
+import type { AgentEvent, CriticalAgentEvent } from './types';
 import type { SessionId } from '../session/store';
 
 // ============================================================================
@@ -34,16 +34,39 @@ import type { SessionId } from '../session/store';
 /**
  * 事件总线配置（per-session 队列）。
  *
- * 容量策略：`Queue.dropping` —— 队列满时新事件被静默丢弃，
- * 保护 AgentLoop（生产者）不被慢消费者阻塞。
+ * 容量策略（P0-A 分级）：
+ * - best-effort 队列：`Queue.dropping` —— 队列满时新事件被静默丢弃 + 计数 + 告警，
+ *   保护 AgentLoop（生产者）不被慢消费者阻塞。仅用于 text_delta/thinking_delta。
+ * - critical 队列：`Queue.bounded` —— 队列满时产生背压（生产者挂起），
+ *   30s 超时后 fail effect，保证关键事件不丢失。用于 turn_end/error/goal_achieved/tool_result/usage。
  */
 export interface EventBusConfig {
-  /** 队列容量。默认 256，与 OpenCode 上游一致。 */
+  /** best-effort 队列容量。默认 512。critical 队列容量固定（见 DEFAULT_CRITICAL_QUEUE_CAPACITY）。 */
   readonly capacity?: number;
 }
 
-/** 默认容量（与 OpenCode AgentLoop/Session V2 一致）。 */
-export const DEFAULT_EVENT_BUS_CAPACITY = 256;
+/** best-effort 队列默认容量（流式文本片段，dropping 策略）。 */
+export const DEFAULT_EVENT_BUS_CAPACITY = 512;
+
+/** critical 队列容量（生命周期/状态机关键事件，bounded 背压策略）。 */
+export const DEFAULT_CRITICAL_QUEUE_CAPACITY = 64;
+
+/** `publishCritical` 背压超时秒数：队列满时生产者最多等待 30s，超时后 fail。 */
+export const CRITICAL_OFFER_TIMEOUT_SECONDS = 30;
+
+// ============================================================================
+// 错误类型（P0-A）
+// ============================================================================
+
+/**
+ * EventBus 错误。
+ *
+ * 用于 `publishCritical` 背压超时（critical 队列满 30s 仍无消费者拉取）等
+ * 关键事件投递失败场景。caller 可 catch 此错误以避免阻断主流程。
+ */
+export class EventBusError extends Schema.TaggedError<EventBusError>()('EventBusError', {
+  message: Schema.String,
+}) {}
 
 // ============================================================================
 // 事件包（Envelope）
@@ -93,10 +116,36 @@ export interface AgentEventBusInterface {
    *
    * 解耦语义：
    * - 队列未注册 / 已关闭：静默成功（生产者无感知）
-   * - 队列满：dropping 策略丢弃新事件，publish 仍成功
+   * - 队列满：dropping 策略丢弃新事件，publish 仍成功，drop 计数 +1 + logWarning
    * - publish 不阻塞 AgentLoop 主流程
+   *
+   * 仅用于 best-effort 事件（text_delta / thinking_delta / tool_call）。
+   * 关键事件（turn_end / error / goal_achieved / tool_result / usage）应走 `publishCritical`。
    */
   readonly publish: (sessionId: SessionId, event: AgentEvent) => Effect.Effect<void>;
+
+  /**
+   * 发布关键事件到指定 session 的 critical 队列（P0-A 背压路径）。
+   *
+   * 语义：
+   * - 队列未注册 / 已关闭：静默成功（与 publish 一致，生产者无感知）
+   * - 队列满（bounded 64）：产生背压，生产者挂起等待消费者拉取
+   * - 等待超过 {@link CRITICAL_OFFER_TIMEOUT_SECONDS}（30s）：fail with `EventBusError`
+   * - 关键事件不丢弃（背压保证送达，除非超时或 session 已关闭）
+   *
+   * caller 应 catch `EventBusError` 以避免 30s 超时阻断主流程（通常记录告警后继续）。
+   */
+  readonly publishCritical: (
+    sessionId: SessionId,
+    event: CriticalAgentEvent,
+  ) => Effect.Effect<void, EventBusError>;
+
+  /**
+   * 查询指定 session 的 best-effort 事件累计丢弃数（P0-A 可观测性）。
+   *
+   * `shutdown(sessionId)` 后该 session 计数清零。
+   */
+  readonly getDropCount: (sessionId: SessionId) => Effect.Effect<number, never>;
 
   /**
    * 订阅指定 session 的事件流。
@@ -131,14 +180,15 @@ export class AgentEventBus extends Context.Tag('AgentEventBus')<
 // ============================================================================
 
 interface BusState {
-  /** sessionId → 队列 + per-session seq 计数器。 */
-  readonly queues: Map<
-    string,
-    {
-      readonly queue: Queue.Queue<AgentEventEnvelope>;
-      seqCounter: number;
-    }
-  >;
+  /** sessionId → 双队列（critical + best-effort）+ per-session seq 计数器。 */
+  readonly queues: Map<string, SessionQueues>;
+}
+
+/** per-session 队列集合：critical（bounded 背压）+ best-effort（dropping）。 */
+interface SessionQueues {
+  readonly criticalQueue: Queue.Queue<AgentEventEnvelope>;
+  readonly bestEffortQueue: Queue.Queue<AgentEventEnvelope>;
+  seqCounter: number;
 }
 
 // ============================================================================
@@ -148,14 +198,22 @@ interface BusState {
 function makeAgentEventBus(registerFinalizer: boolean) {
   return Effect.gen(function* () {
     const state = yield* Ref.make<BusState>({ queues: new Map() });
+    /** per-session best-effort 丢弃计数（P0-A 可观测性）。 */
+    const dropCounters = yield* Ref.make<Map<string, number>>(new Map());
 
     if (registerFinalizer) {
       yield* Effect.addFinalizer(() =>
         Ref.get(state).pipe(
           Effect.flatMap((s) =>
-            Effect.forEach(Array.from(s.queues.values()), (entry) => Queue.shutdown(entry.queue), {
-              concurrency: 'unbounded',
-            }),
+            Effect.forEach(
+              Array.from(s.queues.values()),
+              (entry) =>
+                Effect.all([
+                  Queue.shutdown(entry.criticalQueue),
+                  Queue.shutdown(entry.bestEffortQueue),
+                ]),
+              { concurrency: 'unbounded' },
+            ),
           ),
           Effect.catchAllCause((cause) =>
             Effect.logWarning('[EventBus] finalizer queue shutdown failed', { cause }).pipe(
@@ -166,28 +224,40 @@ function makeAgentEventBus(registerFinalizer: boolean) {
       );
     }
 
-    const lookup = (sessionId: SessionId) =>
-      Ref.modify(state, (s): [Queue.Queue<AgentEventEnvelope> | undefined, BusState] => {
-        return [s.queues.get(sessionId as string)?.queue, s];
-      });
+    /** 原子读取某 session 的双队列集合（不修改 state）。 */
+    const lookupEntry = (sessionId: SessionId) =>
+      Ref.modify(state, (s): [SessionQueues | undefined, BusState] => [
+        s.queues.get(sessionId as string),
+        s,
+      ]);
 
     const register = Effect.fn('AgentEventBus.register')(function* (
       sessionId: SessionId,
       config?: EventBusConfig,
     ) {
-      const existing = yield* lookup(sessionId);
-      if (existing !== undefined) return existing;
+      const existing = yield* lookupEntry(sessionId);
+      if (existing !== undefined) return existing.bestEffortQueue;
 
-      const capacity = config?.capacity ?? DEFAULT_EVENT_BUS_CAPACITY;
-      const queue = yield* Queue.dropping<AgentEventEnvelope>(capacity);
+      const bestEffortCapacity = config?.capacity ?? DEFAULT_EVENT_BUS_CAPACITY;
+      // critical 队列：bounded 背压（满则挂起生产者，不丢弃）
+      const criticalQueue = yield* Queue.bounded<AgentEventEnvelope>(
+        DEFAULT_CRITICAL_QUEUE_CAPACITY,
+      );
+      // best-effort 队列：dropping（满则丢弃 + 计数）
+      const bestEffortQueue = yield* Queue.dropping<AgentEventEnvelope>(bestEffortCapacity);
 
       yield* Ref.update(state, (s) => {
         const queues = new Map(s.queues);
-        queues.set(sessionId as string, { queue, seqCounter: 0 });
+        queues.set(sessionId as string, {
+          criticalQueue,
+          bestEffortQueue,
+          seqCounter: 0,
+        });
         return { ...s, queues };
       });
 
-      return queue;
+      // 向后兼容：register 返回 best-effort 队列（现有测试用 Queue.size 校验 dropping 语义）
+      return bestEffortQueue;
     });
 
     const publish = Effect.fn('AgentEventBus.publish')(function* (
@@ -202,10 +272,7 @@ function makeAgentEventBus(registerFinalizer: boolean) {
           const seq = existing.seqCounter + 1;
           const queues = new Map(s.queues);
           queues.set(sessionId as string, { ...existing, seqCounter: seq });
-          return [
-            { queue: existing.queue, seq },
-            { ...s, queues },
-          ];
+          return [{ queue: existing.bestEffortQueue, seq }, { ...s, queues }];
         },
       );
 
@@ -218,10 +285,65 @@ function makeAgentEventBus(registerFinalizer: boolean) {
         event,
       };
 
-      yield* Queue.offer(entry.queue, envelope).pipe(
+      // dropping 队列：满则返回 false（丢弃）；closed 也返回 false（已被 catchAllCause 兜底）
+      const offered = yield* Queue.offer(entry.queue, envelope).pipe(
         Effect.catchAllCause((cause) =>
-          Effect.logWarning('[EventBus] publish offer failed', { cause }),
+          Effect.logWarning('[EventBus] publish offer failed', { cause }).pipe(
+            Effect.as<boolean>(false),
+          ),
         ),
+      );
+      if (offered === false) {
+        const sidStr = sessionId as string;
+        yield* Ref.update(dropCounters, (m) => {
+          const next = new Map(m);
+          next.set(sidStr, (next.get(sidStr) ?? 0) + 1);
+          return next;
+        });
+        yield* Effect.logWarning('[EventBus] dropping event', {
+          sessionId,
+          eventTag: event.type,
+        });
+      }
+    });
+
+    const publishCritical = Effect.fn('AgentEventBus.publishCritical')(function* (
+      sessionId: SessionId,
+      event: CriticalAgentEvent,
+    ) {
+      const entry = yield* Ref.modify(
+        state,
+        (s): [{ queue: Queue.Queue<AgentEventEnvelope>; seq: number } | undefined, BusState] => {
+          const existing = s.queues.get(sessionId as string);
+          if (!existing) return [undefined, s];
+          const seq = existing.seqCounter + 1;
+          const queues = new Map(s.queues);
+          queues.set(sessionId as string, { ...existing, seqCounter: seq });
+          return [{ queue: existing.criticalQueue, seq }, { ...s, queues }];
+        },
+      );
+
+      // 队列未注册 / 已关闭：静默成功（与 publish 一致，生产者无感知）
+      if (!entry) return;
+
+      const envelope: AgentEventEnvelope = {
+        sessionId,
+        seq: entry.seq,
+        emittedAt: Date.now(),
+        event,
+      };
+
+      // bounded 队列：满则挂起（背压）；30s 超时 → TimeoutException → 转 EventBusError
+      yield* Queue.offer(entry.queue, envelope).pipe(
+        Effect.timeout(Duration.seconds(CRITICAL_OFFER_TIMEOUT_SECONDS)),
+        Effect.catchTag('TimeoutException', () =>
+          Effect.fail(
+            new EventBusError({
+              message: `publishCritical timed out after ${CRITICAL_OFFER_TIMEOUT_SECONDS}s (critical queue full, sessionId=${sessionId as string})`,
+            }),
+          ),
+        ),
+        Effect.asVoid,
       );
     });
 
@@ -229,49 +351,67 @@ function makeAgentEventBus(registerFinalizer: boolean) {
       sessionId: SessionId,
       until: (env: AgentEventEnvelope) => Effect.Effect<boolean>,
     ) {
-      const queue = yield* lookup(sessionId);
-      if (queue === undefined) {
+      const entry = yield* lookupEntry(sessionId);
+      if (entry === undefined) {
         return Stream.empty as Stream.Stream<AgentEventEnvelope>;
       }
-      return Stream.fromQueue(queue).pipe(
+      // 同时消费 critical + best-effort 两个队列（P0-A 双队列）
+      const criticalStream = Stream.fromQueue(entry.criticalQueue);
+      const bestEffortStream = Stream.fromQueue(entry.bestEffortQueue);
+      return criticalStream.pipe(
+        Stream.merge(bestEffortStream),
         Stream.takeUntilEffect(until),
       ) as Stream.Stream<AgentEventEnvelope>;
     });
 
     const shutdown = Effect.fn('AgentEventBus.shutdown')(function* (sessionId: SessionId) {
+      const sidStr = sessionId as string;
       const entry = yield* Ref.modify(
         state,
-        (s): [Queue.Queue<AgentEventEnvelope> | undefined, BusState] => {
-          const existing = s.queues.get(sessionId as string);
+        (s): [SessionQueues | undefined, BusState] => {
+          const existing = s.queues.get(sidStr);
           if (!existing) return [undefined, s];
           const queues = new Map(s.queues);
-          queues.delete(sessionId as string);
-          return [existing.queue, { ...s, queues }];
+          queues.delete(sidStr);
+          return [existing, { ...s, queues }];
         },
       );
       if (entry) {
-        yield* Queue.shutdown(entry).pipe(
+        yield* Queue.shutdown(entry.criticalQueue).pipe(
           Effect.catchAllCause((cause) =>
-            Effect.logWarning('[EventBus] shutdown queue failed', { cause }).pipe(
+            Effect.logWarning('[EventBus] shutdown criticalQueue failed', { cause }).pipe(
+              Effect.andThen(Effect.void),
+            ),
+          ),
+        );
+        yield* Queue.shutdown(entry.bestEffortQueue).pipe(
+          Effect.catchAllCause((cause) =>
+            Effect.logWarning('[EventBus] shutdown bestEffortQueue failed', { cause }).pipe(
               Effect.andThen(Effect.void),
             ),
           ),
         );
       }
+      // 清零该 session 的 drop 计数（P0-A：shutdown 后计数归零）
+      yield* Ref.update(dropCounters, (m) => {
+        if (!m.has(sidStr)) return m;
+        const next = new Map(m);
+        next.delete(sidStr);
+        return next;
+      });
     });
 
     const shutdownAll = Effect.fn('AgentEventBus.shutdownAll')(function* () {
       const entries = yield* Ref.modify(
         state,
-        (s): [Array<Queue.Queue<AgentEventEnvelope>>, BusState] => {
-          const qs = Array.from(s.queues.values()).map((e) => e.queue);
-          return [qs, { queues: new Map() }];
+        (s): [Array<SessionQueues>, BusState] => {
+          return [Array.from(s.queues.values()), { queues: new Map() }];
         },
       );
       yield* Effect.forEach(
         entries,
-        (q) =>
-          Queue.shutdown(q).pipe(
+        (e) =>
+          Effect.all([Queue.shutdown(e.criticalQueue), Queue.shutdown(e.bestEffortQueue)]).pipe(
             Effect.catchAllCause((cause) =>
               Effect.logWarning('[EventBus] shutdownAll queue failed', { cause }).pipe(
                 Effect.andThen(Effect.void),
@@ -280,19 +420,35 @@ function makeAgentEventBus(registerFinalizer: boolean) {
           ),
         { concurrency: 'unbounded' },
       );
+      // 清零所有 drop 计数
+      yield* Ref.set(dropCounters, new Map());
     });
 
-    return AgentEventBus.of({ register, publish, subscribe, shutdown, shutdownAll });
+    const getDropCount = Effect.fn('AgentEventBus.getDropCount')(function* (sessionId: SessionId) {
+      const map = yield* Ref.get(dropCounters);
+      return map.get(sessionId as string) ?? 0;
+    });
+
+    return AgentEventBus.of({
+      register,
+      publish,
+      publishCritical,
+      subscribe,
+      shutdown,
+      shutdownAll,
+      getDropCount,
+    });
   });
 }
 
 /**
- * AgentEventBusLive — 使用 `Queue.dropping` 实现的事件总线（生产用，含 finalizer）。
+ * AgentEventBusLive — 双队列事件总线（生产用，含 finalizer）。
  *
- * 关键 Effect-TS 范式：
- * - `Queue.dropping(capacity)`：满则丢弃策略（背压控制）
- * - `Stream.fromQueue(queue)`：队列转流
- * - `Stream.takeUntil(effect)`：until 信号为 true 时优雅关闭流
+ * 关键 Effect-TS 范式（P0-A 分级）：
+ * - `Queue.bounded(64)` critical 队列：满则背压（挂起生产者），30s 超时 fail，保证关键事件不丢失
+ * - `Queue.dropping(512)` best-effort 队列：满则丢弃 + 计数 + logWarning，保护生产者不阻塞
+ * - `Stream.fromQueue` + `Stream.merge`：双队列合并为单一事件流供消费者订阅
+ * - `Stream.takeUntilEffect`：until 信号为 true 时优雅关闭流
  * - `Queue.shutdown`：显式关闭队列，触发 Stream 自然终止
  * - `Layer.scoped + Effect.addFinalizer`：Layer 卸载时自动清理所有队列
  */

@@ -22,7 +22,12 @@
  * handlePromotion。
  */
 import { Cause, Effect, FiberSet, Ref, Stream } from 'effect';
-import type { AgentEvent, ToolCall as AgentToolCall } from '../../../agent/types';
+import {
+  isCriticalEvent,
+  type AgentEvent,
+  type CriticalAgentEvent,
+  type ToolCall as AgentToolCall,
+} from '../../../agent/types';
 import { AgentEventBus } from '../../../agent/event-bus';
 import { makeSessionId, SessionStore } from '../../store';
 import { SessionSnapshots } from '../../snapshot';
@@ -40,7 +45,7 @@ import {
   type TurnOutcome,
 } from './types';
 import type { CompactIfNeededFn, HandlePromotionFn, ToolMaterialization } from './compact';
-import { buildAmbientContextSection, renderSystemPrompt } from './internals';
+import { buildAmbientContextSection, renderSystemPrompt } from './shared';
 import { GOAL_ACHIEVED_MARKER, buildGoalSystemPromptSuffix } from '../../../agent/pipeline';
 
 // ============================================================================
@@ -271,16 +276,18 @@ export const makeRunTurnAttempt = (
               Effect.gen(function* () {
                 // v2-cleanup-activate-v1 阶段 1：每个 AgentEvent 同步发布到 AgentEventBus，
                 // 供 AgentLoopService.run 订阅者消费（V2 架构）。发布失败不阻断主流程。
-                yield* bus
-                  .publish(makeSessionId(sessionID), event)
-                  .pipe(
-                    Effect.catchAllCause((cause) =>
-                      Effect.logWarning(
-                        `[SessionRunner] bus.publish failed (sessionId=${sessionID}, eventType=${event.type})`,
-                        cause,
-                      ),
+                // P0-A: critical 事件走 publishCritical（bounded 背压队列，不丢弃），其余走 publish（dropping）。
+                const publishEffect = isCriticalEvent(event)
+                  ? bus.publishCritical(makeSessionId(sessionID), event)
+                  : bus.publish(makeSessionId(sessionID), event);
+                yield* publishEffect.pipe(
+                  Effect.catchAllCause((cause) =>
+                    Effect.logWarning(
+                      `[SessionRunner] bus.publish failed (sessionId=${sessionID}, eventType=${event.type})`,
+                      cause,
                     ),
-                  );
+                  ),
+                );
                 switch (event.type) {
                   case 'text_delta':
                     yield* Ref.update(accText, (t) => t + event.text);
@@ -407,17 +414,18 @@ export const makeRunTurnAttempt = (
               );
             // v2-cleanup-activate-v1 阶段 1：发布 tool_result 事件到 bus，
             // 供 AgentLoopService.run 订阅者收到工具执行结果。
+            // P0-A: tool_result 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
             yield* bus
-              .publish(makeSessionId(sessionID), {
+              .publishCritical(makeSessionId(sessionID), {
                 type: 'tool_result',
                 name: call.name,
                 result: result.output,
                 success: !result.isError,
-              } as AgentEvent)
+              } as CriticalAgentEvent)
               .pipe(
                 Effect.catchAllCause((cause) =>
                   Effect.logWarning(
-                    `[SessionRunner] bus.publish(tool_result) failed (sessionId=${sessionID}, tool=${call.name})`,
+                    `[SessionRunner] bus.publishCritical(tool_result) failed (sessionId=${sessionID}, tool=${call.name})`,
                     cause,
                   ),
                 ),
@@ -431,15 +439,16 @@ export const makeRunTurnAttempt = (
           // 注：turn_end 事件由 runSessionLoop 在整个主循环结束时统一发布（非每轮），
           // 避免 continuation 场景下 Stream 被过早关闭。
           if (effectiveGoalMode && effectiveGoal && finalText.includes(GOAL_ACHIEVED_MARKER)) {
+            // P0-A: goal_achieved 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
             yield* bus
-              .publish(makeSessionId(sessionID), {
+              .publishCritical(makeSessionId(sessionID), {
                 type: 'goal_achieved',
                 text: finalText,
-              } as AgentEvent)
+              } as CriticalAgentEvent)
               .pipe(
                 Effect.catchAllCause((cause) =>
                   Effect.logWarning(
-                    '[SessionRunner] bus.publish(goal_achieved) failed (sessionId=)',
+                    '[SessionRunner] bus.publishCritical(goal_achieved) failed (sessionId=)',
                     cause,
                   ),
                 ),

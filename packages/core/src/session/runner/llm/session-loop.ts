@@ -15,7 +15,7 @@
  */
 import { Effect } from 'effect';
 import { DrizzleDbService, type SessionInputRow } from '../../../database';
-import type { AgentEvent } from '../../../agent/types';
+import type { CriticalAgentEvent } from '../../../agent/types';
 import { AgentEventBus } from '../../../agent/event-bus';
 import { makeSessionId } from '../../store';
 import { SessionSnapshots, type SessionSnapshot } from '../../snapshot';
@@ -28,7 +28,7 @@ import {
   SessionRunnerError,
   type TurnOutcome,
 } from './types';
-import { getPendingInputs } from './internals';
+import { getPendingInputs } from './shared';
 // re-export turn-attempt 以保持 `import { makeRunTurnAttempt } from "./session-loop"` 调用方零改动
 export { makeRunTurnAttempt, type RunTurnAttemptFn } from './turn-attempt';
 import type { RunTurnAttemptFn } from './turn-attempt';
@@ -117,14 +117,15 @@ export const makeRunSessionLoop = (
               yield* Effect.logWarning(
                 `[SessionRunner] maxSteps exceeded (sessionId=${sessionID}, max=${effectiveMaxSteps}); stopping`,
               );
+              // P0-A: error 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
               yield* bus
-                .publish(makeSessionId(sessionID), {
+                .publishCritical(makeSessionId(sessionID), {
                   type: 'error',
                   error: `maxSteps exceeded (max=${effectiveMaxSteps})`,
-                } as AgentEvent)
+                } as CriticalAgentEvent)
                 .pipe(
                   Effect.catchAllCause((cause) =>
-                    Effect.logWarning(`[SessionRunner] bus.publish(error) failed`, cause),
+                    Effect.logWarning(`[SessionRunner] bus.publishCritical(error) failed`, cause),
                   ),
                 );
               needsContinuation = false;
@@ -173,12 +174,13 @@ export const makeRunSessionLoop = (
         // v2-cleanup-activate-v1 阶段 1：主循环成功结束时发布 turn_end 事件到 bus，
         // 触发 AgentLoopService.run 订阅者 Stream 优雅关闭。
         // 失败路径由 makeAgentLoopLive 的 catchAll(RunError) 发布 error + turn_end。
+        // P0-A: turn_end 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
         yield* bus
-          .publish(makeSessionId(sessionID), { type: 'turn_end' } as AgentEvent)
+          .publishCritical(makeSessionId(sessionID), { type: 'turn_end' } as CriticalAgentEvent)
           .pipe(
             Effect.catchAllCause((cause) =>
               Effect.logWarning(
-                `[SessionRunner] bus.publish(turn_end) failed (sessionId=${sessionID})`,
+                `[SessionRunner] bus.publishCritical(turn_end) failed (sessionId=${sessionID})`,
                 cause,
               ),
             ),

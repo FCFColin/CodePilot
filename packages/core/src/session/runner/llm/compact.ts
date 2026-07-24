@@ -37,7 +37,7 @@ import { snipCompactIfNeeded, type PreservedSegment } from '../../snip-compactio
 import type { Model } from '../model';
 import type { ToolContext, ToolDefinition, ToolResult } from '../../../tool-framework';
 import type { Promotion, SessionRunnerConfig } from './types';
-import { getPendingInputs, markPromoted } from './internals';
+import { getPendingInputs, markPromoted } from './shared';
 
 // ============================================================================
 // compactIfNeeded — 上下文压缩

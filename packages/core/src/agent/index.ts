@@ -11,7 +11,15 @@
 // - ./plan-mode-v2: deleted (codebase-deep-slim-v4 Wave 1 — empty stub removed)
 
 // ── from ./types ──
-export { AgentEvent, AgentLoopError, type UICallback, type ToolCall } from './types';
+export {
+  AgentEvent,
+  AgentLoopError,
+  isCriticalEvent,
+  type UICallback,
+  type ToolCall,
+  type CriticalAgentEvent,
+  type BestEffortAgentEvent,
+} from './types';
 
 // ── from ./loop ──
 export {

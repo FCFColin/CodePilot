@@ -157,6 +157,44 @@ export const AgentEvent = {
 } as const;
 
 // ============================================================================
+// 事件分级（P0-A）：critical vs best-effort
+// ============================================================================
+//
+// AgentEvent 按 _tag (实现字段名为 `type`) 分为两类：
+// - CriticalAgentEvent: 生命周期/状态机关键事件，必须送达消费者，不可丢弃
+//   （turn_end / error / goal_achieved / tool_result / usage）
+// - BestEffortAgentEvent: 流式文本片段，可丢弃（dropping 策略）
+//   （text_delta / thinking_delta）
+// 注：tool_call 不属于上述任一类（按 P0-A spec 定义），保持走 best-effort publish 路径。
+
+/** 关键事件：必须送达，走背压队列（bounded 64），不丢弃。 */
+export type CriticalAgentEvent = Extract<
+  AgentEvent,
+  { readonly type: 'turn_end' | 'error' | 'goal_achieved' | 'tool_result' | 'usage' }
+>;
+
+/** 尽力而为事件：流式文本片段，走 dropping 队列（满则丢弃 + 计数）。 */
+export type BestEffortAgentEvent = Extract<
+  AgentEvent,
+  { readonly type: 'text_delta' | 'thinking_delta' }
+>;
+
+/**
+ * 类型守卫：判断事件是否为 critical（应走 `publishCritical` 背压路径）。
+ *
+ * 非 critical 事件（含 tool_call）返回 false，调用方应走 `publish`（dropping）路径。
+ */
+export function isCriticalEvent(event: AgentEvent): event is CriticalAgentEvent {
+  return (
+    event.type === 'turn_end' ||
+    event.type === 'error' ||
+    event.type === 'goal_achieved' ||
+    event.type === 'tool_result' ||
+    event.type === 'usage'
+  );
+}
+
+// ============================================================================
 // 模式配置（pipeline.ts 使用）
 // ============================================================================
 

@@ -414,8 +414,8 @@ describe('AgentEventBus: 基础语义 (Queue.dropping + Stream.takeUntilEffect)'
     );
   });
 
-  it('DEFAULT_EVENT_BUS_CAPACITY = 256 (与 OpenCode 上游一致)', () => {
-    expect(DEFAULT_EVENT_BUS_CAPACITY).toBe(256);
+  it('DEFAULT_EVENT_BUS_CAPACITY = 512 (P0-A: best-effort dropping 容量提升)', () => {
+    expect(DEFAULT_EVENT_BUS_CAPACITY).toBe(512);
   });
 });
 

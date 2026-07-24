@@ -15,6 +15,7 @@ import { Cause, Context, Effect, Layer, Stream } from 'effect';
 import {
   type AgentEvent,
   type AgentRequest,
+  type CriticalAgentEvent,
   AgentEvent as Ev,
 } from './types';
 import {
@@ -294,11 +295,12 @@ export function makeAgentLoopLive(
                 .pipe(
                   Effect.catchAll((err: RunError) =>
                     Effect.gen(function* () {
+                      // P0-A: error/turn_end 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
                       yield* bus
-                        .publish(sessionId, Ev.error(err.message))
+                        .publishCritical(sessionId, Ev.error(err.message) as CriticalAgentEvent)
                         .pipe(Effect.catchAllCause(() => Effect.void));
                       yield* bus
-                        .publish(sessionId, Ev.turnEnd())
+                        .publishCritical(sessionId, Ev.turnEnd() as CriticalAgentEvent)
                         .pipe(Effect.catchAllCause(() => Effect.void));
                     }),
                   ),
