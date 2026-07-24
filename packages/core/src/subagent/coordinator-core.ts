@@ -12,7 +12,7 @@ import { Context, Effect, Layer, type Scope } from 'effect';
 import type { ToolRequirements } from '../tool-framework';
 import type { CacheSafeParams } from '@codepilot/llm';
 import type { AgentDefinition } from './types';
-import { SubAgentError } from './types';
+import { SubAgentError, DEFAULT_MAX_CONCURRENCY } from './types';
 
 // ============================================================================
 // Coordinator 类型定义
@@ -69,6 +69,8 @@ export interface SubTaskExecutor {
 
 export interface CoordinatorConfig {
   readonly executor: SubTaskExecutor;
+  /** P0-B: 单次 schedule 内最大并行子任务数（默认 4）。 */
+  readonly maxConcurrency?: number;
 }
 
 /**
@@ -237,15 +239,19 @@ function topologicalLayers(
 /**
  * 并行调度核心逻辑。
  * 策略：拓扑分层 → 逐层 Effect.all 并行 → 层间串行 → 失败传播（下游 skipped）。
+ * P0-B: 用 Effect.makeSemaphore 限制每层内实际并行度 ≤ maxConcurrency。
  * 返回结果按原始 subTasks 顺序排序。
  */
 function scheduleSubTasks(
   subTasks: ReadonlyArray<SubTask>,
   executor: SubTaskExecutor,
+  maxConcurrency: number = DEFAULT_MAX_CONCURRENCY,
 ): Effect.Effect<ReadonlyArray<SubTaskResult>, SubAgentError, ToolRequirements | Scope.Scope> {
   return Effect.gen(function* () {
     if (subTasks.length === 0) return [] as const;
 
+    // P0-B: 信号量在本次 schedule 内共享，跨层复用，限制总并行度。
+    const sem = yield* Effect.makeSemaphore(maxConcurrency);
     const layers = topologicalLayers(subTasks);
     const collected: SubTaskResult[] = [];
     const failedIds = new Set<string>();
@@ -270,7 +276,7 @@ function scheduleSubTasks(
       const executed: ReadonlyArray<SubTaskResult> =
         toExecute.length > 0
           ? yield* Effect.all(
-              toExecute.map((st) => executor.execute(st)),
+              toExecute.map((st) => sem.withPermits(1)(executor.execute(st))),
               { concurrency: 'unbounded' },
             )
           : [];
@@ -329,7 +335,7 @@ function aggregateResults(
 
 /** 构建 CoordinatorService 实例（内部工厂，makeCoordinatorLive/makeCoordinator 共用）。 */
 function buildCoordinatorService(config: CoordinatorConfig): CoordinatorService {
-  const { executor } = config;
+  const { executor, maxConcurrency } = config;
 
   const decompose = (
     input: TaskDecompositionInput,
@@ -339,7 +345,7 @@ function buildCoordinatorService(config: CoordinatorConfig): CoordinatorService 
   const schedule = (
     subTasks: ReadonlyArray<SubTask>,
   ): Effect.Effect<ReadonlyArray<SubTaskResult>, SubAgentError, ToolRequirements | Scope.Scope> =>
-    scheduleSubTasks(subTasks, executor);
+    scheduleSubTasks(subTasks, executor, maxConcurrency ?? DEFAULT_MAX_CONCURRENCY);
 
   const aggregate = (
     results: ReadonlyArray<SubTaskResult>,

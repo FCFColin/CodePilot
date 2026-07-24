@@ -15,6 +15,8 @@ import { Effect, Layer, Ref, type Scope } from 'effect';
 import type { ToolRequirements } from '../tool-framework';
 import type { Provider, ToolRegistry } from '../agent';
 import {
+  DEFAULT_MAX_CONCURRENCY,
+  DEFAULT_MAX_TOTAL_SUBAGENTS,
   DEFAULT_READONLY_TOOLS,
   RESEARCH_SYSTEM_PROMPT,
   SubAgentError,
@@ -53,35 +55,69 @@ const generateSubagentName = Ref.modify(subagentIdCounterRef, (n) => {
 // ActiveTrackerLive — 对应 Python ActiveTracker + get_tracker
 // ============================================================================
 
-/** ActiveTrackerService Live 实现。Ref<ReadonlyArray<RunInfo>> 替代 threading.Lock。 */
-export const ActiveTrackerLive = Layer.effect(
-  ActiveTrackerService,
-  Effect.gen(function* () {
-    const runsRef = yield* Ref.make<ReadonlyArray<RunInfo>>([]);
+/** ActiveTrackerLive 配置（P0-B: 总数配额）。 */
+export interface ActiveTrackerConfig {
+  /** 同时活跃子代理上限，超出时 begin 返回 SubAgentError('quota_exceeded')。 */
+  readonly maxTotalSubAgents?: number;
+}
 
-    const begin = (name: string): Effect.Effect<Effect.Effect<void>> =>
-      Effect.gen(function* () {
-        const info: RunInfo = { name, startedAt: Date.now() };
-        yield* Ref.update(runsRef, (runs) => [...runs, info]);
-        return Effect.gen(function* () {
-          yield* Ref.update(runsRef, (runs) => runs.filter((r) => r !== info));
+/**
+ * ActiveTrackerService Live 工厂（P0-B: 支持总数配额检查）。
+ * Ref<ReadonlyArray<RunInfo>> 替代 threading.Lock。
+ * begin 在活跃数 ≥ maxTotalSubAgents 时 fail SubAgentError(code='quota_exceeded')。
+ */
+export function makeActiveTrackerLive(
+  config: ActiveTrackerConfig = {},
+): Layer.Layer<ActiveTrackerService> {
+  const maxTotal = config.maxTotalSubAgents ?? DEFAULT_MAX_TOTAL_SUBAGENTS;
+  return Layer.effect(
+    ActiveTrackerService,
+    Effect.gen(function* () {
+      const runsRef = yield* Ref.make<ReadonlyArray<RunInfo>>([]);
+
+      const begin = (
+        name: string,
+      ): Effect.Effect<Effect.Effect<void>, SubAgentError> =>
+        Effect.gen(function* () {
+          const current = yield* Ref.get(runsRef);
+          if (current.length >= maxTotal) {
+            return yield* Effect.fail(
+              new SubAgentError({
+                message:
+                  `quota_exceeded: 活跃子代理数 ${current.length} 已达上限 ${maxTotal}` +
+                  `，无法启动新子代理 "${name}"`,
+                code: 'quota_exceeded',
+              }),
+            );
+          }
+          const info: RunInfo = { name, startedAt: Date.now() };
+          yield* Ref.update(runsRef, (runs) => [...runs, info]);
+          return Effect.gen(function* () {
+            yield* Ref.update(runsRef, (runs) => runs.filter((r) => r !== info));
+          });
         });
+
+      const active = Ref.get(runsRef);
+      const activeCount = Effect.gen(function* () {
+        const runs = yield* Ref.get(runsRef);
+        return runs.length;
+      });
+      const activeNames = Effect.gen(function* () {
+        const runs = yield* Ref.get(runsRef);
+        const names = new Set(runs.map((r) => r.name));
+        return Array.from(names).sort();
       });
 
-    const active = Ref.get(runsRef);
-    const activeCount = Effect.gen(function* () {
-      const runs = yield* Ref.get(runsRef);
-      return runs.length;
-    });
-    const activeNames = Effect.gen(function* () {
-      const runs = yield* Ref.get(runsRef);
-      const names = new Set(runs.map((r) => r.name));
-      return Array.from(names).sort();
-    });
+      return ActiveTrackerService.of({ begin, active, activeCount, activeNames });
+    }),
+  );
+}
 
-    return ActiveTrackerService.of({ begin, active, activeCount, activeNames });
-  }),
-);
+/**
+ * 默认 ActiveTrackerLive（maxTotalSubAgents=16）。
+ * 保留向后兼容：现有 `Effect.provide(program, ActiveTrackerLive)` 调用零改动。
+ */
+export const ActiveTrackerLive = makeActiveTrackerLive();
 
 // ============================================================================
 // SubagentRegistryLive — 对应 Python SubagentRegistry + get_default
@@ -130,6 +166,10 @@ export interface SubAgentOrchestratorConfig {
   readonly toolRegistry: ToolRegistry;
   /** 默认模型 ID（P1-18: 透传到 makeAgentLoopLive，避免 "No model is selected"）。 */
   readonly modelId?: string;
+  /** P0-B: 单次 spawnParallel / coordinate 内最大并行子代理数（默认 4）。 */
+  readonly maxConcurrency?: number;
+  /** P0-B: ActiveTracker 同时追踪的活跃子代理总数上限（默认 16）。 */
+  readonly maxTotalSubAgents?: number;
 }
 
 /**
@@ -191,11 +231,18 @@ export function makeSubAgentOrchestratorLive(
           ),
       };
 
-      const coordinator = makeCoordinator({ executor });
+      const coordinator = makeCoordinator({
+        executor,
+        maxConcurrency: config.maxConcurrency,
+      });
       const coordinatorDelegate = coordinator.coordinate;
       const teamMessageMethods = makeTeamMessageMethods(teamsRef, messagesRef, coordinatorDelegate);
 
-      // spawnParallel：Effect.forEach + concurrency:"unbounded" 等价 asyncio.gather
+      // P0-B: spawnParallel 用 Effect.makeSemaphore 限制实际并行度。
+      // 外层 concurrency:'unbounded' 让所有任务并发启动（立即占用 fiber），
+      // 但 sem.withPermits(1) 使每个 spawnImpl 在获得许可前阻塞，
+      // 实际同时执行的子代理数 ≤ maxConcurrency。
+      // withPermits 在 success/failure/interruption 时均释放许可（Effect 资源管理保证）。
       const spawnParallelImpl = (
         tasks: ReadonlyArray<SubAgentTask>,
       ): Effect.Effect<
@@ -205,9 +252,13 @@ export function makeSubAgentOrchestratorLive(
       > =>
         Effect.gen(function* () {
           if (tasks.length === 0) return [] as const;
-          return yield* Effect.forEach(tasks, (task) => spawnImpl(task), {
-            concurrency: 'unbounded',
-          });
+          const maxConcurrency = config.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
+          const sem = yield* Effect.makeSemaphore(maxConcurrency);
+          return yield* Effect.forEach(
+            tasks,
+            (task) => sem.withPermits(1)(spawnImpl(task)),
+            { concurrency: 'unbounded' },
+          );
         });
 
       return SubAgentService.of({
@@ -272,5 +323,9 @@ export function makeSubAgentFullLayer(
   config: SubAgentOrchestratorConfig,
 ): Layer.Layer<SubAgentService | ActiveTrackerService | SubagentRegistryService> {
   const orchestratorLive = makeSubAgentOrchestratorLive(config);
-  return Layer.mergeAll(orchestratorLive, ActiveTrackerLive, SubagentRegistryLive);
+  // P0-B: 透传 maxTotalSubAgents 到 ActiveTrackerLive，启用配额检查。
+  const trackerLive = makeActiveTrackerLive({
+    maxTotalSubAgents: config.maxTotalSubAgents,
+  });
+  return Layer.mergeAll(orchestratorLive, trackerLive, SubagentRegistryLive);
 }

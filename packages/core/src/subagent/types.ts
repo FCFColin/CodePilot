@@ -9,6 +9,24 @@ export const DEFAULT_MAX_TOOL_CALLS = 10 as const;
 export const DEFAULT_MAX_ITERATIONS = 15 as const;
 export const DEFAULT_MAX_CONTEXT_TOKENS = 32000 as const;
 
+// P0-B: 并发与配额默认值。
+// maxConcurrency 限制单次 spawnParallel / coordinate 内并行子代理数，
+// maxTotalSubAgents 限制 ActiveTracker 同时追踪的活跃子代理总数。
+export const DEFAULT_MAX_CONCURRENCY = 4 as const;
+export const DEFAULT_MAX_TOTAL_SUBAGENTS = 16 as const;
+
+/**
+ * 子代理默认配置常量（P0-B）。
+ * 调用方可展开此对象后按需覆盖字段，确保未指定字段使用默认值。
+ */
+export const DEFAULT_SUBAGENT_CONFIG = {
+  maxToolCalls: DEFAULT_MAX_TOOL_CALLS,
+  maxIterations: DEFAULT_MAX_ITERATIONS,
+  maxContextTokens: DEFAULT_MAX_CONTEXT_TOKENS,
+  maxConcurrency: DEFAULT_MAX_CONCURRENCY,
+  maxTotalSubAgents: DEFAULT_MAX_TOTAL_SUBAGENTS,
+} as const;
+
 /** 子代理默认只读工具集，避免误修改文件。 */
 export const DEFAULT_READONLY_TOOLS: ReadonlyArray<string> = [
   'read_file',
@@ -102,10 +120,12 @@ export interface RunInfo {
  * spawn 内部会捕获 agent loop 错误并转为 SubAgentResult(success=false)，
  * 此错误仅用于配置错误或服务装配失败等不可恢复场景。
  * Task 22 扩展：teamId / agentId 可选字段用于团队/消息场景下的错误定位。
+ * P0-B 扩展：code 字段用于机器可读的错误分类（如 'quota_exceeded'）。
  */
 export class SubAgentError extends Schema.TaggedError<SubAgentError>()('SubAgentError', {
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
   teamId: Schema.optional(Schema.String),
   agentId: Schema.optional(Schema.String),
+  code: Schema.optional(Schema.String),
 }) {}

@@ -23,6 +23,8 @@ export {
 export { filterToolRegistry } from './orchestrator-helpers';
 export {
   ActiveTrackerLive,
+  makeActiveTrackerLive,
+  type ActiveTrackerConfig,
   SubagentRegistryLive,
   type SubAgentOrchestratorConfig,
   makeSubAgentOrchestratorLive,
