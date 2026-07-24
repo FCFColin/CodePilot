@@ -28,7 +28,7 @@
  * - 不超过 500 行/文件 ✓
  */
 import { Context, Effect, Layer, Ref, Schema } from 'effect';
-import type { ToolDefinition, ToolV2 } from '@codepilot/tool';
+import type { ToolDefinition, ToolV2 } from '../tool-framework';
 
 // ============================================================================
 // 常量

@@ -9,6 +9,7 @@
 // - onPluginError 通过回调暴露, 默认 console.error
 
 import { For, Show, createContext, useContext, type JSX, type ParentProps } from 'solid-js';
+import { appendLog } from '../utils/logger';
 import {
   createSlotRegistry,
   type CodepilotTuiSlotName,
@@ -32,10 +33,7 @@ export type CodepilotTuiSlotErrorHandler = (event: CodepilotTuiSlotErrorEvent) =
 
 const defaultErrorHandler: CodepilotTuiSlotErrorHandler = (event) => {
   const msg = event.error instanceof Error ? event.error.message : String(event.error);
-  // eslint-disable-next-line no-console
-  console.error(
-    `[tui.slot] plugin "${event.pluginId}" failed at ${event.phase} in slot "${event.slot}": ${msg}`,
-  );
+  appendLog('error', `[tui.slot] plugin "${event.pluginId}" failed at ${event.phase} in slot "${event.slot}": ${msg}`);
 };
 
 // ---------------------------------------------------------------------------

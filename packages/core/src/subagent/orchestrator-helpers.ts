@@ -10,7 +10,7 @@
 // - toSubAgentError / toSubAgentResult：错误与结果适配（内部）
 import { Effect, Either, Layer, type Scope, Stream } from 'effect';
 
-import type { ToolRequirements } from '@codepilot/tool';
+import type { ToolRequirements } from '../tool-framework';
 import {
   AgentLoopService,
   makeAgentLoopLive,
@@ -21,7 +21,7 @@ import {
 } from '../agent';
 import { SessionStoreTestLive } from '../session/store';
 import { AgentEventBusTestLive } from '../agent/event-bus';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from '../database';
 import {
   DEFAULT_MAX_ITERATIONS,
   DEFAULT_MAX_TOOL_CALLS,

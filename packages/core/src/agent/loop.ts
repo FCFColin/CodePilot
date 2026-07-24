@@ -22,12 +22,12 @@ import {
   type ToolRequirements,
   type ToolDefinition,
   type ToolResult,
-} from '@codepilot/tool';
+} from '../tool-framework';
 import { UserInputSanitizer } from './pipeline';
 import { SessionStore, makeSessionId } from '../session/store';
 import { AgentEventBus } from './event-bus';
 import { setRequestId, TelemetryService } from '../telemetry';
-import { DrizzleDbService } from '@codepilot/db';
+import { DrizzleDbService } from '../database';
 // V2 SessionRunner 依赖（v2-cleanup-activate-v1 阶段 1：makeAgentLoopLive 委托 SessionRunner）
 import {
   SessionRunner,
@@ -41,7 +41,7 @@ import { listBuiltinModels } from '../models/registry';
 // P0-4 SubTask 4.1/4.3: 提供 SessionSnapshotsPersistentLive + SessionHistoryLive
 import { SessionSnapshotsPersistentLive } from '../session/snapshot';
 import { SessionHistoryLive } from '../session/history';
-import { SessionContextEpochLive } from '../system-context/epoch';
+import { SessionContextEpochLive } from '../memory/system-context/epoch';
 // Task P1-17: StopHooksService（独立阶段，与 HookEvent.TurnEnd 并存）
 import { StopHooksService, StopHooksServiceLive, type StopHookContext } from '../hook/stop-hooks';
 // codebase-slim-v3 Phase 6 Task 6.1: 类型定义与 UI dispatch 从 loop.ts 拆出
@@ -51,7 +51,7 @@ import { makeUiDispatch } from './loop-ui-dispatch';
 
 // Re-export canonical ToolDefinition from @codepilot/tool
 // Provider / ToolRegistry / AgentLoopConfig 定义已拆至 ./loop-types（codebase-slim-v3 Phase 6 Task 6.1）
-export type { ToolDefinition } from '@codepilot/tool';
+export type { ToolDefinition } from '../tool-framework';
 
 // ============================================================================
 // AgentLoopService

@@ -8,7 +8,7 @@ import {
   type SubAgentTask,
 } from '../../subagent/types';
 import { executeSubagentTool, makeSubagentToolV2 } from '../subagent';
-import { Tool, ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '../../tool-framework';
 
 const ctx: ToolContext = {
   sessionID: 's1',

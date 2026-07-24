@@ -1,14 +1,3 @@
-// repomap 模块单元测试
-// 对应 Python: tests/unit/test_repomap.py
-// 全盘 Effect-TS (ADR-024): Effect.runPromise + Effect.provide(RepoMapLive)
-//
-// 测试覆盖：
-// - PageRank 自实现算法（核心,必须覆盖）
-// - orderForQuery 相关性排序
-// - uniformScores 均匀分布回退
-// - parsePython tree-sitter 解析（需要 web-tree-sitter wasm）
-// - RepoMapLive Layer 集成测试（需要临时目录 + 文件写入）
-// - Drizzle 缓存命中/失效
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
 import { Effect } from 'effect';
@@ -26,11 +15,7 @@ import {
   RepoMapService,
 } from '../index';
 import type { Symbol } from '../index';
-import { makeDrizzleDbLive } from '@codepilot/db';
-
-// ============================================================================
-// PageRank 自实现算法单元测试（核心,必须覆盖）
-// ============================================================================
+import { makeDrizzleDbLive } from '../../database';
 
 describe('rankFiles (PageRank 自实现)', () => {
   it('空 fileSymbols 返回空 Map', () => {
@@ -49,7 +34,6 @@ describe('rankFiles (PageRank 自实现)', () => {
   });
 
   it('两个互相引用的文件分数和为 1.0', () => {
-    // a.py 定义 func_a，b.py 引用 func_a；b.py 定义 func_b，a.py 引用 func_b
     const fileSymbols = new Map<string, ReadonlyArray<Symbol>>([
       ['/a.py', [{ name: 'func_a', kind: 'def', line: 1, signature: '' }]],
       ['/b.py', [{ name: 'func_b', kind: 'def', line: 1, signature: '' }]],
@@ -60,15 +44,12 @@ describe('rankFiles (PageRank 自实现)', () => {
     ]);
     const result = rankFiles(fileSymbols, fileContents);
     expect(result.size).toBe(2);
-    // 分数和应接近 1.0
     const total = (result.get('/a.py') ?? 0) + (result.get('/b.py') ?? 0);
     expect(total).toBeCloseTo(1.0, 4);
-    // 互相引用，分数应相近（差异不大于 0.1）
     expect(Math.abs((result.get('/a.py') ?? 0) - (result.get('/b.py') ?? 0))).toBeLessThan(0.1);
   });
 
   it('被多文件引用的符号所在文件分数更高', () => {
-    // hub.py 定义 hub()，被 a.py 和 b.py 同时引用
     const fileSymbols = new Map<string, ReadonlyArray<Symbol>>([
       ['/hub.py', [{ name: 'hub', kind: 'def', line: 1, signature: '' }]],
       ['/a.py', [{ name: 'func_a', kind: 'def', line: 1, signature: '' }]],
@@ -81,7 +62,6 @@ describe('rankFiles (PageRank 自实现)', () => {
     ]);
     const result = rankFiles(fileSymbols, fileContents);
     expect(result.size).toBe(3);
-    // hub.py 应该有最高的 PageRank 分数（被多个文件引用）
     const hubScore = result.get('/hub.py') ?? 0;
     const aScore = result.get('/a.py') ?? 0;
     const bScore = result.get('/b.py') ?? 0;
@@ -90,7 +70,6 @@ describe('rankFiles (PageRank 自实现)', () => {
   });
 
   it('无引用关系的文件分数均等', () => {
-    // 三个文件，每个定义不同符号，但内容中不引用其他符号
     const fileSymbols = new Map<string, ReadonlyArray<Symbol>>([
       ['/a.py', [{ name: 'func_a', kind: 'def', line: 1, signature: '' }]],
       ['/b.py', [{ name: 'func_b', kind: 'def', line: 1, signature: '' }]],
@@ -103,15 +82,12 @@ describe('rankFiles (PageRank 自实现)', () => {
     ]);
     const result = rankFiles(fileSymbols, fileContents);
     expect(result.size).toBe(3);
-    // 三个孤立节点，分数应相等（各 1/3）
     for (const score of result.values()) {
       expect(score).toBeCloseTo(1 / 3, 4);
     }
   });
 
   it('悬挂节点（出度为 0）的 PR 被均匀分配', () => {
-    // a.py 定义 func_a，b.py 引用 func_a，但 b.py 的符号 func_b 没有人引用
-    // b.py 是悬挂节点（出度为 0）
     const fileSymbols = new Map<string, ReadonlyArray<Symbol>>([
       ['/a.py', [{ name: 'func_a', kind: 'def', line: 1, signature: '' }]],
       ['/b.py', [{ name: 'func_b', kind: 'def', line: 1, signature: '' }]],
@@ -122,15 +98,10 @@ describe('rankFiles (PageRank 自实现)', () => {
     ]);
     const result = rankFiles(fileSymbols, fileContents);
     expect(result.size).toBe(2);
-    // 总和应接近 1.0（归一化后）
     const total = (result.get('/a.py') ?? 0) + (result.get('/b.py') ?? 0);
     expect(total).toBeCloseTo(1.0, 4);
   });
 });
-
-// ============================================================================
-// orderForQuery 相关性排序测试
-// ============================================================================
 
 describe('orderForQuery', () => {
   it('空 query 返回所有文件按 PageRank 降序', () => {
@@ -157,8 +128,6 @@ describe('orderForQuery', () => {
       ['/database.py', 0.7], // database.py PageRank 更高，但 query 命中 auth.py 文件名
     ]);
     const result = orderForQuery(fileSymbols, scores, 'auth login');
-    // auth.py 文件名匹配 +2，符号 Login 匹配 +1 = +3
-    // database.py 不匹配 = 0
     expect(result[0]).toBe('/auth.py');
   });
 
@@ -185,15 +154,10 @@ describe('orderForQuery', () => {
       ['/b.py', 0.4],
     ]);
     const result = orderForQuery(fileSymbols, scores, 'Foo');
-    // 两个文件都匹配符号 Foo，按 PageRank 排序
     expect(result[0]).toBe('/a.py');
     expect(result[1]).toBe('/b.py');
   });
 });
-
-// ============================================================================
-// uniformScores 均匀分布回退测试
-// ============================================================================
 
 describe('uniformScores', () => {
   it('空文件列表返回空 Map', () => {
@@ -217,13 +181,8 @@ describe('uniformScores', () => {
   });
 });
 
-// ============================================================================
-// parsePython 解析器测试（需要 web-tree-sitter wasm）
-// ============================================================================
-
 describe('parsePython', () => {
   beforeEach(() => {
-    // 每个 test 前重置 Parser 状态，避免相互影响
     resetParserState();
   });
 
@@ -243,12 +202,10 @@ describe('parsePython', () => {
       '',
     ].join('\n');
     const result = await Effect.runPromise(parsePython(source));
-    // 应提取 Foo (class), bar (def), baz (def)
     const names = result.map((s) => s.name);
     expect(names).toContain('Foo');
     expect(names).toContain('bar');
     expect(names).toContain('baz');
-    // 类型正确
     const foo = result.find((s) => s.name === 'Foo');
     expect(foo?.kind).toBe('class');
     const bar = result.find((s) => s.name === 'bar');
@@ -293,18 +250,12 @@ describe('parsePython', () => {
 
   it('语法错误的源码不抛异常', async () => {
     const source = 'def broken(:\n    return\n';
-    // 不应抛异常，应返回部分结果或空数组
     const result = await Effect.runPromise(
       parsePython(source).pipe(Effect.catchAll(() => Effect.succeed([]))),
     );
-    // tree-sitter 容错解析，可能返回部分符号或空数组
     expect(Array.isArray(result)).toBe(true);
   });
 });
-
-// ============================================================================
-// RepoMapLive Layer 集成测试（需要临时目录 + 文件写入）
-// ============================================================================
 
 describe('RepoMapLive Layer 集成', () => {
   let tmpDir: string;
@@ -380,16 +331,12 @@ describe('RepoMapLive Layer 集成', () => {
         Effect.provide(makeDrizzleDbLive({ url: 'file::memory:', skipMigrations: true })),
       ),
     );
-    // 应包含 sample.py 的符号
     expect(result.text).toContain('sample.py');
     expect(result.text).toContain('MyClass');
     expect(result.text).toContain('method');
     expect(result.text).toContain('standalone');
-    // 应有 entries
     expect(result.entries.length).toBeGreaterThan(0);
-    // 应有 PageRank 分数
     expect(result.scores.size).toBeGreaterThan(0);
-    // 应有 hash
     expect(result.hash).toBeTruthy();
     expect(result.hash.startsWith('files:')).toBe(true);
   });
@@ -426,7 +373,6 @@ describe('RepoMapLive Layer 集成', () => {
   });
 
   it('缓存命中：第二次 build 不重新解析', async () => {
-    // 使用一个独立的临时目录避免污染
     const cacheDir = await nodeFs.mkdtemp(nodePath.join(nodeOs.tmpdir(), 'codepilot-cache-test-'));
     try {
       await nodeFs.writeFile(
@@ -434,7 +380,6 @@ describe('RepoMapLive Layer 集成', () => {
         "def hello():\n    return 'hi'\n",
         'utf-8',
       );
-      // 首次构建
       const first = await Effect.runPromise(
         Effect.gen(function* () {
           const svc = yield* RepoMapService;
@@ -445,7 +390,6 @@ describe('RepoMapLive Layer 集成', () => {
         ),
       );
       expect(first.text).toContain('hello');
-      // 第二次构建（同一 Layer 实例,应命中工作区增量缓存）
       const second = await Effect.runPromise(
         Effect.gen(function* () {
           const svc = yield* RepoMapService;
@@ -468,12 +412,10 @@ describe('RepoMapLive Layer 集成', () => {
       'def cached_func():\n    pass\n',
       'utf-8',
     );
-    // 第一次 build 填充缓存
     const built = await Effect.runPromise(
       Effect.gen(function* () {
         const svc = yield* RepoMapService;
         const repoMap = yield* svc.build(tmpDir);
-        // 立即查缓存
         const cached = yield* svc.getCached(repoMap.hash);
         return { repoMap, cached };
       }).pipe(
@@ -519,7 +461,6 @@ describe('RepoMapLive Layer 集成', () => {
         Effect.provide(makeDrizzleDbLive({ url: 'file::memory:', skipMigrations: true })),
       ),
     );
-    // auth.py 应该排在 database.py 之前
     const authIdx = result.entries.findIndex((e) => e.path.includes('auth.py'));
     const dbIdx = result.entries.findIndex((e) => e.path.includes('database.py'));
     expect(authIdx).toBeGreaterThanOrEqual(0);

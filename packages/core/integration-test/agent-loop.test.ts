@@ -13,7 +13,7 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { Effect, Layer, Stream } from 'effect';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from '../src/database';
 import { agent } from '../src';
 const {
   AgentLoopService,
@@ -24,7 +24,7 @@ const {
 } = agent;
 import type { ToolRegistry, ToolDefinition, Provider } from '../src/agent/loop';
 import type { AgentEvent, ProviderResponse, ToolCall } from '../src/agent/types';
-import type { ToolResult } from '@codepilot/tool';
+import type { ToolResult } from '../src/tool-framework';
 import { AgentEvent as Ev } from '../src/agent/types';
 
 // ============================================================================

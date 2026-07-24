@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import { Tool, type ToolV2, textResult } from '@codepilot/tool';
+import { Tool, type ToolV2, textResult } from '../tool-framework';
 import { SleepInput } from '../schema';
 
 /**

@@ -19,19 +19,13 @@ import { ConfigManager, ConfigValidationError } from '../service';
 import { ConfigManagerLive, ConfigOverrideStoreLive } from '../layer';
 import type { CliArgs } from '../types';
 
-// T1.D.9: ConfigManagerLive 依赖 ConfigOverrideStore，需通过 Layer.provide 注入
 const ConfigManagerFullLive = Layer.provide(ConfigManagerLive, ConfigOverrideStoreLive);
 
-// 辅助：写入临时 JSON 配置文件，返回路径（调用方负责 unlink）
 const writeTempConfig = async (data: Record<string, unknown>): Promise<string> => {
   const tmpPath = nodePath.join(nodeOs.tmpdir(), `cp-test-config-${randomUUID()}.json`);
   await nodeFs.writeFile(tmpPath, JSON.stringify(data));
   return tmpPath;
 };
-
-// ============================================================================
-// 环境变量保存/恢复
-// ============================================================================
 
 const ENV_KEYS = ['CODEPILOT_PROVIDER', 'CODEPILOT_API_KEY', 'CODEPILOT_SECURITY__WORKSPACE_ROOT'];
 const saved: Record<string, string | undefined> = {};
@@ -54,10 +48,6 @@ const runLoad = (opts?: { cliArgs?: CliArgs; configPath?: string; skipEnvFile?: 
       return yield* m.load(opts);
     }).pipe(Effect.provide(ConfigManagerFullLive)),
   );
-
-// ============================================================================
-// 测试
-// ============================================================================
 
 describe('config schema', () => {
   it('默认 Config providers 为空对象（无内置预置 provider）', () => {
@@ -141,11 +131,6 @@ describe('SecretStr', () => {
     expect(getSecretValue(p.api_key)).toBe('sk-secret');
   });
 
-  // ==========================================================================
-  // T2.3 (#18 / C1 — P1 严重安全) SecretStr 运行时保护测试
-  // 防止日志/错误信息中泄露明文 API Key
-  // ==========================================================================
-
   it('Schema 解码后 api_key 为 SafeSecret 实例（非裸字符串）', () => {
     const p = Schema.decodeUnknownSync(ProviderConfig)({
       api_key: 'sk-secret',
@@ -164,24 +149,19 @@ describe('SecretStr', () => {
   it('toString() 返回 [REDACTED]（防止字符串拼接泄露）', () => {
     const s = makeSecretStr('sk-test-12345');
     expect(s.toString()).toBe('[REDACTED]');
-    // 字符串拼接触发 toString()
     expect('key=' + s).toBe('key=[REDACTED]');
-    // 模板字符串触发 toString()
     expect(`key=${s}`).toBe('key=[REDACTED]');
-    // String() 强制转换触发 toString()
     expect(String(s)).toBe('[REDACTED]');
   });
 
   it('toJSON() 返回 [REDACTED]（防止 JSON.stringify 泄露）', () => {
     const s = makeSecretStr('sk-test-12345');
     expect(s.toJSON()).toBe('[REDACTED]');
-    // JSON.stringify 调用 toJSON()
     expect(JSON.stringify(s)).toBe('"[REDACTED]"');
   });
 
   it('util.inspect 返回 [REDACTED]（防止 console.log 泄露）', () => {
     const s = makeSecretStr('sk-test-12345');
-    // 触发 Symbol.for('nodejs.util.inspect.custom')
     expect(nodeUtil.inspect(s)).toBe('[REDACTED]');
   });
 
@@ -198,13 +178,9 @@ describe('SecretStr', () => {
 
   it('SafeSecret 实例的字符串属性不可访问明文', () => {
     const s = makeSecretStr('sk-test-12345');
-    // Object.keys / Object.entries 不返回 Symbol 属性
     expect(Object.keys(s)).toEqual([]);
     expect(Object.entries(s)).toEqual([]);
-    // JSON.stringify 不泄露
     expect(JSON.stringify(s)).not.toContain('sk-test-12345');
-    // 直接访问 SECRET_SYMBOL 也无法获取（private 语法只在编译时保护，运行时仍可读，
-    // 但需要拿到 Symbol 引用；外部代码无法 import SECRET_SYMBOL）
   });
 
   it('错误信息中拼接 api_key 不泄露明文', () => {
@@ -213,7 +189,6 @@ describe('SecretStr', () => {
       base_url: 'http://x',
       model: 'm',
     });
-    // 模拟错误抛出场景
     const err = new Error(`Provider config invalid: ${p.api_key}`);
     expect(err.message).toContain('[REDACTED]');
     expect(err.message).not.toContain('sk-secret-XYZ');
@@ -230,11 +205,6 @@ describe('SecretStr', () => {
   });
 });
 
-// ==========================================================================
-// T2.5 (#66 — P2) SecretBranded: SecretStr + Schema.brand("Secret")
-// 在 T2.3 SafeSecret 运行时保护基础上，附加编译期类型标记
-// ==========================================================================
-
 describe('SecretBranded (T2.5 #66)', () => {
   it('makeSecretBranded 构造的值仍为 SafeSecret 实例（运行时保护不丢失）', () => {
     const s = makeSecretBranded('sk-branded-12345');
@@ -245,7 +215,6 @@ describe('SecretBranded (T2.5 #66)', () => {
   it('makeSecretBranded 与 makeSecretStr 运行时行为一致', () => {
     const a = makeSecretBranded('sk-x');
     const b = makeSecretStr('sk-x');
-    // 两者均为 SafeSecret 实例，明文一致
     expect(a.getSecret()).toBe(b.getSecret());
     expect(a.toString()).toBe('[REDACTED]');
     expect(b.toString()).toBe('[REDACTED]');
@@ -270,14 +239,11 @@ describe('SecretBranded (T2.5 #66)', () => {
   });
 
   it('ProviderConfig.api_key 解码后携带 Secret brand（Schema.brand 落地验证）', () => {
-    // Schema.brand 在类型层面附加 Brand<"Secret">，运行时值仍为 SafeSecret 实例
-    // 此测试验证 Schema 解码路径正常工作（brand 不阻塞解码）
     const p = Schema.decodeUnknownSync(ProviderConfig)({
       api_key: 'sk-brand-verify',
       base_url: 'http://x',
       model: 'm',
     });
-    // 解码成功 + 明文可访问 + 运行时保护生效
     expect(getSecretValue(p.api_key)).toBe('sk-brand-verify');
     expect(JSON.stringify(p)).not.toContain('sk-brand-verify');
   });
@@ -288,14 +254,12 @@ describe('SecretBranded (T2.5 #66)', () => {
       base_url: 'http://x',
       model: 'm',
     });
-    // encode SecretBranded 应返回原始 string
     const encoded = Schema.encodeSync(ProviderConfig)(p);
     expect(encoded.api_key).toBe('sk-roundtrip');
   });
 
   it('getSecretValue 接受 SecretBranded 类型（兼容性验证）', () => {
     const s: SecretBranded = makeSecretBranded('sk-compat');
-    // SecretBranded 应可传给接受 SecretStr 的函数（brand 是子类型）
     expect(getSecretValue(s)).toBe('sk-compat');
     expect(getSecretValue(undefined)).toBe('');
   });
@@ -499,14 +463,11 @@ describe('ConfigManager.getCurrent', () => {
 
 describe('JSON 配置文件读取', () => {
   it('读取 JSON 配置文件覆盖默认值', async () => {
-    // 显式设置 API Key 以通过 validateConfig，避免依赖 .env 文件泄漏
-    // （与其他 runLoad 测试一致；beforeEach/afterEach 负责 save/restore）
     process.env.CODEPILOT_API_KEY = 'sk-test-json-config';
     delete process.env.CODEPILOT_PROVIDER;
 
     const tmpDir = await import('node:os').then((m) => m.tmpdir());
     const { randomUUID } = await import('node:crypto');
-    // 使用 randomUUID 确保文件名唯一，避免并发测试运行冲突
     const tmpPath = nodePath.join(tmpDir, `cp-test-config-${randomUUID()}.json`);
     const fs = await import('node:fs/promises');
     await fs.writeFile(

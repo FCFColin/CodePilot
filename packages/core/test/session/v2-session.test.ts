@@ -20,7 +20,7 @@ import { describe, it, expect } from 'bun:test';
 import { Effect, Layer, Ref, Deferred, Fiber } from 'effect';
 import { SessionRunner, type RunError } from '../../src/session/runner';
 import { SessionSnapshots, SessionSnapshotsLive } from '../../src/session/snapshot';
-import { SessionContextEpoch, SessionContextEpochLive } from '../../src/system-context/epoch';
+import { SessionContextEpoch, SessionContextEpochLive } from '../../src/memory/system-context/epoch';
 import {
   createSessionInput,
   getSessionInputPending,
@@ -29,7 +29,7 @@ import {
   listSessionInputBySession,
   createDbWithMigrations,
   type Database,
-} from '@codepilot/db';
+} from '../src/database';
 
 // ============================================================================
 // 辅助：in-memory SQLite 构造（每个测试独立 DB 实例）

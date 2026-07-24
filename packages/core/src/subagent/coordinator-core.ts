@@ -9,9 +9,9 @@
 // - 纯函数逻辑（decomposeTask / topologicalLayers / scheduleSubTasks / aggregateResults）
 // - 实例 + Layer 工厂（buildCoordinatorService / makeCoordinatorLive / makeCoordinator）
 import { Context, Effect, Layer, type Scope } from 'effect';
-import type { ToolRequirements } from '@codepilot/tool';
+import type { ToolRequirements } from '../tool-framework';
 import type { CacheSafeParams } from '@codepilot/llm';
-import type { AgentDefinition } from '../agent/agent-registry';
+import type { AgentDefinition } from './types';
 import { SubAgentError } from './types';
 
 // ============================================================================

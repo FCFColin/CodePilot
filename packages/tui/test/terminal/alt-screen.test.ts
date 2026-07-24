@@ -382,6 +382,8 @@ describe('AltScreenManager (Task 21.1)', () => {
 // 集成测试 (skip on CI - 需要真实 TTY)
 // ---------------------------------------------------------------------------
 
+// skip 原因：需真实 TTY + alt screen 终端，CI 环境跳过
+// 本地验证命令：bun test packages/tui/test/terminal/alt-screen.test.ts
 describe.skip('AltScreenManager 集成测试 (需真实终端)', () => {
   // 集成测试：需要真实 TTY 环境，CI 中无 TTY 跳过。
   // 需求：支持 alt screen 切换的终端 (绝大多数现代终端均支持)。

@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionStore, SessionStoreLive, makeSessionId, type SessionId } from '../../session';
-import { DrizzleDbService, makeDrizzleDbLive } from '@codepilot/db';
+import { DrizzleDbService, makeDrizzleDbLive } from '../../database';
 
 // ============================================================================
 // 测试夹具:临时 SQLite 文件

@@ -13,7 +13,7 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { Effect, Layer } from 'effect';
-import * as tool from '@codepilot/tool';
+import * as tool from '../src/tool-framework';
 // BuiltinToolsV2Layer 实现位于 @codepilot/core（AGENTS.md: Tool 实现归 core，@codepilot/tool 仅框架）
 import * as coreTools from '@codepilot/core';
 const {
@@ -25,7 +25,7 @@ const {
   validateToolName,
   TOOL_NAME_PATTERN,
 } = tool;
-import type { ToolDefinition, ToolResult, ToolContext } from '@codepilot/tool';
+import type { ToolDefinition, ToolResult, ToolContext } from '../src/tool-framework';
 
 // ============================================================================
 // Mock 工具构造

@@ -12,11 +12,11 @@
 //   3. 9 个工具名清单与设计一致（通过 Tool.info(t).name 提取）
 import { describe, it, expect } from 'bun:test';
 import { Effect, Layer } from 'effect';
-import { McpClientService } from '@codepilot/mcp';
+import { McpClientService } from '../../mcp-client';
 import { MemoryService } from '../../memory/service';
 import { RepoMapService } from '../../repomap/service';
 import { ActiveTrackerService, SubAgentService } from '../../subagent/service';
-import { QuestionService, Tool } from '@codepilot/tool';
+import { QuestionService, Tool } from '../../tool-framework';
 import {
   makeAdvancedToolsV2Layer,
   makeAllAdvancedToolsV2,

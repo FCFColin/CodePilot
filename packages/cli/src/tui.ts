@@ -37,6 +37,17 @@ import {
 
 const { SessionStore, AgentLoopService, makeSessionId } = agent;
 
+// P1-1: 无意义问候语黑名单 — 提取 session 摘要时跳过这些内容
+const GREETING_BLACKLIST = new Set([
+  '你好', 'hi', 'hello', 'test', '?', '？', 'hey', 'ok', '好的',
+  '嗯', '在吗', '在', '1', '2', '3', 'ping', 'foo', 'bar', 'aaa', 'bbb',
+]);
+function isGreeting(text: string): boolean {
+  const t = text.trim();
+  if (t.length >= 5) return false;
+  return GREETING_BLACKLIST.has(t.toLowerCase());
+}
+
 function setupUtf8Encoding(): void {
   if (typeof (process.stdout as any).setEncoding === 'function') {
     (process.stdout as any).setEncoding('utf8');
@@ -88,14 +99,17 @@ export async function runTui(app: AppRuntime): Promise<void> {
 
   // 启动时异步加载最近会话，用于 HomePage 展示（失败时静默回退为空列表）。
   // Task 6: 过滤空标题且无消息的会话，最多返回 5 条。
+  // Bug 2: 对于标题不明确的会话，从首条用户消息提取摘要，不再显示 Session ID。
   const recentSessions: ReadonlyArray<RecentSession> = await Effect.runPromise(
     Effect.provide(
       Effect.gen(function* () {
         const store = yield* SessionStore;
         const sessions = yield* store.listSessions();
+        // P0-2: 扩展 isEmptyTitle 范围, 拦截 "Session sess-..." 和裸 "sess-..." 等
         const isEmptyTitle = (title: string) =>
           !title?.trim() ||
-          /^Session\s+\d+/i.test(title) ||
+          /^Session\s+/i.test(title) ||
+          /^sess-\w+/i.test(title) ||
           title === 'New session' ||
           title === 'Untitled session';
         const withStats = yield* Effect.all(
@@ -115,11 +129,32 @@ export async function runTui(app: AppRuntime): Promise<void> {
           .filter(({ session, stats }) => !(isEmptyTitle(session.title) && stats.messageCount === 0))
           .map(({ session }) => session)
           .slice(0, 5);
-        return filtered.map((s) => ({
-          id: s.id,
-          title: s.title,
-          updatedAt: s.updatedAt,
-        })) satisfies ReadonlyArray<RecentSession>;
+        // Bug 2: 对标题不明确的会话, 尝试从首条用户消息提取摘要
+        // P1-1: 提取 session 摘要 — 跳过无意义问候语, fallback 为 (short-id)
+        const withTitles = yield* Effect.all(
+          filtered.map((s) =>
+            Effect.gen(function* () {
+              if (!isEmptyTitle(s.title)) {
+                return { id: s.id, title: s.title, updatedAt: s.updatedAt } as const;
+              }
+              // 读取会话消息, 提取首条有意义的 user 消息作为摘要
+              const messages = yield* store.context(s.id).pipe(
+                Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<{ role: string; content: string }>)),
+              );
+              // P1-1: 跳过问候语, 取第一条有意义的 user 消息
+              const meaningfulMsg = messages.find(
+                (m) => m.role === 'user' && m.content?.trim() && !isGreeting(m.content),
+              );
+              const summary = meaningfulMsg
+                ? meaningfulMsg.content.trim().slice(0, 40)
+                : '';  // P1-1: 空字符串 — HomePage 会 fallback 为 (short-id)
+              return { id: s.id, title: summary, updatedAt: s.updatedAt } as const;
+            }),
+          ),
+          { concurrency: 5 },
+        );
+        // P0-2: filter(Boolean) 保证数组致密, 杜绝序号跳号
+        return withTitles.filter((s) => s != null) satisfies ReadonlyArray<RecentSession>;
       }).pipe(
         Effect.catchAll(() => Effect.succeed([] as ReadonlyArray<RecentSession>)),
         Logger.withMinimumLogLevel(LogLevel.None),
@@ -399,14 +434,19 @@ export async function runTui(app: AppRuntime): Promise<void> {
   };
 
   const onSendMessage = (text: string): void => {
-    streamController.pushUserMessage(text);
-
     if (!sessionId && state.route.data().type === 'home') {
+      // P0 Bug 1: 在路由切换后再推送用户消息, 确保 MessageList 已挂载。
+      // 原实现先 pushUserMessage 再 ensureSession, 导致消息推入时 HomePage 仍可见,
+      // 渲染层出现重叠。修复后: ensureSession() → route navigate → pushUserMessage → sendWithSession。
       // Task 6: 记录首条用户消息并设置临时标题
       firstUserInput = text;
       const tempTitle = text.trim().slice(0, 24) || 'New session';
       ensureSession()
-        .then((sid) => updateSessionTitle(sid, tempTitle, tuiLayer))
+        .then((sid) => {
+          // P0 Bug 1: 此时 route 已切换到 session, MessageList 已挂载
+          streamController.pushUserMessage(text);
+          return updateSessionTitle(sid, tempTitle, tuiLayer);
+        })
         .then(() => sendWithSession(text))
         .catch((e: unknown) => {
           const msg = e instanceof Error ? e.message : String(e);
@@ -414,6 +454,8 @@ export async function runTui(app: AppRuntime): Promise<void> {
         });
       return;
     }
+    // 已在 session 中, 直接推送并执行
+    streamController.pushUserMessage(text);
     sendWithSession(text);
   };
 

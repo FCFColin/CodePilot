@@ -32,7 +32,7 @@ import {
 //   方法中抛出，承载细粒度错误分类（retryable / retryAfterMs）。
 // - V2 LLMError：此处 class 形式（TaggedError），由 V2 LLMClient / LLM Service
 //   抛出，承载 Route+Client 层的运行时错误（fetch 失败 / HTTP 非 2xx /
-//   protocol 同步抛错 / 熔断器开启 / schema 解码失败等）。
+//   protocol 同步抛错 / schema 解码失败等）。
 //
 // 关系：V2 class 是 V1 Union 在 Route+Client 层的运行时载体——V1 Provider 抛出
 // 的细粒度错误（如 AuthError / RateLimitError）在 V2 路径上经由 adaptLLMProvider

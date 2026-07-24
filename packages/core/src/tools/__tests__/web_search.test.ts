@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import { Effect } from 'effect';
 import { WebSearchToolV2, execute } from '../web_search';
-import { Tool, ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '../../tool-framework';
 
 const ctx: ToolContext = {
   sessionID: 's1',

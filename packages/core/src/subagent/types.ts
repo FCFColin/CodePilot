@@ -1,7 +1,7 @@
 // SubAgent 模块类型定义。全盘 Effect-TS（ADR-024）：
 // readonly interface（对应 Python @dataclass）+ Schema.TaggedError。
 import { Schema, type Effect, type Scope } from 'effect';
-import type { ToolRequirements } from '@codepilot/tool';
+import type { ToolRequirements } from '../tool-framework';
 import type { CacheSafeParams } from '@codepilot/llm';
 
 // 限额常量（对应 Python SubAgentTask 的 Field 默认值）
@@ -30,6 +30,33 @@ export const RESEARCH_SYSTEM_PROMPT =
   'gather information. Do NOT modify any files.\n\n' +
   'When you have enough information, provide a focused answer. ' +
   'Be concise and cite specific file paths and line numbers.';
+
+// ============================================================================
+// 团队成员 Agent 定义（Task 3: 从 agent/agent-registry.ts 迁入）
+// 与 agent 模块的 AgentDefinition（注册表条目）区别：
+// - 本文件 AgentDefinition 是团队协作成员（systemPrompt/teamRole/capabilities）
+// - agent/agent-registry.ts 的 AgentDefinition 是注册表条目（mode/steps/permissions/model）
+// ============================================================================
+
+/** Agent 在团队中的角色。 */
+export type TeamRole = 'leader' | 'worker' | 'observer' | 'standalone';
+
+/** 团队成员 Agent 定义（coordinator 任务分解 / 团队编排使用）。 */
+export interface AgentDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly systemPrompt: string;
+  readonly allowedTools?: ReadonlyArray<string>;
+  readonly disallowedTools?: ReadonlyArray<string>;
+  readonly maxToolCallsPerTurn?: number;
+  readonly maxIterations?: number;
+  readonly readOnly?: boolean;
+  readonly teamRole?: TeamRole;
+  readonly teamId?: string;
+  readonly capabilities?: ReadonlyArray<string>;
+  readonly canCoordinate?: boolean;
+}
 
 /** 子代理任务定义（对应 Python SubAgentTask dataclass）。 */
 export interface SubAgentTask {

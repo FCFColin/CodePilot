@@ -1,23 +1,7 @@
 // sidecar-entry.ts — Sidecar 子进程入口 (utilityProcess IPC + HTTP Server)
-//
-// 升级要点：
-// 1. 在 IPC 基础上同时启动 @codepilot/server HTTP Server
-// 2. HTTP Server 提供 REST API + SSE，供 renderer 直接访问
-// 3. IPC 保留用于进程管理（ready/exit 信号）
-// 4. HTTP 端口通过 IPC 事件传递给 main 进程
-//
-// 模块结构:
-//   sidecar-layer.ts       — Layer 构建 + ToolRegistry 桥接
-//   sidecar-handlers.ts    — RPC handler 集合（保留用于 IPC 回退）
-//   sidecar-entry.ts       — 主入口 (HTTP Server + IPC 生命周期 + parentPort 抽象)
-//
-// Task P2-9：原 sidecar-entry-utils.ts 已合并到本文件（getParentPort + ParentPort）。
-// sidecar-handlers.ts 改为从本文件 import getParentPort（ES module 循环 import 安全：
-// getParentPort 仅在 RPC handler 内部调用，模块顶层不访问）。
 
 import { Effect } from 'effect';
-import { provider } from '@codepilot/core';
-import { createServer } from '@codepilot/server';
+import { provider, createServer } from '@codepilot/core';
 
 import type { SidecarRequest, SidecarResponse, SidecarEvent } from './sidecar-client';
 

@@ -18,13 +18,9 @@ import { AgentEventBusTestLive } from '../event-bus';
 import { GOAL_ACHIEVED_MARKER } from '../pipeline';
 import type { AgentEvent, ProviderResponse, ToolCall, ToolResult } from '../types';
 import { AgentEvent as Ev } from '../types';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from '../../database';
 import { makeScriptedProvider } from '../../../test-utils/fixtures';
 
-// ============================================================================
-// P1-19: makeAgentLoopLive 构建期需 SessionStore | AgentEventBus | DrizzleDbService。
-// Layer.mergeAll 不解析层间依赖（会报 Service not found），必须用 Layer.provide 注入。
-// 参考 integration-test/agent-loop.test.ts:163-171 的正确装配模式。
 function makeAgentLoopDepsLayer() {
   return Layer.mergeAll(
     SessionStoreTestLive,
@@ -52,10 +48,6 @@ function resp(text: string, toolCalls: ToolCall[] = [], stopReason = 'stop'): Pr
   };
 }
 
-// ============================================================================
-// 测试辅助：Mock ToolRegistry
-// ============================================================================
-
 interface MockToolOpts {
   name: string;
   resultContent?: string;
@@ -73,7 +65,6 @@ function makeMockToolRegistry(tools: MockToolOpts[]): ToolRegistry {
       execute: () =>
         Effect.gen(function* () {
           if (t.delay) yield* Effect.sleep(`${t.delay} millis` as never);
-          // ToolResult 运行时为 @codepilot/tool.ToolResult (output/isError)，非 agent/types (content/success)
           const result = {
             output: t.resultContent ?? `result of ${t.name}`,
             isError: !(t.success ?? true),
@@ -95,10 +86,6 @@ function makeMockToolRegistry(tools: MockToolOpts[]): ToolRegistry {
   };
 }
 
-// ============================================================================
-// 工具：收集 Stream 中的全部事件
-// ============================================================================
-
 function collectEvents(
   stream: Stream.Stream<AgentEvent>,
 ): Effect.Effect<AgentEvent[], never, SessionStore> {
@@ -115,14 +102,7 @@ function collectEvents(
   });
 }
 
-// ============================================================================
-// Tests
-// ============================================================================
-
 describe('AgentLoopService', () => {
-  // --------------------------------------------------------------------------
-  // 1. 单轮对话（无工具调用）
-  // --------------------------------------------------------------------------
   it('单轮对话：emit text_delta + usage + turn_end', async () => {
     const provider = makeScriptedProvider({
       responses: [resp('你好，我是 CodePilot')],
@@ -133,7 +113,6 @@ describe('AgentLoopService', () => {
     const fullLayer = makeFullLayer(AgentLoopLive);
 
     const program = Effect.gen(function* () {
-      // 先创建 session
       const store = yield* SessionStore;
       const sid = yield* store.create();
       const svc = yield* AgentLoopService;
@@ -143,7 +122,6 @@ describe('AgentLoopService', () => {
       });
       const events = yield* collectEvents(stream);
 
-      // 断言
       const types = events.map((e) => e.type);
       expect(types).toContain('text_delta');
       expect(types).toContain('usage');
@@ -158,9 +136,6 @@ describe('AgentLoopService', () => {
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 2. 多轮对话（含工具调用 + 续行）
-  // --------------------------------------------------------------------------
   it('多轮对话：工具调用后继续生成最终回复', async () => {
     const toolCall: ToolCall = {
       id: 'call-1',
@@ -188,7 +163,6 @@ describe('AgentLoopService', () => {
       const events = yield* collectEvents(stream);
       const types = events.map((e) => e.type);
 
-      // 应包含两轮的 text_delta
       const textEvents = events.filter((e) => e.type === 'text_delta') as Array<
         Extract<AgentEvent, { type: 'text_delta' }>
       >;
@@ -196,11 +170,9 @@ describe('AgentLoopService', () => {
       expect(textEvents[0].text).toBe('我来读取文件');
       expect(textEvents[1].text).toBe('文件内容已读取完毕，这是你的答案');
 
-      // 应包含 tool_call 与 tool_result
       expect(types).toContain('tool_call');
       expect(types).toContain('tool_result');
 
-      // tool_call 的参数应正确
       const toolCallEvent = events.find((e) => e.type === 'tool_call') as Extract<
         AgentEvent,
         { type: 'tool_call' }
@@ -208,16 +180,12 @@ describe('AgentLoopService', () => {
       expect(toolCallEvent.name).toBe('read_file');
       expect(toolCallEvent.arguments.path).toBe('/tmp/test.txt');
 
-      // 最后应有 turn_end
       expect(types[types.length - 1]).toBe('turn_end');
     });
 
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 3. 工具调用：未知工具应返回失败 result
-  // --------------------------------------------------------------------------
   it('工具调用：未知工具返回 success=false', async () => {
     const toolCall: ToolCall = {
       id: 'call-1',
@@ -250,9 +218,6 @@ describe('AgentLoopService', () => {
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 4. 流式输出：text_delta 顺序正确
-  // --------------------------------------------------------------------------
   it('流式输出：事件按生成顺序到达', async () => {
     const provider = makeScriptedProvider({
       responses: [resp('第一条')],
@@ -269,7 +234,6 @@ describe('AgentLoopService', () => {
       const stream = yield* svc.run({ userInput: 'hi', sessionId: sid });
       const events = yield* collectEvents(stream);
 
-      // 顺序应为：text_delta → usage → turn_end
       expect(events[0].type).toBe('text_delta');
       expect(events[1].type).toBe('usage');
       expect(events[2].type).toBe('turn_end');
@@ -278,9 +242,6 @@ describe('AgentLoopService', () => {
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 5. 错误处理：prompt injection 检测
-  // --------------------------------------------------------------------------
   it('错误处理：prompt injection 输入被拦截', async () => {
     const provider = makeScriptedProvider({ responses: [resp('should not reach')] });
     const toolRegistry = makeMockToolRegistry([]);
@@ -298,7 +259,6 @@ describe('AgentLoopService', () => {
       });
       const events = yield* collectEvents(stream);
 
-      // 应有 error 事件，不调用 provider
       const errorEvent = events.find((e) => e.type === 'error') as Extract<
         AgentEvent,
         { type: 'error' }
@@ -310,9 +270,6 @@ describe('AgentLoopService', () => {
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 6. 错误处理：空输入
-  // --------------------------------------------------------------------------
   it('错误处理：空输入被拦截', async () => {
     const provider = makeScriptedProvider({ responses: [resp('x')] });
     const toolRegistry = makeMockToolRegistry([]);
@@ -333,18 +290,13 @@ describe('AgentLoopService', () => {
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 7. 错误处理：达到迭代上限
-  // --------------------------------------------------------------------------
   it('错误处理：达到迭代上限时停止', async () => {
-    // 构造持续返回不同工具调用的 provider（避免循环检测先触发）
     const responses = Array.from({ length: 10 }, (_, i) =>
       resp('doing ' + i, [{ id: 'c' + i, name: 'noop', arguments: { step: i } } as ToolCall]),
     );
     const provider = makeScriptedProvider({ responses });
     const toolRegistry = makeMockToolRegistry([{ name: 'noop' }]);
 
-    // 设置极小的 maxIterations 加速测试
     const AgentLoopLive = makeAgentLoopLive({
       provider,
       toolRegistry,
@@ -370,11 +322,7 @@ describe('AgentLoopService', () => {
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 8. 错误处理：循环检测强制终止
-  // --------------------------------------------------------------------------
   it('错误处理：循环检测触发强制终止', async () => {
-    // 重复相同工具调用 N 次
     const toolCall: ToolCall = {
       id: 'c1',
       name: 'repeat',
@@ -410,9 +358,6 @@ describe('AgentLoopService', () => {
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 9. Goal Mode：达到 marker 时退出并发 goal_achieved 事件
-  // --------------------------------------------------------------------------
   it('Goal Mode：检测到 GOAL_ACHIEVED_MARKER 时退出', async () => {
     const provider = makeScriptedProvider({
       responses: [
@@ -437,10 +382,8 @@ describe('AgentLoopService', () => {
       });
       const events = yield* collectEvents(stream);
 
-      // 应有 goal_achieved 事件
       const goalEvent = events.find((e) => e.type === 'goal_achieved');
       expect(goalEvent).toBeDefined();
-      // 应有 turn_end
       const turnEnd = events.find((e) => e.type === 'turn_end');
       expect(turnEnd).toBeDefined();
     });
@@ -448,9 +391,6 @@ describe('AgentLoopService', () => {
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
   });
 
-  // --------------------------------------------------------------------------
-  // 10. UI Callback 透传
-  // --------------------------------------------------------------------------
   it('UI Callback：事件透传到 callback', async () => {
     const provider = makeScriptedProvider({ responses: [resp('hello')] });
     const toolRegistry = makeMockToolRegistry([]);
@@ -487,9 +427,6 @@ describe('AgentLoopService', () => {
     expect(seen).toContain('turn_end');
   });
 
-  // --------------------------------------------------------------------------
-  // 11. 工具定义传递给 provider
-  // --------------------------------------------------------------------------
   it('工具定义：formatToolsForLLM 的结果传递给 provider.chat', async () => {
     const provider = makeScriptedProvider({ responses: [resp('ok')] });
     const toolRegistry = makeMockToolRegistry([{ name: 'read_file' }, { name: 'write_file' }]);
@@ -506,7 +443,6 @@ describe('AgentLoopService', () => {
 
     await Effect.runPromise(Effect.provide(program as any, fullLayer));
 
-    // provider 应收到 2 个工具定义
     expect(provider.lastChatTools).toHaveLength(2);
     const toolNames = (provider.lastChatTools as Array<{ name: string }>).map((t) => t.name);
     expect(toolNames).toContain('read_file');

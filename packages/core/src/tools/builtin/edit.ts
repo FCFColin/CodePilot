@@ -1,10 +1,10 @@
 import { promises as fsPromises, statSync } from 'node:fs';
 import path from 'node:path';
 import { Effect } from 'effect';
-import { EditInput } from '@codepilot/tool';
-import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
-import { decodeInput as makeDecoder, guardPathWithSandbox } from '@codepilot/tool';
-import type { ToolV2 } from '@codepilot/tool';
+import { EditInput } from '../../tool-framework';
+import { ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
+import { decodeInput as makeDecoder, guardPathWithSandbox } from '../../tool-framework';
+import type { ToolV2 } from '../../tool-framework';
 import type { SandboxService } from '@codepilot/security';
 import { makeV2FromLegacy } from '../registry/v2-bridge';
 

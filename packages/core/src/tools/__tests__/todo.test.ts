@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { Effect } from 'effect';
 import { TodoToolV2, clearAllTodos, execute } from '../todo';
-import { Tool, ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '../../tool-framework';
 
 const ctx: ToolContext = {
   sessionID: 's1',

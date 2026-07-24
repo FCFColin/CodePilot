@@ -13,7 +13,7 @@ async function getChromium(): Promise<typeof import('playwright-core')['chromium
   return chromiumMod.chromium;
 }
 import { WebBrowserInput, toInputSchema } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import { PinnedDnsService } from '@codepilot/security';
 import { toolDefinitionToV2 } from './registry/v2-bridge';

@@ -7,6 +7,7 @@
 // - 触发时打印 deprecation warning (每个 api 名字只 warn 一次)
 // - 文件 ≤ 200 行
 
+import { appendLog } from '../utils/logger';
 import type { Command as KeymapCommand, CommandCategory, KeymapState } from '../keymap';
 import type { CodepilotTuiCommand, CodepilotTuiCommandApi, CodepilotTuiDialogApi } from './api';
 import type { DialogState } from '../store';
@@ -17,10 +18,7 @@ const warned = new Set<string>();
 function warnDeprecated(api: string, replacement: string): void {
   if (warned.has(api)) return;
   warned.add(api);
-  // eslint-disable-next-line no-console
-  console.warn(
-    `[tui.plugin] deprecated v1 API "${api}" used; replace with "${replacement}" (will be removed in v2)`,
-  );
+  appendLog('warn', `[tui.plugin] deprecated v1 API "${api}" used; replace with "${replacement}" (will be removed in v2)`);
 }
 
 // ---------------------------------------------------------------------------

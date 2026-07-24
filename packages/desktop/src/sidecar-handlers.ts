@@ -20,7 +20,7 @@ import {
   SessionStatusService,
   security,
 } from '@codepilot/core';
-import { Tool } from '@codepilot/tool';
+import { Tool } from '@codepilot/core';
 import type { LLMEvent } from '@codepilot/llm';
 
 import type { SidecarEvent } from './sidecar-client';

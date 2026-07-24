@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted（2026-07-17）
+Accepted (Implemented)（2026-07-17）
 
 ## 上下文
 

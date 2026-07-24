@@ -53,12 +53,8 @@ export default defineConfig({
           // 将其打包进 bundle, 避免 main/sidecar 入口 require() 失败.
           '@codepilot/core',
           '@codepilot/llm',
-          '@codepilot/server',
-          '@codepilot/db',
           '@codepilot/shared',
           '@codepilot/security',
-          '@codepilot/tool',
-          '@codepilot/mcp',
         ],
       }),
       rawMarkdownPlugin(),

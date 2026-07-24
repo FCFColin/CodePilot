@@ -1,11 +1,5 @@
 /**
  * Server 模式 — 启动 HTTP Server，提供 REST API + SSE。
- *
- * 对齐 OpenCode 的 `opencode serve` 命令：
- * - 启动 @codepilot/server HTTP Server
- * - 绑定到指定端口（默认 0 = 随机端口）
- * - 输出 URL 供外部客户端连接
- * - 支持 --port / --host / --password 参数
  */
 import { Effect, Layer } from 'effect';
 import {
@@ -37,15 +31,16 @@ import {
   SessionStoreLive,
   ServerAdapterLive,
   makeRunnerProvider,
+  createServer,
+  type ServerOptions,
 } from '@codepilot/core';
-import { makeDrizzleDbLive, DrizzleDbError } from '@codepilot/db';
+import { makeDrizzleDbLive, DrizzleDbError } from '@codepilot/core';
 import {
   createProviderFromConfig,
   LLMProvider,
   type ProviderConfig,
   type ProviderType,
 } from '@codepilot/llm';
-import { createServer, type ServerOptions } from '@codepilot/server';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';

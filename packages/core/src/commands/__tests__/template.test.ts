@@ -1,4 +1,4 @@
-﻿// commands/template 单测 (Task 2.6)
+// commands/template 单测 (Task 2.6)
 // 覆盖 parseFrontmatter（YAML frontmatter 解析）+ expandInlineCommands（!`cmd` 展开）。
 import { describe, it, expect } from 'bun:test';
 import { Effect } from 'effect';
@@ -58,13 +58,17 @@ describe('expandInlineCommands', () => {
         super(`cmd failed: ${cmd}`);
       }
     }
-    await expect(
-      Effect.runPromise(
+    const result = await Effect.runPromise(
+      Effect.either(
         expandInlineCommands(
           'x !`bad` y',
           (cmd): Effect.Effect<string, CmdError> => Effect.fail(new CmdError(cmd)),
         ),
       ),
-    ).rejects.toBeInstanceOf(CmdError);
+    );
+    expect(result._tag).toBe('Left');
+    if (result._tag === 'Left') {
+      expect(result.left).toBeInstanceOf(CmdError);
+    }
   });
 });

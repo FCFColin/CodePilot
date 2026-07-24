@@ -37,18 +37,18 @@ import {
   markSessionInputPromoted,
   type Database,
   type SessionInputRow,
-} from '@codepilot/db';
+} from '../../../database';
 import { PinnedDnsNoResolveLive } from '@codepilot/security';
 import { SessionHistory } from '../../history';
 import { SessionSnapshots } from '../../snapshot';
-import { SessionContextEpoch } from '../../../system-context/epoch';
-import { makeKey, type Snapshot } from '../../../system-context';
-import type { EnvironmentData, GitStatusData } from '../../../system-context/builtins';
+import { SessionContextEpoch } from '../../../memory/system-context/epoch';
+import { makeKey, type Snapshot } from '../../../memory/system-context';
+import type { EnvironmentData, GitStatusData } from '../../../memory/system-context/builtins';
 import { AgentEventBus } from '../../../agent/event-bus';
 import { SessionRunnerModel } from '../model';
 import { SessionStore } from '../../store';
 import { type PreservedSegment } from '../../snip-compaction';
-import type { ToolRequirements } from '@codepilot/tool';
+import type { ToolRequirements } from '../../../tool-framework';
 import type { SystemContextProvider } from '../../../context/types';
 import {
   makeDirectoryProvider,

@@ -12,7 +12,7 @@
 // - makeResearchSubagent：研究子代理工厂
 // - makeSubAgentFullLayer：完整装配 Layer
 import { Effect, Layer, Ref, type Scope } from 'effect';
-import type { ToolRequirements } from '@codepilot/tool';
+import type { ToolRequirements } from '../tool-framework';
 import type { Provider, ToolRegistry } from '../agent';
 import {
   DEFAULT_READONLY_TOOLS,

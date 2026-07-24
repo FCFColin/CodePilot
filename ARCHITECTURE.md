@@ -2,7 +2,7 @@
 
 > **文档定位**: CodePilot 设计规范（What & Why）。
 > **真相源**: 本文档与 docs/CURRENT-STATE.md 共同维护项目架构真相。当前状态以 docs/CURRENT-STATE.md 为准，本文档描述设计原则与决策理由。
-> **ADR 索引**: 实际 ADR 文件见 docs/adr/（001-005）。
+> **ADR 索引**: 实际 ADR 文件见 docs/adr/（001-011，共 11 份）。
 
 ---
 
@@ -32,7 +32,7 @@ CodePilot 采用 Bun workspace monorepo，`packages/*` 下 11 个 TypeScript 包
 | 包 | npm 名 | 职责 | @codepilot 依赖 |
 |----|--------|------|----------------|
 | `packages/security` | `@codepilot/security` | 安全：sandbox / command filter / approval / SSRF / secret | 0 |
-| `packages/llm` | `@codepilot/llm` | LLM 适配层：15+ Provider 适配 + CircuitBreaker / RateLimiter + 统一类型（含 ProviderResponse） | shared |
+| `packages/llm` | `@codepilot/llm` | LLM 适配层：9+ Provider 适配 (1 config-driven) + retryEffect (指数退避重试) + 统一类型（含 ProviderResponse） | shared |
 | `packages/tool` | `@codepilot/tool` | 工具框架：types / registry / executor / service / schema / question / truncate | security |
 | `packages/db` | `@codepilot/db` | 数据库层：Drizzle ORM schema（25 表）/ migrations / DrizzleDbService | 0（仅外部：drizzle-orm、libsql） |
 | `packages/shared` | `@codepilot/shared` | 跨端共享 UI 工具与类型：ui-types / types / props / utils / stream / diff | 0（仅 peer：solid-js） |
@@ -109,24 +109,26 @@ Effect-TS Layer 的核心范式：
 - **`Context.Tag`** — Service 标识。每个 Service（如 `SessionStore`、`ToolRegistryService`、`TelemetryService`、`PluginRegistryService`）用 `Context.Tag("Name")<Self, Interface>()` 声明，通过 `Effect.gen` + `yield*` 获取。`Context.Tag` 标识符在全项目内必须唯一。
 - **`buildAppBaseLayer`** — 基础 Layer 合并（Logger + Config + Db + Telemetry），定义在 `packages/core/src/layers/index.ts`，通过 `Layer.mergeAll` 一次性组装。`DbLive`（`packages/core/src/layers/db-layer.ts`）依赖 `DrizzleDbService`，组合根在 `cli/src/app.ts`。
 - **`FiberRef`** — 跨 fiber 传播的上下文。`requestId` FiberRef（`packages/core/src/telemetry/trace-context.ts`）在 Agent Loop 每次迭代生成并传播，供 `audit_log` / 遥测关联。
-- **`Queue.dropping` + `Stream.takeUntilEffect`** — 异步协调与背压。FailoverProvider 用此实现 inflight 上限与背压拒绝。
+- **`Queue.dropping` + `Stream.takeUntilEffect`** — 异步协调与背压。`retryEffect`（`packages/llm/src/retry.ts`，指数退避重试）用此实现 inflight 上限与背压控制。
 
 组合根的好处：
 - 所有依赖在启动时一次性组装，配置验证在此之前已完成
 - 测试时用 `*TestLive`（如 `SessionStoreTestLive`、`SandboxTestLive`、`SecurityServiceTestLive`）替换任意 Service，无需框架支持
 - 新增依赖时只需修改一个位置（`createApp`），变更影响范围明确
 
-**装配实例**（`packages/cli/src/app.ts:262-282`）：
+**装配实例**（`packages/cli/src/app.ts`，V2 为唯一生产路径）：
 
 ```
 const drizzleDbLayer = makeDrizzleDbLive({ url: resolveDbUrl("codepilot.db") })
 const servicesLayerWithDb = Layer.provide(servicesLayer, drizzleDbLayer)
-const advancedRegistration = Layer.provide(AdvancedToolsLayer, servicesLayerWithDb)
+const advancedRegistration = Layer.provide(makeAdvancedToolsV2Layer(), servicesLayerWithDb)
 const fullRegistrationLayer = Layer.provideMerge(
-  Layer.mergeAll(BuiltinToolsLayer, advancedRegistration, ExtendedToolsLayer),
+  Layer.mergeAll(BuiltinToolsV2Layer, advancedRegistration, ExtendedToolsV2Layer),
   ToolRegistryLive,
 )
 ```
+
+> V1 `BuiltinToolsLayer` / `AdvancedToolsLayer` / `ExtendedToolsLayer` 已删除（ADR-009 阶段 5 完成），V2 Layer 为唯一注册路径。
 
 ---
 
@@ -168,7 +170,7 @@ Provider 的 `generate` / `stream` 返回 `Effect.Stream<AgentEvent>`，通过 `
 
 事件类型为类型化联合体：`text_delta` / `thinking_delta` / `tool_call` / `tool_result` / `usage` / `error` / `turn_end` / `goal_achieved`。
 
-Provider 适配器实现在 `@codepilot/llm`（`packages/llm/src/`）：OpenAI、Anthropic、Azure、OpenRouter、Groq、Mistral、DeepSeek、Ollama、LMStudio、Together、Google AI、Grok、Bedrock、Vertex、Mock 等 15+ Provider，底层由 `openai-compat.ts`（`OPENAI_COMPAT_PRESETS` 配置表）提供 OpenAI 兼容 Provider 基类、`route/protocols/anthropic-messages.ts` 提供 Anthropic 原生协议。`@codepilot/llm` 的 `makeFailoverProvider`（`packages/llm/src/failover.ts`）提供故障切换：健康轮询 + 顺序故障切换 + retry + rateLimit + `Queue.dropping` 背压。
+Provider 适配器实现在 `@codepilot/llm`（`packages/llm/src/`）：OpenAI、Anthropic、Azure、OpenRouter、Groq、Mistral、DeepSeek、Ollama、LMStudio、Together、Google AI、Grok、SenseNova、Mock 等 9+ Provider（1 个 config-driven 聚合 10 个 OpenAI 兼容预设），底层由 `openai-compat.ts`（`OPENAI_COMPAT_PRESETS` 配置表）提供 OpenAI 兼容 Provider 基类、`route/protocols/anthropic-messages.ts` 提供 Anthropic 原生协议、`route/protocols/gemini.ts` 提供 Gemini 原生协议。`@codepilot/llm` 的 `retryEffect`（`packages/llm/src/retry.ts`）提供指数退避重试（替代已删除的 CircuitBreaker/RateLimiter）。
 
 ---
 
@@ -248,7 +250,6 @@ CodePilot 已具备插件系统（`packages/core/src/plugin/`）：
 - `manifest.ts` — 插件清单 Schema（name / version / hooks / tools）
 - `validation.ts` — 清单校验
 - `registry.ts` — 注册表实现
-- `scoped-runtime.ts` — 插件作用域运行时
 
 插件可注册工具（`source: "plugin"` 写入 `tool` 表）与 Hook，通过 `PluginService.load(manifest)` + `execute(id, input)` 消费。MCP 工具（`source: "mcp"`）走单独的 `McpClientLive` 路径（`@codepilot/mcp` 包）。
 
@@ -264,14 +265,20 @@ CodePilot 已具备插件系统（`packages/core/src/plugin/`）：
 
 ---
 
-## 关键 ADR 索引（ADR-001 ~ ADR-005）
+## 关键 ADR 索引（ADR-001 ~ ADR-011）
 
-> 实际 ADR 文件清单见 [docs/adr/](docs/adr/)。状态以各 ADR 文件"状态/Status"字段为准。
+> 完整 ADR 索引见 [`docs/adr/README.md`](docs/adr/README.md)（区分 Active / Archived）。状态以各 ADR 文件"状态/Status"字段为准。
 
 | 编号 | 决策 | 状态 |
 |------|------|------|
-| ADR-001 | 遥测后端分层：CLI/TUI Noop；desktop/server opt-in OTLP；SaaS 永禁 | Accepted（2026-07-17 修订） |
-| ADR-002 | Provider 流式接口使用 Effect.Stream + typed events | Accepted |
-| ADR-003 | TUI 架构——OpenTUI + SolidJS | Accepted |
-| ADR-004 | Effect-TS 全栈架构 | Accepted |
-| ADR-005 | 桌面端策略——Electron | Accepted |
+| ADR-001 | 遥测后端分层：CLI/TUI Noop；desktop/server opt-in OTLP；SaaS 永禁 | Accepted (Implemented) |
+| ADR-002 | Provider 流式接口使用 Effect.Stream + typed events | Accepted (Implemented) |
+| ADR-003 | TUI 架构——OpenTUI + SolidJS | Accepted (Implemented) |
+| ADR-004 | Effect-TS 全栈架构 | Accepted (Implemented) |
+| ADR-005 | 桌面端策略——Electron | Accepted (Implemented) |
+| ADR-006 | Effect v4 Beta 迁移评估（延后迁移） | Archived |
+| ADR-007 | OpenTUI 0.4 终端能力支持评估 | Accepted (Implemented) |
+| ADR-008 | 拆分 @codepilot/core 为多个领域子包 | Archived |
+| ADR-009 | V1/V2 双轨工具收敛与 v2-bridge 占位修复 | Accepted (Implemented) |
+| ADR-010 | TUI 插件体系与 UI kit 抽取评估 | Accepted (Implemented) |
+| ADR-011 | 跨包 Context.Tag 重名模式 | Accepted (Implemented) |

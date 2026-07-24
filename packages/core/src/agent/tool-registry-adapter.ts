@@ -10,7 +10,7 @@ import {
   type ToolContext,
   type ToolDefinition,
   type ToolV2,
-} from '@codepilot/tool';
+} from '../tool-framework';
 import type { ToolRegistry } from './loop';
 
 /**

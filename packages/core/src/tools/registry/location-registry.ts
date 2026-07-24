@@ -20,7 +20,7 @@
  * `core/src/tools/registry/`，与 tools/ 子目录统一。
  */
 import { Context, Effect, Layer, Ref, Schema } from 'effect';
-import type { ToolV2 } from '@codepilot/tool';
+import type { ToolV2 } from '../../tool-framework';
 
 // ============================================================================
 // Location 类型

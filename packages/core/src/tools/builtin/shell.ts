@@ -1,13 +1,13 @@
 import { exec } from 'node:child_process';
 import { Effect } from 'effect';
-import { BashInput } from '@codepilot/tool';
+import { BashInput } from '../../tool-framework';
 import { PowerShellInput } from '../../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
-import { decodeInput as makeDecoder } from '@codepilot/tool';
+import { ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
+import { decodeInput as makeDecoder } from '../../tool-framework';
 import { decodeInput as makeDecoderPs } from '../../utils';
 import { SandboxService } from '@codepilot/security';
 import type { ValidationResult } from '@codepilot/security';
-import type { ToolV2 } from '@codepilot/tool';
+import type { ToolV2 } from '../../tool-framework';
 import { makeV2FromLegacy } from '../registry/v2-bridge';
 import { analyzeCommandSafety, regexBasedSafetyCheck } from './bash-ast';
 

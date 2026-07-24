@@ -97,6 +97,7 @@ export function CommandPalette(props: CommandPaletteProps = {}) {
 
   const [query, setQuery] = createSignal('');
   const [selectedIdx, setSelectedIdx] = createSignal(0);
+  const [hoverIdx, setHoverIdx] = createSignal<number | null>(null);
 
   // 命令列表: palette 命令 + input 命令 (转换格式)
   const allCommands = createMemo<ReadonlyArray<Command>>(() => {
@@ -181,22 +182,32 @@ export function CommandPalette(props: CommandPaletteProps = {}) {
         </Show>
         <box flexDirection="column" flexGrow={1}>
           <For each={filteredCommands()}>
-            {(cmd, idx) => (
-              <box
-                backgroundColor={idx() === selectedIdx() ? theme.colors().backgroundElement : theme.colors().background}
-                paddingX={1}
-                flexDirection="row"
-              >
-                <text fg={theme.colors().text}>{cmd.title}</text>
-                <Show when={cmd.slashName}>
-                  <text fg={theme.colors().textMuted}> ({cmd.slashName})</text>
-                </Show>
-                <text fg={theme.colors().textMuted}> [{cmd.category}]</text>
-              </box>
-            )}
+            {(cmd, idx) => {
+              const active = () => idx() === selectedIdx() || idx() === hoverIdx();
+              return (
+                <box
+                  backgroundColor={active() ? theme.colors().backgroundElement : theme.colors().background}
+                  paddingX={1}
+                  paddingY={1}
+                  flexDirection="row"
+                  onMouseOver={() => {
+                    setHoverIdx(idx());
+                    setSelectedIdx(idx());
+                  }}
+                  onMouseOut={() => setHoverIdx(null)}
+                  onMouseUp={handleSubmit}
+                >
+                  <text fg={theme.colors().text}>{cmd.title}</text>
+                  <Show when={cmd.slashName}>
+                    <text fg={theme.colors().textMuted}> ({cmd.slashName})</text>
+                  </Show>
+                  <text fg={theme.colors().textMuted}> [{cmd.category}]</text>
+                </box>
+              );
+            }}
           </For>
         </box>
-        <text paddingX={1} fg={theme.colors().textMuted}>↑↓ Navigate · Enter Select · Esc Close</text>
+        <text paddingX={1} fg={theme.colors().textMuted}>↑↓ Navigate · Enter Select · Esc Close · Mouse supported</text>
       </box>
     </Show>
   );

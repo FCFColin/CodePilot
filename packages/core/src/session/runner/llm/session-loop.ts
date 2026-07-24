@@ -14,12 +14,12 @@
  * - 主循环成功结束时发布 turn_end 事件到 bus（触发 AgentLoopService.run 订阅者 Stream 优雅关闭）。
  */
 import { Effect } from 'effect';
-import { DrizzleDbService, type SessionInputRow } from '@codepilot/db';
+import { DrizzleDbService, type SessionInputRow } from '../../../database';
 import type { AgentEvent } from '../../../agent/types';
 import { AgentEventBus } from '../../../agent/event-bus';
 import { makeSessionId } from '../../store';
 import { SessionSnapshots, type SessionSnapshot } from '../../snapshot';
-import type { ToolRequirements } from '@codepilot/tool';
+import type { ToolRequirements } from '../../../tool-framework';
 import {
   ContinueAfterCompaction,
   ContinueAfterOverflowCompaction,

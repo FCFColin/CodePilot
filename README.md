@@ -10,7 +10,7 @@
 
 ## 特性
 
-- **多 Provider 支持（15+）**: Anthropic / OpenAI / Google / Groq / Mistral / Azure / OpenRouter / Together / DeepSeek / ollama / lmstudio / mock 等
+- **多 Provider 支持（9+）**: Anthropic / OpenAI / Google / Groq / Mistral / Azure / OpenRouter / Together / DeepSeek / ollama / lmstudio / mock 等（1 个 config-driven provider 聚合多个 OpenAI 兼容预设）
 - **三层安全模型**: 沙箱执行 + 操作审批 + 输出过滤 + SSRF 防护
 - **Session V2 持久化**: 基于 Drizzle ORM + SQLite，支持会话恢复与检查点
 - **多形态入口**: Electron 桌面应用 + OpenTUI 终端界面 + CLI 命令行 + 纯 HTTP 服务端
@@ -127,7 +127,7 @@ packages/
 ├── core/       # 核心域：AgentLoop / session / provider / config / commands / git / hooks / subagent / context / memory / repomap / skill / plugin / telemetry / 全部工具实现 / server 适配层 / 14 Schema 模块
 ├── db/         # 数据库层：Drizzle ORM schema / migrations / DrizzleDbService
 ├── desktop/    # Electron shell + 完整 SolidJS UI（main/preload/sidecar + UI 组件库 + 18 语言 i18n + pages 系统 + shared 组件层）
-├── llm/        # LLM 适配层：15+ Provider 适配 + resilience + 统一类型（含 ProviderResponse）
+├── llm/        # LLM 适配层：9+ Provider 适配器（1 config-driven）+ retryEffect（指数退避重试）+ 统一类型（含 ProviderResponse）
 ├── mcp/        # MCP client + MCP 工具实现
 ├── security/   # 安全：sandbox / command filter / approval / SSRF / secret
 ├── server/     # 纯 HTTP 服务端框架（零 @codepilot 业务依赖）：native http + 手写路由 + SSE + Auth/CORS
@@ -194,15 +194,19 @@ Schema 实现见 [`packages/db/src/schema.ts`](packages/db/src/schema.ts)。
 
 ### ADR 文档
 
-架构决策记录存放于 [`docs/adr/`](docs/adr/)，共 11 份（ADR-001 ~ ADR-011），关键 ADR：
+架构决策记录存放于 [`docs/adr/`](docs/adr/)，共 11 份（ADR-001 ~ ADR-011），索引见 [`docs/adr/README.md`](docs/adr/README.md)：
 
 - [ADR-001](docs/adr/001-no-enterprise-telemetry.md) - 禁用企业级遥测
 - [ADR-002](docs/adr/002-event-based-provider-streaming.md) - 基于事件的 Provider 流式
 - [ADR-003](docs/adr/003-tui-architecture.md) - TUI 架构
 - [ADR-004](docs/adr/004-effect-ts-architecture.md) - Effect-TS 全栈架构
 - [ADR-005](docs/adr/005-desktop-strategy.md) - Desktop 策略
+- [ADR-006](docs/adr/archive/006-effect-v4-migration-assessment.md) - Effect v4 迁移评估（已归档）
 - [ADR-007](docs/adr/007-opentui-terminal-capabilities.md) - OpenTUI 终端能力
+- [ADR-008](docs/adr/archive/008-core-package-split.md) - Core 拆分评估（已归档）
 - [ADR-009](docs/adr/009-v1-v2-tool-convergence.md) - V1/V2 工具收敛
+- [ADR-010](docs/adr/010-tui-plugin-and-ui-kit-extraction.md) - TUI 插件与 UI kit 评估
+- [ADR-011](docs/adr/011-cross-package-context-tag-sharing.md) - 跨包 Context.Tag 重名模式
 
 ---
 

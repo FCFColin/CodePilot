@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { QuestionService } from '@codepilot/tool';
+import { QuestionService } from '../tool-framework';
 import { AskUserQuestionInput } from '../schema';
 import {
   type ToolContext,
@@ -8,7 +8,7 @@ import {
   type ToolV2,
   errorResult,
   textResult,
-} from '@codepilot/tool';
+} from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import { makeV2FromLegacy } from './registry/v2-bridge';
 

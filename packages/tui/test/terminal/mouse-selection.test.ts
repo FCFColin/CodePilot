@@ -377,6 +377,8 @@ describe('tryGetRenderableText (辅助函数)', () => {
 // 集成测试 (skip on CI - 需要真实 TTY + 鼠标)
 // ---------------------------------------------------------------------------
 
+// skip 原因：需真实 TTY + 鼠标事件终端，CI 环境跳过
+// 本地验证命令：bun test packages/tui/test/terminal/mouse-selection.test.ts
 describe.skip('MouseSelection 集成测试 (需真实终端)', () => {
   // 集成测试：需要真实 TTY 环境 + 鼠标事件，CI 中无 TTY 跳过。
   // 需求：支持鼠标报告的终端 (iTerm2 / xterm / WezTerm 等)。

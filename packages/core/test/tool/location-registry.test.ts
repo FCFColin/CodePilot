@@ -14,7 +14,7 @@
 // （与 v2-session.test.ts 风格一致，不修改 src 源文件约束）。
 import { describe, it, expect } from 'bun:test';
 import { Effect, Schema } from 'effect';
-import { Tool, type ToolV2, type ToolCallContext } from '@codepilot/tool';
+import { Tool, type ToolV2, type ToolCallContext } from '../src/tool-framework';
 import {
   LocationRegistry,
   LocationRegistryLive,

@@ -13,7 +13,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execute, VerifyPlanExecutionTool } from '../verify';
-import type { ToolContext } from '@codepilot/tool';
+import type { ToolContext } from '../../tool-framework';
 
 // ============================================================================
 // 测试辅助

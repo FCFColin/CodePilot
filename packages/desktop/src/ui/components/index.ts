@@ -10,7 +10,7 @@
  *                                       仅依赖主题 CSS 变量，不依赖 platform context。
  *                                       适合跨页面/跨业务复用。
  *   - `src/renderer/components/` — 业务组件层
- *                                 职责：desktop 特定业务组件（FileTree / Onboarding /
+ *                                 职责：desktop 特定业务组件（Onboarding /
  *                                       ProviderConfig / Updater / CommandPalette /
  *                                       dialog-fork / dialog-revert / dialog-session-diff /
  *                                       dnd-tabs / file-drop-zone 等），依赖

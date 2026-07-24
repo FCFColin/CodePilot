@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import { Effect, Layer } from 'effect';
 import { WebFetchToolV2, execute } from '../builtin/fetch';
-import { Tool, ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '../../tool-framework';
 import { PinnedDnsService } from '@codepilot/security';
 
 // Mock PinnedDnsService — 公网 URL 测试用

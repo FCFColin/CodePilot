@@ -4,12 +4,12 @@
 import { Context, Effect, Layer } from 'effect';
 import { drizzle } from 'drizzle-orm/libsql';
 import type { Client } from '@libsql/client';
-import { schema, runMigrations } from '@codepilot/db';
+import { schema, runMigrations } from '../database';
 import * as nodePath from 'node:path';
 import * as nodeFs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import * as nodeCrypto from 'node:crypto';
-import { DrizzleDbService } from '@codepilot/db';
+import { DrizzleDbService } from '../database';
 import {
   DEFAULT_REPOMAP_CONFIG,
   IGNORED_DIRS,

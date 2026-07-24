@@ -10,7 +10,7 @@
 import { Context, Effect, Either, Layer } from 'effect';
 import { createClient, type Client } from '@libsql/client';
 import { drizzle } from 'drizzle-orm/libsql';
-import { schema, runMigrations } from '@codepilot/db';
+import { schema, runMigrations } from '../database';
 import {
   DEFAULT_MEMORY_SCOPE,
   MEMORY_SCHEMA_VERSION,

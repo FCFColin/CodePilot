@@ -6,7 +6,7 @@ import {
   SkillError as CanonicalSkillError,
   type SkillInfo as CanonicalSkillInfo,
 } from '../../skill';
-import { Tool, ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '../../tool-framework';
 
 const ctx: ToolContext = {
   sessionID: 's1',

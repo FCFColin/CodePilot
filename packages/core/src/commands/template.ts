@@ -5,7 +5,7 @@ import { Effect } from 'effect';
 
 // ── Frontmatter 解析 ──
 
-const FRONTMATTER_RE = /^---\s*\n(.*?)\n---\s*\n?([\s\S]*)$/;
+const FRONTMATTER_RE = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/;
 
 /** 解析标量值（boolean / number / 去引号字符串）。 */
 function parseScalar(value: string): unknown {

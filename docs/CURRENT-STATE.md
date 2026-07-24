@@ -29,7 +29,7 @@ Bun workspace monorepo，`packages/*` 下 **11 个 TS 包 + 1 个独立 Python S
 | 包 | 职责 | @codepilot 依赖 |
 |--------|------|-----------------|
 | `security` | sandbox / command filter / approval / SSRF / secret | 0 |
-| `llm` | 15+ Provider 适配 + CircuitBreaker / RateLimiter + 统一类型（含 `ProviderResponse` 单一真相源） | shared |
+| `llm` | 9+ Provider 适配 (1 config-driven) + retryEffect (指数退避重试) + 统一类型（含 `ProviderResponse` 单一真相源） | shared |
 | `tool` | 工具框架（仅框架）：types / registry / executor / service / schema / question / truncate | security |
 | `db` | Drizzle ORM schema / migrations / DrizzleDbService | 0（仅外部） |
 | `shared` | 跨端共享 UI 工具与类型：ui-types / types / props / utils / stream / diff | 0（仅 peer：solid-js） |
@@ -66,20 +66,21 @@ server → (external only: effect)
 
 ## §3 ADR 索引
 
-实际 ADR 文件位于 `docs/adr/`，共 10 个（001-005、007-011；**006 缺失**）。
+实际 ADR 文件位于 `docs/adr/`，共 11 份（ADR-001 ~ ADR-011），完整索引见 [`docs/adr/README.md`](adr/README.md)。
 
 | 编号 | 标题 | 状态 |
 |------|------|------|
-| ADR-001 | 遥测后端分层策略——本地 Noop + desktop/server 允许 OTLP（SaaS 永禁） | Accepted（2026-07-17 修订） |
-| ADR-002 | Provider 流式接口使用 Effect.Stream + typed events | Accepted |
-| ADR-003 | TUI 架构——OpenTUI + SolidJS | Accepted |
-| ADR-004 | Effect-TS 全栈架构 | Accepted |
-| ADR-005 | 桌面端策略——Electron | Accepted |
-| ADR-007 | OpenTUI 0.4 终端能力支持评估 | Accepted |
-| ADR-008 | 拆分 @codepilot/core 为多个领域子包 | Proposed（待评审） |
-| ADR-009 | V1/V2 双轨工具收敛与 v2-bridge 占位修复 | Accepted（保守推进） |
-| ADR-010 | TUI 插件体系与 UI kit 抽取评估 | Accepted（不抽取 `packages/ui/`） |
-| ADR-011 | 跨包 Context.Tag 重名模式 | Accepted（2026-07-17） |
+| ADR-001 | 遥测后端分层策略——本地 Noop + desktop/server 允许 OTLP（SaaS 永禁） | Accepted (Implemented) |
+| ADR-002 | Provider 流式接口使用 Effect.Stream + typed events | Accepted (Implemented) |
+| ADR-003 | TUI 架构——OpenTUI + SolidJS | Accepted (Implemented) |
+| ADR-004 | Effect-TS 全栈架构 | Accepted (Implemented) |
+| ADR-005 | 桌面端策略——Electron | Accepted (Implemented) |
+| ADR-006 | Effect v4 Beta 迁移评估（延后迁移） | Archived |
+| ADR-007 | OpenTUI 0.4 终端能力支持评估 | Accepted (Implemented) |
+| ADR-008 | 拆分 @codepilot/core 为多个领域子包 | Archived |
+| ADR-009 | V1/V2 双轨工具收敛与 v2-bridge 占位修复 | Accepted (Implemented) |
+| ADR-010 | TUI 插件体系与 UI kit 抽取评估 | Accepted (Implemented) |
+| ADR-011 | 跨包 Context.Tag 重名模式 | Accepted (Implemented) |
 
 ---
 
@@ -93,7 +94,7 @@ server → (external only: effect)
 | Session | `packages/core/src/session/{store,types,checkpoint,status-service}.ts`（SessionStore 7 方法：append/list/get/update/delete/archive/restore） |
 | Agent Loop | `packages/core/src/agent/`（`loop.ts` 主体，`run()` 返回 `Effect<Stream<AgentEvent>>`） |
 | Context | `packages/core/src/context/{service,layer,types,tokenizer,strategies,compress-llm,provider-registry}.ts` |
-| LLM Providers | `packages/llm/src/{openai-compat,provider,failover,circuit-breaker,rate-limiter,resilience,types}.ts` |
+| LLM Providers | `packages/llm/src/{openai-compat,provider,retry,retry-http,types}.ts` |
 | CLI 组合根 | `packages/cli/src/app.ts` |
 
 ### V2 目录（codebase-deep-slim-v2 阶段 1-4 完成后已接入主流程）
@@ -133,8 +134,9 @@ server → (external only: effect)
 | `ARCHITECTURE.md` | 设计规范（What & Why） |
 | `docs/future-design.md` | 未实现的未来设计意图与已实现约束 |
 | `docs/roadmap.md` | 项目路线图 |
-| `docs/adr/` | 详细决策记录（001-005、007-011；006 缺失） |
-| `docs/{budgets,cli-reference,error-handling-policy,logging-policy,security-policy}.md` | 预算 / CLI 参考 / 错误处理 / 日志 / 安全策略 |
+| `docs/adr/` | 详细决策记录（001-011，共 11 份；索引见本文 §3） |
+| `docs/{budgets,cli-reference,logging-policy,security-policy}.md` | 预算 / CLI 参考 / 日志 / 安全策略 |
+| `docs/archive/error-handling-policy-python.md` | 错误处理策略（Python 时代遗留，已归档） |
 | `AGENTS.md` | AI agent 工作规则（技术栈、命令、包结构、代码约定、边界） |
 | `CONTRIBUTING.md` | 贡献指南 |
 
@@ -175,6 +177,6 @@ server → (external only: effect)
 - **Phase 8（最终验证）**：
   - **LOC 变化**：src 84,778 → 80,509（**-5.0%**）；所有源文件 ≤ 500 非空行（spec 硬约束排除测试文件）。
   - **lint**：10/11 包 exit 0（tui 预存 shiki 模块缺失，非 v3 导致）。
-  - **test**：core 2,167 pass / desktop 610 pass / llm 367 pass / mcp 51 pass / shared 96 pass / security 172 pass / tool 68 pass / db 9 pass — **3,540 pass / 0 fail**（cli/tui 因预存 `@opentui/solid/preload` 问题无法运行，lint 通过）。
+  - **test**：v3 完成时 core 2,167 / desktop 610 / llm 367 / mcp 51 / shared 96 / security 172 / tool 68 / db 9 pass — 3,540 pass / 0 fail；当前 **4,080 pass / 26 skip / 0 fail**（cli/tui 因预存 `@opentui/solid/preload` 问题无法运行，lint 通过）。
   - **build**：10/11 包成功（llm 预存 undici 依赖问题，非 v3 导致）。
   - **架构质量**：Effect-TS Layer/Service 模式（Context.Tag / Layer.effect / Layer.scoped）完整保留；Schema.TaggedError 错误模式保留；无循环依赖引入（walker-redirects.ts↔walker.ts 使用现有 ESM live-binding 模式）。

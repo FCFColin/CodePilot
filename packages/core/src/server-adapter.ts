@@ -1,28 +1,10 @@
 /**
- * ServerAdapter — 把 core/db 的 Service 桥接到 @codepilot/server 的 Service Tag。
- *
- * 设计要点（server-decouple-pure-v1）：
- * - server 包是纯 HTTP 框架，零业务依赖
- * - 本模块在 core 内部构建适配 Layer，把 core 的 AgentLoopService /
- *   SessionStore / ConfigManager / LLMProviderRegistry / LocationRegistry
- *   以及 db 的 DrizzleDbService / schema 桥接到 server 的 5 个 Service Tag
- * - 调用方（cli/commands/server.ts、desktop/sidecar-layer.ts）在调用
- *   createServer 前，把 ServerAdapterLive merge 进 fullLayer
- *
- * 闭包捕获模式：
- * - 每个 Layer.effect 在构建时 yield* 消费 core/db Service
- * - 返回的 Service 对象方法闭包捕获 svc 引用，方法返回的 Effect R=never
- * - 这样 server handler 调用方法时不需要额外 R 依赖（Stream 例外，见下）
- *
- * Stream 例外：
- * - AgentLoopService.run 返回的 Stream 有 R 依赖（SessionStore | AgentEventBus | ToolRequirements）
- * - 这些依赖在调用方 fullLayer 中已提供，handler 消费 Stream 时从 ctx.layer 解析
- * - 适配层把 Stream 强转为 `Stream<unknown, never, never>` 让类型对齐
+ * ServerAdapter — 把 core/db 的 Service 桥接到 HTTP Server 的 Service Tag。
  */
 import { Effect, Layer, Stream } from 'effect';
 import { desc, eq } from 'drizzle-orm';
-import { DrizzleDbService, schema } from '@codepilot/db';
-import { Tool } from '@codepilot/tool';
+import { DrizzleDbService, schema } from './database';
+import { Tool } from './tool-framework';
 import { LocationRegistry } from './tools/registry';
 import {
   ServerAgentRunner,
@@ -35,7 +17,7 @@ import {
   type ServerProviderTestResult,
   type ServerSessionInfo,
   type ServerSessionMessage,
-} from '@codepilot/server';
+} from './http-server';
 import { AgentLoopService, SessionStore, makeSessionId, type SessionId } from './agent';
 import { ConfigManager } from './config/service';
 import { LLMProviderRegistry } from './provider/service';

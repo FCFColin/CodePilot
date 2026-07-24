@@ -143,33 +143,39 @@ function AppContent(props: {
   const theme = useTheme();
   return (
     <box flexGrow={1} minHeight={0} flexDirection="column" backgroundColor={theme.colors().background}>
-      <Show when={route.data().type === 'settings'}>
-        <box flexGrow={1} justifyContent="center" alignItems="center">
-          <text fg={theme.colors().textMuted}>⚙️ Settings (P2-2: 路由扩展占位)</text>
-        </box>
-      </Show>
-      <Show when={route.data().type === 'sessions'}>
-        <SessionList />
-      </Show>
-      <Show when={route.data().type === 'help'}>
-        <box flexGrow={1} justifyContent="center" alignItems="center">
-          <text fg={theme.colors().textMuted}>❓ Help (P2-2: 路由扩展占位)</text>
-        </box>
-      </Show>
-      <Show
-        when={
-          route.data().type === 'home' ||
-          route.data().type === 'session' ||
-          route.data().type === 'plugin'
-        }
-      >
-        <ChatPanel
-          onSendMessage={props.onSendMessage}
-          onSessionClick={props.onSessionClick}
-          onClearOldSessions={props.onClearOldSessions}
-          recentSessions={props.recentSessions}
-        />
-      </Show>
+      {/* P0-1: 主内容区域 — ChatPanel 内部的 scrollbox 负责滚动
+          InputBar 在 ChatPanel 内部 flexShrink=0 固定底部
+          StatusBar 在此处 flexShrink=0 固定最底部 */}
+      <box flexGrow={1} minHeight={0} flexDirection="column">
+        <Show when={route.data().type === 'settings'}>
+          <box flexGrow={1} justifyContent="center" alignItems="center">
+            <text fg={theme.colors().textMuted}>⚙️ Settings (P2-2: 路由扩展占位)</text>
+          </box>
+        </Show>
+        <Show when={route.data().type === 'sessions'}>
+          <SessionList />
+        </Show>
+        <Show when={route.data().type === 'help'}>
+          <box flexGrow={1} justifyContent="center" alignItems="center">
+            <text fg={theme.colors().textMuted}>❓ Help (P2-2: 路由扩展占位)</text>
+          </box>
+        </Show>
+        <Show
+          when={
+            route.data().type === 'home' ||
+            route.data().type === 'session' ||
+            route.data().type === 'plugin'
+          }
+        >
+          <ChatPanel
+            onSendMessage={props.onSendMessage}
+            onSessionClick={props.onSessionClick}
+            onClearOldSessions={props.onClearOldSessions}
+            recentSessions={props.recentSessions}
+          />
+        </Show>
+      </box>
+      {/* P0-1: StatusBar 固定最后一行 (flexShrink=0 防止被挤压) */}
       <StatusBar />
     </box>
   );
@@ -195,28 +201,22 @@ function AppContentWithOptionalHistoryFile(props: {
   toolCallController?: ToolCallController;
   recentSessions?: ReadonlyArray<RecentSession>;
 }) {
-  // P2-2.2: StreamProvider + ToolCallProvider 始终包裹, 注入外部 controller (若提供)
-  const content = (
-    <ToolCallProvider controller={props.toolCallController}>
-      <StreamProvider controller={props.streamController}>
-        <AppContent
-          onSendMessage={props.onSendMessage}
-          onSessionClick={props.onSessionClick}
-          onClearOldSessions={props.onClearOldSessions}
-          recentSessions={props.recentSessions}
-        />
-      </StreamProvider>
-    </ToolCallProvider>
+  // Bug-B fix: 始终包裹 HistoryFileProvider, 结构完全稳定, 避免条件切换导致组件树重挂载
+  // (useHistoryFile 参数目前无实际作用, 但保留以向后兼容)
+  return (
+    <HistoryFileProvider stateDir={props.stateDir} cwd={props.cwd}>
+      <ToolCallProvider controller={props.toolCallController}>
+        <StreamProvider controller={props.streamController}>
+          <AppContent
+            onSendMessage={props.onSendMessage}
+            onSessionClick={props.onSessionClick}
+            onClearOldSessions={props.onClearOldSessions}
+            recentSessions={props.recentSessions}
+          />
+        </StreamProvider>
+      </ToolCallProvider>
+    </HistoryFileProvider>
   );
-
-  if (props.useHistoryFile) {
-    return (
-      <HistoryFileProvider stateDir={props.stateDir} cwd={props.cwd}>
-        {content}
-      </HistoryFileProvider>
-    );
-  }
-  return content;
 }
 
 // ---------------------------------------------------------------------------

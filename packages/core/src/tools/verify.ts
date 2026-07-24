@@ -7,7 +7,7 @@ import {
   ToolResult,
   textResult,
   type ToolV2,
-} from '@codepilot/tool';
+} from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import { toolDefinitionToV2 } from './registry/v2-bridge';
 

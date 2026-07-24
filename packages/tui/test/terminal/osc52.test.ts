@@ -221,6 +221,8 @@ describe('Osc52Clipboard (Task 21.3)', () => {
 // 集成测试 (skip on CI - 需要支持 OSC52 的真实终端)
 // ---------------------------------------------------------------------------
 
+// skip 原因：需真实 TTY + OSC52 协议终端，CI 环境跳过
+// 本地验证命令：bun test packages/tui/test/terminal/osc52.test.ts
 describe.skip('Osc52Clipboard 集成测试 (需真实终端)', () => {
   // 集成测试：需要真实 TTY 环境 + OSC52 协议支持，CI 中无 TTY 跳过。
   // 需求：支持 OSC52 的终端 (iTerm2 / xterm / WezTerm / kitty 等)。

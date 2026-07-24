@@ -9,8 +9,8 @@
 // - SessionStoreInterface + SessionStore Context.Tag
 // - 纯函数辅助：calculateStats / rowToMessage / rowToInfo
 import { Context, Effect } from 'effect';
-import { DrizzleDbError } from '@codepilot/db';
-import { session as sessionTable, sessionMessage as sessionMessageTable } from '@codepilot/db';
+import { DrizzleDbError } from '../database';
+import { session as sessionTable, sessionMessage as sessionMessageTable } from '../database';
 import type { ToolCall, ToolResult } from '../agent/types';
 import type { MessagePart } from './types';
 

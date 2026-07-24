@@ -18,7 +18,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { agent } from '@codepilot/core';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from '@codepilot/core';
 
 const { SessionStore, SessionStoreLive, SessionStoreTestLive } = agent;
 

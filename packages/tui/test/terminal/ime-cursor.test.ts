@@ -352,6 +352,8 @@ describe('ImeCursorContext (SolidJS Context)', () => {
 // 集成测试 (skip on CI - 需要真实 TTY + 系统 IME)
 // ---------------------------------------------------------------------------
 
+// skip 原因：需真实 TTY + 系统 IME，CI 环境跳过
+// 本地验证命令：bun test packages/tui/test/terminal/ime-cursor.test.ts
 describe.skip('ImeCursorManager 集成测试 (需真实终端 + IME)', () => {
   // 集成测试：需要真实 TTY 环境 + 系统 IME 支持，CI 中无 TTY 跳过。
   // 需求：macOS Kotoeri / Windows IME / Linux Fcitx 等真实输入法。

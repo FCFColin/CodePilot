@@ -19,7 +19,6 @@ updates:
           - "anthropic"
           - "httpx"
           - "pydantic*"
-          - "structlog"
           - "tenacity"
     open-pull-requests-limit: 5
 

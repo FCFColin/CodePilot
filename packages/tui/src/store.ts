@@ -21,6 +21,8 @@ export interface RecentSession {
   readonly id: string;
   readonly title: string;
   readonly updatedAt: number;
+  /** R9: 消息数（可选，用于摘要 fallback 显示 `(short-id · N msgs)`） */
+  readonly messageCount?: number;
 }
 
 export interface ThemeColors {

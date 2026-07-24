@@ -10,18 +10,7 @@
 // - 测试遵循现有 components.test.ts / DiffViewer.test.ts 模式
 
 import { describe, it, expect } from 'bun:test';
-import { parseMarkdown, highlightCodeStreaming } from '../MarkdownRenderer';
-
-// P2-2: 检测 @shikijs/stream 是否已安装 (网络受限环境可能缺失)
-// highlightCodeStreaming 内部动态导入 @shikijs/stream, 若未安装则跳过相关测试
-let shikiStreamAvailable = false;
-try {
-  require.resolve('@shikijs/stream');
-  shikiStreamAvailable = true;
-} catch {
-  shikiStreamAvailable = false;
-}
-const itWithStream = shikiStreamAvailable ? it : it.skip;
+import { parseMarkdown } from '../MarkdownRenderer';
 
 // ---------------------------------------------------------------------------
 // P2-2.1: parseMarkdown streaming 模式 - 不完整代码块识别
@@ -177,116 +166,6 @@ describe('P2-2.2 流式输出模拟 - content 逐行增长', () => {
     expect(tokens[1]!.text).toBe('这是段落');
   });
 });
-
-// ---------------------------------------------------------------------------
-// P2-2.3: highlightCodeStreaming 异步流式高亮 (需要 shiki 运行时)
-// ---------------------------------------------------------------------------
-
-describe('P2-2.3 highlightCodeStreaming 异步流式高亮', () => {
-  it('highlightCodeStreaming 是函数', () => {
-    expect(typeof highlightCodeStreaming).toBe('function');
-  });
-
-  itWithStream('highlightCodeStreaming 对完整代码返回高亮行数据', async () => {
-    // 动态导入 shiki 初始化 highlighter (测试环境需 shiki 已安装)
-    const { createHighlighter } = await import('shiki');
-    const highlighter = await createHighlighter({
-      themes: ['one-dark-pro'],
-      langs: ['typescript'],
-    });
-    try {
-      const code = 'const x = 1';
-      const lines = await highlightCodeStreaming(
-        code,
-        highlighter,
-        'typescript',
-        'one-dark-pro',
-        false,
-      );
-      // 应返回至少 1 行
-      expect(lines.length).toBeGreaterThanOrEqual(1);
-      // 每行有 tokens 数组
-      expect(Array.isArray(lines[0]!.tokens)).toBe(true);
-      // 每个 token 有 content 字段
-      expect(typeof lines[0]!.tokens[0]!.content).toBe('string');
-    } finally {
-      await highlighter.dispose();
-    }
-  });
-
-  itWithStream('highlightCodeStreaming 对不完整代码也能高亮 (流式场景)', async () => {
-    // 模拟流式中: 未闭合的字符串
-    const { createHighlighter } = await import('shiki');
-    const highlighter = await createHighlighter({
-      themes: ['one-dark-pro'],
-      langs: ['typescript'],
-    });
-    try {
-      const partialCode = 'const msg = "hello world'; // 未闭合字符串
-      const lines = await highlightCodeStreaming(
-        partialCode,
-        highlighter,
-        'typescript',
-        'one-dark-pro',
-        false,
-      );
-      // 即使代码不完整, 也应返回高亮行 (不抛错)
-      expect(lines.length).toBeGreaterThanOrEqual(1);
-      // token 内容应包含原始代码文本
-      const allContent = lines.map((l) => l.tokens.map((t) => t.content).join('')).join('\n');
-      expect(allContent).toContain('const');
-      expect(allContent).toContain('hello world');
-    } finally {
-      await highlighter.dispose();
-    }
-  });
-
-  itWithStream('highlightCodeStreaming 多行代码返回多行高亮数据', async () => {
-    const { createHighlighter } = await import('shiki');
-    const highlighter = await createHighlighter({
-      themes: ['one-dark-pro'],
-      langs: ['javascript'],
-    });
-    try {
-      const code = 'const a = 1\nconst b = 2\nconst c = 3';
-      const lines = await highlightCodeStreaming(
-        code,
-        highlighter,
-        'javascript',
-        'one-dark-pro',
-        false,
-      );
-      // 3 行代码应返回 3 行高亮数据
-      expect(lines.length).toBe(3);
-    } finally {
-      await highlighter.dispose();
-    }
-  });
-
-  itWithStream('highlightCodeStreaming showLineNumbers=true 生成行号', async () => {
-    const { createHighlighter } = await import('shiki');
-    const highlighter = await createHighlighter({
-      themes: ['one-dark-pro'],
-      langs: ['typescript'],
-    });
-    try {
-      const code = 'const x = 1\nconst y = 2';
-      const lines = await highlightCodeStreaming(
-        code,
-        highlighter,
-        'typescript',
-        'one-dark-pro',
-        true, // showLineNumbers
-      );
-      expect(lines.length).toBe(2);
-      expect(lines[0]!.lineNumber).toBe('1 ');
-      expect(lines[1]!.lineNumber).toBe('2 ');
-    } finally {
-      await highlighter.dispose();
-    }
-  });
-});
-
 // ---------------------------------------------------------------------------
 // P2-2.4: 流式高亮与静态高亮一致性验证
 // ---------------------------------------------------------------------------

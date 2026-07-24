@@ -23,9 +23,7 @@
   },
   "dependencies": {
     "@codepilot/core": "workspace:*",
-    "@codepilot/db": "workspace:*",
     "@codepilot/llm": "workspace:*",
-    "@codepilot/server": "workspace:*",
     "@codepilot/shared": "workspace:*",
     "effect": "^3.21.4",
     "fast-check": "^3.23.2",

@@ -290,6 +290,8 @@ describe('KittyKeyboardManager (Task 21.5)', () => {
 // 集成测试 (skip on CI - 需要支持 kitty keyboard 协议的真实终端)
 // ---------------------------------------------------------------------------
 
+// skip 原因：需真实 TTY + kitty keyboard 协议终端，CI 环境跳过
+// 本地验证命令：bun test packages/tui/test/terminal/kitty-keyboard.test.ts
 describe.skip('KittyKeyboardManager 集成测试 (需真实终端)', () => {
   // 集成测试：需要真实 TTY 环境 + kitty keyboard 协议支持，CI 中无 TTY 跳过。
   // 需求：支持 kitty keyboard 协议的终端 (kitty / WezTerm / foot 等)。

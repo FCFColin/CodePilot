@@ -13,7 +13,7 @@
 import { describe, it, expect, mock, beforeEach } from 'bun:test';
 import { Effect, Layer } from 'effect';
 import { WebBrowserTool, execute } from '../web-browser';
-import type { ToolContext } from '@codepilot/tool';
+import type { ToolContext } from '../../tool-framework';
 import { PinnedDnsService } from '@codepilot/security';
 
 // ─── Mock: playwright-core 模块 ──────────────────────────────────────

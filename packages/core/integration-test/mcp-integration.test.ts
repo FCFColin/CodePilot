@@ -12,7 +12,7 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { Effect, Layer } from 'effect';
-import * as mcp from '@codepilot/mcp';
+import * as mcp from '../src/mcp-client';
 const {
   McpClientService,
   McpClientLive,
@@ -24,7 +24,7 @@ const {
   MCP_PATH_KEYS,
   MCP_COMMAND_KEYS,
 } = mcp;
-import type { McpToolInfo, McpServerConfig, McpToolResult, McpClientStatus } from '@codepilot/mcp';
+import type { McpToolInfo, McpServerConfig, McpToolResult, McpClientStatus } from '../src/mcp-client';
 
 // ============================================================================
 // Mock 数据: 工具列表

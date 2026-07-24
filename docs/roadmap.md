@@ -18,7 +18,7 @@
 
 ## 已交付
 
-- Provider 抽象（7+ 适配器 + FailoverProvider）
+- Provider 抽象（9+ 适配器，1 个 config-driven 聚合多预设）+ retryEffect 指数退避重试
 - Agentic 工具循环 + 循环检测
 - 7 内置工具 + 10+ 高级工具 + MCP 工具
 - 安全沙箱 / 命令过滤 / 人工审批
@@ -26,7 +26,6 @@
 - 会话持久化 + 断点续跑
 - Git 自动提交 / 撤销栈
 - 跨会话记忆 / RepoMap
-- 熔断器 / 限流器
 - TUI（OpenTUI + SolidJS）+ Desktop（Electron）
 
 ## 规划中

@@ -13,7 +13,7 @@
  */
 import { Effect, Schema, Stream } from 'effect';
 import type { AgentEvent, ToolCall as AgentToolCall } from '../../../agent/types';
-import type { ToolContext, ToolDefinition, ToolResult, ToolRequirements } from '@codepilot/tool';
+import type { ToolContext, ToolDefinition, ToolResult, ToolRequirements } from '../../../tool-framework';
 
 // ============================================================================
 // 本地接口定义 — 取代 agent/loop 的 Provider / ToolRegistry import

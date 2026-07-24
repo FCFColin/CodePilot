@@ -16,7 +16,7 @@ import {
   type ToolPermission,
   type ToolCallContext,
   ToolRegistrationError,
-} from '@codepilot/tool';
+} from '../src/tool-framework';
 
 // ============================================================================
 // 辅助：构造测试用 ToolConfig

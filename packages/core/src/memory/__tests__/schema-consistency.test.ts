@@ -25,7 +25,7 @@ import {
   contextHistory,
   contextSnapshot,
   schema,
-} from '@codepilot/db';
+} from '../../database';
 
 const runWith = <A, E>(
   effect: Effect.Effect<A, E, MemoryService>,

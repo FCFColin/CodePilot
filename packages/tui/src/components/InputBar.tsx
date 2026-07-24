@@ -18,6 +18,10 @@ export interface InputBarProps {
   readonly slashCommands?: ReadonlyArray<CommandSlashEntry>;
   readonly onSubmit?: (text: string) => void;
   readonly apiRef?: (api: { readonly setValue: (text: string) => void; readonly focus: () => void }) => void;
+  /** P0-1: 数字键快速恢复会话 (首页空输入时按 1-9 触发)。 */
+  readonly onQuickRestore?: (index: number) => void;
+  /** P0-1: 可快速恢复的会话数量 (决定哪些数字键生效)。 */
+  readonly quickRestoreCount?: number;
 }
 
 export function InputBar(props: InputBarProps = {}) {
@@ -49,6 +53,24 @@ export function InputBar(props: InputBarProps = {}) {
   };
 
   const handleKeyDown = (event: KeyEvent) => {
+    // P0-1: 数字键快速恢复会话 (仅空输入、无修饰键、非 slash 菜单时)
+    if (
+      props.onQuickRestore &&
+      input() === '' &&
+      !event.ctrl &&
+      !event.meta &&
+      !event.shift &&
+      !event.option &&
+      event.number &&
+      /^[1-9]$/.test(event.name)
+    ) {
+      const idx = parseInt(event.name, 10);
+      if (idx >= 1 && idx <= (props.quickRestoreCount ?? 0)) {
+        event.preventDefault();
+        props.onQuickRestore(idx);
+        return;
+      }
+    }
     const cmds = visibleSlashCommands();
     if (cmds.length === 0) return;
     if (event.name === 'up') {
@@ -112,6 +134,9 @@ export function InputBar(props: InputBarProps = {}) {
     },
   ]);
 
+  // P0-4: 鼠标悬停状态 (slash command 菜单项)
+  const [hoverCmdIndex, setHoverCmdIndex] = createSignal<number | null>(null);
+
   return (
     <box flexShrink={0} flexDirection="column" backgroundColor={theme.colors().background}>
       <box height={1} backgroundColor={theme.colors().separator} flexShrink={0} />
@@ -120,12 +145,28 @@ export function InputBar(props: InputBarProps = {}) {
           <For each={visibleSlashCommands()}>
             {(cmd, index) => {
               const selected = () => index() === selectedIndex();
+              const hovered = () => hoverCmdIndex() === index();
+              const active = () => selected() || hovered();
               return (
-                <box flexDirection="row">
-                  <text fg={selected() ? theme.colors().primary : theme.colors().textMuted}>
-                    {selected() ? '> ' : '  '}
+                <box
+                  flexDirection="row"
+                  paddingX={1}
+                  paddingY={1}
+                  backgroundColor={hovered() ? theme.colors().backgroundPanel : undefined}
+                  onMouseOver={() => {
+                    setHoverCmdIndex(index());
+                    setSelectedIndex(index());
+                  }}
+                  onMouseOut={() => setHoverCmdIndex(null)}
+                  onMouseUp={() => {
+                    setInput(cmd.display + ' ');
+                    inputRef?.focus();
+                  }}
+                >
+                  <text fg={active() ? theme.colors().primary : theme.colors().textMuted}>
+                    {active() ? '> ' : '  '}
                   </text>
-                  <text fg={selected() ? theme.colors().primary : theme.colors().textMuted}>
+                  <text fg={active() ? theme.colors().primary : theme.colors().textMuted}>
                     {cmd.display}
                   </text>
                   <Show when={cmd.description}>
@@ -138,21 +179,18 @@ export function InputBar(props: InputBarProps = {}) {
         </box>
       </Show>
       <box flexShrink={0} flexDirection="row" paddingX={1} paddingY={1}>
-        <text fg={theme.colors().textMuted}>{'> '}</text>
+        <text fg={theme.colors().primary}>{'> '}</text>
         <input
           ref={inputRef}
           value={input()}
           onInput={(value: string) => handleInputChange(value)}
           on:keydown={handleKeyDown}
           on:enter={handleSubmit}
-          placeholder="Ask anything..."
+          placeholder="输入指令或问题，? 查看帮助"
           textColor={theme.colors().text}
           placeholderColor={theme.colors().textMuted}
           flexGrow={1}
         />
-        <Show when={input().length > 0}>
-          <text fg={theme.colors().textMuted}> Send ↵</text>
-        </Show>
       </box>
     </box>
   );

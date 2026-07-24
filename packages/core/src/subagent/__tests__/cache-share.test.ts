@@ -26,7 +26,7 @@ import {
   type TaskDecompositionInput,
 } from '../coordinator';
 import { SubAgentError } from '../types';
-import type { AgentDefinition } from '../../agent';
+import type { AgentDefinition } from '../types';
 
 // ============================================================================
 // 测试夹具：构造 CacheSafeParams / LLMRequest

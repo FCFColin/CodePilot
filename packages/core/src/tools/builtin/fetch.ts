@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
-import { FetchInput } from '@codepilot/tool';
+import { FetchInput } from '../../tool-framework';
 import { WebFetchInput } from '../../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
-import { decodeInput as makeDecoder } from '@codepilot/tool';
+import { ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
+import { decodeInput as makeDecoder } from '../../tool-framework';
 import { decodeInput as makeDecoderWf } from '../../utils';
-import type { ToolV2 } from '@codepilot/tool';
+import type { ToolV2 } from '../../tool-framework';
 import { PinnedDnsService, isPrivateHost as isPrivateHostAsync } from '@codepilot/security';
 import { makeV2FromLegacy } from '../registry/v2-bridge';
 import { htmlToMarkdown } from './html-to-markdown';

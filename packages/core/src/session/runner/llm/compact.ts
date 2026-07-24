@@ -31,11 +31,11 @@
  * 返回闭包函数；闭包内通过闭包变量访问 store / db / config / preservedSegmentsRef。
  */
 import { Cause, Effect, Ref } from 'effect';
-import { DrizzleDbService, type SessionInputRow } from '@codepilot/db';
+import { DrizzleDbService, type SessionInputRow } from '../../../database';
 import { makeSessionId, SessionStore, type SessionMessage } from '../../store';
 import { snipCompactIfNeeded, type PreservedSegment } from '../../snip-compaction';
 import type { Model } from '../model';
-import type { ToolContext, ToolDefinition, ToolResult } from '@codepilot/tool';
+import type { ToolContext, ToolDefinition, ToolResult } from '../../../tool-framework';
 import type { Promotion, SessionRunnerConfig } from './types';
 import { getPendingInputs, markPromoted } from './internals';
 

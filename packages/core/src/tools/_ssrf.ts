@@ -12,7 +12,7 @@
  */
 
 import { Effect } from 'effect';
-import { ToolError } from '@codepilot/tool';
+import { ToolError } from '../tool-framework';
 import { isPrivateIpLiteral } from '@codepilot/security';
 
 /**

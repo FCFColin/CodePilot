@@ -1,5 +1,5 @@
 // feature-plugins/home/home-plugin.tsx — 首页欢迎插件
-// 向 "home" slot 注入欢迎信息 (CodePilot Logo + 版本)
+// 向 "home" slot 注入欢迎信息 (GHOST_ASCII + 版本)
 // 当 route=home 时显示; session/plugin 路由隐藏
 //
 // 设计:

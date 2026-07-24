@@ -5,7 +5,7 @@
 // 全盘 Drizzle（ADR-027）：context_history 表持久化对话历史
 import { Effect, Layer } from 'effect';
 import { createClient } from '@libsql/client';
-import { createDb, runMigrations } from '@codepilot/db';
+import { createDb, runMigrations } from '../database';
 import type { PinnedDnsService } from '@codepilot/security';
 import { Tokenizer } from './tokenizer';
 import { ContextService } from './service';

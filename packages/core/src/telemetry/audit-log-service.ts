@@ -14,7 +14,7 @@
 // : Layer.effect + Effect.tryPromise + Schema.TaggedError
 
 import { Context, Effect, Layer } from 'effect';
-import { auditLog, DrizzleDbService } from '@codepilot/db';
+import { auditLog, DrizzleDbService } from '../database';
 import { getRequestId, getTraceId } from './trace-context';
 
 // ============================================================================

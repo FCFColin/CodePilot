@@ -5,10 +5,10 @@ import {
   ReadMcpResourceInput,
   toInputSchema,
 } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
-import { McpClientService } from '@codepilot/mcp';
-import type { ToolV2 } from '@codepilot/tool';
+import { McpClientService } from '../mcp-client';
+import type { ToolV2 } from '../tool-framework';
 import { toolDefinitionToV2 } from './registry/v2-bridge';
 
 /**

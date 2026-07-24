@@ -15,11 +15,11 @@
  *   路径解析逻辑内联到 guardPathWithSandbox。
  */
 import { Effect, Schema } from 'effect';
-import { ToolError } from '@codepilot/tool';
+import { ToolError } from './tool-framework';
 import { resolve, normalize, isAbsolute, relative } from 'node:path';
 
 // re-export isPathTraversal 自 @codepilot/tool（消除重复定义，core 版无独立实现）
-export { isPathTraversal } from '@codepilot/tool';
+export { isPathTraversal } from './tool-framework';
 
 // ============================================================================
 // decodeInput — 从 Effect Schema 构造输入解码器

@@ -28,7 +28,7 @@ import {
   type ToolError,
   type ToolResult,
   type ToolV2,
-} from '@codepilot/tool';
+} from '../../tool-framework';
 import { ManagedFiles, toManagedUri } from './managed-file';
 
 // ============================================================================

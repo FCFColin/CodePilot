@@ -19,11 +19,9 @@
   "dependencies": {
     "@codepilot/llm": "workspace:*",
     "@codepilot/security": "workspace:*",
-    "@codepilot/tool": "workspace:*",
-    "@codepilot/mcp": "workspace:*",
-    "@codepilot/db": "workspace:*",
-    "@codepilot/server": "workspace:*",
     "@codepilot/shared": "workspace:*",
+    "@libsql/client": "^0.17.4",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "drizzle-orm": "^0.45.2",
     "effect": "^3.21.4",
     "node-cron": "^4.6.0",

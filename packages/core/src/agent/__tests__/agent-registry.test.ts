@@ -11,6 +11,7 @@
 // - register 重复 id 抛 DuplicateAgentError
 //
 // 每次 Effect.provide(AgentV2Live) 构建全新 Layer scope，测试间状态隔离。
+// 错误断言用 Effect.either 把 fail 转成 Either.Left，避免 FiberFailure 包装干扰 toBeInstanceOf。
 import { describe, it, expect } from 'bun:test';
 import { Effect } from 'effect';
 import {
@@ -72,11 +73,18 @@ describe('AgentV2: 内置 agent 注册表', () => {
   });
 
   it('resolve 不存在的 id 抛 AgentNotFoundError', async () => {
-    const eff = Effect.gen(function* () {
-      const svc = yield* AgentV2;
-      return yield* svc.resolve('ghost');
-    });
-    await expect(run(eff)).rejects.toBeInstanceOf(AgentNotFoundError);
+    const result = await run(
+      Effect.either(
+        Effect.gen(function* () {
+          const svc = yield* AgentV2;
+          return yield* svc.resolve('ghost');
+        }),
+      ),
+    );
+    expect(result._tag).toBe('Left');
+    if (result._tag === 'Left') {
+      expect(result.left).toBeInstanceOf(AgentNotFoundError);
+    }
   });
 
   it('register 新 agent 后 list 包含', async () => {
@@ -93,10 +101,17 @@ describe('AgentV2: 内置 agent 注册表', () => {
   });
 
   it('register 重复 id 抛 DuplicateAgentError', async () => {
-    const eff = Effect.gen(function* () {
-      const svc = yield* AgentV2;
-      yield* svc.register({ id: 'build', name: 'dup' });
-    });
-    await expect(run(eff)).rejects.toBeInstanceOf(DuplicateAgentError);
+    const result = await run(
+      Effect.either(
+        Effect.gen(function* () {
+          const svc = yield* AgentV2;
+          yield* svc.register({ id: 'build', name: 'dup' });
+        }),
+      ),
+    );
+    expect(result._tag).toBe('Left');
+    if (result._tag === 'Left') {
+      expect(result.left).toBeInstanceOf(DuplicateAgentError);
+    }
   });
 });

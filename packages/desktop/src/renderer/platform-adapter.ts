@@ -10,7 +10,7 @@
 //   - ElectronAPI 是 PlatformAPI 的超集, electronPlatformAPI 直接转发 (类型 narrowing)
 //   - 模块加载时解析 window.api; 缺失时抛错, 由 renderer.ts 动态 import 的 catch 捕获
 //     显示 FatalError HTML (等价于原 App.tsx 的 FatalError 行为)
-//   - desktop 特有组件 (Updater/Onboarding/ProviderConfig/FileTree) 需要 PlatformAPI
+//   - desktop 特有组件 (Updater/Onboarding/ProviderConfig) 需要 PlatformAPI
 //     子集之外的方法 (openDirectoryPicker/listDir/updater*/provider*),
 //     通过 useElectronAPI() 直接访问完整 ElectronAPI
 //   - ThemeProvider (renderer/context) 是 Source of Truth:
@@ -63,7 +63,7 @@ export const electronPlatformAPI: PlatformAPI = electronAPI;
 /**
  * useElectronAPI — 返回完整 ElectronAPI。
  *
- * 供 desktop 特有组件 (Updater/Onboarding/ProviderConfig/FileTree) 使用,
+ * 供 desktop 特有组件 (Updater/Onboarding/ProviderConfig) 使用,
  * 这些组件需要 PlatformAPI 子集之外的方法 (openDirectoryPicker、listDir、
  * updater、provider、getConfig 等)。
  */

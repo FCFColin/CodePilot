@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { Effect } from 'effect';
 import { executeEnter, executeExit, resetPlanMode, getPlanModeState, EnterPlanModeTool, ExitPlanModeTool } from '../plan-mode';
-import { ToolContext } from '@codepilot/tool';
+import { ToolContext } from '../../tool-framework';
 
 const mkCtx = (sessionID: string): ToolContext => ({
   sessionID,

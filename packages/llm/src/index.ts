@@ -130,3 +130,25 @@ export type {
   GenerateObjectResponse,
   TokenUsage,
 } from './client';
+
+// ── Failover 轻量版（Task 5）──
+// retry-http: HTTP 状态码层重试 + 指数退避 + retry-after 解析
+// provider-error: context overflow 检测（24 个正则模式）
+export {
+  RETRYABLE_STATUS,
+  DEFAULT_RETRY_CONFIG,
+  HttpRetryExhausted,
+  retryHttp,
+  isRetryableStatus,
+  parseRetryAfter,
+  computeBackoffDelay,
+  type RetryHttpConfig,
+  type HttpErrorShape,
+} from './retry-http';
+
+export {
+  CONTEXT_OVERFLOW_PATTERNS,
+  isContextOverflow,
+  isContextOverflowFailure,
+  type ProviderError,
+} from './provider-error';

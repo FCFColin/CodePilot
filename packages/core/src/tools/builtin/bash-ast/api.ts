@@ -20,7 +20,7 @@
  */
 
 import { Effect } from 'effect';
-import { ToolError } from '@codepilot/tool';
+import { ToolError } from '../../../tool-framework';
 import { PARSE_ABORTED, parseCommandRaw } from './parser-loader';
 import { regexBasedSafetyCheck } from './regex-fallback';
 import { checkDangerousPatterns, checkSemantics, walkProgram } from './walker';

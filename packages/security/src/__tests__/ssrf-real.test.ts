@@ -20,10 +20,7 @@ import * as dns from 'node:dns';
 import { PinnedDnsService, PinnedDnsLive, PinnedDnsNoResolveLive, resolveHost } from '../ssrf';
 import { SsrfError } from '../types';
 
-// ============================================================================
 // 辅助: 判断是否有网络 (尝试解析一个公网域名)
-// ============================================================================
-
 let networkAvailable: boolean | null = null;
 
 async function checkNetwork(): Promise<boolean> {
@@ -45,10 +42,7 @@ const skipIfNoNetwork = async () => {
   return false;
 };
 
-// ============================================================================
 // PinnedDnsLive 真实 DNS 解析
-// ============================================================================
-
 describe('PinnedDnsLive 真实 DNS 解析', () => {
   it('resolveAndPin 解析公网 hostname 返回非空 IP 列表', async () => {
     if (await skipIfNoNetwork()) return;
@@ -110,10 +104,7 @@ describe('PinnedDnsLive 真实 DNS 解析', () => {
   });
 });
 
-// ============================================================================
 // 对比 PinnedDnsNoResolveLive (应始终拒绝 DNS 解析)
-// ============================================================================
-
 describe('PinnedDnsNoResolveLive 对比 (DNS 解析被禁用)', () => {
   it('resolveAndPin 始终失败 (不执行真实 DNS)', async () => {
     await expect(
@@ -143,10 +134,7 @@ describe('PinnedDnsNoResolveLive 对比 (DNS 解析被禁用)', () => {
   });
 });
 
-// ============================================================================
 // PinnedDnsLive 缓存行为
-// ============================================================================
-
 describe('PinnedDnsLive 缓存行为', () => {
   it('clearCache 清除缓存后重新解析', async () => {
     if (await skipIfNoNetwork()) return;
@@ -190,11 +178,8 @@ describe('PinnedDnsLive 缓存行为', () => {
   });
 });
 
-// ============================================================================
 // T2.1 子任务 2: PinnedDnsLive 私有 IP 拦截
 // 直接 IP hostname 不走 DNS 查询 (dns.lookup 直接返回字面量), 无需网络
-// ============================================================================
-
 describe('PinnedDnsLive 私有 IP 拦截 (直接 IP hostname)', () => {
   const privateIpCases = [
     '10.0.0.1', // 私有 10/8
@@ -271,12 +256,9 @@ describe('PinnedDnsLive 私有 IP 拦截 (直接 IP hostname)', () => {
   });
 });
 
-// ============================================================================
 // T2.1 子任务 3: PinnedDnsLive DNS rebinding 防护
 // 使用 spyOn mock dns.promises.lookup, 模拟首次公网 IP + 第二次私有 IP
 // 验证钉扎缓存确保第二次使用缓存 (不重新解析), 防止 rebinding 攻击
-// ============================================================================
-
 describe('PinnedDnsLive DNS rebinding 防护', () => {
   it('钉扎缓存防止 DNS rebinding: 首次公网 IP, 第二次使用缓存而非重解析', async () => {
     let callCount = 0;
@@ -390,12 +372,9 @@ describe('PinnedDnsLive DNS rebinding 防护', () => {
   });
 });
 
-// ============================================================================
 // T2.1 子任务 4: PinnedDnsLive TTL 缓存命中 + 过期重解析
 // 使用 spyOn mock dns.promises.lookup + Date.now, 验证 TTL 行为
 // PIN_TTL_MS = 5 * 60 * 1000 = 300000ms (5 分钟)
-// ============================================================================
-
 describe('PinnedDnsLive TTL 缓存命中与过期重解析', () => {
   it('缓存命中: 重复解析只调用 1 次 DNS lookup', async () => {
     const lookupSpy = spyOn(dns.promises, 'lookup');

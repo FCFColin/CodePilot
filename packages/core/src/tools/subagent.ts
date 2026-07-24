@@ -8,9 +8,9 @@ import {
   ToolResult,
   textResult,
   type ToolRequirements,
-} from '@codepilot/tool';
+} from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
-import type { ToolV2 } from '@codepilot/tool';
+import type { ToolV2 } from '../tool-framework';
 import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**

@@ -27,31 +27,25 @@ interface TestToken {
 // ─── 运行时依赖探测 ───────────────────────────────────────────────────────
 // shiki:   MarkdownRenderer 模块加载的前提 (顶层 import)
 // stream:  highlightCodeStreamingHtml 走 @shikijs/stream 路径的前提
-let shikiAvailable = false;
-try {
-  require.resolve('shiki');
-  shikiAvailable = true;
-} catch {
-  shikiAvailable = false;
-}
-
-let streamAvailable = false;
-try {
-  require.resolve('@shikijs/stream');
-  streamAvailable = true;
-} catch {
-  streamAvailable = false;
-}
+// 使用动态 import() 探测 (替代 require.resolve, 因 bun ESM 下 require.resolve
+// 不从包级 node_modules 解析, 而 import() 能正确解析)
 
 // 动态加载被测模块 (shiki 未安装时无法加载, mod 保持 null → 后续测试跳过)
 let mod: typeof import('../MarkdownRenderer') | null = null;
-if (shikiAvailable) {
-  try {
-    mod = await import('../MarkdownRenderer');
-  } catch {
-    // 其他依赖 (marked/marked-shiki 等) 缺失也会导致加载失败 → mod 保持 null
-    mod = null;
-  }
+try {
+  mod = await import('../MarkdownRenderer');
+} catch {
+  // shiki 或其他依赖 (marked/marked-shiki 等) 缺失会导致加载失败 → mod 保持 null
+  mod = null;
+}
+
+// @shikijs/stream 可用性探测 (stream 专属测试的前提)
+let streamAvailable = false;
+try {
+  await import('@shikijs/stream');
+  streamAvailable = true;
+} catch {
+  streamAvailable = false;
 }
 
 // 条件测试包装器: mod 为 null 时跳过 (开发环境降级)
@@ -236,19 +230,15 @@ describe('P3-8.4 @shikijs/stream 流式路径专属验证', () => {
 // ---------------------------------------------------------------------------
 
 describe('P3-8.5 流式 vs 降级路径一致性', () => {
-  itWithMod('无论 stream 是否可用, 都返回 <pre> HTML (降级透明)', async () => {
+  itWithMod('无论 stream 是否可用, 都返回 <pre> HTML (降级透明) 且幂等无状态泄漏', async () => {
     // streamAvailable 为 true → 走 @shikijs/stream
     // streamAvailable 为 false → 走 codeToHtml 降级
     // 两条路径都应返回合法 <pre> HTML
-    const html = await mod!.highlightCodeStreamingHtml('const x = 1', 'typescript');
-    expect(html).toContain('<pre');
-    expect(html).toContain('</pre>');
-  });
-
-  itWithMod('连续多次调用结果稳定 (幂等, 无状态泄漏)', async () => {
     const a = await mod!.highlightCodeStreamingHtml('const x = 1', 'typescript');
+    expect(a).toContain('<pre');
+    expect(a).toContain('</pre>');
+    // 连续多次调用结果稳定 (幂等, 无状态泄漏)
     const b = await mod!.highlightCodeStreamingHtml('const x = 1', 'typescript');
-    // 同输入应产出相同 HTML (流式路径无 recall, 静态路径天然幂等)
     expect(a).toBe(b);
   });
 });

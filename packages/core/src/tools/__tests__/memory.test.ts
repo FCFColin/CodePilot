@@ -8,7 +8,7 @@ import {
 } from '../../memory/types';
 import { MemoryService } from '../../memory/service';
 import { executeMemoryTool, makeMemoryToolV2 } from '../memory';
-import { Tool, ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '../../tool-framework';
 
 const ctx: ToolContext = {
   sessionID: 's1',

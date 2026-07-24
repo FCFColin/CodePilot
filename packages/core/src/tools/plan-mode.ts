@@ -1,6 +1,6 @@
 import { Effect, Ref } from 'effect';
 import { EnterPlanModeInput, ExitPlanModeInput, toInputSchema } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, textResult, type ToolV2 } from '@codepilot/tool';
+import { ToolContext, ToolDefinition, ToolError, textResult, type ToolV2 } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import { toolDefinitionToV2 } from './registry/v2-bridge';
 interface PlanModeState { active: boolean; goal?: string; summary?: string; }

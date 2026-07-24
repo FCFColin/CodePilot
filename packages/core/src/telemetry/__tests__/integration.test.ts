@@ -10,7 +10,7 @@
 // 对应自检 V1 P0-D10.4.1 + P0-D10.5.1 修复验证。
 import { describe, it, expect } from 'bun:test';
 import { Effect, Layer, Stream } from 'effect';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from '../../database';
 import {
   AgentLoopService,
   makeAgentLoopLive,

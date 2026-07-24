@@ -1,12 +1,3 @@
-// InputBar-multiline.test.ts - P2-6 多行 textarea 输入测试
-// 对应 packages/tui/src/components/InputBar.tsx
-//
-// 实现说明 (与 DiffViewer.test.ts 策略一致):
-// - @opentui/solid 的 <textarea> 渲染需要 TTY/renderer, 无法在无 TTY 的
-//   测试环境直接渲染组件。因此通过纯逻辑函数 + createMultilineInputController
-//   等价覆盖多行编辑语义 (newline/backspace 跨行/submit 拼接/auto-resize 上限)。
-// - 组件层 (<textarea> + keyBindings + onSubmit/onContentChange 接线) 由
-//   bun run build (tsc --noEmit) 做类型校验, 运行时行为依赖真实 TTY 验证。
 
 import { describe, it, expect } from 'bun:test';
 import {
@@ -17,10 +8,6 @@ import {
   computeTextareaHeight,
   createMultilineInputController,
 } from '../InputBar';
-
-// ---------------------------------------------------------------------------
-// 纯函数: splitIntoLines / joinLines / computeTextareaHeight
-// ---------------------------------------------------------------------------
 
 describe('P2-6 纯函数: splitIntoLines / joinLines', () => {
   it('空字符串拆分为 [""]', () => {
@@ -96,10 +83,6 @@ describe('P2-6 纯函数: computeTextareaHeight (auto-resize 上限)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 键位绑定: MULTILINE_TEXTAREA_KEY_BINDINGS (Enter=submit, Shift+Enter=newline)
-// ---------------------------------------------------------------------------
-
 describe('P2-6 键位绑定: MULTILINE_TEXTAREA_KEY_BINDINGS', () => {
   it('包含 4 条绑定 (return/kpenter × 普通/shift)', () => {
     expect(MULTILINE_TEXTAREA_KEY_BINDINGS.length).toBe(4);
@@ -141,10 +124,6 @@ describe('P2-6 键位绑定: MULTILINE_TEXTAREA_KEY_BINDINGS', () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// createMultilineInputController: 多行编辑状态模型
-// ---------------------------------------------------------------------------
 
 describe('P2-6 createMultilineInputController: 初始状态', () => {
   it('默认初始为单空行', () => {
@@ -206,7 +185,6 @@ describe('P2-6 createMultilineInputController: insertChar / insertText', () => {
     const c = createMultilineInputController('ab');
     c.setCursor(0, 1); // a|b
     c.insertText('X\nY\nZ');
-    // aX\nY\nZb
     expect(c.lines()).toEqual(['aX', 'Y', 'Zb']);
     expect(c.cursorRow()).toBe(2);
     expect(c.cursorCol()).toBe(1);
@@ -293,10 +271,8 @@ describe('P2-6 createMultilineInputController: backspace (跨行退格)', () => 
     expect(c.text()).toBe('a\nbc');
     expect(c.cursorRow()).toBe(1);
     expect(c.cursorCol()).toBe(1);
-    // 此时光标在 "bc" 的 b 之后, 行内退格删 "b"
     c.backspace();
     expect(c.text()).toBe('a\nc');
-    // 光标移到 row1 行首, 再退格合并 row1 → row0
     c.setCursor(1, 0);
     c.backspace();
     expect(c.text()).toBe('ac');
@@ -441,11 +417,9 @@ describe('P2-6 createMultilineInputController: 内部滚动 (scrollOffset)', () 
   });
 
   it('光标移出可见窗口下方时 scrollOffset 下移', () => {
-    // 构造 12 行, MAX_VISIBLE_LINES=10, 光标跳到第 11 行 (索引 11)
     const lines = Array.from({ length: 12 }, (_, i) => `L${i}`);
     const c = createMultilineInputController(lines.join('\n'));
     c.setCursor(11, 0);
-    // 光标行 11 >= scrollOffset(0) + 10 → scrollOffset = 11 - 10 + 1 = 2
     expect(c.scrollOffset()).toBe(2);
   });
 
@@ -465,28 +439,20 @@ describe('P2-6 createMultilineInputController: 内部滚动 (scrollOffset)', () 
   });
 });
 
-// ---------------------------------------------------------------------------
-// 集成场景: 模拟用户多行输入 → 提交的完整流程
-// ---------------------------------------------------------------------------
-
 describe('P2-6 集成: 多行输入 → Shift+Enter 换行 → Enter 提交', () => {
   it('用户输入多行消息后提交, 文本以 \\n 连接', () => {
     const c = createMultilineInputController();
-    // 输入 "line1"
     c.insertChar('l');
     c.insertChar('i');
     c.insertChar('n');
     c.insertChar('e');
     c.insertChar('1');
-    // Shift+Enter 换行
     c.newline();
-    // 输入 "line2"
     c.insertChar('l');
     c.insertChar('i');
     c.insertChar('n');
     c.insertChar('e');
     c.insertChar('2');
-    // Enter 提交
     const submitted = c.submit();
     expect(submitted).toBe('line1\nline2');
   });
@@ -517,9 +483,7 @@ describe('P2-6 集成: 多行输入 → Shift+Enter 换行 → Enter 提交', ()
       if (i > 0) c.newline();
       c.insertText(`line${i}`);
     }
-    // 高度封顶 10 (内部滚动)
     expect(c.visibleHeight()).toBe(MAX_VISIBLE_LINES);
-    // 提交文本包含全部 15 行
     const submitted = c.submit();
     expect(submitted.split('\n').length).toBe(15);
     expect(submitted).toBe(Array.from({ length: 15 }, (_, i) => `line${i}`).join('\n'));

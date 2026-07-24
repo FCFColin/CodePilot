@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { RepoMap, RepoMapError, Symbol } from '../../repomap/types';
 import { RepoMapService } from '../../repomap/service';
 import { executeRepoMapTool, makeRepoMapToolV2 } from '../repomap';
-import { Tool, ToolContext } from '@codepilot/tool';
+import { Tool, ToolContext } from '../../tool-framework';
 
 const ctx: ToolContext = {
   sessionID: 's1',

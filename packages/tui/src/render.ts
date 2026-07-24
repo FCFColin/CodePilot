@@ -13,6 +13,7 @@ import { Effect, Deferred, Schema } from 'effect';
 import { Scope } from 'effect';
 import { detectRenderer, getRenderer, type RendererInfo } from './renderer-detector';
 import { makeTerminalManager, type TerminalManager } from './terminal/index';
+import { suppressConsole } from './utils/logger';
 
 // renderSolid(tree, renderer) 返回 Promise<void> (不返回 unmount)
 // 卸载通过 renderer.destroy() 完成 (触发 'destroy' 事件)
@@ -142,17 +143,8 @@ export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<C
   }
 
   // FFI / Bun-native 路径: 创建 OpenTUI 原生渲染器
-  // 抑制原生库初始化期间的 console 输出（如 "fast-check" 诊断消息），
-  // 防止其干扰 TUI alternate-screen 渲染。
-  const origLog = console.log;
-  const origInfo = console.info;
-  const origWarn = console.warn;
-  const origDebug = console.debug;
-  const noop = () => {};
-  console.log = noop;
-  console.info = noop;
-  console.warn = noop;
-  console.debug = noop;
+  // R6: 使用 suppressConsole 永久禁用 console.* 输出（防止破坏 alternate-screen）
+  const restoreConsole = suppressConsole();
 
   let renderer: CliRenderer;
   try {
@@ -173,10 +165,7 @@ export async function createTuiRenderer(config: TuiRenderConfig = {}): Promise<C
       enableMouseMovement: true,
     });
   } finally {
-    console.log = origLog;
-    console.info = origInfo;
-    console.warn = origWarn;
-    console.debug = origDebug;
+    restoreConsole();
   }
   return renderer;
 }

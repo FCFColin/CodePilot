@@ -14,8 +14,8 @@
 // 重启恢复: 重新装配 Layer 后,通过 get(sid)/context(sid) 可读取历史数据。
 import { Effect, Layer, Ref } from 'effect';
 import { and, desc, eq, gt, lt, sql } from 'drizzle-orm';
-import { DrizzleDbService, DrizzleDbError } from '@codepilot/db';
-import { session as sessionTable, sessionMessage as sessionMessageTable } from '@codepilot/db';
+import { DrizzleDbService, DrizzleDbError } from '../database';
+import { session as sessionTable, sessionMessage as sessionMessageTable } from '../database';
 import { TelemetryService } from '../telemetry';
 import {
   type SessionId,

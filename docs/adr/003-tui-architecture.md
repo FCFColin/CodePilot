@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted
+Accepted (Implemented)
 
 ## 决策
 

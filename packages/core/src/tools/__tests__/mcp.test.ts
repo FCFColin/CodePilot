@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'bun:test';
 import { Effect } from 'effect';
 import { executeMcpTool, makeMcpToolV2 } from '../mcp';
-import { McpClientService } from '@codepilot/mcp';
+import { McpClientService } from '../../mcp-client';
 import {
   McpError,
   type McpClientStatus,
   type McpServerConfig,
   type McpToolInfo,
   type McpToolResult,
-} from '@codepilot/mcp';
-import { Tool, ToolContext } from '@codepilot/tool';
+} from '../../mcp-client';
+import { Tool, ToolContext } from '../../tool-framework';
 
 const ctx: ToolContext = {
   sessionID: 's1',

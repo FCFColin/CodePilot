@@ -33,7 +33,7 @@ import {
   GOAL_ACHIEVED_MARKER,
   buildGoalSystemPromptSuffix,
 } from '../src/agent/pipeline';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from '../src/database';
 import { makeScriptedProvider } from '../test-utils/fixtures';
 
 // P1-19: makeAgentLoopLive 构建期需 SessionStore | AgentEventBus | DrizzleDbService。

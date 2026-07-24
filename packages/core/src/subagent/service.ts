@@ -9,10 +9,10 @@
 // 并行执行：Python asyncio.gather → Effect.forEach(tasks, fn, { concurrency: "unbounded" })
 // 状态管理：Python threading.Lock → Effect Ref（Fiber 安全的原子引用）
 import { Context, Effect, Ref, type Scope } from 'effect';
-import type { ToolRequirements } from '@codepilot/tool';
+import type { ToolRequirements } from '../tool-framework';
 import { SubAgentError } from './types';
 import type { SubAgentResult, SubAgentTask } from './types';
-import type { AgentDefinition } from '../agent/agent-registry';
+import type { AgentDefinition } from './types';
 import type { CoordinationReport, CoordinatorDelegate } from './coordinator';
 // codebase-deep-slim-v2 Task 3.2：ActiveTrackerService / SubagentRegistryService
 // 已合并至 `./teammate.ts`，此处 re-export 保持现有调用方 `from "./service"` import 不破坏。

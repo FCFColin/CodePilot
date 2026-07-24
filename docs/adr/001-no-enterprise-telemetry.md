@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted（修订于 2026-07-17，原决策一刀切禁止企业级遥测后端）
+Accepted (Implemented)（修订于 2026-07-17，原决策一刀切禁止企业级遥测后端；分层策略已落地，TelemetryNoopLive 就位，SaaS 永禁已写入 AGENTS.md 边界；OtlpBackendLive 待实现）
 
 ## 背景
 

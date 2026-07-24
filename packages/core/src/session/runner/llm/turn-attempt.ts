@@ -26,10 +26,10 @@ import type { AgentEvent, ToolCall as AgentToolCall } from '../../../agent/types
 import { AgentEventBus } from '../../../agent/event-bus';
 import { makeSessionId, SessionStore } from '../../store';
 import { SessionSnapshots } from '../../snapshot';
-import { SessionContextEpoch } from '../../../system-context/epoch';
-import type { Snapshot } from '../../../system-context';
+import { SessionContextEpoch } from '../../../memory/system-context/epoch';
+import type { Snapshot } from '../../../memory/system-context';
 import { type Model, SessionRunnerModel } from '../model';
-import type { ToolContext, ToolResult, ToolRequirements } from '@codepilot/tool';
+import type { ToolContext, ToolResult, ToolRequirements } from '../../../tool-framework';
 import { SessionHistory } from '../../history';
 import {
   ContinueAfterCompaction,

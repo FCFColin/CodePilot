@@ -2,7 +2,7 @@
 
 ## 状态
 
-Accepted（阶段 1-5 全部完成：V2 唯一生产路径 + v2-bridge TODO 占位全部删除 + caller 真实值透传完成）
+Accepted (Implemented)（阶段 1-5 全部完成：V2 唯一生产路径 + v2-bridge TODO 占位全部删除 + caller 真实值透传完成）
 
 > **更新（2026-07-19，codebase-deep-slim-v3 阶段 1 + 阶段 5 完成）**：本文档下方"现状：V2 路径在生产环境尚未激活"为 ADR 编写时（阶段 1 前）的历史状态。当前事实：V2 已是唯一生产工具调用路径，V1 Layer 全部删除，仅 v2-bridge.ts 适配层保留。ADR-009 阶段 5 已完成：v2-bridge.ts 中 7 处 TODO(v2-migration) 占位全部删除（6 处显式 + 1 处 JSDoc 引用），packages/cli/src/app.ts 透传 workdir: config.workspace 到 AgentLoopConfig.workdir，fallback 保留为防御性 default。阅读下文"现状"段落时请结合本更新注记理解。
 

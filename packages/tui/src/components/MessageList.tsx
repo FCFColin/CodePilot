@@ -14,11 +14,15 @@ import {
   Show,
   createMemo,
   batch,
+  onMount,
+  onCleanup,
   type Accessor,
   type ParentProps,
 } from 'solid-js';
+import { appendLog } from '../utils/logger';
 import type { ChatMessage, MessageRole } from '@codepilot/shared';
 import { useTheme } from './context';
+import type { ScrollBoxRenderable } from '@opentui/core';
 export type { ChatMessage, MessageRole };
 
 export interface MessageListProps {
@@ -71,56 +75,17 @@ export function StreamProvider(props: ParentProps<{ readonly controller?: Stream
   const [streamingText, setStreamingText] = createSignal('');
   const [streamingThinking, setStreamingThinking] = createSignal('');
 
-  // 16ms 节流（~60 FPS）：与 createMessageListController 保持一致
-  const STREAM_THROTTLE_MS = 16;
-  let pendingText = '';
-  let pendingThinking = '';
-  let lastFlush = 0;
-  let flushTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const flushPending = () => {
-    lastFlush = Date.now();
-    flushTimer = undefined;
-    batch(() => {
-      if (pendingText.length > 0) {
-        setStreamingText((prev) => prev + pendingText);
-        pendingText = '';
-      }
-      if (pendingThinking.length > 0) {
-        setStreamingThinking((prev) => prev + pendingThinking);
-        pendingThinking = '';
-      }
-    });
-  };
-
-  const scheduleFlush = () => {
-    if (flushTimer) return;
-    const now = Date.now();
-    const elapsed = now - lastFlush;
-    if (elapsed >= STREAM_THROTTLE_MS) {
-      flushPending();
-    } else {
-      flushTimer = setTimeout(flushPending, STREAM_THROTTLE_MS - elapsed);
-    }
-  };
-
   const internalController: StreamController = {
     messages,
     streamingText,
     streamingThinking,
     appendText: (delta: string) => {
-      pendingText += delta;
-      scheduleFlush();
+      batch(() => setStreamingText((p) => p + delta));
     },
     appendThinking: (delta: string) => {
-      pendingThinking += delta;
-      scheduleFlush();
+      batch(() => setStreamingThinking((p) => p + delta));
     },
     pushUserMessage: (text: string) => {
-      if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushPending();
-      }
       batch(() =>
         setMessages((prev) => [
           ...prev,
@@ -134,10 +99,6 @@ export function StreamProvider(props: ParentProps<{ readonly controller?: Stream
       );
     },
     loadMessages: (msgs: ReadonlyArray<ChatMessage>) => {
-      if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushPending();
-      }
       batch(() => {
         setMessages(msgs.slice());
         setStreamingText('');
@@ -145,10 +106,6 @@ export function StreamProvider(props: ParentProps<{ readonly controller?: Stream
       });
     },
     finalize: () => {
-      if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushPending();
-      }
       batch(() => {
         const text = streamingText();
         const thinking = streamingThinking();
@@ -193,6 +150,9 @@ export function useStreamController(): StreamController {
 // ---------------------------------------------------------------------------
 
 export function MessageList(props: MessageListProps) {
+  const _instanceId = Math.random().toString(36).slice(2, 8);
+  onMount(() => appendLog('debug', `MessageList mounted: ${_instanceId}`));
+  onCleanup(() => appendLog('debug', `MessageList unmounted: ${_instanceId}`));
   // 优先使用 StreamProvider 注入的 controller; 未注入时使用本地 signal (向后兼容)
   const injected = useContext(StreamContext);
   const localMessages = createSignal<ChatMessage[]>([]);
@@ -276,16 +236,45 @@ export function MessageList(props: MessageListProps) {
   const visibleMessages = createMemo(() => messages());
   const theme = useTheme();
 
+  // P0-1: scrollbox ref 用于程序化滚动 (如自动滚到底部)
+  let scrollRef: ScrollBoxRenderable | undefined;
+
+  // P0-2: 鼠标悬停状态 (按消息索引)
+  const [hoverIndex, setHoverIndex] = createSignal<number | null>(null);
+
   return (
-    <box flexGrow={1} minHeight={0} flexDirection="column" overflow="hidden" backgroundColor={theme.colors().background} paddingX={1}>
+    <scrollbox
+      flexGrow={1}
+      minHeight={0}
+      overflow="hidden"
+      flexDirection="column"
+      backgroundColor={theme.colors().background}
+      paddingX={1}
+      scrollbarOptions={{ visible: true }}
+      verticalScrollbarOptions={{
+        trackOptions: {
+          backgroundColor: theme.colors().backgroundPanel,
+          foregroundColor: theme.colors().border,
+        },
+      }}
+      ref={(r: ScrollBoxRenderable) => { scrollRef = r; }}
+    >
       <Show when={visibleMessages().length === 0 && !streamingText() && !streamingThinking()}>
-        <box flexGrow={1} justifyContent="center" alignItems="center">
+        <box flexGrow={1} justifyContent="center" alignItems="center" minHeight={3}>
           <text fg={theme.colors().textMuted}>Type a message to start</text>
         </box>
       </Show>
       <For each={visibleMessages()}>
         {(msg, index) => (
-          <box flexDirection="column" marginTop={index() === 0 ? 0 : 1}>
+          <box
+            flexDirection="column"
+            marginTop={index() === 0 ? 0 : 1}
+            paddingY={1}
+            paddingX={1}
+            backgroundColor={hoverIndex() === index() ? theme.colors().backgroundPanel : undefined}
+            onMouseOver={() => setHoverIndex(index())}
+            onMouseOut={() => setHoverIndex(null)}
+          >
             <box flexDirection="row" marginBottom={1}>
               <Show when={msg.role === 'user'}>
                 <text fg={theme.colors().primary}>{'[You]'}</text>
@@ -319,7 +308,7 @@ export function MessageList(props: MessageListProps) {
         )}
       </For>
       <Show when={streamingText() || streamingThinking()}>
-        <box flexDirection="column" marginTop={visibleMessages().length === 0 ? 0 : 1}>
+        <box flexDirection="column" marginTop={visibleMessages().length === 0 ? 0 : 1} paddingY={1} paddingX={1}>
           <box flexDirection="row" marginBottom={1}>
             <text fg={theme.colors().accentCyan}>{'[Assistant]'}</text>
           </box>
@@ -329,7 +318,7 @@ export function MessageList(props: MessageListProps) {
           <text fg={theme.colors().text}>{streamingText()}</text>
         </box>
       </Show>
-    </box>
+    </scrollbox>
   );
 }
 
@@ -339,56 +328,17 @@ export function createMessageListController() {
   const [streamingText, setStreamingText] = createSignal('');
   const [streamingThinking, setStreamingThinking] = createSignal('');
 
-  // 16ms 节流（~60 FPS）：高频 text_delta 累积后批量更新 signal，避免 OpenTUI 渲染过载
-  const STREAM_THROTTLE_MS = 16;
-  let pendingText = '';
-  let pendingThinking = '';
-  let lastFlush = 0;
-  let flushTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const flushPending = () => {
-    lastFlush = Date.now();
-    flushTimer = undefined;
-    batch(() => {
-      if (pendingText.length > 0) {
-        setStreamingText((p) => p + pendingText);
-        pendingText = '';
-      }
-      if (pendingThinking.length > 0) {
-        setStreamingThinking((p) => p + pendingThinking);
-        pendingThinking = '';
-      }
-    });
-  };
-
-  const scheduleFlush = () => {
-    if (flushTimer) return;
-    const now = Date.now();
-    const elapsed = now - lastFlush;
-    if (elapsed >= STREAM_THROTTLE_MS) {
-      flushPending();
-    } else {
-      flushTimer = setTimeout(flushPending, STREAM_THROTTLE_MS - elapsed);
-    }
-  };
-
   return {
     messages,
     streamingText,
     streamingThinking,
     appendText: (delta: string) => {
-      pendingText += delta;
-      scheduleFlush();
+      batch(() => setStreamingText((p) => p + delta));
     },
     appendThinking: (delta: string) => {
-      pendingThinking += delta;
-      scheduleFlush();
+      batch(() => setStreamingThinking((p) => p + delta));
     },
     pushUserMessage: (text: string) => {
-      if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushPending();
-      }
       batch(() =>
         setMessages((prev) => [
           ...prev,
@@ -397,10 +347,6 @@ export function createMessageListController() {
       );
     },
     finalize: () => {
-      if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushPending();
-      }
       batch(() => {
         const text = streamingText();
         const thinking = streamingThinking();
@@ -421,10 +367,6 @@ export function createMessageListController() {
       });
     },
     reset: () => {
-      if (flushTimer) clearTimeout(flushTimer);
-      flushTimer = undefined;
-      pendingText = '';
-      pendingThinking = '';
       batch(() => {
         setMessages([]);
         setStreamingText('');
@@ -432,10 +374,6 @@ export function createMessageListController() {
       });
     },
     loadMessages: (msgs: ReadonlyArray<ChatMessage>) => {
-      if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushPending();
-      }
       batch(() => {
         setMessages(msgs.slice());
         setStreamingText('');

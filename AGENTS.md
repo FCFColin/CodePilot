@@ -17,7 +17,7 @@
 
 ## Package Structure (11 packages)
 - `@codepilot/security` — Security: sandbox, command filter, approval, SSRF, secret (0 @codepilot deps)
-- `@codepilot/llm` — LLM adapters: 7+ providers + resilience (CircuitBreaker, RateLimiter) + unified types (incl. ProviderResponse) (deps: shared)
+- `@codepilot/llm` — LLM adapters: 9+ providers (1 config-driven) + retryEffect (指数退避重试) + unified types (incl. ProviderResponse) (deps: shared)
 - `@codepilot/tool` — Tool framework only: types, registry, executor, service, schema, question, truncate (deps: security)
 - `@codepilot/db` — Database layer: Drizzle ORM schema, migrations, DrizzleDbService (0 @codepilot deps)
 - `@codepilot/shared` — Cross-end shared UI utilities & types: ui-types / types / props / utils / stream / diff (extracted from former tui/desktop duplicates; 0 @codepilot deps, peer: solid-js)
@@ -56,6 +56,7 @@ No circular dependencies.
 - Async coordination via `Queue.dropping` + `Stream.takeUntilEffect`
 - All Effect API calls must declare error channel type
 - `Context.Tag` identifiers must be unique across entire project
+  - 例外：跨包 Context.Tag 重名共享模式见 [ADR-011](docs/adr/011-cross-package-context-tag-sharing.md)，限定 4 个适用条件（循环依赖约束 + 可选消费 + 结构化子集 + 行为契约一致）
 
 ## Key Patterns
 - AgentLoop: `AgentLoopService.run()` returns `Effect<Stream<AgentEvent>>`

@@ -1,9 +1,9 @@
 import { Effect } from 'effect';
 import { MemoryService } from '../memory';
 import { MemoryInput } from '../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '@codepilot/tool';
+import { ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
-import type { ToolV2 } from '@codepilot/tool';
+import type { ToolV2 } from '../tool-framework';
 import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**

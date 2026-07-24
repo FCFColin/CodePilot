@@ -255,12 +255,18 @@ function ToolCallItem(props: ToolCallItemProps) {
   const theme = useTheme();
   const dotColor = createMemo(() => getToolDotColor(theme, props.call.name));
   const brief = createMemo(() => briefToolDescription(props.call));
+  const [hover, setHover] = createSignal(false);
 
   return (
     <box flexDirection="column">
       <box
         flexDirection="row"
-        onMouseDown={props.onToggle}
+        paddingY={1}
+        paddingX={1}
+        backgroundColor={hover() ? theme.colors().backgroundPanel : undefined}
+        onMouseOver={() => setHover(true)}
+        onMouseOut={() => setHover(false)}
+        onMouseUp={props.onToggle}
         onKeyDown={(key: { name?: string }) => {
           if (key.name === 'enter') props.onToggle();
         }}

@@ -17,7 +17,7 @@ import { readFile as fsReadFile } from 'node:fs/promises';
 import { SessionStoreLive } from './agent';
 import { makeToolRegistryFromV2 } from './agent/tool-registry-adapter';
 import type { Provider, ToolRegistry } from './agent';
-import { QuestionLive } from '@codepilot/tool';
+import { QuestionLive } from './tool-framework';
 import {
   BuiltinToolsV2Layer,
   makeAdvancedToolsV2Layer,
@@ -28,11 +28,11 @@ import { LocationRegistryLive, LocationRegistry } from './tools/registry';
 import { makeSubAgentOrchestratorLive, ActiveTrackerLive } from './subagent/coordinator';
 import { MemoryLive } from './memory/service';
 import { RepoMapLive } from './repomap/service';
-import { McpClientLive, type McpClientOptions } from '@codepilot/mcp';
+import { McpClientLive, type McpClientOptions } from './mcp-client';
 import { SkillRegistryLive, SkillError } from './skill/service';
 import { SecurityLive, PinnedDnsLive } from '@codepilot/security';
 import { TelemetryNoopLive, AuditLogServiceLive } from './telemetry';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from './database';
 import { PluginLive } from './plugin';
 import { ContextLive, ContextProviderRegistrationLayer } from './context';
 

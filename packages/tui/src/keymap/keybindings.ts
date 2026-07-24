@@ -1,5 +1,6 @@
 // @codepilot/tui — keymap 键位绑定配置、验证与加载
 import { PALETTE_COMMANDS, INPUT_COMMANDS } from './commands';
+import { appendLog } from '../utils/logger';
 
 // ===========================================================================
 // 键位映射类型
@@ -205,8 +206,8 @@ export type Logger = {
 };
 
 export const DEFAULT_KEYBIND_LOGGER: Logger = {
-  warn: (msg) => console.warn(msg),
-  info: (msg) => console.info(msg),
+  warn: (msg) => appendLog('warn', msg),
+  info: (msg) => appendLog('info', msg),
 };
 
 export function warnKeybindingConflicts(

@@ -22,7 +22,7 @@ import {
 } from '../pipeline';
 import type { AgentEvent, ProviderResponse, ToolCall, ToolResult } from '../types';
 import { AgentEvent as Ev } from '../types';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from '../../database';
 import { makeScriptedProvider } from '../../../test-utils/fixtures';
 
 // ============================================================================

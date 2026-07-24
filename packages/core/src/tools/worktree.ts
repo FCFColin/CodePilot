@@ -8,7 +8,7 @@ import {
   ToolResult,
   textResult,
   type ToolV2,
-} from '@codepilot/tool';
+} from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import { GitService } from '../git/service';
 import type { WorktreeInfo } from '../git/types';

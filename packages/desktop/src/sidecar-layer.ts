@@ -1,7 +1,7 @@
 // sidecar-layer.ts — Sidecar Layer 构建 + ToolRegistry 桥接
 
 import { Context, Effect, Layer, Scope } from 'effect';
-import { makeDrizzleDbLive } from '@codepilot/db';
+import { makeDrizzleDbLive } from '@codepilot/core';
 import { SecurityLive } from '@codepilot/security';
 import {
   agent,

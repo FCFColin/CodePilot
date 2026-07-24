@@ -17,12 +17,12 @@
  * - 错误通道类型显式声明
  */
 import { Context, Effect, Layer, Schema } from 'effect';
-import { DrizzleDbService } from '@codepilot/db';
-import type { ToolRequirements } from '@codepilot/tool';
+import { DrizzleDbService } from '../../database';
+import type { ToolRequirements } from '../../tool-framework';
 import { SessionStore } from '../store';
 import { SessionSnapshots } from '../snapshot';
 import { SessionHistory } from '../history';
-import { SessionContextEpoch } from '../../system-context/epoch';
+import { SessionContextEpoch } from '../../memory/system-context/epoch';
 import { AgentEventBus } from '../../agent/event-bus';
 import { SessionRunnerModel } from './model';
 import { buildSessionRunnerInternals, type SessionRunnerConfig, SessionRunnerError } from './llm';

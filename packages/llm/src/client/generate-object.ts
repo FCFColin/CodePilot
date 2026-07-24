@@ -129,7 +129,7 @@ export const generateObjectImpl = <A>(
 //
 // 设计决策：
 //   - deps.generate 自身失败（网络/HTTP 错误）不重试 —— 这类 transient 错误应由
-//     CircuitBreaker/RateLimiter 韧性模块处理，generateObject 只负责"模型行为
+//     retryEffect / 上层 Route 重试处理，generateObject 只负责"模型行为
 //     不符合预期"层面的重试。
 //   - finishReason 映射：client LLMResponse.finishReason 的 "tool-calls"/"stop"
 //     → "stop"，"content-filter" → "content_filter"（任务规范用下划线）。
@@ -217,7 +217,7 @@ const errToMessage = (err: unknown): string => {
  *   6. 重试耗尽 → GenerateObjectError
  *
  * deps.generate 自身失败（HTTP/网络错误）不重试，直接映射为 GenerateObjectError
- * 抛出（此类 transient 错误应由 CircuitBreaker/RateLimiter 处理）。
+ * 抛出（此类 transient 错误应由 retryEffect / 上层 Route 重试处理）。
  */
 export const runGenerateObject = <T>(
   options: GenerateObjectOptions<T>,

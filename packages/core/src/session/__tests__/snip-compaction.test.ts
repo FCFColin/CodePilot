@@ -30,10 +30,7 @@ import {
 } from '../snip-compaction';
 import { makeSessionId, SessionStore, SessionStoreTestLive, type SessionMessage } from '../store';
 
-// ============================================================================
 // 辅助：构造 SessionMessage
-// ============================================================================
-
 const SESSION_ID = makeSessionId('sess-test-snip');
 
 /** 构造一条 SessionMessage（仅含必需字段，便于测试）。 */
@@ -75,10 +72,7 @@ const runWithStore = <A, E>(effect: Effect.Effect<A, E, SessionStore>) =>
     effect.pipe(Effect.provide(SessionStoreTestLive)) as Effect.Effect<A, E, never>,
   );
 
-// ============================================================================
 // SubTask 16.1: PreservedSegment — 保留段标记构造
-// ============================================================================
-
 describe('SubTask 16.1: PreservedSegment 构造', () => {
   it('makeRecentPreservedSegment 构造 recent 保留段', () => {
     const seg = makeRecentPreservedSegment('msg-5');
@@ -108,10 +102,7 @@ describe('SubTask 16.1: PreservedSegment 构造', () => {
   });
 });
 
-// ============================================================================
 // SubTask 16.1: partitionWithPreserved — 保留段分区优先级
-// ============================================================================
-
 describe('SubTask 16.1: partitionWithPreserved 保留段优先级', () => {
   it('无 preservedSegment 时退化为默认分区（保留最后 N*2 条）', () => {
     const msgs = makeConversation(6); // 12 条消息
@@ -178,10 +169,7 @@ describe('SubTask 16.1: partitionWithPreserved 保留段优先级', () => {
   });
 });
 
-// ============================================================================
 // SubTask 16.2: compact_boundary 系统消息标记
-// ============================================================================
-
 describe('SubTask 16.2: compact_boundary 系统消息', () => {
   it('createCompactBoundaryContent 生成正确格式', () => {
     const ts = Date.parse('2026-07-17T12:00:00.000Z');
@@ -270,10 +258,7 @@ describe('SubTask 16.2: compact_boundary 系统消息', () => {
   });
 });
 
-// ============================================================================
 // SubTask 16.3: snipCompactIfNeeded — 纯函数 splice 释放
-// ============================================================================
-
 describe('SubTask 16.3: snipCompactIfNeeded 纯函数', () => {
   it('未超阈值时不压缩', async () => {
     const msgs = makeConversation(3); // 6 条
@@ -345,10 +330,7 @@ describe('SubTask 16.3: snipCompactIfNeeded 纯函数', () => {
   });
 });
 
-// ============================================================================
 // SubTask 16.3: SessionStore.deleteMessagesBefore 物理释放集成测试
-// ============================================================================
-
 describe('SubTask 16.3: SessionStore.deleteMessagesBefore 物理释放', () => {
   it('deleteMessagesBefore 删除 seq < 指定值的早期消息', async () => {
     const result = await runWithStore(

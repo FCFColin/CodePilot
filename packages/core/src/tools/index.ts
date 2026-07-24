@@ -40,9 +40,9 @@ export const BuiltinToolsV2Layer = Layer.effectDiscard(
 
 // Advanced tools — web_search, web_fetch, todo, mcp, skill, subagent, memory, repomap, ask_user_question
 
-import { McpClientService } from '@codepilot/mcp';
+import { McpClientService } from '../mcp-client';
 import { MemoryService } from '../memory';
-import { QuestionService } from '@codepilot/tool';
+import { QuestionService } from '../tool-framework';
 import { RepoMapService } from '../repomap';
 import { ActiveTrackerService, SubAgentService } from '../subagent/service';
 import { AskUserQuestionToolDeps, makeAskUserQuestionToolV2 } from './ask-user-question';
@@ -56,7 +56,7 @@ import { SubagentToolDeps, makeSubagentToolV2 } from './subagent';
 import { TodoToolV2 } from './todo';
 import { WebFetchToolV2 } from './builtin/fetch';
 import { WebSearchToolV2 } from './web_search';
-import type { ToolV2 } from '@codepilot/tool';
+import type { ToolV2 } from '../tool-framework';
 
 // ---------------------------------------------------------------------------
 // 直接导出每个工具（实现 + 工厂函数）
