@@ -266,3 +266,40 @@ export function showHelp(): void {
 export function showVersion(): void {
   process.stdout.write(VERSION + '\n');
 }
+
+// ============================================================================
+// validateServerArgs — Server 启动前的 host/password 安全校验（P0-D1）
+// ============================================================================
+
+const LOCALHOST_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '::1']);
+
+export type ServerValidationResult =
+  | { readonly ok: true; readonly warning?: string }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * 校验 Server 启动参数：绑定非 localhost 主机时强制要求 password。
+ *
+ * - host 未提供或在 localhost 名单内：通过
+ * - host 为非 localhost 且未提供 password：失败（调用方应 exit 1）
+ * - host 为非 localhost 且提供了 password：通过，附带 WARNING
+ */
+export function validateServerArgs(args: {
+  readonly host?: string;
+  readonly password?: string;
+}): ServerValidationResult {
+  const host = args.host;
+  if (host === undefined || host === '' || LOCALHOST_HOSTS.has(host)) {
+    return { ok: true };
+  }
+  if (!args.password) {
+    return {
+      ok: false,
+      error: 'ERROR: --password is required when binding to non-localhost address',
+    };
+  }
+  return {
+    ok: true,
+    warning: 'WARNING: Binding to non-localhost address. Ensure firewall rules are in place.',
+  };
+}

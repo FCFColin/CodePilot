@@ -46,6 +46,7 @@ import { join, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { readFile as fsReadFile } from 'node:fs/promises';
 import { load as yamlLoad } from 'js-yaml';
+import { validateServerArgs } from '../args';
 
 const { makeAgentLoopLive, AgentEventBusLive } = agent;
 const { PinnedDnsLive, SecurityLive } = security;
@@ -82,6 +83,17 @@ export interface ServerModeOptions {
 }
 
 export async function runServer(opts: ServerModeOptions = {}): Promise<void> {
+  // P0-D1: 非 localhost 绑定强制要求 --password，否则 exit(1)
+  const validation = validateServerArgs({ host: opts.host, password: opts.password });
+  if (validation.ok) {
+    if (validation.warning) {
+      console.warn(validation.warning);
+    }
+  } else {
+    console.error(validation.error);
+    process.exit(1);
+  }
+
   const providerName = opts.provider ?? process.env.CODEPILOT_PROVIDER ?? 'anthropic';
   const apiKey =
     opts.apiKey ?? process.env.CODEPILOT_API_KEY ?? process.env.ANTHROPIC_API_KEY ?? '';
