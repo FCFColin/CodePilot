@@ -307,45 +307,53 @@ function makeAgentEventBus(registerFinalizer: boolean) {
       }
     });
 
-    const publishCritical = Effect.fn('AgentEventBus.publishCritical')(function* (
+    // P0-A: publishCritical 不使用 Effect.fn，改用普通函数返回 Effect.gen。
+    // 原因：Effect.fn 的 tracing 包装与 Effect.timeout + TestClock 中断交互存在 bug
+    //（中断回调返回 undefined → runtime die "Not a valid effect: undefined"），
+    // 普通 Effect.gen 不触发该路径，且 publishCritical 非 hot path，tracing 可省略。
+    const publishCritical = (
       sessionId: SessionId,
       event: CriticalAgentEvent,
-    ) {
-      const entry = yield* Ref.modify(
-        state,
-        (s): [{ queue: Queue.Queue<AgentEventEnvelope>; seq: number } | undefined, BusState] => {
-          const existing = s.queues.get(sessionId as string);
-          if (!existing) return [undefined, s];
-          const seq = existing.seqCounter + 1;
-          const queues = new Map(s.queues);
-          queues.set(sessionId as string, { ...existing, seqCounter: seq });
-          return [{ queue: existing.criticalQueue, seq }, { ...s, queues }];
-        },
-      );
+    ): Effect.Effect<void, EventBusError> =>
+      Effect.gen(function* () {
+        const entry = yield* Ref.modify(
+          state,
+          (s): [
+            { queue: Queue.Queue<AgentEventEnvelope>; seq: number } | undefined,
+            BusState,
+          ] => {
+            const existing = s.queues.get(sessionId as string);
+            if (!existing) return [undefined, s];
+            const seq = existing.seqCounter + 1;
+            const queues = new Map(s.queues);
+            queues.set(sessionId as string, { ...existing, seqCounter: seq });
+            return [{ queue: existing.criticalQueue, seq }, { ...s, queues }];
+          },
+        );
 
-      // 队列未注册 / 已关闭：静默成功（与 publish 一致，生产者无感知）
-      if (!entry) return;
+        // 队列未注册 / 已关闭：静默成功（与 publish 一致，生产者无感知）
+        if (!entry) return;
 
-      const envelope: AgentEventEnvelope = {
-        sessionId,
-        seq: entry.seq,
-        emittedAt: Date.now(),
-        event,
-      };
+        const envelope: AgentEventEnvelope = {
+          sessionId,
+          seq: entry.seq,
+          emittedAt: Date.now(),
+          event,
+        };
 
-      // bounded 队列：满则挂起（背压）；30s 超时 → TimeoutException → 转 EventBusError
-      yield* Queue.offer(entry.queue, envelope).pipe(
-        Effect.timeout(Duration.seconds(CRITICAL_OFFER_TIMEOUT_SECONDS)),
-        Effect.catchTag('TimeoutException', () =>
-          Effect.fail(
-            new EventBusError({
-              message: `publishCritical timed out after ${CRITICAL_OFFER_TIMEOUT_SECONDS}s (critical queue full, sessionId=${sessionId as string})`,
-            }),
+        // bounded 队列：满则挂起（背压）；30s 超时 → TimeoutException → 转 EventBusError
+        yield* Queue.offer(entry.queue, envelope).pipe(
+          Effect.timeout(Duration.seconds(CRITICAL_OFFER_TIMEOUT_SECONDS)),
+          Effect.catchTag('TimeoutException', () =>
+            Effect.fail(
+              new EventBusError({
+                message: `publishCritical timed out after ${CRITICAL_OFFER_TIMEOUT_SECONDS}s (critical queue full, sessionId=${sessionId as string})`,
+              }),
+            ),
           ),
-        ),
-        Effect.asVoid,
-      );
-    });
+          Effect.asVoid,
+        );
+      });
 
     const subscribe = Effect.fn('AgentEventBus.subscribe')(function* (
       sessionId: SessionId,
