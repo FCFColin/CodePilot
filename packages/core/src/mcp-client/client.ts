@@ -22,6 +22,7 @@ import {
   type McpToolResult,
   parseMcpToolName,
 } from './types';
+import type { McpClientInterface } from '../types/mcp-types';
 import { createClientTransport, type McpSsrfValidator } from './transport';
 import {
   validateToolList,
@@ -50,29 +51,7 @@ const pinnedDnsToSsrfValidator = (dns: typeof PinnedDnsService.Service): McpSsrf
 });
 
 // ─── 服务接口 ───────────────────────────────────────────────────
-
-export interface McpClientInterface {
-  readonly connectAll: () => Effect.Effect<
-    Readonly<Record<string, ReadonlyArray<McpToolInfo>>>,
-    McpError
-  >;
-  readonly connectServer: (
-    name: string,
-    config: McpServerConfig,
-  ) => Effect.Effect<ReadonlyArray<McpToolInfo>, McpError>;
-  readonly callTool: (
-    prefixedName: string,
-    args: Readonly<Record<string, unknown>>,
-  ) => Effect.Effect<McpToolResult, McpError>;
-  readonly listAllTools: () => Effect.Effect<ReadonlyArray<McpToolInfo>, never>;
-  readonly getStatus: () => Effect.Effect<McpClientStatus, never>;
-  readonly reconnect: (name: string) => Effect.Effect<boolean, McpError>;
-  readonly reconnectAll: () => Effect.Effect<number, McpError>;
-  readonly disconnect: (name: string) => Effect.Effect<boolean, McpError>;
-  readonly addServer: (name: string, config: McpServerConfig) => Effect.Effect<boolean, McpError>;
-  readonly removeServer: (name: string) => Effect.Effect<boolean, McpError>;
-  readonly disconnectAll: () => Effect.Effect<void, McpError>;
-}
+// McpClientInterface 定义已提取至 `../types/mcp-types`（打破 tool-framework ↔ mcp-client 循环依赖）。
 
 export class McpClientService extends Context.Tag('McpClientService')<
   McpClientService,

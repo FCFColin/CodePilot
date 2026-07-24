@@ -1,6 +1,6 @@
-﻿import { Effect, Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import type { SandboxService, PinnedDnsService } from '@codepilot/security';
-import type { McpClientService } from '../mcp-client';
+import type { McpClientService } from '../types/mcp-types';
 
 /**
  * Tool module type definitions.
