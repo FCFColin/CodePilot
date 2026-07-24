@@ -13,7 +13,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
-import { makeDrizzleDbLive } from "@codepilot/db"
+import { makeDrizzleDbLive } from '../src/database'
 import { parseArgs, showHelp, showVersion } from "../../cli/src/args"
 import {
   configFromArgs,

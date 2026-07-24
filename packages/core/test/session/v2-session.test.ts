@@ -12,7 +12,7 @@
 // - packages/core/src/session/runner/index.ts（SessionRunner Service）
 // - packages/core/src/session/snapshot/index.ts（SessionSnapshots）
 // - packages/core/src/system-context/epoch.ts（SessionContextEpoch）
-// - packages/db/src/session-input-helpers.ts（durable inbox CRUD）
+// - packages/core/src/database/session-input-helpers.ts（durable inbox CRUD）
 //
 // 注意: SessionRunner/SessionSnapshots 未从 @codepilot/core 公开导出，
 // 故用相对路径 import（不修改 src 源文件约束）。
@@ -29,7 +29,7 @@ import {
   listSessionInputBySession,
   createDbWithMigrations,
   type Database,
-} from '../src/database';
+} from '../../src/database';
 
 // ============================================================================
 // 辅助：in-memory SQLite 构造（每个测试独立 DB 实例）

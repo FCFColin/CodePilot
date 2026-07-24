@@ -17,7 +17,7 @@ import {
   type ToolError,
   ToolValidationError,
   ToolExecutionError,
-} from '../src/tool-framework';
+} from '../../src/tool-framework';
 
 describe('SubTask 17.2: settle 流程', () => {
   const ctx: ToolCallContext = { sessionId: 's1', requestId: 'r1' };
