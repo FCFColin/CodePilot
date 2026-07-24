@@ -10,6 +10,7 @@ import {
   createToastState,
   createRouteState,
   type Route,
+  type RouteState,
 } from '../store';
 import type { KeymapState } from '../keymap';
 
@@ -87,9 +88,14 @@ export const { use: useToast, provider: ToastProvider } = createSimpleContext({
 });
 
 // 11. RouteProvider
-export const { use: useRoute, provider: RouteProvider } = createSimpleContext({
+// RC-F fix: 接受外部 state 注入, 优先用外部 state.route, 回退到 createRouteState(initialRoute)
+// 不传 state 时行为与原版一致 (向后兼容)
+export const { use: useRoute, provider: RouteProvider } = createSimpleContext<
+  ReturnType<typeof createRouteState>,
+  { initialRoute?: Route; state?: RouteState }
+>({
   name: 'Route',
-  init: (props: { initialRoute?: Route }) => createRouteState(props.initialRoute),
+  init: (props) => props.state ?? createRouteState(props.initialRoute),
 });
 
 // 12. TuiConfig + DEFAULT_TUI_CONFIG (type kept; Provider deleted Task 4.5: 0 consumers)

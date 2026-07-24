@@ -235,7 +235,7 @@ export function App(props: AppProps) {
           <TuiPathsProvider value={paths()}>
             <OpencodeKeymapProvider keymap={props.keymap}>
               <ToastProvider>
-                <RouteProvider initialRoute={props.initialRoute}>
+                <RouteProvider initialRoute={props.initialRoute} state={props.state?.route}>
                   <ThemeProvider mode={props.themeMode ?? 'dark'}>
                     <DimensionsProvider state={props.state.dimensions}>
                       <LocalProvider initialModel={props.initialModel}>

@@ -8,6 +8,7 @@
   "scripts": {
     "build": "bun run --filter \"*\" build",
     "test": "bun test packages",
+    "test:tui-layout": "bun packages/tui/scripts/verify-layout.tsx",
     "lint": "bun run --filter \"*\" lint",
     "format:check": "prettier --check \"**/*.{ts,tsx,json,js,mjs,cjs}\"",
     "format:write": "prettier --write \"**/*.{ts,tsx,json,js,mjs,cjs}\"",

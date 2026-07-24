@@ -186,7 +186,7 @@ export function InputBar(props: InputBarProps = {}) {
           onInput={(value: string) => handleInputChange(value)}
           on:keydown={handleKeyDown}
           on:enter={handleSubmit}
-          placeholder="输入指令或问题，? 查看帮助"
+          placeholder={input() ? '' : '输入指令或问题，? 查看帮助'}
           textColor={theme.colors().text}
           placeholderColor={theme.colors().textMuted}
           flexGrow={1}
