@@ -50,7 +50,7 @@ function rowToEntry(row: Record<string, unknown>): MemoryEntry {
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
     schemaVersion: row.schema_version as number,
-    tags: row.tags_json ? (JSON.parse(row.tags_json as string) as string[]) : [],
+    tags: row.tags ? (JSON.parse(row.tags as string) as string[]) : [],
   };
 }
 
@@ -127,14 +127,14 @@ function upsertEntry(
   return Effect.tryPromise({
     try: async () => {
       await client.execute({
-        sql: `INSERT INTO memory (key, content, scope, workspace_root, created_at, updated_at, schema_version, tags_json)
+        sql: `INSERT INTO memory (key, content, scope, workspace_root, created_at, updated_at, schema_version, tags)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(key) DO UPDATE SET
                 content = excluded.content,
                 scope = excluded.scope,
                 workspace_root = excluded.workspace_root,
                 updated_at = excluded.updated_at,
-                tags_json = excluded.tags_json`,
+                tags = excluded.tags`,
         args: [
           params.key,
           params.content,

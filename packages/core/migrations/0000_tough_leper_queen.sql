@@ -110,7 +110,7 @@ CREATE TABLE `knowledge_doc` (
 CREATE INDEX `idx_knowledge_doc_base` ON `knowledge_doc` (`base_id`);--> statement-breakpoint
 CREATE TABLE `memory` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
-	`key` text NOT NULL,
+	`key` text NOT NULL UNIQUE,
 	`content` text NOT NULL,
 	`scope` text DEFAULT 'general' NOT NULL,
 	`workspace_root` text,

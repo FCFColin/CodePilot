@@ -96,7 +96,7 @@ export const memory = sqliteTable(
   'memory',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    key: text('key').notNull(),
+    key: text('key').notNull().unique(),
     content: text('content').notNull(),
     scope: text('scope', { enum: ['project', 'general'] })
       .notNull()

@@ -1,12 +1,17 @@
 // __tests__/command-shim.test.tsx — plugin/command-shim.tsx v1 兼容桥接
-import { describe, it, expect, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeEach, jest } from 'bun:test';
 import { createCommandShim, _resetCommandShimWarned } from '../command-shim';
 import { createKeymapStateForTest } from '../../__test_utils__';
 import { createDialogState } from '../../store';
 
+// Mock appendLog to track calls instead of writing to file
+import * as loggerModule from '../../utils/logger';
+const appendLogSpy = jest.spyOn(loggerModule, 'appendLog');
+
 describe('plugin/command-shim.tsx', () => {
   beforeEach(() => {
     _resetCommandShimWarned();
+    appendLogSpy.mockClear();
   });
 
   it('register: v1 命令转译为 keymap 命令', () => {
@@ -79,20 +84,10 @@ describe('plugin/command-shim.tsx', () => {
     const dialog = createDialogState();
     const shim = createCommandShim(keymap, dialog);
 
-    // 用 console.warn spy 验证 warn 行为
-    const originalWarn = console.warn;
-    let warnCount = 0;
-    console.warn = () => {
-      warnCount++;
-    };
-    try {
-      shim.trigger('foo');
-      shim.trigger('bar');
-      shim.trigger('baz');
-      // 第二次起不再 warn
-      expect(warnCount).toBe(1);
-    } finally {
-      console.warn = originalWarn;
-    }
+    shim.trigger('foo');
+    shim.trigger('bar');
+    shim.trigger('baz');
+    // 第一次 trigger 触发 warn，后续不再重复
+    expect(appendLogSpy).toHaveBeenCalledTimes(1);
   });
 });
