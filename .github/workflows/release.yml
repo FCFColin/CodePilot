@@ -257,7 +257,7 @@ jobs:
       #   实际执行需 APPLE_CERTIFICATE / APPLE_API_KEY_PATH 等密钥, 本地无法验证
       - name: Import Apple codesign certs (macOS only)
         if: runner.os == 'macOS'
-        uses: apple-actions/import-codesign-certs@v2
+        uses: apple-actions/import-codesign-certs@v7
         with:
           keychain: build
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
