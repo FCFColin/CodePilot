@@ -1,8 +1,9 @@
-import { Effect, Layer } from 'effect';
+import { Effect, Layer, Schema } from 'effect';
 import { ActiveTrackerService, SubAgentService } from '../subagent/service';
 import { DEFAULT_MAX_TOOL_CALLS, DEFAULT_SUBAGENT_SYSTEM_PROMPT } from '../subagent/types';
 import { SubagentInput } from '../schema';
 import {
+  Tool,
   ToolContext,
   ToolError,
   ToolResult,
@@ -11,7 +12,6 @@ import {
 } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '../tool-framework';
-import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * subagent tool — 派发子代理执行任务（迁移自 Python spawn_subagent.py）。
@@ -48,20 +48,17 @@ export interface SubagentToolDeps {
 }
 
 /**
- * subagent 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ * subagent 工具核心执行逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。
  *
  * @param deps.subagent SubAgentService 实例
  * @param deps.tracker ActiveTrackerService 实例（spawn 运行时依赖）
- * @param rawInput 工具输入（待解码）
- * @param _ctx 工具上下文
+ * @param input 已解码的工具输入
  */
-export const executeSubagentTool = (
+const runSubagent = (
   deps: SubagentToolDeps,
-  rawInput: unknown,
-  _ctx: ToolContext,
+  input: SubagentInputType,
 ): Effect.Effect<ToolResult, ToolError, ToolRequirements> =>
   Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
     if (!input.task || !input.task.trim()) {
       return yield* Effect.fail(ToolError.validation(name, 'task parameter is required'));
     }
@@ -122,24 +119,43 @@ export const executeSubagentTool = (
     );
   }) as Effect.Effect<ToolResult, ToolError, ToolRequirements>;
 
+/**
+ * subagent 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ *
+ * @param deps.subagent SubAgentService 实例
+ * @param deps.tracker ActiveTrackerService 实例（spawn 运行时依赖）
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
+ */
+export const executeSubagentTool = (
+  deps: SubagentToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError, ToolRequirements> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runSubagent(deps, input);
+  });
+
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
  * 创建 subagent 工具 V2 实例（opaque ToolV2）。
  *
- * V2 通过 makeV2FromLegacy 桥接，内部调用 executeSubagentTool（保留业务逻辑）。
- *
- * 集成 ManagedFiles（managedFiles: true）：并行多任务时 output 可能较大（多个子任务结果拼接）。
+ * 原生 V2 实现：execute 接收已解码输入（SubagentInput.Type）+ V2 ToolCallContext，
+ * 内部调用 runSubagent（保留业务逻辑）。
+ * - 暂不集成 ManagedFiles（V2 原生 ManagedFiles API 待落地，参考 glob pilot 决策）；
+ *   并行多任务 output 由 spawnParallel 结果拼接，后续随 V2 ManagedFiles API 一并接入。
  */
 export const makeSubagentToolV2 = (
   deps: SubagentToolDeps,
 ): ToolV2<typeof SubagentInput.Type, unknown> =>
-  makeV2FromLegacy({
+  Tool.make({
     name,
     description,
     input: SubagentInput,
-    execute: (rawInput, ctx) => executeSubagentTool(deps, rawInput, ctx),
-    managedFiles: true,
+    output: Schema.Unknown,
+    execute: (input, _ctx) => runSubagent(deps, input),
   });

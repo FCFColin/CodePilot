@@ -1,5 +1,10 @@
-﻿/**
+/**
  * V2 工具桥接 helper（Task 16: bridge-benchmark-gaps-v1）
+ *
+ * @deprecated P2-C 完成：所有工具已迁移到原生 `Tool.make`（P2-C-1），不再调用
+ * `makeV2FromLegacy` / `toolDefinitionToV2`。本文件保留仅供向后兼容（`toLegacyToolContext`
+ * 仍被部分 V1→V2 桥接路径引用）。TODO(P3): 在 P3 阶段移除本文件及 `toLegacyToolContext`，
+ * 届时 V1 ToolDefinition 将一并下线。
  *
  * 设计目的：
  * - 31 个 legacy 工具（ToolDefinition）迁移到 Tool.make（ToolV2）时的共享适配层
@@ -144,6 +149,9 @@ export interface V2WrapOptions<I> {
 /**
  * 将 legacy execute 包装为 ToolV2。
  *
+ * @deprecated P2-C-1 完成后所有工具已迁移到原生 `Tool.make`，不再使用本工厂。
+ * TODO(P3): 移除本函数及 `V2WrapOptions`。
+ *
  * 流程：
  * 1. Tool.make 构造 opaque ToolV2（input Schema 驱动解码）
  * 2. V2 execute 内部：构造 legacy ToolContext → 调用 legacy execute → 可选 ManagedFiles 集成
@@ -180,6 +188,9 @@ export const makeV2FromLegacy = <I>(opts: V2WrapOptions<I>): ToolV2<I, unknown> 
 
 /**
  * 从现有 ToolDefinition 构造 ToolV2（便捷适配，用于未单独改造的工具）。
+ *
+ * @deprecated P2-C-1 完成后所有工具已迁移到原生 `Tool.make`，不再使用本适配器。
+ * TODO(P3): 移除本函数。
  *
  * 本函数产出 V2 opaque 工具（legacy ToolDefinition → V2 适配）。
  * 注意：ToolDefinition 无 input Schema（仅有 JSON Schema），调用方需显式传入 Schema。

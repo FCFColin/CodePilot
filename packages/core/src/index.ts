@@ -32,7 +32,17 @@ export {
 } from './plugin';
 
 // ./telemetry (cli/commands/server.ts: TelemetryNoopLive, AuditLogServiceLive)
-export { TelemetryNoopLive, AuditLogServiceLive } from './telemetry';
+// P1-4: 导出 TelemetryOtlpLive + TelemetryLive + TelemetryService 供 desktop sidecar-layer 条件装配 OTLP 后端及测试验证。
+export {
+  TelemetryNoopLive,
+  TelemetryOtlpStubLive,
+  TelemetryOtlpLive,
+  TelemetryLive,
+  TelemetryService,
+  AuditLogServiceLive,
+  querySessionAuditLog,
+  type SessionAuditSummary,
+} from './telemetry';
 
 // ./tools (cli/commands/server.ts + desktop/sidecar-layer.ts)
 export {
@@ -101,8 +111,10 @@ export {
 } from './server-adapter';
 
 // ── HTTP Server（原 @codepilot/server 已合并）──
+// P1-3: 导出 checkAuth 供 desktop 测试验证 Basic Auth token 守卫行为。
 export {
   createServer,
+  checkAuth,
   type ServerOptions,
   type HttpServer,
   type HttpRequest,

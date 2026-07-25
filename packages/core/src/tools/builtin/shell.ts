@@ -1,14 +1,13 @@
 import { exec } from 'node:child_process';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { BashInput } from '../../tool-framework';
 import { PowerShellInput } from '../../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
 import { decodeInput as makeDecoder } from '../../tool-framework';
 import { decodeInput as makeDecoderPs } from '../../utils';
 import { SandboxService } from '@codepilot/security';
 import type { ValidationResult } from '@codepilot/security';
 import type { ToolV2 } from '../../tool-framework';
-import { makeV2FromLegacy } from '../registry/v2-bridge';
 import { analyzeCommandSafety, regexBasedSafetyCheck } from './bash-ast';
 
 /**
@@ -292,30 +291,138 @@ export function executePowerShell(
 }
 
 // ============================================================================
-// V2 Tool Definitions（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definitions（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
- * Bash tool V2 — 通过 Tool.make 工厂构造的 opaque ToolV2。
+ * Bash tool V2 — 原生 Tool.make 构造的 opaque ToolV2。
  *
- * V2 execute 内部调用 legacy executeBash（保留业务逻辑）。
+ * 原生 V2 实现：execute 接收已解码输入（BashInput.Type）+ V2 ToolCallContext，
+ * 内联命令过滤 + AST 安全分析 + execEffect（与 legacy executeBash 共享纯函数）。
  * 未集成 ManagedFiles（bash output 已有 MAX_CAPTURE_BYTES 截断）。
+ *
+ * legacy V1 `executeBash` 仍导出，向后兼容。
  */
-export const BashToolV2: ToolV2<typeof BashInput.Type, unknown> = makeV2FromLegacy({
+export const BashToolV2: ToolV2<typeof BashInput.Type, unknown> = Tool.make({
   name: bashName,
   description: bashDescription,
   input: BashInput,
-  execute: executeBash,
+  output: Schema.Unknown,
+  execute: (input, ctx) =>
+    Effect.gen(function* () {
+      const timeout = input.timeout ?? DEFAULT_TIMEOUT_MS;
+      const cwd = input.workdir ?? ctx.workdir ?? process.cwd();
+
+      const sandbox = yield* SandboxService;
+      const cmdCheck = yield* sandbox
+        .validateCommand(input.command)
+        .pipe(Effect.catchAll((e) => Effect.succeed({ isSafe: false, reason: e.message })));
+      if (!cmdCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(bashName, `Command rejected by security filter: ${cmdCheck.reason}`),
+        );
+      }
+
+      const safety = yield* analyzeCommandSafety(input.command);
+      if (!safety.safe) {
+        return yield* Effect.fail(
+          ToolError.permission(
+            bashName,
+            `Command rejected by AST safety analysis: ${safety.reason ?? 'too-complex'}`,
+          ),
+        );
+      }
+
+      const result = yield* execEffect(input.command, cwd, timeout, 'bash');
+
+      const combined = result.stdout + (result.stderr ? `\n[stderr]\n${result.stderr}` : '');
+      const trimmed =
+        combined.length > MAX_CAPTURE_BYTES
+          ? combined.slice(0, MAX_CAPTURE_BYTES) + '\n[truncated]'
+          : combined;
+
+      if (result.timedOut) {
+        return textResult(`Command timed out after ${timeout}ms.\n${trimmed}`, {
+          isError: true,
+          metadata: { exit: null, timeout: true, truncated: trimmed !== combined },
+        });
+      }
+      if (result.exit !== 0 && result.exit !== null) {
+        return textResult(`Command exited with code ${result.exit}.\n${trimmed}`, {
+          isError: true,
+          metadata: { exit: result.exit, timeout: false, truncated: trimmed !== combined },
+        });
+      }
+      return textResult(trimmed || '(no output)', {
+        metadata: { exit: 0, timeout: false, truncated: trimmed !== combined },
+      });
+    }),
 });
 
 /**
- * power_shell 工具 V2 实例（opaque ToolV2）。
+ * power_shell 工具 V2 — 原生 Tool.make 构造的 opaque ToolV2。
  *
+ * 原生 V2 实现：execute 接收已解码输入（PowerShellInput.Type）+ V2 ToolCallContext。
  * 未集成 ManagedFiles（output 已由 MAX_CAPTURE_BYTES 截断至 1MB）。
+ *
+ * legacy V1 `executePowerShell` 仍导出，向后兼容。
  */
-export const PowerShellToolV2: ToolV2<typeof PowerShellInput.Type, unknown> = makeV2FromLegacy({
+export const PowerShellToolV2: ToolV2<typeof PowerShellInput.Type, unknown> = Tool.make({
   name: psName,
   description: psDescription,
   input: PowerShellInput,
-  execute: executePowerShell,
+  output: Schema.Unknown,
+  execute: (input, ctx) =>
+    Effect.gen(function* () {
+      const timeout = input.timeout ?? DEFAULT_TIMEOUT_MS;
+      const cwd = input.workdir ?? ctx.workdir ?? process.cwd();
+
+      if (process.platform !== 'win32') {
+        const hasPwsh = process.env.PWSH_PATH !== undefined;
+        if (!hasPwsh) {
+          return textResult(
+            `power_shell is only supported on Windows (powershell.exe). On '${process.platform}', pwsh is required but not detected.`,
+            { isError: true, metadata: { platform: process.platform } },
+          );
+        }
+      }
+
+      const sandbox = yield* SandboxService;
+      const cmdCheck = yield* sandbox.validateCommand(input.command).pipe(
+        Effect.catchTag('SandboxError', (e) =>
+          Effect.succeed({
+            isSafe: false,
+            reason: e.message,
+          } as ValidationResult),
+        ),
+      );
+      if (!cmdCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(psName, `Command rejected by security filter: ${cmdCheck.reason}`),
+        );
+      }
+
+      const result = yield* execEffect(input.command, cwd, timeout, 'powershell');
+      const combined = result.stdout + (result.stderr ? `\n[stderr]\n${result.stderr}` : '');
+      const trimmed =
+        combined.length > MAX_CAPTURE_BYTES
+          ? combined.slice(0, MAX_CAPTURE_BYTES) + '\n[truncated]'
+          : combined;
+
+      if (result.timedOut) {
+        return textResult(`Command timed out after ${timeout}ms.\n${trimmed}`, {
+          isError: true,
+          metadata: { exit: null, timeout: true },
+        });
+      }
+      if (result.exit !== 0 && result.exit !== null) {
+        return textResult(`Command exited with code ${result.exit}.\n${trimmed}`, {
+          isError: true,
+          metadata: { exit: result.exit, timeout: false },
+        });
+      }
+      return textResult(trimmed || '(no output)', {
+        metadata: { exit: 0, timeout: false },
+      });
+    }),
 });

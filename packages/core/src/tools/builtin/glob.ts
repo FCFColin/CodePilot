@@ -1,12 +1,11 @@
 import path from 'node:path';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { globToRegex, readDirSafe } from './_utils';
 import { GlobInput } from '../../tool-framework';
-import { ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
 import { decodeInput as makeDecoder, guardPathWithSandbox } from '../../tool-framework';
 import type { ToolV2 } from '../../tool-framework';
-import type { SandboxService } from '@codepilot/security';
-import { makeV2FromLegacy } from '../registry/v2-bridge';
+import { SandboxService } from '@codepilot/security';
 
 /**
  * Glob tool — find files by glob pattern. Minimal implementation using
@@ -70,15 +69,39 @@ export function execute(
 // ============================================================================
 
 /**
- * Glob tool V2 — 通过 Tool.make 构造的 opaque ToolV2。
+ * Glob tool V2 — 原生 Tool.make 构造的 opaque ToolV2（P1-C-2 pilot）。
  *
- * 集成 ManagedFiles（managedFiles: true）：大量匹配结果时，若 output 超过 100KB 阈值，
- * 写入 Managed File 并返回 `managed://<id>` URI。
+ * 原生 V2 实现：直接实现 ToolV2 接口，不经过 makeV2FromLegacy。
+ * - execute 接收已解码输入（GlobInput.Type）+ V2 ToolCallContext
+ * - 路径解析使用 ctx.workdir（V2 上下文），沙箱校验直接调用 SandboxService
+ * - 暂不集成 ManagedFiles（V2 原生 ManagedFiles API 待落地）；
+ *   glob 输出受 DEFAULT_LIMIT (1000) 上限约束，无大输出溢出风险。
  */
-export const GlobToolV2: ToolV2<typeof GlobInput.Type, unknown> = makeV2FromLegacy({
+export const GlobToolV2: ToolV2<typeof GlobInput.Type, unknown> = Tool.make({
   name,
   description,
   input: GlobInput,
-  execute,
-  managedFiles: true,
+  output: Schema.Unknown,
+  execute: (input, ctx) =>
+    Effect.gen(function* () {
+      const workdir = ctx.workdir ?? process.cwd();
+      const rawPath = input.path ?? workdir;
+      const resolved = path.isAbsolute(rawPath) ? rawPath : path.resolve(workdir, rawPath);
+      const sandbox = yield* SandboxService;
+      const pathCheck = yield* sandbox
+        .validatePath(resolved, 'read')
+        .pipe(Effect.catchAll((e) => Effect.succeed({ isSafe: false, reason: e.message })));
+      if (!pathCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(name, `Path rejected by sandbox: ${pathCheck.reason}`),
+        );
+      }
+      const limit = input.limit ?? DEFAULT_LIMIT;
+      const regex = globToRegex(input.pattern);
+      const matches = yield* walk(resolved, regex, limit);
+      const lines = matches.length === 0 ? ['No files found'] : matches;
+      return textResult(lines.join('\n'), {
+        metadata: { root: resolved, pattern: input.pattern, count: matches.length },
+      });
+    }),
 });

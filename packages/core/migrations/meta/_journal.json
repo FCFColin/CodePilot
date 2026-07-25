@@ -8,6 +8,13 @@
       "when": 1784818937173,
       "tag": "0000_tough_leper_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1784907200000,
+      "tag": "0001_observability_columns",
+      "breakpoints": true
     }
   ]
 }

@@ -1,31 +1,24 @@
 // P0-A 事件总线：分级 + 背压 + 可观测性 测试
 //
-// 验证:
-// 1. publishCritical: critical 队列满时背压（挂起），消费者拉取后送达不丢失
-// 2. publishCritical: 队列满 30s 超时 → fail with EventBusError（TestClock 快进，无需实等 30s）
+// 验证 (P0-3 重构后 publish 内部按 event._tag 路由，不暴露 publishCritical):
+// 1. publish(critical event): critical 队列满时背压（挂起），消费者拉取后送达不丢失
+// 2. publish(critical event): 队列满超时 → fail with EventBusError（短超时 + 真实时钟）
 // 3. publish (best-effort): 队列满时丢弃并自增 drop 计数
 // 4. getDropCount: 返回正确累计丢弃数（含无丢弃/未注册场景）
 // 5. shutdown: 清零该 session 的 drop 计数
 // 6. 双队列 subscribe: 同时消费 critical + best-effort 事件
 //
 // 测试模式说明:
-// - 背压测试: 先填满 critical 队列(64)，fork 第 65 个 publishCritical，用 Fiber.poll
+// - 背压测试: 先填满 critical 队列(64)，fork 第 65 个 publish(critical event)，用 Fiber.poll
 //   确认挂起，再启动消费者拉取，验证 65 个全部送达（无丢失）
-// - 超时测试: 用 TestContext(TestClock) 快进 30s，避免实等；Effect.either 捕获 EventBusError
+// - 超时测试: 用 EventBusConfig.criticalOfferTimeoutMs=50 配置短超时 + 真实时钟，
+//   避免 Effect 3.22 TestClock + Effect.timeout + Queue.offer(bounded full) 交互
+//   触发的 "Not a valid effect: undefined" 缺陷。fork publish(critical event) 后等待 150ms
+//   让超时自然触发，Effect.either 捕获 EventBusError。
 // - dropping 计数: 直接用小容量 best-effort 队列 + 无消费者触发丢弃
 
 import { describe, it, expect } from 'bun:test';
-import {
-  Duration,
-  Effect,
-  Either,
-  Fiber,
-  Layer,
-  Option,
-  Stream,
-  TestClock,
-  TestContext,
-} from 'effect';
+import { Effect, Either, Fiber, Option, Stream } from 'effect';
 import {
   AgentEventBus,
   AgentEventBusTestLive,
@@ -40,12 +33,8 @@ import { makeSessionId } from '../../session';
 const provide = (program: Effect.Effect<unknown, unknown, never>) =>
   Effect.provide(program, AgentEventBusTestLive) as unknown as Effect.Effect<void>;
 
-/** 提供 AgentEventBus 测试实现 + TestClock（用于快进超时测试）。 */
-const provideWithTestClock = (program: Effect.Effect<unknown, unknown, never>) =>
-  Effect.provide(program, Layer.merge(AgentEventBusTestLive, TestContext)) as unknown as Effect.Effect<void>;
-
 describe('P0-A: 事件总线分级 + 背压 + 可观测性', () => {
-  it('publishCritical: critical 队列满时背压（挂起），消费者拉取后送达不丢失', async () => {
+  it('publish(critical event): critical 队列满时背压（挂起），消费者拉取后送达不丢失', async () => {
     const program = Effect.gen(function* () {
       const bus = yield* AgentEventBus;
       const sid = makeSessionId('sess-critical-bp');
@@ -54,12 +43,12 @@ describe('P0-A: 事件总线分级 + 背压 + 可观测性', () => {
       const cap = DEFAULT_CRITICAL_QUEUE_CAPACITY; // 64
       // 填满 critical 队列（无消费者）：64 个全部入队
       for (let i = 0; i < cap; i++) {
-        yield* bus.publishCritical(sid, { type: 'error', error: `fill-${i}` });
+        yield* bus.publish(sid, { type: 'error', error: `fill-${i}` });
       }
 
       // 第 65 个 critical 事件：bounded 队列满 → 背压挂起
       const publishFiber = yield* Effect.fork(
-        bus.publishCritical(sid, { type: 'error', error: 'overflow' }),
+        bus.publish(sid, { type: 'error', error: 'overflow' }),
       );
 
       // 确认挂起（背压）：50ms 后 fiber 仍运行中
@@ -94,24 +83,25 @@ describe('P0-A: 事件总线分级 + 背压 + 可观测性', () => {
     await Effect.runPromise(provide(program));
   });
 
-  it('publishCritical: 队列满 30s 超时 → fail with EventBusError', async () => {
+  it('publish(critical event): 队列满超时 → fail with EventBusError', async () => {
     const program = Effect.gen(function* () {
       const bus = yield* AgentEventBus;
       const sid = makeSessionId('sess-critical-timeout');
-      yield* bus.register(sid);
+      // 配置短超时（50ms）+ 真实时钟，规避 TestClock + Effect.timeout + Queue.offer 缺陷
+      yield* bus.register(sid, { criticalOfferTimeoutMs: 50 });
 
       // 填满 critical 队列
       for (let i = 0; i < DEFAULT_CRITICAL_QUEUE_CAPACITY; i++) {
-        yield* bus.publishCritical(sid, { type: 'error', error: `fill-${i}` });
+        yield* bus.publish(sid, { type: 'error', error: `fill-${i}` });
       }
 
-      // 第 65 个 → 背压挂起 + 30s 超时
+      // 第 65 个 → 背压挂起 + 50ms 超时
       const publishFiber = yield* Effect.fork(
-        bus.publishCritical(sid, { type: 'error', error: 'overflow' }),
+        bus.publish(sid, { type: 'error', error: 'overflow' }),
       );
 
-      // 快进 30s（TestClock）→ 触发 Effect.timeout → TimeoutException → EventBusError
-      yield* TestClock.adjust(Duration.seconds(30));
+      // 等待 150ms 让超时自然触发（> 50ms timeout）
+      yield* Effect.sleep('150 millis');
 
       // join 应失败为 EventBusError（Effect.either 捕获 typed failure）
       const result = yield* Effect.either(Fiber.join(publishFiber));
@@ -123,7 +113,7 @@ describe('P0-A: 事件总线分级 + 背压 + 可观测性', () => {
       yield* bus.shutdown(sid);
     });
 
-    await Effect.runPromise(provideWithTestClock(program));
+    await Effect.runPromise(provide(program));
   });
 
   it('publish (best-effort): 队列满时丢弃并自增 drop 计数', async () => {
@@ -205,7 +195,7 @@ describe('P0-A: 事件总线分级 + 背压 + 可观测性', () => {
       );
       const produce = Effect.gen(function* () {
         yield* bus.publish(sid, Ev.textDelta('best-effort-1')); // best-effort 队列
-        yield* bus.publishCritical(sid, { type: 'usage', inputTokens: 10, outputTokens: 20 }); // critical 队列
+        yield* bus.publish(sid, { type: 'usage', inputTokens: 10, outputTokens: 20 }); // critical 队列
         yield* bus.publish(sid, Ev.textDelta('best-effort-2')); // best-effort 队列
       });
 

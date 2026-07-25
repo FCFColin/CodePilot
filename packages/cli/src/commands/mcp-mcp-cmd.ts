@@ -25,7 +25,9 @@ const mcpSubCommands: readonly SubCommand[] = [
             return { available: false as const };
           }
           const status = yield* mcpOpt.value.getStatus();
-          return { available: true as const, status };
+          // P3-B-3: 实时健康探测 (可达性 + 延迟)
+          const health = yield* mcpOpt.value.healthCheck();
+          return { available: true as const, status, health };
         }),
         ctx.write,
         '获取 MCP 状态失败',
@@ -38,29 +40,37 @@ const mcpSubCommands: readonly SubCommand[] = [
       }
 
       const status = result.status;
+      const health = result.health;
       const serverNames = Object.keys(status.servers);
 
       ctx.write('🔌 MCP 服务器列表:\n');
-      ctx.write('─'.repeat(60) + '\n');
+      ctx.write('─'.repeat(70) + '\n');
 
       if (serverNames.length === 0) {
         ctx.write('  (无已配置的 MCP 服务器)\n');
         ctx.write('  使用 /mcp connect <server> 连接服务器\n');
       } else {
-        ctx.write(`  ${'名称'.padEnd(25)} ${'状态'.padEnd(12)} 工具数\n`);
-        ctx.write('─'.repeat(60) + '\n');
+        ctx.write(`  ${'名称'.padEnd(22)} ${'连接'.padEnd(10)} ${'健康'.padEnd(10)} 延迟    工具数\n`);
+        ctx.write('─'.repeat(70) + '\n');
         for (const name of serverNames) {
           const s = status.servers[name];
-          const statusIcon = s.connected ? '✓ 已连接' : '✗ 断开';
+          const connIcon = s.connected ? '✓ 已连接' : '✗ 断开';
+          const h = health.servers[name];
+          const healthIcon = h?.reachable ? '● 可达' : '○ 不可达';
+          const latency = h?.latencyMs != null ? `${h.latencyMs}ms` : '-';
           const toolCount = s.tools.toString();
-          ctx.write(`  ${name.padEnd(25)} ${statusIcon.padEnd(12)} ${toolCount}\n`);
-          if (s.lastError) {
-            ctx.write(`    └ 最近错误: ${s.lastError}\n`);
+          ctx.write(
+            `  ${name.padEnd(22)} ${connIcon.padEnd(10)} ${healthIcon.padEnd(10)} ${latency.padEnd(7)} ${toolCount}\n`,
+          );
+          // 优先显示健康探测错误 (实时)，其次显示连接错误
+          const err = h?.lastError ?? s.lastError;
+          if (err) {
+            ctx.write(`    └ 错误: ${err}\n`);
           }
         }
       }
 
-      ctx.write('─'.repeat(60) + '\n');
+      ctx.write('─'.repeat(70) + '\n');
       ctx.write(`  总体状态: ${status.connected ? '已连接' : '未连接'}\n`);
     },
   },

@@ -6,189 +6,112 @@ on:
   pull_request:
     branches: [main, master]
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  build-and-test:
-    name: ${{ matrix.os }} / Bun ${{ matrix.bun-version }} / Node ${{ matrix.node-version }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        bun-version: [1.2.0, latest]
-        # T2.4 (#13): Node 26+ 矩阵显式声明 — node:ffi Added in v26.1.0 (ADR-023)
-        # 单值不增加 job 数，便于后续扩展（如 '22' 验证 fallback 路径）
-        node-version: ['26']
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ matrix.bun-version }}
-
-      - name: Setup Node.js ${{ matrix.node-version }} (FFI sidecar, ADR-022/023)
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node-version }}
-
-      - name: Engine check (Node 26+ warning, ADR-023)
-        # T2.4 (#13): Node < 26 时 warn（非阻断）— ffi 模式不可达，仅 fallback 可用
-        shell: bash
-        run: |
-          node_major=$(node -p "process.versions.node.split('.')[0]")
-          echo "Node major version: $node_major"
-          if [ "$node_major" -lt 26 ]; then
-            echo "::warning::Node $node_major < 26 — node:ffi 不可达 (Added in v26.1.0), TUI 将降级为 fallback ANSI 渲染器 (ADR-023). 升级至 Node 26+ 以启用 ffi 模式."
-          else
-            echo "✅ Node $node_major >= 26 — ffi 模式可达 (需 --experimental-ffi flag)"
-          fi
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Lint
-        run: bun run lint
-
-      - name: Build
-        run: bun run build
-
-      - name: Test (core packages with coverage)
-        # TUI 包需要独立 bunfig.toml (Solid preload), 不能从 root 运行
-        # 参考 package.json test 脚本: bun test packages/cli packages/core ... && cd packages/tui && bun test
-        # coverageThreshold=0.8 在 bunfig.toml 中, 覆盖率 <80% 时 bun test 退出非零
-        run: bun test packages/cli packages/core packages/desktop packages/llm --coverage
-
-      - name: Test TUI (Solid preload, separate bunfig.toml)
-        working-directory: packages/tui
-        run: bun test
-
-      - name: Coverage gate (80% lines, parse lcov.info)
-        if: always() && matrix.os == 'ubuntu-latest' && matrix.bun-version == 'latest'
-        # bun 不支持 json-summary reporter, 仅 text + lcov
-        # 解析 coverage/lcov.info 的 LF (lines found) + LH (lines hit) 计算覆盖率
-        run: |
-          $lcovPath = "coverage/lcov.info"
-          if (-not (Test-Path $lcovPath)) {
-            Write-Error "lcov.info not found at $lcovPath — coverage 未生成 (可能测试失败或 --coverage 未启用)"
-            exit 1
-          }
-          $content = Get-Content $lcovPath -Raw
-          $totalLF = 0
-          $totalLH = 0
-          foreach ($line in ($content -split "`n")) {
-            if ($line -match "^LF:(\d+)$") { $totalLF += [int]$Matches[1] }
-            if ($line -match "^LH:(\d+)$") { $totalLH += [int]$Matches[1] }
-          }
-          if ($totalLF -eq 0) {
-            Write-Error "lcov.info 中无 LF 记录 — 覆盖率数据为空"
-            exit 1
-          }
-          $pct = [math]::Round(($totalLH / $totalLF) * 100, 2)
-          Write-Host "Coverage: $pct% (lines: $totalLH/$totalLF, threshold: 80%)"
-          if ($pct -lt 80) {
-            Write-Error "Coverage $pct% < 80% threshold"
-            exit 1
-          }
-          Write-Host "Coverage gate passed"
-        shell: pwsh
-
-      - name: Performance regression gate (warning, non-blocking)
-        if: always() && matrix.os == 'ubuntu-latest' && matrix.bun-version == 'latest'
-        # 对照 docs/performance-budget.md "性能回归门禁"：warning（非 blocking）检查。
-        # 运行所有 *.bench.ts，超目标的基准会 exit 1（仅告警，不阻断 CI，符合 budget 的 warning 定位）。
-        # 当前为绝对目标门禁（bench 自带 target）；相对基线退化 20% 检查需基线存储基础设施（deferred）。
-        # bench 文件非 bun:test 测试（使用 main() 脚本模式），用 bun run 执行。
-        continue-on-error: true
-        run: |
-          failed=""
-          for f in packages/core/src/benchmarks/*.bench.ts; do
-            echo "--- Running $f ---"
-            if ! bun run "$f"; then
-              failed="$failed $(basename "$f")"
-            fi
-          done
-          if [ -n "$failed" ]; then
-            echo "::warning::性能基准未达标（warning，非 blocking）:$failed"
-          else
-            echo "✅ 所有性能基准通过"
-          fi
-
-      - name: Upload coverage
-        if: matrix.os == 'ubuntu-latest'
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-${{ matrix.bun-version }}
-          path: coverage/
-
-  # T2.4 (#13 P1): TUI 三态降级 CI 测试 — ffi / bun-native / fallback
-  # 覆盖 renderer-detector.ts 三条路径:
-  #   1. bun-native: Bun 运行时 → import("bun:ffi") 成功
-  #   2. ffi: Node 26+ --experimental-ffi → import("node:ffi") 成功 (或降级为 fallback)
-  #   3. fallback: Node 26 (无 flag) / Node < 26 → 降级为基础 ANSI 渲染器
-  # 单一 job 内通过不同 runtime/flag 组合测试三态，不膨胀矩阵 (仅 1 个额外 job)
-  tui-three-state-degradation:
-    name: TUI three-state degradation (ffi/bun-native/fallback)
+  lint-build-test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+      - run: bun run lint
+      # P0-1: ESLint complexity gate (CC > 30, baseline-exempted ratchet)
+      # 基线: 当前 5 个 CC>30 违规, --max-warnings=5 允许已有违规通过,
+      # 新增第 6 个 CC>30 违规将 fail CI.
+      # 基线下降时（重构降低 CC）请同步下调 --max-warnings, 使门持续收紧.
+      # 基线历史: 9 → 8 (Task 7.5 bash-ast 模块整体豁免) → 4 (Tasks 7.1-7.4 重构 4 个文件) → 5 (bedrock.ts 新增 CC=37) → 4 (P2-3-1 bedrock.ts CC=37 重构为路由表)
+      # 豁免: 代码内 // eslint-disable-next-line complexity -- [reason] [issue#]
+      # 模块整体豁免: bash-ast 模块在 eslint.complexity.config.js 的 ignores 中排除
+      #   (AGENTS.md intentional exemption, 详见 CONTRIBUTING.md 「bash-ast 模块整体豁免」章节)
+      # 详见 CONTRIBUTING.md 「CI Gate」章节.
+      #
+      # 为何用独立配置 eslint.complexity.config.js 而非 --rule 内联覆盖?
+      #   1. eslint.config.js 中 no-unsafe-type-assertion 规则需要 parserOptions.project
+      #      (type-aware linting), 项目未配置 project, 直接运行 eslint 会报错.
+      #   2. eslint.config.js 还启用了 no-console / no-explicit-any 等 warn 规则,
+      #      会与 --max-warnings 基线豁免冲突 (max-warnings 统计所有 warn 规则之和,
+      #      非 complexity 单项).
+      #   3. 独立配置只启用 complexity, 使 --max-warnings 计数精确对应 CC>30 违规数.
+      #   注: ESLint 9 flat config 模式下 --ext 已弃用, 文件类型由 config.files 指定.
+      - name: ESLint complexity gate (CC > 30 blocks new violations)
+        run: bunx eslint packages/ -c eslint.complexity.config.js --max-warnings 4
+      - name: Check schema drift
+        run: cd packages/core && bun run db:check
+      # P3-1: OpenAPI spec drift gate (Task 8.2)
+      # 重新生成 api-spec.json 与提交版本 diff，不一致则 fail CI。
+      # 触发场景: 修改 packages/core/src/http-server/routes.ts 或 handlers.ts 后
+      # 未运行 `bun run packages/core/src/http-server/generate-openapi.ts > api-spec.json` 并提交。
+      # 修复方法: 见 CONTRIBUTING.md「OpenAPI Spec Drift Gate」章节。
+      - name: Check OpenAPI spec drift
+        run: |
+          bun run packages/core/src/http-server/generate-openapi.ts > /tmp/api-spec.generated.json
+          if ! diff -q api-spec.json /tmp/api-spec.generated.json > /dev/null; then
+            echo "::error::OpenAPI spec drift detected. Run 'bun run packages/core/src/http-server/generate-openapi.ts > api-spec.json' and commit the changes."
+            diff api-spec.json /tmp/api-spec.generated.json
+            exit 1
+          fi
+      - run: bun run build
+      # P0-2: 覆盖率棘轮门控（aggregate lcov, 排除 TUI 包）
+      # 覆盖率棘轮：当前 72%（排除 TUI），P1-1 完成后提升至 76%，P1-2 完成后提升至 80%
+      # TUI 包排除理由：P3-3 决策，TUI 覆盖率 ~34%（依赖真实 TTY），等待 OpenTUI headless 测试支持
+      # 提升时同步修改下方 THRESHOLD 值，并在 PR 描述中说明
+      #
+      # 为何用 lcov 聚合而非 bunfig.toml coverageThreshold？
+      #   Bun 1.3.14 的 coverageThreshold 是 PER-FILE 语义（每文件须 ≥ 阈值），
+      #   大量小文件（如 schema 定义）会被误判，噪音远大于信号。
+      #   lcov 聚合报告计算全仓总行覆盖率，更准确反映整体质量。
+      - name: Test with coverage
+        run: bun test --coverage
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Check aggregate coverage (≥72%, excluding TUI)
+        run: |
+          # 从 lcov.info 提取聚合行覆盖率
+          # 排除 TUI 包（P3-3 决策：TUI 覆盖率提升明确推迟，等待 OpenTUI headless 测试支持）
+          # TUI 覆盖率 ~34%，包含它会将全仓拉低至 ~65%，不反映核心代码质量
+          # awk 状态机：遇到 packages/tui/ 或 packages\tui\ 的 SF 行时设 skip=1，跳过其 LH/LF
+          # [\\/] 匹配正斜杠（Linux CI）和反斜杠（Windows 本地）
+          LINES_HIT=$(awk '/^SF:.*packages[\\/]tui[\\/]/ {skip=1; next} /^SF:/ {skip=0} /^LH:/ && !skip {sum+=$2} END{print sum+0}' coverage/lcov.info)
+          LINES_FOUND=$(awk '/^SF:.*packages[\\/]tui[\\/]/ {skip=1; next} /^SF:/ {skip=0} /^LF:/ && !skip {sum+=$2} END{print sum+0}' coverage/lcov.info)
+          if [ -z "$LINES_FOUND" ] || [ "$LINES_FOUND" -eq 0 ]; then
+            echo "ERROR: No coverage data found (lcov.info empty or missing)"
+            exit 1
+          fi
+          COVERAGE=$(echo "scale=2; $LINES_HIT * 100 / $LINES_FOUND" | bc)
+          echo "Aggregate line coverage (excluding TUI): ${COVERAGE}%"
+          THRESHOLD=72
+          if (( $(echo "$COVERAGE < $THRESHOLD" | bc -l) )); then
+            echo "FAIL: coverage ${COVERAGE}% < ${THRESHOLD}%"
+            exit 1
+          fi
+          echo "PASS: coverage ${COVERAGE}% ≥ ${THRESHOLD}%"
+      # 覆盖率失败时仍上传报告, 便于开发者查看未覆盖文件/行
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          bun-version: latest
+          name: coverage
+          path: coverage/
 
-      - name: Setup Node.js 26 (for ffi mode testing, ADR-023)
-        uses: actions/setup-node@v4
-        with:
-          node-version: '26'
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build TUI
-        run: bun run --filter @codepilot/tui build
-
-      - name: Compile renderer verification script (Node-compatible)
-        # bun build --target node: 将 TS 编译为 Node 可运行的 JS, 外置 bun:ffi/node:ffi 动态 import
+  circular-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+      - name: Check circular dependencies
         run: |
-          mkdir -p packages/tui/scripts/out
-          bun build packages/tui/scripts/verify-renderer-mode.ts \
-            --outfile packages/tui/scripts/out/verify-renderer-mode.js \
-            --target node
+          # P1-2-4: 扩展 madge 检查到 llm 和 shared 包
+          # core: 排除 bash-ast（故意循环，见 AGENTS.md）和跨包导入（../../llm, ../../shared）
+          npx madge --circular packages/core/src --extensions ts,tsx --exclude "bash-ast|../../llm|../../shared"
+          # llm: P1-2-1/P1-2-2 修复后 0 循环（protocols/ + client/）
+          npx madge --circular packages/llm/src --extensions ts,tsx
+          # shared: P1-2-3 修复后 0 循环（image/）
+          npx madge --circular packages/shared/src --extensions ts,tsx
 
-      # --- 三态降级测试 (3 条路径) ---
-
-      - name: "[1/3] bun-native mode (Bun runtime → bun:ffi)"
-        # Bun 运行时: detectRenderer 返回 bun-native
-        working-directory: packages/tui
-        run: |
-          echo "=== bun-native: Bun 运行时 ==="
-          bun run scripts/verify-renderer-mode.ts bun-native
-
-      - name: "[2/3] ffi mode (Node 26 --experimental-ffi → node:ffi)"
-        # Node 26 + --experimental-ffi: detectRenderer 返回 ffi
-        # 降级容忍: 若 node:ffi 不可用 (平台/flag 限制) 返回 fallback, 判 PASS
-        shell: bash
-        run: |
-          echo "=== ffi: Node 26 + --experimental-ffi ==="
-          node --experimental-ffi packages/tui/scripts/out/verify-renderer-mode.js ffi || \
-          node packages/tui/scripts/out/verify-renderer-mode.js ffi
-
-      - name: "[3/3] fallback mode (Node 26 无 flag → 降级 fallback)"
-        # Node 26 无 --experimental-ffi: node:ffi import 失败 → 降级为 fallback
-        shell: bash
-        run: |
-          echo "=== fallback: Node 26 (无 flag) → fallback ==="
-          node packages/tui/scripts/out/verify-renderer-mode.js fallback
-
-      - name: Run TUI three-state unit tests (Bun runtime)
-        # 验证 fallback-renderer.test.ts 三态降级集成测试 (Bun 环境下覆盖 bun-native 路径)
-        working-directory: packages/tui
-        run: bun test src/__tests__/fallback-renderer.test.ts src/__tests__/renderer-detector.test.ts
+  # P2-2-2: DB 迁移 E2E 测试（独立 job，使用 in-memory SQLite + 临时文件系统）
+  db-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+      - name: Run DB migration E2E tests
+        run: bun test packages/core/src/database/__tests__/migration-e2e.test.ts

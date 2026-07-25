@@ -12,6 +12,7 @@ import { sessionCommands } from './session';
 import { configCommands } from './config';
 import { mcpCommands } from './mcp';
 import { infoCommands } from './info';
+import { infoSessionCommands } from './info-session';
 import { fileCommands } from './file';
 import { skillCommands } from './skill';
 import { modelCommands } from './model';
@@ -108,6 +109,7 @@ export function getCommandRegistry(): CommandRegistry {
     ...configCommands,
     ...mcpCommands,
     ...infoCommands,
+    ...infoSessionCommands,
     ...fileCommands,
     ...skillCommands,
     ...modelCommands,

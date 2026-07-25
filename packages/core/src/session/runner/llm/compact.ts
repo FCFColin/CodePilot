@@ -38,6 +38,7 @@ import type { Model } from '../model';
 import type { ToolContext, ToolDefinition, ToolResult } from '../../../tool-framework';
 import type { Promotion, SessionRunnerConfig } from './types';
 import { getPendingInputs, markPromoted } from './shared';
+import { auditLogEvent } from '../../../telemetry';
 
 // ============================================================================
 // compactIfNeeded — 上下文压缩
@@ -141,6 +142,15 @@ export const makeCompactIfNeeded = (
         yield* Effect.logInfo(
           `[SessionRunner] snip compaction applied (sessionId=${sessionID}, boundarySeq=${snipResult.boundarySeq}, deleted=${deleted}, tokensFreed≈${snipResult.tokensFreed}, preserved=${preservedSegments.length})`,
         );
+        // P1-A-1: 上下文压缩审计日志 (strategy / before_tokens / after_tokens)
+        yield* auditLogEvent({
+          type: 'context.compact',
+          eventTag: 'context.compact',
+          sessionId: sessionID,
+          compactStrategy: 'snip',
+          beforeTokens: stats.totalTokens,
+          afterTokens: stats.totalTokens - (snipResult.tokensFreed ?? 0),
+        });
         return true;
       });
   });

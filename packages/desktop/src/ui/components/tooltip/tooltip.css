@@ -1,0 +1,66 @@
+/*
+ * Tooltip 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-tooltip 前缀。
+ * 内容通过 Kobalte data-placement 属性切换方向性动画。
+ * :where() 用于降低状态选择器优先级，便于消费者覆盖。
+ */
+
+.cp-tooltip__trigger {
+  display: inline-flex;
+  align-items: center;
+  outline: none;
+}
+
+:where(.cp-tooltip__trigger:focus-visible) {
+  box-shadow: 0 0 0 2px var(--background-base, #0a0a0a),
+    0 0 0 4px var(--accent-base, #3b82f6);
+  border-radius: var(--radius-sm, 4px);
+}
+
+/* ---- content ---- */
+
+.cp-tooltip {
+  z-index: 1100;
+  box-sizing: border-box;
+  max-width: 16rem;
+  padding: 0.375rem 0.625rem;
+  background-color: var(--background-elevated, #1f1f1f);
+  color: var(--foreground-base, #ededed);
+  font-family: var(--font-family-sans, sans-serif);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  border: 1px solid var(--border-base, #2a2a2a);
+  border-radius: var(--radius-sm, 4px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: cp-tooltip-in 0.12s ease-out;
+  outline: none;
+}
+
+@keyframes cp-tooltip-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* ---- arrow ---- */
+
+.cp-tooltip__arrow {
+  fill: var(--background-elevated, #1f1f1f);
+  stroke: var(--border-base, #2a2a2a);
+  stroke-width: 1px;
+}
+
+/* ---- placement-aware offset (Kobalte sets data-placement) ---- */
+
+.cp-tooltip[data-placement="top"] {
+  margin-bottom: 0.375rem;
+}
+.cp-tooltip[data-placement="bottom"] {
+  margin-top: 0.375rem;
+}
+.cp-tooltip[data-placement="left"] {
+  margin-right: 0.375rem;
+}
+.cp-tooltip[data-placement="right"] {
+  margin-left: 0.375rem;
+}

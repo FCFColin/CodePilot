@@ -1,0 +1,132 @@
+/*
+ * Dialog 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-dialog 前缀。
+ * 打开/关闭动画通过 data-expanded（Trigger）/data-open（Content）属性切换。
+ * :where() 用于降低 hover/focus 等状态选择器优先级，便于消费者覆盖。
+ */
+
+/* ---- overlay ---- */
+
+.cp-dialog__overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+  animation: cp-dialog-overlay-in 0.15s ease-out;
+  z-index: 1000;
+}
+
+@keyframes cp-dialog-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ---- content ---- */
+
+.cp-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: calc(100% - 2rem);
+  max-height: calc(100vh - 2rem);
+  padding: 1.25rem;
+  background-color: var(--background-surface, #141414);
+  border: 1px solid var(--border-base, #2a2a2a);
+  border-radius: var(--radius-lg, 12px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+  font-family: var(--font-family-sans, sans-serif);
+  color: var(--foreground-base, #ededed);
+  z-index: 1001;
+  animation: cp-dialog-content-in 0.18s ease-out;
+  outline: none;
+}
+
+@keyframes cp-dialog-content-in {
+  from { opacity: 0; transform: translate(-50%, -48%); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+/* ---- sizes ---- */
+
+.cp-dialog--sm {
+  max-width: 24rem;
+}
+
+.cp-dialog--md {
+  max-width: 32rem;
+}
+
+.cp-dialog--lg {
+  max-width: 48rem;
+}
+
+/* ---- title / description / body ---- */
+
+.cp-dialog__title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--foreground-base, #ededed);
+}
+
+.cp-dialog__description {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--foreground-muted, #a0a0a0);
+}
+
+.cp-dialog__body {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-y: auto;
+}
+
+/* ---- footer ---- */
+
+.cp-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-base, #2a2a2a);
+}
+
+/* ---- close button ---- */
+
+.cp-dialog__close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  appearance: none;
+  background: transparent;
+  border: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm, 4px);
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--foreground-muted, #a0a0a0);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+:where(.cp-dialog__close:hover) {
+  background-color: var(--background-hover, #1e1e1e);
+  color: var(--foreground-base, #ededed);
+}
+
+:where(.cp-dialog__close:focus-visible) {
+  box-shadow: 0 0 0 2px var(--background-surface, #141414),
+    0 0 0 4px var(--accent-base, #3b82f6);
+  outline: none;
+}

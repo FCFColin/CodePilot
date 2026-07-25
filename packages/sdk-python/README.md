@@ -10,6 +10,30 @@ create sessions, send messages, stream agent events, and manage conversations.
 - **Sync and async** clients with identical APIs.
 - **Type-annotated** dataclass models.
 
+## Positioning
+
+This is the **public Python SDK** for CodePilot, distributed on PyPI as
+`codepilot-sdk` (MIT). It is intended for external developers who want to drive
+the CodePilot agent from Python programs.
+
+The SDK ships two transports:
+
+- **Stdio (default):** JSON-RPC 2.0 over NDJSON framing, spawning a `codepilot`
+  sidecar subprocess. This is the primary transport and has no third-party
+  runtime dependencies.
+- **HTTP (optional):** a request/response transport backed by the CodePilot
+  HTTP server (`pip install "codepilot-sdk[http]"`).
+
+### Contract validation (HTTP transport)
+
+The HTTP transport's request/response contract is validated against an
+**OpenAPI spec** that is auto-generated from the CodePilot HTTP server route
+definitions (`packages/core/src/http-server/routes.ts`) — see plan item
+**P3-C-1**. The generated spec is the source of truth for endpoint paths,
+request bodies, and response shapes consumed by `HttpTransport`. When the HTTP
+server adds or changes a route, the OpenAPI spec is regenerated and the SDK's
+HTTP models are checked against it.
+
 ## Install
 
 ```bash

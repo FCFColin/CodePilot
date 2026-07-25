@@ -1,0 +1,76 @@
+/*
+ * Avatar 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-avatar 前缀。
+ * 颜色/圆角通过 CSS 变量注入，fallback 值对齐 DARK_THEME。
+ */
+
+.cp-avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full, 9999px);
+  background-color: var(--background-hover, #1e1e1e);
+  color: var(--foreground-muted, #a0a0a0);
+  font-family: var(--font-family-sans, sans-serif);
+  font-weight: 600;
+  overflow: hidden;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* ---- sizes ---- */
+
+.cp-avatar--sm {
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 0.75rem;
+}
+.cp-avatar--md {
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 0.9rem;
+}
+.cp-avatar--lg {
+  width: 3.5rem;
+  height: 3.5rem;
+  font-size: 1.1rem;
+}
+
+/* ---- image / fallback ---- */
+
+.cp-avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cp-avatar__fallback {
+  line-height: 1;
+  user-select: none;
+}
+
+/* ---- status dot ---- */
+
+.cp-avatar__status {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: var(--radius-full, 9999px);
+  border: 2px solid var(--background-surface, #141414);
+  box-sizing: content-box;
+}
+
+.cp-avatar--online .cp-avatar__status {
+  background-color: var(--success-base, #22c55e);
+}
+.cp-avatar--offline .cp-avatar__status {
+  background-color: var(--foreground-subtle, #666666);
+}
+.cp-avatar--busy .cp-avatar__status {
+  background-color: var(--destructive-base, #ef4444);
+}

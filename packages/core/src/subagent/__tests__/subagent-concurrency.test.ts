@@ -336,4 +336,49 @@ describe('P0-B: 子智能体并发上限 + 信号量 + 配额', () => {
     const maxConcurrent = Effect.runSync(Ref.get(maxConcurrentRef));
     expect(maxConcurrent).toBeLessThanOrEqual(DEFAULT_MAX_CONCURRENCY);
   });
+
+  // --------------------------------------------------------------------------
+  // 7. P0-3: 两次并发 spawnParallel 峰值并发 ≤ maxConcurrency
+  // 验证信号量在实例作用域共享（非 per-call 创建）
+  // --------------------------------------------------------------------------
+  it('P0-3: 两次并发 spawnParallel 共享同一信号量，峰值并发 ≤ maxConcurrency', async () => {
+    const maxConcurrentRef = Effect.runSync(Ref.make(0));
+    const provider = makeSlowMockProvider(30);
+    const toolRegistry = makeMockToolRegistry();
+    const orchestratorLive = makeSubAgentOrchestratorLive({
+      provider,
+      toolRegistry,
+      maxConcurrency: 3,
+    });
+    const trackerLive = makeTrackingTrackerLive(maxConcurrentRef);
+    const fullLayer = Layer.mergeAll(
+      orchestratorLive,
+      trackerLive,
+      makeDrizzleDbLive({ url: 'file::memory:' }),
+    );
+
+    // 两组任务同时发起，验证全局峰值
+    const tasks1 = Array.from({ length: 5 }, (_, i) => ({ task: `group1-task-${i}` }));
+    const tasks2 = Array.from({ length: 5 }, (_, i) => ({ task: `group2-task-${i}` }));
+
+    const program = Effect.gen(function* () {
+      const svc = yield* SubAgentService;
+      // 两组任务并发发起（不等待第一组完成）
+      const [results1, results2] = yield* Effect.all([
+        svc.spawnParallel(tasks1),
+        svc.spawnParallel(tasks2),
+      ], { concurrency: 'unbounded' });
+      expect(results1.length).toBe(5);
+      expect(results2.length).toBe(5);
+    });
+
+    await Effect.runPromise(Effect.provide(program, fullLayer));
+
+    const maxConcurrent = Effect.runSync(Ref.get(maxConcurrentRef));
+    // 修复后：两次并发 spawnParallel 共享同一信号量，峰值 ≤ maxConcurrency(3)
+    // 修复前：每调用创建独立信号量，峰值可达 2×maxConcurrency(6)
+    expect(maxConcurrent).toBeLessThanOrEqual(3);
+    // 确保不是串行退化（至少有 2 个并发）
+    expect(maxConcurrent).toBeGreaterThanOrEqual(2);
+  });
 });

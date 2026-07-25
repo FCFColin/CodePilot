@@ -1,0 +1,30 @@
+{
+  "name": "one-light",
+  "displayName": "One Light",
+  "mode": "light",
+  "colors": {
+    "background": "#fafafa",
+    "surface": "#f3f3f3",
+    "hover": "#e7e7e7",
+    "foreground": "#383a42",
+    "foregroundMuted": "#696c77",
+    "foregroundSubtle": "#9d9d9d",
+    "border": "#e5e5e5",
+    "borderStrong": "#d4d4d4",
+    "accent": "#4078f2",
+    "accentForeground": "#fafafa",
+    "destructive": "#e45649",
+    "destructiveForeground": "#fafafa",
+    "success": "#50a14f",
+    "warning": "#c18401"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

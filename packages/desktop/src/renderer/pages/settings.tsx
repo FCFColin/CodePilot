@@ -74,6 +74,12 @@ export function SettingsPage(): JSX.Element {
     name: string;
   } | null>(null);
 
+  // 遥测配置状态 (P3-A-3, ADR-001: Desktop opt-in OTLP)
+  const [telemetryEnabled, setTelemetryEnabled] = createSignal(false);
+  const [telemetryEndpoint, setTelemetryEndpoint] = createSignal('');
+  const [telemetrySaving, setTelemetrySaving] = createSignal(false);
+  const [telemetryMsg, setTelemetryMsg] = createSignal<string | null>(null);
+
   createEffect(() => {
     document.title = '设置 - CodePilot';
   });
@@ -95,8 +101,37 @@ export function SettingsPage(): JSX.Element {
     }
   }
 
+  // 遥测配置加载/保存 (P3-A-3): namespace="telemetry", keys="enabled"/"endpoint"
+  async function loadTelemetry() {
+    if (!platform.api.storeGet) return;
+    try {
+      const enabledRaw = await platform.api.storeGet('telemetry', 'enabled');
+      setTelemetryEnabled(enabledRaw === '1' || enabledRaw === 'true');
+      const endpoint = await platform.api.storeGet('telemetry', 'endpoint');
+      setTelemetryEndpoint(endpoint ?? '');
+    } catch {
+      // 读取失败时保持默认值 (关闭 + 空 endpoint)
+    }
+  }
+
+  async function saveTelemetry() {
+    if (!platform.api.storeSet) return;
+    setTelemetrySaving(true);
+    setTelemetryMsg(null);
+    try {
+      await platform.api.storeSet('telemetry', 'enabled', telemetryEnabled() ? '1' : '0');
+      await platform.api.storeSet('telemetry', 'endpoint', telemetryEndpoint().trim());
+      setTelemetryMsg('已保存 (重启应用后生效)');
+    } catch (err) {
+      setTelemetryMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTelemetrySaving(false);
+    }
+  }
+
   onMount(() => {
     void refreshProviders();
+    void loadTelemetry();
   });
 
   const existingIds = () => Object.keys(providers());
@@ -305,6 +340,49 @@ export function SettingsPage(): JSX.Element {
           <span class="settings-row__value">~/.config/codepilot/</span>
         </SettingsRow>
       </SettingsList>
+
+      <div class="settings-panel__section">
+        <h3 class="settings-panel__section-title">遥测 (OTLP)</h3>
+        <SettingsList>
+          <SettingsRow
+            title="启用 OTLP 遥测"
+            description="opt-in: 默认关闭。启用后将通过 OTLP/HTTP 上报 span/metric 到指定 endpoint (ADR-001)"
+          >
+            <input
+              type="checkbox"
+              checked={telemetryEnabled()}
+              onChange={(e) => setTelemetryEnabled(e.currentTarget.checked)}
+            />
+          </SettingsRow>
+          <SettingsRow
+            title="OTLP Endpoint"
+            description="OTLP/HTTP 端点，如 http://your-collector:4318 (不含 /v1/traces 后缀)"
+          >
+            <input
+              type="text"
+              class="settings-page__input"
+              placeholder="http://collector:4318"
+              value={telemetryEndpoint()}
+              onInput={(e) => setTelemetryEndpoint(e.currentTarget.value)}
+              disabled={!telemetryEnabled()}
+            />
+          </SettingsRow>
+          <SettingsRow title="" description="">
+            <button
+              class="settings-page__button settings-page__button--primary"
+              onClick={() => void saveTelemetry()}
+              disabled={telemetrySaving()}
+            >
+              {telemetrySaving() ? '保存中…' : '保存遥测配置'}
+            </button>
+          </SettingsRow>
+          <Show when={telemetryMsg()}>
+            <p class="settings-page__hint" style={{ margin: '0 0 8px 0' }}>
+              {telemetryMsg()}
+            </p>
+          </Show>
+        </SettingsList>
+      </div>
     </div>
   );
 

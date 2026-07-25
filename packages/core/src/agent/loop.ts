@@ -15,7 +15,6 @@ import { Cause, Context, Effect, Layer, Stream } from 'effect';
 import {
   type AgentEvent,
   type AgentRequest,
-  type CriticalAgentEvent,
   AgentEvent as Ev,
 } from './types';
 import {
@@ -27,7 +26,7 @@ import {
 import { UserInputSanitizer } from './pipeline';
 import { SessionStore, makeSessionId } from '../session/store';
 import { AgentEventBus } from './event-bus';
-import { setRequestId, TelemetryService } from '../telemetry';
+import { setRequestId, setTraceId, TelemetryService } from '../telemetry';
 import { DrizzleDbService } from '../database';
 // V2 SessionRunner 依赖（v2-cleanup-activate-v1 阶段 1：makeAgentLoopLive 委托 SessionRunner）
 import {
@@ -269,6 +268,14 @@ export function makeAgentLoopLive(
 
               // 3. 追加用户消息到 session store (失败不阻断主流程)
               const store = yield* SessionStore;
+              // P1-A-2: 设置 per-session trace_id (覆盖 per-turn requestId, 贯穿全部 audit_log)。
+              // session 已有 traceId (create 时生成) → setTraceId; 否则回退 setRequestId。
+              const sessionInfo = yield* store
+                .get(sessionId)
+                .pipe(Effect.catchAllCause(() => Effect.succeed(undefined)));
+              if (sessionInfo?.traceId) {
+                yield* setTraceId(sessionInfo.traceId);
+              }
               yield* store
                 .append({ sessionId, role: 'user', content: safeInput })
                 .pipe(
@@ -295,12 +302,12 @@ export function makeAgentLoopLive(
                 .pipe(
                   Effect.catchAll((err: RunError) =>
                     Effect.gen(function* () {
-                      // P0-A: error/turn_end 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
+                      // P0-A: error/turn_end 为 critical 事件，publish 内部路由到 critical 队列（bounded 背压，不丢弃）。
                       yield* bus
-                        .publishCritical(sessionId, Ev.error(err.message) as CriticalAgentEvent)
+                        .publish(sessionId, Ev.error(err.message))
                         .pipe(Effect.catchAllCause(() => Effect.void));
                       yield* bus
-                        .publishCritical(sessionId, Ev.turnEnd() as CriticalAgentEvent)
+                        .publish(sessionId, Ev.turnEnd())
                         .pipe(Effect.catchAllCause(() => Effect.void));
                     }),
                   ),

@@ -1,9 +1,8 @@
-import { Effect, Ref } from 'effect';
+import { Effect, Ref, Schema } from 'effect';
 import { TodoInput } from '../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '../tool-framework';
-import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * todo tool — 内存 Todo 列表管理（对应 Python plan_tool.py 语义）。
@@ -228,9 +227,28 @@ export function execute(
  *
  * 未集成 ManagedFiles（todo output 为列表文本，不会超阈值）。
  */
-export const TodoToolV2: ToolV2<typeof TodoInput.Type, unknown> = makeV2FromLegacy({
+export const TodoToolV2: ToolV2<typeof TodoInput.Type, unknown> = Tool.make({
   name,
   description,
   input: TodoInput,
-  execute,
+  output: Schema.Unknown,
+  execute: (input) =>
+    Effect.gen(function* () {
+      switch (input.action) {
+        case 'add':
+          return yield* addAction(input);
+        case 'list':
+          return yield* listAction();
+        case 'update':
+          return yield* updateAction(input);
+        case 'remove':
+          return yield* removeAction(input);
+        case 'clear':
+          return yield* clearAction();
+        default:
+          return yield* Effect.fail(
+            ToolError.validation(name, `Unsupported action: ${input.action}`),
+          );
+      }
+    }),
 });

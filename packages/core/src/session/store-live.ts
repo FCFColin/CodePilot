@@ -12,6 +12,7 @@
 // - stats(): 基于 context() 读取的消息估算(与 in-memory 版本一致)
 //
 // 重启恢复: 重新装配 Layer 后,通过 get(sid)/context(sid) 可读取历史数据。
+import { randomUUID } from 'node:crypto';
 import { Effect, Layer, Ref } from 'effect';
 import { and, desc, eq, gt, lt, sql } from 'drizzle-orm';
 import { DrizzleDbService, DrizzleDbError } from '../database';
@@ -107,6 +108,8 @@ export const SessionStoreLive = Layer.effect(
     const create = Effect.fn('SessionStore.create')(function* () {
       const id = makeSessionId(`sess-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       const now = Date.now();
+      // P1-A-2: 生成 per-session trace_id (crypto.randomUUID()), 贯穿全部 audit_log。
+      const traceId = randomUUID();
 
       yield* db(
         dbService.upsertSession({
@@ -120,6 +123,7 @@ export const SessionStoreLive = Layer.effect(
           tokensCacheRead: 0,
           tokensCacheWrite: 0,
           archivedAt: null,
+          traceId,
           createdAt: now,
           updatedAt: now,
         }),

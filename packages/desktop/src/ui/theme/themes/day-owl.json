@@ -1,0 +1,30 @@
+{
+  "name": "day-owl",
+  "displayName": "Day Owl",
+  "mode": "light",
+  "colors": {
+    "background": "#f1f5fb",
+    "surface": "#e6ecf3",
+    "hover": "#d8e0eb",
+    "foreground": "#404b5a",
+    "foregroundMuted": "#637777",
+    "foregroundSubtle": "#8ca0c0",
+    "border": "#d2dae4",
+    "borderStrong": "#b6c2cf",
+    "accent": "#2e6bd6",
+    "accentForeground": "#f1f5fb",
+    "destructive": "#c43c4d",
+    "destructiveForeground": "#f1f5fb",
+    "success": "#21a453",
+    "warning": "#d67a30"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

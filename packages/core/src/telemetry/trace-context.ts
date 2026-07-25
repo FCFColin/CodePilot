@@ -121,6 +121,37 @@ export const setRequestId = (): Effect.Effect<void, never, never> =>
   });
 
 // ============================================================================
+// setTraceId — 为当前 fiber 持久设置指定 traceId (P1-A-2 per-session trace)
+// ============================================================================
+
+/**
+ * 为当前 fiber 持久设置指定的 traceId (P1-A-2: per-session trace_id),
+ * 同时生成新的 per-turn requestId + W3C TraceContext。
+ *
+ * 与 {@link setRequestId} 的区别:
+ * - setRequestId: traceId = requestId = 新 uuid (per-turn)
+ * - setTraceId:   traceId = 调用方传入的 session traceId (跨 turn 稳定),
+ *                 requestId = 新 uuid (per-turn), 两者分离
+ *
+ * 适用场景: AgentLoopService.run 入口, 从 SessionStore 读取 session.traceId
+ * 后调用本函数, 使同一 session 的所有 turn 共享同一 traceId, 贯穿全部 audit_log。
+ *
+ * @param traceId session 级 traceId (通常为 crypto.randomUUID(), 含横线)
+ */
+export const setTraceId = (traceId: string): Effect.Effect<void, never, never> =>
+  Effect.gen(function* () {
+    const requestId = randomUUID();
+    yield* FiberRef.set(requestIdRef, requestId);
+    yield* FiberRef.set(traceIdRef, traceId);
+    const tctx: TraceContext = {
+      traceId: traceId.replace(/-/g, ''),
+      spanId: randomUUID().replace(/-/g, '').slice(0, 16),
+      sampled: '01',
+    };
+    yield* FiberRef.set(traceContextRef, tctx);
+  });
+
+// ============================================================================
 // getRequestId / getTraceId — 读取当前 FiberRef
 // ============================================================================
 

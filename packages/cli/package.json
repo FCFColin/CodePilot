@@ -15,7 +15,7 @@
     "@codepilot/llm": "workspace:*",
     "@codepilot/tui": "workspace:*",
     "@types/js-yaml": "^4.0.9",
-    "effect": "^3.21.4",
+    "effect": "3.22.0",
     "js-yaml": "^5.2.1"
   }
 }

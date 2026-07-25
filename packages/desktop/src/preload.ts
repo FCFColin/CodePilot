@@ -39,6 +39,9 @@ export type FatalRendererError = {
 export type ElectronAPI = {
   killSidecar: () => Promise<void>;
   awaitInitialization: () => Promise<ServerReadyData>;
+  // P1-3: renderer 经此 bridge 获取 sidecar HTTP token，注入 Authorization 请求头。
+  // sidecar 启动后 token 由 ready IPC event 回传 main，存于 sidecar-client 全局状态。
+  getSidecarToken: () => Promise<string | null>;
   consumeInitialDeepLinks: () => Promise<string[]>;
   getDefaultServerUrl: () => Promise<string | null>;
   setDefaultServerUrl: (url: string | null) => Promise<void>;
@@ -140,6 +143,7 @@ export type ElectronAPI = {
 const api: ElectronAPI = {
   killSidecar: () => ipcRenderer.invoke('kill-sidecar'),
   awaitInitialization: () => ipcRenderer.invoke('await-initialization'),
+  getSidecarToken: () => ipcRenderer.invoke('sidecar:getToken'),
   consumeInitialDeepLinks: () => ipcRenderer.invoke('consume-initial-deep-links'),
   getDefaultServerUrl: () => ipcRenderer.invoke('get-default-server-url'),
   setDefaultServerUrl: (url) => ipcRenderer.invoke('set-default-server-url', url),

@@ -1,15 +1,21 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import {
   ListMcpResourcesInput,
   McpAuthInput,
   ReadMcpResourceInput,
   toInputSchema,
 } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '../tool-framework';
+import {
+  Tool,
+  ToolContext,
+  ToolDefinition,
+  ToolError,
+  ToolResult,
+  textResult,
+  type ToolV2,
+} from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import { McpClientService } from '../mcp-client';
-import type { ToolV2 } from '../tool-framework';
-import { toolDefinitionToV2 } from './registry/v2-bridge';
 
 /**
  * MCP resource tools — 列出/读取 MCP 资源 + 认证管理（P4-3）。
@@ -33,12 +39,11 @@ export const listDescription = `List resources exposed by MCP servers. Pass an o
 
 const decodeList = makeDecoder(listName, ListMcpResourcesInput);
 
-function executeList(
-  rawInput: unknown,
-  _ctx: ToolContext,
+/** list_mcp_resources 核心逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。 */
+function runList(
+  input: typeof ListMcpResourcesInput.Type,
 ): Effect.Effect<ToolResult, ToolError, McpClientService> {
   return Effect.gen(function* () {
-    const input = yield* decodeList(rawInput);
     const mcpOpt = yield* Effect.serviceOption(McpClientService);
     if (mcpOpt._tag === 'None') {
       return textResult(
@@ -54,6 +59,16 @@ function executeList(
       `MCP resources (skeleton): ${tools.length} tool(s) available${input.server ? ` on '${input.server}'` : ''}.\nResource listing API not yet wired; tool inventory returned as fallback.`,
       { metadata: { available: true, server: input.server, toolCount: tools.length } },
     );
+  });
+}
+
+function executeList(
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError, McpClientService> {
+  return Effect.gen(function* () {
+    const input = yield* decodeList(rawInput);
+    return yield* runList(input);
   });
 }
 
@@ -75,12 +90,11 @@ export const readDescription = `Read a specific MCP resource by URI from the giv
 
 const decodeRead = makeDecoder(readName, ReadMcpResourceInput);
 
-function executeRead(
-  rawInput: unknown,
-  _ctx: ToolContext,
+/** read_mcp_resource 核心逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。 */
+function runRead(
+  input: typeof ReadMcpResourceInput.Type,
 ): Effect.Effect<ToolResult, ToolError, McpClientService> {
   return Effect.gen(function* () {
-    const input = yield* decodeRead(rawInput);
     const mcpOpt = yield* Effect.serviceOption(McpClientService);
     if (mcpOpt._tag === 'None') {
       return textResult(
@@ -92,6 +106,16 @@ function executeRead(
       `MCP resource read (skeleton): server='${input.server}' uri='${input.uri}'.\nResource read API not yet wired; no content returned.`,
       { metadata: { available: true, server: input.server, uri: input.uri } },
     );
+  });
+}
+
+function executeRead(
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError, McpClientService> {
+  return Effect.gen(function* () {
+    const input = yield* decodeRead(rawInput);
+    return yield* runRead(input);
   });
 }
 
@@ -113,12 +137,11 @@ export const authDescription = `Manage OAuth authentication for an MCP server. A
 
 const decodeAuth = makeDecoder(authName, McpAuthInput);
 
-function executeAuth(
-  rawInput: unknown,
-  _ctx: ToolContext,
+/** mcp_auth 核心逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。 */
+function runAuth(
+  input: typeof McpAuthInput.Type,
 ): Effect.Effect<ToolResult, ToolError, McpClientService> {
   return Effect.gen(function* () {
-    const input = yield* decodeAuth(rawInput);
     const mcpOpt = yield* Effect.serviceOption(McpClientService);
     if (mcpOpt._tag === 'None') {
       return textResult(
@@ -148,6 +171,16 @@ function executeAuth(
   });
 }
 
+function executeAuth(
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError, McpClientService> {
+  return Effect.gen(function* () {
+    const input = yield* decodeAuth(rawInput);
+    return yield* runAuth(input);
+  });
+}
+
 export const McpAuthTool: ToolDefinition = {
   name: authName,
   description: authDescription,
@@ -157,31 +190,46 @@ export const McpAuthTool: ToolDefinition = {
 };
 
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definitions（P2-C-1: 原生 Tool.make 构造，不再经 toolDefinitionToV2）
 // ============================================================================
 
 /**
  * list_mcp_resources 工具 V2 实例（opaque ToolV2）。
- *
+ * 原生 Tool.make，execute 接收已解码输入 + V2 ToolCallContext。
  * 未集成 ManagedFiles（output 为工具清单摘要，不会超阈值）。
  */
 export const ListMcpResourcesToolV2: ToolV2<typeof ListMcpResourcesInput.Type, unknown> =
-  toolDefinitionToV2(ListMcpResourcesTool, ListMcpResourcesInput);
+  Tool.make({
+    name: listName,
+    description: listDescription,
+    input: ListMcpResourcesInput,
+    output: Schema.Unknown,
+    execute: (input, _ctx) => runList(input),
+  });
 
 /**
  * read_mcp_resource 工具 V2 实例（opaque ToolV2）。
- *
+ * 原生 Tool.make，execute 接收已解码输入 + V2 ToolCallContext。
  * 未集成 ManagedFiles（skeleton output 为意图确认，不会超阈值）。
  */
 export const ReadMcpResourceToolV2: ToolV2<typeof ReadMcpResourceInput.Type, unknown> =
-  toolDefinitionToV2(ReadMcpResourceTool, ReadMcpResourceInput);
+  Tool.make({
+    name: readName,
+    description: readDescription,
+    input: ReadMcpResourceInput,
+    output: Schema.Unknown,
+    execute: (input, _ctx) => runRead(input),
+  });
 
 /**
  * mcp_auth 工具 V2 实例（opaque ToolV2）。
- *
+ * 原生 Tool.make，execute 接收已解码输入 + V2 ToolCallContext。
  * 未集成 ManagedFiles（output 为认证状态文本，不会超阈值）。
  */
-export const McpAuthToolV2: ToolV2<typeof McpAuthInput.Type, unknown> = toolDefinitionToV2(
-  McpAuthTool,
-  McpAuthInput,
-);
+export const McpAuthToolV2: ToolV2<typeof McpAuthInput.Type, unknown> = Tool.make({
+  name: authName,
+  description: authDescription,
+  input: McpAuthInput,
+  output: Schema.Unknown,
+  execute: (input, _ctx) => runAuth(input),
+});

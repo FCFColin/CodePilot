@@ -269,6 +269,15 @@ export interface CallSidecarOptions {
   body?: unknown;
 }
 
+// P1-3: sidecar HTTP Server 的随机 token（由 sidecar-entry.ts 生成，经 ready IPC event 回传）。
+// renderer 经 sidecar:getToken IPC bridge 获取，注入 Authorization: Basic base64(:token) 请求头。
+// P1-4: sidecar 实际装配的 OTLP 配置（由 sidecar-entry.ts 从 env 读取，经 ready IPC event 回传）。
+let globalSidecarToken: string | null = null;
+let globalSidecarOtlp: { readonly endpoint: string | null; readonly headers: Readonly<Record<string, string>> } = {
+  endpoint: null,
+  headers: {},
+};
+
 let globalSidecarClient: SidecarClient | null = null;
 let globalSidecarEndpoint: SidecarEndpoint = { port: null, password: null };
 
@@ -276,9 +285,39 @@ export function setSidecarClient(client: SidecarClient | null): void {
   globalSidecarClient = client;
   if (client === null) {
     globalSidecarEndpoint = { port: null, password: null };
+    globalSidecarToken = null;
+    globalSidecarOtlp = { endpoint: null, headers: {} };
   } else {
     globalSidecarEndpoint = { port: 0, password: null };
   }
+}
+
+/** P1-3: 存储 sidecar ready event 回传的 token（main process onEvent('ready') 调用）。 */
+export function setSidecarToken(token: string | null): void {
+  globalSidecarToken = token;
+  // 同步更新 endpoint.password，使 getSidecarEndpoint() 返回的 password 字段对齐
+  // （await-initialization IPC handler 已返回 endpoint.password 给 renderer）。
+  globalSidecarEndpoint = { ...globalSidecarEndpoint, password: token };
+}
+
+/** P1-3: 读取 sidecar token（ipc.ts sidecar:getToken handler 调用，转发给 renderer）。 */
+export function getSidecarToken(): string | null {
+  return globalSidecarToken;
+}
+
+/** P1-4: 存储 sidecar ready event 回传的 OTLP 配置。 */
+export function setSidecarOtlp(
+  otlp: { readonly endpoint: string | null; readonly headers: Readonly<Record<string, string>> } | null,
+): void {
+  globalSidecarOtlp = otlp ?? { endpoint: null, headers: {} };
+}
+
+/** P1-4: 读取 sidecar 实际装配的 OTLP 配置。 */
+export function getSidecarOtlp(): {
+  readonly endpoint: string | null;
+  readonly headers: Readonly<Record<string, string>>;
+} {
+  return globalSidecarOtlp;
 }
 
 export function isSidecarReady(): boolean {
@@ -302,6 +341,8 @@ export function setSidecarProcess(_proc: unknown): void {
 export function clearSidecarEndpoint(): void {
   globalSidecarClient = null;
   globalSidecarEndpoint = { port: null, password: null };
+  globalSidecarToken = null;
+  globalSidecarOtlp = { endpoint: null, headers: {} };
 }
 
 export function killSidecar(): { killed: boolean; reason?: string } {
@@ -324,64 +365,73 @@ export async function callSidecar<T = unknown>(
   return globalSidecarClient!.request<T>(rpcMethod, params);
 }
 
-function httpPathToRpcMethod(path: string, method: string): string | null {
+// ─── HTTP path → RPC method 注册表 (Task 7.3: CC 47 → ≤20) ─────
+//
+// 将原 httpPathToRpcMethod 中的 14 个 if-else 分支重构为路由表查表。
+// 模式语法：
+//   - 字面量段（如 'sessions'）：精确匹配
+//   - ':id'              ：匹配任意非空段
+//   - ':id!default,configs'：匹配任意段，但排除 'default' / 'configs'
+//     （用于 /providers/:id 路由，避免误匹配 /providers/default 与 /providers/configs）
+// 顺序敏感：字面量路由必须排在同长度+同方法的 :id 路由之前。
+
+export interface HttpRouteEntry {
+  /** 路径段模式数组（字面量 / ':id' / ':id!excl1,excl2'） */
+  readonly pattern: ReadonlyArray<string>;
+  /** HTTP 方法（GET / POST / PUT / PATCH / DELETE） */
+  readonly method: string;
+  /** 对应的 sidecar RPC method 名 */
+  readonly rpcMethod: string;
+}
+
+export const HTTP_RPC_ROUTES: readonly HttpRouteEntry[] = [
+  // sessions
+  { pattern: ['sessions'], method: 'GET', rpcMethod: 'session:list' },
+  { pattern: ['sessions'], method: 'POST', rpcMethod: 'session:create' },
+  { pattern: ['sessions', ':id'], method: 'DELETE', rpcMethod: 'session:delete' },
+  { pattern: ['sessions', ':id'], method: 'PATCH', rpcMethod: 'session:update' },
+  // config
+  { pattern: ['config'], method: 'GET', rpcMethod: 'config:get' },
+  { pattern: ['config'], method: 'PUT', rpcMethod: 'config:set' },
+  { pattern: ['config', 'reset'], method: 'POST', rpcMethod: 'config:reset' },
+  // providers（字面量 default/configs 必须排在 :id 之前；:id 排除 default/configs）
+  { pattern: ['providers'], method: 'GET', rpcMethod: 'provider:list' },
+  { pattern: ['providers', 'default'], method: 'PUT', rpcMethod: 'provider:set-default' },
+  { pattern: ['providers', 'configs'], method: 'GET', rpcMethod: 'provider:list-configs' },
+  { pattern: ['providers', ':id!default,configs'], method: 'PUT', rpcMethod: 'provider:set' },
+  { pattern: ['providers', ':id!default,configs'], method: 'DELETE', rpcMethod: 'provider:delete' },
+  // 3 段路由：:id 不排除 default/configs（原实现 segments[2]==='test' 不校验 segments[1]）
+  { pattern: ['providers', ':id', 'test'], method: 'POST', rpcMethod: 'provider:test' },
+  // tools / llm / agent
+  { pattern: ['tools'], method: 'GET', rpcMethod: 'tool:list' },
+  { pattern: ['llm', 'complete'], method: 'POST', rpcMethod: 'llm:complete' },
+  { pattern: ['agent', 'run'], method: 'POST', rpcMethod: 'agent:run' },
+];
+
+/** 匹配单个路径段：字面量精确匹配；':id' 匹配任意段；':id!a,b' 匹配排除列表外的任意段。 */
+function matchSegment(pattern: string, segment: string): boolean {
+  if (pattern.startsWith(':')) {
+    const exclIdx = pattern.indexOf('!');
+    if (exclIdx === -1) return true;
+    const excluded = pattern.slice(exclIdx + 1).split(',');
+    return !excluded.includes(segment);
+  }
+  return pattern === segment;
+}
+
+/** 匹配路由条目：HTTP method 一致 + 长度一致 + 每段匹配。 */
+function matchRoute(route: HttpRouteEntry, segments: string[], method: string): boolean {
+  if (route.method !== method) return false;
+  if (route.pattern.length !== segments.length) return false;
+  return route.pattern.every((p, i) => matchSegment(p, segments[i]));
+}
+
+/** HTTP-style path + method → sidecar RPC method（注册表查表，CC ≤ 20）。 */
+export function httpPathToRpcMethod(path: string, method: string): string | null {
   const cleanPath = path.split('?')[0];
   const segments = cleanPath.split('/').filter(Boolean);
-
-  if (segments.length === 1 && segments[0] === 'sessions') {
-    if (method === 'GET') return 'session:list';
-    if (method === 'POST') return 'session:create';
-    return null;
-  }
-  if (segments.length === 2 && segments[0] === 'sessions') {
-    if (method === 'DELETE') return 'session:delete';
-    if (method === 'PATCH') return 'session:update';
-    return null;
-  }
-  if (segments.length === 1 && segments[0] === 'config') {
-    if (method === 'GET') return 'config:get';
-    if (method === 'PUT') return 'config:set';
-    return null;
-  }
-  if (segments.length === 2 && segments[0] === 'config' && segments[1] === 'reset') {
-    if (method === 'POST') return 'config:reset';
-    return null;
-  }
-  if (segments.length === 1 && segments[0] === 'providers') {
-    if (method === 'GET') return 'provider:list';
-    return null;
-  }
-  if (segments.length === 2 && segments[0] === 'providers' && segments[1] === 'default') {
-    if (method === 'PUT') return 'provider:set-default';
-    return null;
-  }
-  // Task 7: GET /providers/configs → provider:list-configs（返回完整 ProviderConfig 对象）
-  if (segments.length === 2 && segments[0] === 'providers' && segments[1] === 'configs') {
-    if (method === 'GET') return 'provider:list-configs';
-    return null;
-  }
-  // Task 7: PUT /providers/:id → provider:set（新增/更新）；DELETE /providers/:id → provider:delete
-  // 注意：segments[1] !== 'default' 且 !== 'configs'（已在前面分支返回）
-  if (segments.length === 2 && segments[0] === 'providers') {
-    if (method === 'PUT') return 'provider:set';
-    if (method === 'DELETE') return 'provider:delete';
-    return null;
-  }
-  if (segments.length === 3 && segments[0] === 'providers' && segments[2] === 'test') {
-    if (method === 'POST') return 'provider:test';
-    return null;
-  }
-  if (segments.length === 1 && segments[0] === 'tools') {
-    if (method === 'GET') return 'tool:list';
-    return null;
-  }
-  if (segments.length === 2 && segments[0] === 'llm' && segments[1] === 'complete') {
-    if (method === 'POST') return 'llm:complete';
-    return null;
-  }
-  if (segments.length === 2 && segments[0] === 'agent' && segments[1] === 'run') {
-    if (method === 'POST') return 'agent:run';
-    return null;
+  for (const route of HTTP_RPC_ROUTES) {
+    if (matchRoute(route, segments, method)) return route.rpcMethod;
   }
   return null;
 }

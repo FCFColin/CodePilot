@@ -23,9 +23,7 @@
  */
 import { Cause, Effect, FiberSet, Ref, Stream } from 'effect';
 import {
-  isCriticalEvent,
   type AgentEvent,
-  type CriticalAgentEvent,
   type ToolCall as AgentToolCall,
 } from '../../../agent/types';
 import { AgentEventBus } from '../../../agent/event-bus';
@@ -47,6 +45,7 @@ import {
 import type { CompactIfNeededFn, HandlePromotionFn, ToolMaterialization } from './compact';
 import { buildAmbientContextSection, renderSystemPrompt } from './shared';
 import { GOAL_ACHIEVED_MARKER, buildGoalSystemPromptSuffix } from '../../../agent/pipeline';
+import { auditLogEvent } from '../../../telemetry';
 
 // ============================================================================
 // runTurnAttempt — 单轮 provider turn
@@ -257,6 +256,8 @@ export const makeRunTurnAttempt = (
             );
 
           // 10. llm.stream（调用 LLM Provider 流式输出）
+          const llmStart = Date.now();
+          const usageAcc = yield* Ref.make({ input: 0, output: 0 });
           const eventStream = yield* config.provider.stream({
             messages,
             systemPrompt,
@@ -276,10 +277,8 @@ export const makeRunTurnAttempt = (
               Effect.gen(function* () {
                 // v2-cleanup-activate-v1 阶段 1：每个 AgentEvent 同步发布到 AgentEventBus，
                 // 供 AgentLoopService.run 订阅者消费（V2 架构）。发布失败不阻断主流程。
-                // P0-A: critical 事件走 publishCritical（bounded 背压队列，不丢弃），其余走 publish（dropping）。
-                const publishEffect = isCriticalEvent(event)
-                  ? bus.publishCritical(makeSessionId(sessionID), event)
-                  : bus.publish(makeSessionId(sessionID), event);
+                // P0-A: publish 内部按 event._tag 路由（critical → bounded 背压，best-effort → dropping）。
+                const publishEffect = bus.publish(makeSessionId(sessionID), event);
                 yield* publishEffect.pipe(
                   Effect.catchAllCause((cause) =>
                     Effect.logWarning(
@@ -338,9 +337,23 @@ export const makeRunTurnAttempt = (
                     break;
                   }
                   case 'usage':
+                    yield* Ref.update(usageAcc, (u) => ({
+                      input: u.input + (event.inputTokens ?? 0),
+                      output: u.output + (event.outputTokens ?? 0),
+                    }));
                     yield* Effect.logDebug(
                       `[SessionRunner] usage (sessionId=${sessionID}, in=${event.inputTokens}, out=${event.outputTokens})`,
                     );
+                    // P1-A-1: usage 事件审计日志 (tokens)
+                    yield* auditLogEvent({
+                      type: 'llm.usage',
+                      eventTag: 'llm.usage',
+                      sessionId: sessionID,
+                      model: model.id,
+                      provider: model.provider,
+                      inputTokens: event.inputTokens,
+                      outputTokens: event.outputTokens,
+                    });
                     break;
                   case 'error':
                     yield* Effect.logWarning(
@@ -355,6 +368,22 @@ export const makeRunTurnAttempt = (
               }),
             ),
           );
+
+          // P1-A-1: LLM 调用审计日志 (model / provider / latency / tokens)
+          {
+            const usageFinal = yield* Ref.get(usageAcc);
+            yield* auditLogEvent({
+              type: 'llm.call',
+              eventTag: 'llm.call',
+              sessionId: sessionID,
+              model: model.id,
+              provider: model.provider,
+              inputTokens: usageFinal.input,
+              outputTokens: usageFinal.output,
+              latencyMs: Date.now() - llmStart,
+              result: 'success',
+            });
+          }
 
           // 等待全部工具物化 fiber 完成（awaitEmpty 对空集合立即返回，避免 join 的死锁）
           yield* FiberSet.awaitEmpty(toolFibers).pipe(
@@ -414,18 +443,18 @@ export const makeRunTurnAttempt = (
               );
             // v2-cleanup-activate-v1 阶段 1：发布 tool_result 事件到 bus，
             // 供 AgentLoopService.run 订阅者收到工具执行结果。
-            // P0-A: tool_result 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
+            // P0-A: tool_result 为 critical 事件，publish 内部路由到 critical 队列（bounded 背压，不丢弃）。
             yield* bus
-              .publishCritical(makeSessionId(sessionID), {
+              .publish(makeSessionId(sessionID), {
                 type: 'tool_result',
                 name: call.name,
                 result: result.output,
                 success: !result.isError,
-              } as CriticalAgentEvent)
+              })
               .pipe(
                 Effect.catchAllCause((cause) =>
                   Effect.logWarning(
-                    `[SessionRunner] bus.publishCritical(tool_result) failed (sessionId=${sessionID}, tool=${call.name})`,
+                    `[SessionRunner] bus.publish(tool_result) failed (sessionId=${sessionID}, tool=${call.name})`,
                     cause,
                   ),
                 ),
@@ -439,16 +468,16 @@ export const makeRunTurnAttempt = (
           // 注：turn_end 事件由 runSessionLoop 在整个主循环结束时统一发布（非每轮），
           // 避免 continuation 场景下 Stream 被过早关闭。
           if (effectiveGoalMode && effectiveGoal && finalText.includes(GOAL_ACHIEVED_MARKER)) {
-            // P0-A: goal_achieved 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
+            // P0-A: goal_achieved 为 critical 事件，publish 内部路由到 critical 队列（bounded 背压，不丢弃）。
             yield* bus
-              .publishCritical(makeSessionId(sessionID), {
+              .publish(makeSessionId(sessionID), {
                 type: 'goal_achieved',
                 text: finalText,
-              } as CriticalAgentEvent)
+              })
               .pipe(
                 Effect.catchAllCause((cause) =>
                   Effect.logWarning(
-                    '[SessionRunner] bus.publishCritical(goal_achieved) failed (sessionId=)',
+                    '[SessionRunner] bus.publish(goal_achieved) failed (sessionId=)',
                     cause,
                   ),
                 ),

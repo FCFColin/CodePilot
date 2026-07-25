@@ -7,7 +7,7 @@ import { makeCapturingConsole, makeFixedClock } from './test-effect';
  * testEffect 工厂 — bun:test 与 Effect 测试运行时集成（ADR-028）。
  *
  * 迁移自 CodePilot `packages/core/test/lib/effect.ts` 与
- * `packages/codepilot/test/lib/effect.ts`，适配本项目 effect@3.21.4：
+ * `packages/cli/test/lib/effect.ts`，适配本项目 effect@3.21.4：
  *
  * - effect@3.21.4 未提供 `effect/testing/TestConsole` 与 `effect/testing/TestClock`，
  *   改用本项目自建的 `makeCapturingConsole` + `makeFixedClock`
@@ -19,7 +19,7 @@ import { makeCapturingConsole, makeFixedClock } from './test-effect';
  *
  * 设计参考：
  * - CodePilot `packages/core/test/lib/effect.ts`
- * - CodePilot `packages/codepilot/test/lib/effect.ts`
+ * - CodePilot `packages/cli/test/lib/effect.ts`
  */
 
 // ---------------------------------------------------------------------------

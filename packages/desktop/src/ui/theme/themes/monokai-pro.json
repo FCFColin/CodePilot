@@ -1,0 +1,30 @@
+{
+  "name": "monokai-pro",
+  "displayName": "Monokai Pro",
+  "mode": "dark",
+  "colors": {
+    "background": "#2d2a2e",
+    "surface": "#262427",
+    "hover": "#1d1b1e",
+    "foreground": "#fcfcfa",
+    "foregroundMuted": "#939293",
+    "foregroundSubtle": "#5b595c",
+    "border": "#403e41",
+    "borderStrong": "#525053",
+    "accent": "#ff6188",
+    "accentForeground": "#2d2a2e",
+    "destructive": "#ff6188",
+    "destructiveForeground": "#fcfcfa",
+    "success": "#a9dc76",
+    "warning": "#fc9867"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

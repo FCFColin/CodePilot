@@ -26,7 +26,7 @@ import {
   ServerSessionStore,
   ServerToolRegistry,
 } from './services';
-import type { HttpRequest, HttpResponse } from './server';
+import type { HttpRequest, HttpResponse } from './types';
 
 // ============================================================================
 // HandlerContext — 共享的 Layer 上下文

@@ -17,7 +17,7 @@
 // finishReason 映射：STOP→stop / MAX_TOKENS→length / SAFETY|RECITATION|OTHER→content_filter
 
 import type { LLMRequest, ProviderResponse, ToolCall } from '../../types';
-import type { Protocol } from '../protocol';
+import type { Protocol } from './types';
 
 // ============================================================================
 // 流式响应类型

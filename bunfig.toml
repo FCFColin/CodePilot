@@ -33,16 +33,14 @@ preload = ["@opentui/solid/preload"]
 # ============================================================================
 # 覆盖率配置
 # ============================================================================
-# 覆盖率门禁：lines 80%。
-# 默认不启用覆盖率（保持测试速度），使用 `bun test --coverage` 启用。
-# 注意：不能设置 coverage=false，否则 --coverage CLI flag 被覆盖（bun 1.3 bug）。
-# 启用时，若覆盖率低于 80%，bun test 以非零退出码失败。
-coverageThreshold = { lines = 0.8 }
-# 排除测试文件自身（*.test.ts / *.spec.ts 等）
-coverageSkipTestFiles = true
-# 覆盖率报告：text（控制台）+ lcov（CI 集成 / codecov 等）
+# 覆盖率门禁已迁移到 CI 中的 lcov 聚合报告检查（见 .github/workflows/ci.yml）。
+# 不再使用 bunfig.toml 的 coverageThreshold（Bun 1.3.14 是 per-file 语义，
+# 大量小文件被误判，噪音远大于信号）。
+# 覆盖率报告：text（控制台）+ lcov（CI 聚合门控 / codecov 等）
 coverageReporter = ["text", "lcov"]
 coverageDir = "coverage"
+# 排除测试文件自身（*.test.ts / *.spec.ts 等）
+coverageSkipTestFiles = true
 # ============================================================================
 # 测试根目录
 # ============================================================================

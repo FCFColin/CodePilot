@@ -17,9 +17,12 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "effect": "^3.21.4",
-    "@effect/platform": "^0.96.2",
-    "@effect/schema": "^0.75.5",
+    "effect": "3.22.0",
+    "@effect/platform": "0.96.3",
+    "@effect/schema": "0.75.5",
     "@codepilot/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "^4.9.0"
   }
 }

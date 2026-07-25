@@ -162,15 +162,17 @@ export const AgentEvent = {
 //
 // AgentEvent 按 _tag (实现字段名为 `type`) 分为两类：
 // - CriticalAgentEvent: 生命周期/状态机关键事件，必须送达消费者，不可丢弃
-//   （turn_end / error / goal_achieved / tool_result / usage）
+//   （turn_end / error / goal_achieved / tool_call / tool_result / usage）
 // - BestEffortAgentEvent: 流式文本片段，可丢弃（dropping 策略）
 //   （text_delta / thinking_delta）
-// 注：tool_call 不属于上述任一类（按 P0-A spec 定义），保持走 best-effort publish 路径。
+//
+// P2-1: tool_call 从 best-effort 移入 critical，与 tool_result 配对，
+// 确保 UI 状态机始终完整一致（避免「结果凭空出现」的 UI 异常）。
 
 /** 关键事件：必须送达，走背压队列（bounded 64），不丢弃。 */
 export type CriticalAgentEvent = Extract<
   AgentEvent,
-  { readonly type: 'turn_end' | 'error' | 'goal_achieved' | 'tool_result' | 'usage' }
+  { readonly type: 'turn_end' | 'error' | 'goal_achieved' | 'tool_call' | 'tool_result' | 'usage' }
 >;
 
 /** 尽力而为事件：流式文本片段，走 dropping 队列（满则丢弃 + 计数）。 */
@@ -180,15 +182,22 @@ export type BestEffortAgentEvent = Extract<
 >;
 
 /**
- * 类型守卫：判断事件是否为 critical（应走 `publishCritical` 背压路径）。
+ * 类型守卫：判断事件是否为 critical（`publish` 内部据此路由到 critical 背压队列）。
  *
- * 非 critical 事件（含 tool_call）返回 false，调用方应走 `publish`（dropping）路径。
+ * Critical events（bounded queue，背压，不丢弃）:
+ *   - 影响会话状态机的终止条件：turn_end, error, goal_achieved
+ *   - 配对事件（缺失导致 UI 状态不一致）：tool_call, tool_result
+ *   - 计费相关：usage
+ *
+ * Best-effort events（dropping queue，丢弃可接受）:
+ *   - 流式文本片段（高频，丢失不影响最终结果）：text_delta, thinking_delta
  */
 export function isCriticalEvent(event: AgentEvent): event is CriticalAgentEvent {
   return (
     event.type === 'turn_end' ||
     event.type === 'error' ||
     event.type === 'goal_achieved' ||
+    event.type === 'tool_call' ||
     event.type === 'tool_result' ||
     event.type === 'usage'
   );

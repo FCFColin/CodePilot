@@ -8,7 +8,7 @@
 // 5. 单次调用 30s 超时
 // 6. SSRF 校验 (HTTP 模式)
 
-import { Context, Effect, Layer, Ref } from 'effect';
+import { Context, Effect, Fiber, Layer, Ref, Schedule } from 'effect';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { PinnedDnsService } from '@codepilot/security';
@@ -16,7 +16,9 @@ import {
   McpError,
   isMcpError,
   type McpClientStatus,
+  type McpHealthReport,
   type McpServerConfig,
+  type McpServerHealth,
   type McpServerConfigMap,
   type McpToolInfo,
   type McpToolResult,
@@ -29,11 +31,17 @@ import {
   makeBreakerStore,
   isRetryable,
   retrySchedule,
+  connectSchedule,
   DEFAULT_CALL_TIMEOUT_MS,
   CLIENT_NAME,
   CLIENT_VERSION,
   type BreakerStore,
 } from './breaker';
+import {
+  callWithOAuthRefresh,
+  getOAuthConfigForServer,
+  type OAuthRefreshDeps,
+} from './oauth-refresh';
 
 // ─── 内部状态 ───────────────────────────────────────────────────
 
@@ -41,6 +49,8 @@ interface ServerState {
   readonly client: Client;
   readonly transport: Transport;
   readonly tools: ReadonlyArray<McpToolInfo>;
+  /** 最近一次工具调用时间戳 (用于 idle 超时回收, P3-B-2) */
+  readonly lastUsedAt: number;
 }
 
 // ─── SSRF 适配器 ────────────────────────────────────────────────
@@ -60,9 +70,20 @@ export class McpClientService extends Context.Tag('McpClientService')<
 
 // ─── Live Layer ─────────────────────────────────────────────────
 
+/** 默认 idle 连接回收超时 (P3-B-2): 5 分钟 */
+const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+/** idle 连接扫描间隔 (P3-B-2): 60 秒 */
+const IDLE_SWEEP_INTERVAL_MS = 60 * 1000;
+/** 健康探测单服务器超时 (P3-B-3): 5 秒 */
+const HEALTH_CHECK_TIMEOUT_MS = 5_000;
+
 export interface McpClientOptions {
   readonly serverConfigs: McpServerConfigMap;
   readonly callTimeoutMs?: number;
+  /** OAuth 刷新依赖 (P3-B-1): 启用后 HTTP server 工具调用 401 时自动刷新 token 并重试 */
+  readonly oauth?: OAuthRefreshDeps;
+  /** idle 连接回收超时 (P3-B-2), 默认 5 分钟 */
+  readonly idleTimeoutMs?: number;
 }
 
 export const McpClientLive = (
@@ -81,35 +102,64 @@ export const McpClientLive = (
       const sessionsRef = yield* Ref.make<Map<string, ServerState>>(new Map());
       const failedRef = yield* Ref.make<Set<string>>(new Set());
       const breaker: BreakerStore = yield* makeBreakerStore();
+      const oauth = options.oauth;
+      const idleTimeout = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
 
       const connectServerInner = (
         name: string,
         config: McpServerConfig,
       ): Effect.Effect<ReadonlyArray<McpToolInfo>, McpError> =>
         Effect.gen(function* () {
-          const transport = yield* createClientTransport(config, ssrf);
+          // P3-B-1: HTTP server 配置了 OAuth 时，从 credential store 读取 token 并注入
+          // Authorization header。401 刷新后重连会重新执行此步，使新 token 生效。
+          let effectiveConfig = config;
+          if (config.type === 'http' && oauth) {
+            const oauthConfig = getOAuthConfigForServer(oauth, name);
+            if (oauthConfig) {
+              const tokens = yield* oauth.oauthService
+                .loadTokens(name)
+                .pipe(Effect.catchAll(() => Effect.succeed(null)));
+              if (tokens) {
+                const headers = {
+                  ...(config.headers ?? {}),
+                  Authorization: `Bearer ${tokens.accessToken}`,
+                };
+                effectiveConfig = { ...config, headers };
+              }
+            }
+          }
+          const transport = yield* createClientTransport(effectiveConfig, ssrf);
           const client = new Client(
             { name: CLIENT_NAME, version: CLIENT_VERSION },
             { capabilities: {} },
           );
-          yield* Effect.tryPromise({
-            try: () => client.connect(transport),
-            catch: (e) =>
-              McpError.connection(
-                name,
-                `connect failed: ${e instanceof Error ? e.message : String(e)}`,
-                e,
-              ),
-          });
-          const toolsResult = yield* Effect.tryPromise({
-            try: () => client.listTools(),
-            catch: (e) =>
-              McpError.connection(
-                name,
-                `listTools failed: ${e instanceof Error ? e.message : String(e)}`,
-                e,
-              ),
-          });
+          // P3-B-2: 连接 + listTools 使用 exponential backoff 重试 (最多 3 次)，
+          // 每次失败记录日志以便排查重连问题。
+          const toolsResult = yield* Effect.gen(function* () {
+            yield* Effect.tryPromise({
+              try: () => client.connect(transport),
+              catch: (e) =>
+                McpError.connection(
+                  name,
+                  `connect failed: ${e instanceof Error ? e.message : String(e)}`,
+                  e,
+                ),
+            });
+            return yield* Effect.tryPromise({
+              try: () => client.listTools(),
+              catch: (e) =>
+                McpError.connection(
+                  name,
+                  `listTools failed: ${e instanceof Error ? e.message : String(e)}`,
+                  e,
+                ),
+            });
+          }).pipe(
+            Effect.tapError((e) =>
+              Effect.log(`[McpClient] connection attempt failed for '${name}': ${e.message}`),
+            ),
+            Effect.retry(connectSchedule),
+          );
           const validated = validateToolList(
             name,
             toolsResult.tools as Array<{
@@ -120,7 +170,7 @@ export const McpClientLive = (
           );
           yield* Ref.update(sessionsRef, (m) => {
             const next = new Map(m);
-            next.set(name, { client, transport, tools: validated });
+            next.set(name, { client, transport, tools: validated, lastUsedAt: Date.now() });
             return next;
           });
           return validated;
@@ -154,6 +204,36 @@ export const McpClientLive = (
           });
         });
 
+      // P3-B-1: 强制重连 (关闭旧 session 后用最新 token 重新建立连接)，用于 401 刷新后重试。
+      const forceReconnect = (name: string): Effect.Effect<void, McpError> =>
+        Effect.gen(function* () {
+          yield* disconnectInner(name);
+          const configs = yield* Ref.get(configsRef);
+          const cfg = configs.get(name);
+          if (!cfg) {
+            return yield* Effect.fail(
+              McpError.connection(name, `forceReconnect: config not found for '${name}'`),
+            );
+          }
+          yield* connectServerInner(name, cfg);
+        });
+
+      // P3-B-2: idle 连接定期扫描 — 关闭超过 idleTimeout 未使用的 session
+      const idleSweep: Effect.Effect<void, never> = Effect.gen(function* () {
+        const now = Date.now();
+        const sessions = yield* Ref.get(sessionsRef);
+        for (const [name, state] of sessions) {
+          if (now - state.lastUsedAt > idleTimeout) {
+            yield* Effect.log(`[McpClient] idle timeout, disconnecting '${name}'`);
+            yield* disconnectInner(name).pipe(Effect.catchAllCause(() => Effect.void));
+          }
+        }
+      });
+      const sweepFiber = yield* idleSweep.pipe(
+        Effect.repeat(Schedule.spaced(IDLE_SWEEP_INTERVAL_MS)),
+        Effect.fork,
+      );
+
       const disconnectAllEffect: Effect.Effect<void, McpError> = Effect.gen(function* () {
         const m = yield* Ref.get(sessionsRef);
         for (const [, st] of m) {
@@ -173,7 +253,10 @@ export const McpClientLive = (
       });
 
       yield* Effect.addFinalizer(() =>
-        disconnectAllEffect.pipe(Effect.catchAllCause(() => Effect.void)),
+        Effect.gen(function* () {
+          yield* Fiber.interrupt(sweepFiber);
+          yield* disconnectAllEffect.pipe(Effect.catchAllCause(() => Effect.void));
+        }),
       );
 
       return McpClientService.of({
@@ -237,28 +320,53 @@ export const McpClientLive = (
             if (!parsed) return yield* Effect.fail(McpError.toolNotFound(prefixedName));
             const { server, originalName } = parsed;
             yield* breaker.checkOpen(server, prefixedName);
-            const sessions = yield* Ref.get(sessionsRef);
-            const state = sessions.get(server);
-            if (!state) return yield* Effect.fail(McpError.toolNotFound(prefixedName));
+            const sessions0 = yield* Ref.get(sessionsRef);
+            if (!sessions0.has(server))
+              return yield* Effect.fail(McpError.toolNotFound(prefixedName));
 
-            const callEffect = Effect.tryPromise({
-              try: () =>
-                state.client.callTool({
-                  name: originalName,
-                  arguments: { ...(args as Record<string, unknown>) },
-                }),
-              catch: (e) =>
-                McpError.execution(prefixedName, e instanceof Error ? e.message : String(e), e),
-            }).pipe(
-              Effect.timeout(callTimeout),
-              Effect.mapError((e) =>
-                e._tag === 'TimeoutException'
-                  ? McpError.timeout(prefixedName, callTimeout)
-                  : (e as McpError),
-              ),
-            );
+            // P3-B-1: callEffect 每次重新读取 session，使 OAuth 刷新后 forceReconnect 建立的新 client 生效
+            const callEffect = () =>
+              Effect.gen(function* () {
+                const sessions = yield* Ref.get(sessionsRef);
+                const state = sessions.get(server);
+                if (!state) return yield* Effect.fail(McpError.toolNotFound(prefixedName));
+                return yield* Effect.tryPromise({
+                  try: () =>
+                    state.client.callTool({
+                      name: originalName,
+                      arguments: { ...(args as Record<string, unknown>) },
+                    }),
+                  catch: (e) =>
+                    McpError.execution(
+                      prefixedName,
+                      e instanceof Error ? e.message : String(e),
+                      e,
+                    ),
+                }).pipe(
+                  Effect.timeout(callTimeout),
+                  Effect.mapError((e) =>
+                    e._tag === 'TimeoutException'
+                      ? McpError.timeout(prefixedName, callTimeout)
+                      : (e as McpError),
+                  ),
+                );
+              });
 
-            const result = yield* callEffect.pipe(
+            // P3-B-1: HTTP server 配置了 OAuth 时，401 自动刷新 token + 重连 + 重试
+            const oauthConfig = oauth ? getOAuthConfigForServer(oauth, server) : undefined;
+            const innerEffect =
+              oauthConfig && oauth
+                ? callWithOAuthRefresh({
+                    callEffect,
+                    oauthConfig,
+                    oauthService: oauth.oauthService,
+                    serverName: server,
+                    reconnect: () => forceReconnect(server),
+                    toolName: prefixedName,
+                  })
+                : callEffect();
+
+            const result = yield* innerEffect.pipe(
               Effect.retry(retrySchedule),
               Effect.catchAll((e) =>
                 Effect.gen(function* () {
@@ -271,6 +379,15 @@ export const McpClientLive = (
             );
 
             yield* breaker.recordSuccess(server);
+
+            // P3-B-2: 更新 lastUsedAt 以便 idle 扫描正确回收
+            yield* Ref.update(sessionsRef, (m) => {
+              const st = m.get(server);
+              if (!st) return m;
+              const next = new Map(m);
+              next.set(server, { ...st, lastUsedAt: Date.now() });
+              return next;
+            });
 
             const callResult = result as { isError?: boolean; content?: ReadonlyArray<unknown> };
             const content = (callResult.content ?? []) as ReadonlyArray<{
@@ -423,6 +540,42 @@ export const McpClientLive = (
             return true;
           }),
 
+        healthCheck: () =>
+          Effect.gen(function* () {
+            const configs = yield* Ref.get(configsRef);
+            const sessions = yield* Ref.get(sessionsRef);
+            const report: Record<string, McpServerHealth> = {};
+            for (const name of configs.keys()) {
+              const state = sessions.get(name);
+              if (!state) {
+                report[name] = { reachable: false, lastError: 'not connected' };
+                continue;
+              }
+              const start = Date.now();
+              const either = yield* Effect.either(
+                Effect.tryPromise({
+                  try: () => state.client.ping(),
+                  catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+                }).pipe(
+                  Effect.timeout(HEALTH_CHECK_TIMEOUT_MS),
+                  Effect.mapError((e): Error =>
+                    (e as { _tag?: string })._tag === 'TimeoutException'
+                      ? new Error(`ping timeout after ${HEALTH_CHECK_TIMEOUT_MS}ms`)
+                      : e instanceof Error
+                        ? e
+                        : new Error(String(e)),
+                  ),
+                ),
+              );
+              if (either._tag === 'Right') {
+                report[name] = { reachable: true, latencyMs: Date.now() - start };
+              } else {
+                report[name] = { reachable: false, lastError: either.left.message };
+              }
+            }
+            return { servers: report } satisfies McpHealthReport;
+          }),
+
         disconnectAll: () => disconnectAllEffect,
       });
     }),
@@ -445,6 +598,7 @@ export const makeTestLayer = (
         client: null as unknown as Client,
         transport: null as unknown as Transport,
         tools: list,
+        lastUsedAt: Date.now(),
       });
     }
     return McpClientService.of({
@@ -485,5 +639,11 @@ export const makeTestLayer = (
       addServer: () => Effect.succeed(true),
       removeServer: () => Effect.succeed(true),
       disconnectAll: () => Effect.void,
+      healthCheck: () =>
+        Effect.succeed({
+          servers: Object.fromEntries(
+            Object.keys(tools).map((k) => [k, { reachable: true, latencyMs: 1 }]),
+          ),
+        } satisfies McpHealthReport),
     });
   });

@@ -13,7 +13,7 @@
 
 import { Context, Schema as EffectSchema, Effect, Layer } from 'effect';
 import { eq } from 'drizzle-orm';
-import { createDb, runMigrations } from './init';
+import { backupBeforeMigration, createDb, restoreFromBackup, runMigrations } from './init';
 import { session, sessionMessage, type Schema } from './schema';
 import type { Database } from './schema';
 
@@ -82,9 +82,9 @@ const wrapDbOp = <A>(phase: string, op: () => Promise<A>): Effect.Effect<A, Driz
       }),
   });
 
-/** 关闭底层 libsql client (acquireRelease finalizer)。 */
-const closeDb = (db: Database): Effect.Effect<void> =>
-  Effect.sync(() => {
+/** 关闭底层 libsql client (同步, 幂等 — 回滚后 finalizer 二次关闭安全)。 */
+const closeDbSync = (db: Database): void => {
+  try {
     // 底层 libsql client 通过 drizzle db.session.client 访问
     // (与 layers/db-layer.ts:44-46 同一模式)
     const client = (
@@ -93,7 +93,13 @@ const closeDb = (db: Database): Effect.Effect<void> =>
       }
     ).session.client;
     client.close();
-  });
+  } catch {
+    // 已关闭或关闭失败: 忽略 (幂等, 回滚路径下 finalizer 可能二次关闭)
+  }
+};
+
+/** 关闭底层 libsql client (addFinalizer 回调)。 */
+const closeDb = (db: Database): Effect.Effect<void> => Effect.sync(() => closeDbSync(db));
 
 /** 执行 migrations, 失败时返回 DrizzleDbError。 */
 const runDbMigrations = (db: Database, folder?: string): Effect.Effect<void, DrizzleDbError> =>
@@ -151,13 +157,53 @@ export function makeDrizzleDbLive(options: DrizzleDbLiveOptions = {}) {
     DrizzleDbService,
     Effect.gen(function* () {
       const url = options.url ?? 'file::memory:';
-      // acquireRelease: 创建 drizzle db 并在 scope 关闭时释放底层 libsql client
-      const db = yield* Effect.acquireRelease(
-        Effect.sync(() => createDb(url)),
-        closeDb,
-      );
+      // 可变引用: 迁移失败回滚后会重建 db, finalizer 需关闭最终实例。
+      // addFinalizer 回调在 scope 关闭时读取 db 当前值 (引用捕获), 确保回滚后
+      // 重建的连接也能被正确关闭。
+      let db = createDb(url);
+      yield* Effect.addFinalizer(() => closeDb(db));
+
       if (!options.skipMigrations) {
-        yield* runDbMigrations(db, options.migrationsFolder);
+        // P1-B-3: 迁移前备份 (仅 file: URL; 内存库 / 首次运行返回 null)
+        const backupPath = yield* Effect.tryPromise({
+          try: () => backupBeforeMigration(url),
+          catch: (e) =>
+            new DrizzleDbError({
+              message: `backup failed: ${e instanceof Error ? e.message : String(e)}`,
+              cause: e,
+            }),
+        });
+
+        // P1-B-4: 迁移失败时从备份回滚 (关闭 → 恢复 → 重建), 再向上抛出错误
+        yield* runDbMigrations(db, options.migrationsFolder).pipe(
+          Effect.catchAll((err) =>
+            Effect.gen(function* () {
+              if (backupPath) {
+                yield* Effect.tryPromise({
+                  try: async () => {
+                    closeDbSync(db);
+                    await restoreFromBackup(url, backupPath);
+                    db = createDb(url);
+                  },
+                  catch: (e) =>
+                    new DrizzleDbError({
+                      message: `restore failed: ${e instanceof Error ? e.message : String(e)}`,
+                      cause: e,
+                    }),
+                });
+                yield* Effect.logError(
+                  `[db] Migration failed. Database restored from backup: ${backupPath}`,
+                );
+                yield* Effect.logError(`[db] Migration error: ${err.message}`);
+              } else {
+                yield* Effect.logError(
+                  `[db] Migration failed (in-memory DB, no backup available): ${err.message}`,
+                );
+              }
+              yield* Effect.fail(err);
+            }),
+          ),
+        );
       }
 
       const upsertSession = Effect.fn('DrizzleDb.upsertSession')(function* (

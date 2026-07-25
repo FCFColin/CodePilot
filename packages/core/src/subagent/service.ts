@@ -13,7 +13,7 @@ import type { ToolRequirements } from '../tool-framework';
 import { SubAgentError } from './types';
 import type { SubAgentResult, SubAgentTask } from './types';
 import type { AgentDefinition } from './types';
-import type { CoordinationReport, CoordinatorDelegate } from './coordinator';
+import type { CoordinationReport, CoordinatorDelegate } from './coordinator-core';
 // codebase-deep-slim-v2 Task 3.2：ActiveTrackerService / SubagentRegistryService
 // 已合并至 `./teammate.ts`，此处 re-export 保持现有调用方 `from "./service"` import 不破坏。
 export { ActiveTrackerService } from './teammate';

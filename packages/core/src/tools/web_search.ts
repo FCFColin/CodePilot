@@ -1,10 +1,9 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { WebSearchInput } from '../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '../tool-framework';
 import { PinnedDnsService } from '@codepilot/security';
-import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * web_search tool — 网页搜索（基础版）。
@@ -174,19 +173,93 @@ export function execute(
 }
 
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
- * web_search tool V2 — 通过 Tool.make 构造的 opaque ToolV2。
+ * web_search tool V2 — 原生 Tool.make 构造的 opaque ToolV2。
  *
- * 集成 ManagedFiles（managedFiles: true）：大量搜索结果时，若 output 超过 100KB 阈值，
- * 写入 Managed File 并返回 `managed://<id>` URI（MAX_CONTENT_BYTES 256KB 可能超阈值）。
+ * 原生 V2 实现：execute 接收已解码输入（WebSearchInput.Type）+ V2 ToolCallContext。
+ * - 暂不集成 ManagedFiles（V2 原生 ManagedFiles API 待落地，参考 glob pilot 决策）；
+ *   web_search 输出受 MAX_CONTENT_BYTES (256KB) 截断约束。
+ *
+ * legacy V1 `execute` 仍导出，向后兼容。
  */
-export const WebSearchToolV2: ToolV2<typeof WebSearchInput.Type, unknown> = makeV2FromLegacy({
+export const WebSearchToolV2: ToolV2<typeof WebSearchInput.Type, unknown> = Tool.make({
   name,
   description,
   input: WebSearchInput,
-  execute,
-  managedFiles: true,
+  output: Schema.Unknown,
+  execute: (input, _ctx) =>
+    Effect.gen(function* () {
+      const maxResults = input.maxResults ?? DEFAULT_MAX_RESULTS;
+      const timeoutSeconds = input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS;
+
+      const url =
+        'https://html.duckduckgo.com/html/?q=' +
+        encodeURIComponent(input.query) +
+        '&kp=-2&kl=us-en';
+
+      // Task 1.4 (S7): SSRF 防护前置校验。PinnedDnsService 为强依赖。
+      const dns = yield* PinnedDnsService;
+      const ssrfCheck = yield* dns.validateUrlAgainstSsrf(url).pipe(Effect.either);
+      if (ssrfCheck._tag === 'Left') {
+        return textResult(`Search blocked by SSRF protection: ${ssrfCheck.left.message}`, {
+          isError: true,
+          metadata: { query: input.query },
+        });
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
+
+      const response = yield* Effect.tryPromise({
+        try: () =>
+          fetch(url, {
+            method: 'GET',
+            signal: controller.signal,
+            redirect: 'manual',
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; CodePilot/0.1; +https://github.com/codepilot)',
+              Accept: 'text/html,application/xhtml+xml,*/*;q=0.1',
+            },
+          }),
+        catch: (err) => {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return ToolError.execution(name, `Search timed out after ${timeoutSeconds}s`, err);
+          }
+          return ToolError.execution(name, `Search request failed: ${String(err)}`, err);
+        },
+      });
+
+      clearTimeout(timer);
+
+      if (!response.ok) {
+        return textResult(`Search failed: HTTP ${response.status} ${response.statusText}`, {
+          isError: true,
+          metadata: { status: response.status, query: input.query },
+        });
+      }
+
+      const buf = yield* Effect.tryPromise({
+        try: () => response.arrayBuffer(),
+        catch: (err) =>
+          ToolError.execution(name, `Unable to read response body: ${String(err)}`, err),
+      });
+
+      const bytes = new Uint8Array(buf);
+      const slice = bytes.length > MAX_CONTENT_BYTES ? bytes.slice(0, MAX_CONTENT_BYTES) : bytes;
+      const html = new TextDecoder('utf-8').decode(slice);
+
+      const results = parseResults(html, maxResults);
+      const output = formatResults(results);
+
+      return textResult(output, {
+        metadata: {
+          query: input.query,
+          resultCount: results.length,
+          truncated: bytes.length > MAX_CONTENT_BYTES,
+        },
+      });
+    }),
 });

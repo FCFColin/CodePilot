@@ -2,13 +2,12 @@ import { execFile } from 'node:child_process';
 import { promises as fsPromises } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Effect, Ref } from 'effect';
+import { Effect, Ref, Schema } from 'effect';
 import { GrepInput } from '../../tool-framework';
-import { ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
 import { decodeInput as makeDecoder, guardPathWithSandbox } from '../../tool-framework';
 import type { ToolV2 } from '../../tool-framework';
-import type { SandboxService } from '@codepilot/security';
-import { makeV2FromLegacy } from '../registry/v2-bridge';
+import { SandboxService } from '@codepilot/security';
 import { globToRegex, readDirSafe } from './_utils';
 
 /**
@@ -488,11 +487,89 @@ export function execute(
   });
 }
 
-/** Grep tool V2 — opaque ToolV2；managedFiles: true 时 output 超 100KB 写入 Managed File。 */
-export const GrepToolV2: ToolV2<typeof GrepInput.Type, unknown> = makeV2FromLegacy({
+// ============================================================================
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
+// ============================================================================
+
+/**
+ * Grep tool V2 — 原生 Tool.make 构造的 opaque ToolV2。
+ *
+ * 原生 V2 实现：直接实现 ToolV2 接口，不经过 makeV2FromLegacy。
+ * - execute 接收已解码输入（GrepInput.Type）+ V2 ToolCallContext
+ * - 路径解析使用 ctx.workdir（V2 上下文），沙箱校验直接调用 SandboxService
+ * - 暂不集成 ManagedFiles（V2 原生 ManagedFiles API 待落地，参考 glob pilot 决策）；
+ *   grep 输出受 DEFAULT_LIMIT (1000) 匹配上限约束。
+ *
+ * legacy V1 `execute` 仍导出，向后兼容。
+ */
+export const GrepToolV2: ToolV2<typeof GrepInput.Type, unknown> = Tool.make({
   name,
   description,
   input: GrepInput,
-  execute,
-  managedFiles: true,
+  output: Schema.Unknown,
+  execute: (input, ctx) =>
+    Effect.gen(function* () {
+      const workdir = ctx.workdir ?? process.cwd();
+      const rawPath = input.path ?? workdir;
+      const resolved = path.isAbsolute(rawPath) ? rawPath : path.resolve(workdir, rawPath);
+      const sandbox = yield* SandboxService;
+      const pathCheck = yield* sandbox
+        .validatePath(resolved, 'read')
+        .pipe(Effect.catchAll((e) => Effect.succeed({ isSafe: false, reason: e.message })));
+      if (!pathCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(name, `Path rejected by sandbox: ${pathCheck.reason}`),
+        );
+      }
+      const root = resolved;
+      const limit = input.limit ?? DEFAULT_LIMIT;
+      let regex: RegExp;
+      try {
+        regex = new RegExp(input.pattern);
+      } catch (err) {
+        return yield* Effect.fail(
+          ToolError.validation(name, `Invalid regex pattern: ${String(err)}`),
+        );
+      }
+      const failuresRef = yield* Ref.make(0);
+      const includeRegex = input.include ? globToRegex(input.include) : null;
+      // Task P0-2: 优先 ripgrep（system/builtin 模式），失败或 embedded 模式时
+      // fallback 到原 fsPromises 递归实现（保留向后兼容）。
+      const config = yield* getRipgrepConfig();
+      let matches: Match[];
+      if (config.mode === 'embedded') {
+        matches = yield* searchDir(root, regex, includeRegex, limit, failuresRef);
+      } else {
+        const rgArgs = buildRipgrepArgs(input.pattern, root, input.include);
+        matches = yield* runRipgrep(config, rgArgs, root).pipe(
+          Effect.map((out) => parseRipgrepOutput(out, root).slice(0, limit)),
+          Effect.catchAll(() => searchDir(root, regex, includeRegex, limit, failuresRef)),
+        );
+      }
+      const failureCount = yield* Ref.get(failuresRef);
+      const failureNote =
+        failureCount > 0 ? `\n[warning: ${failureCount} files could not be read]` : '';
+
+      if (matches.length === 0) {
+        return textResult(`No matches found${failureNote}`, {
+          metadata: { root, pattern: input.pattern, count: 0 },
+        });
+      }
+
+      const lines: string[] = [`Found ${matches.length} matches`];
+      let current = '';
+      for (const match of matches) {
+        const rel = path.relative(root, match.file).replace(/\\/g, '/');
+        if (current !== rel) {
+          if (current) lines.push('');
+          current = rel;
+          lines.push(`${rel}:`);
+        }
+        const truncated = match.text.length > 200 ? match.text.slice(0, 200) + '...' : match.text;
+        lines.push(`  Line ${match.line}: ${truncated}`);
+      }
+      return textResult(`${lines.join('\n')}${failureNote}`, {
+        metadata: { root, pattern: input.pattern, count: matches.length },
+      });
+    }),
 });

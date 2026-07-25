@@ -6,7 +6,8 @@ name: Release
 #   version ──┬─→ build-cli ──┬─→ sign-cli-windows ──┐
 #             │               └─→ build-electron ───┴─→ publish
 #
-# 发布渠道 (6): npm + GitHub Releases + GHCR Docker + AUR + Homebrew + Nix
+# 发布渠道 (5): npm + GitHub Releases + GHCR Docker + AUR + Homebrew
+# Nix 打包暂未实现 (TODO: implement nix packaging)
 # 签名公证: Azure Trusted Signing(Windows) + Apple Developer ID+notarize(macOS) + AWS IAM
 # 供应链冷却: bunfig.toml minimumReleaseAge = 259200 (3 天)
 #
@@ -110,14 +111,14 @@ jobs:
         with:
           name: codepilot-cli
           path: |
-            packages/codepilot/dist/codepilot-darwin-*
-            packages/codepilot/dist/codepilot-linux-*
+            packages/cli/dist/codepilot-darwin-*
+            packages/cli/dist/codepilot-linux-*
 
       - name: Upload CLI artifacts (Windows, 待签名)
         uses: actions/upload-artifact@v4
         with:
           name: codepilot-cli-windows
-          path: packages/codepilot/dist/codepilot-windows-*
+          path: packages/cli/dist/codepilot-windows-*
 
   # ===========================================================================
   # Job 3: sign-cli-windows - Azure Trusted Signing 签名 + 重新归档
@@ -134,7 +135,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: codepilot-cli-windows
-          path: packages/codepilot/dist
+          path: packages/cli/dist
 
       - name: Azure login
         uses: azure/login@v2
@@ -150,9 +151,9 @@ jobs:
           signing-account-name: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
           files: |
-            packages/codepilot/dist/codepilot-windows-arm64/bin/codepilot.exe
-            packages/codepilot/dist/codepilot-windows-x64/bin/codepilot.exe
-            packages/codepilot/dist/codepilot-windows-x64-baseline/bin/codepilot.exe
+            packages/cli/dist/codepilot-windows-arm64/bin/codepilot.exe
+            packages/cli/dist/codepilot-windows-x64/bin/codepilot.exe
+            packages/cli/dist/codepilot-windows-x64-baseline/bin/codepilot.exe
           file-digest: SHA256
           timestamp-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
@@ -161,9 +162,9 @@ jobs:
         shell: pwsh
         run: |
           $files = @(
-            "packages/codepilot/dist/codepilot-windows-arm64/bin/codepilot.exe",
-            "packages/codepilot/dist/codepilot-windows-x64/bin/codepilot.exe",
-            "packages/codepilot/dist/codepilot-windows-x64-baseline/bin/codepilot.exe"
+            "packages/cli/dist/codepilot-windows-arm64/bin/codepilot.exe",
+            "packages/cli/dist/codepilot-windows-x64/bin/codepilot.exe",
+            "packages/cli/dist/codepilot-windows-x64-baseline/bin/codepilot.exe"
           )
           foreach ($file in $files) {
             $sig = Get-AuthenticodeSignature $file
@@ -176,17 +177,17 @@ jobs:
       - name: Repack Windows archives
         shell: pwsh
         run: |
-          Compress-Archive -Path "packages/codepilot/dist/codepilot-windows-arm64/bin/*" -DestinationPath "packages/codepilot/dist/codepilot-windows-arm64.zip" -Force
-          Compress-Archive -Path "packages/codepilot/dist/codepilot-windows-x64/bin/*" -DestinationPath "packages/codepilot/dist/codepilot-windows-x64.zip" -Force
-          Compress-Archive -Path "packages/codepilot/dist/codepilot-windows-x64-baseline/bin/*" -DestinationPath "packages/codepilot/dist/codepilot-windows-x64-baseline.zip" -Force
+          Compress-Archive -Path "packages/cli/dist/codepilot-windows-arm64/bin/*" -DestinationPath "packages/cli/dist/codepilot-windows-arm64.zip" -Force
+          Compress-Archive -Path "packages/cli/dist/codepilot-windows-x64/bin/*" -DestinationPath "packages/cli/dist/codepilot-windows-x64.zip" -Force
+          Compress-Archive -Path "packages/cli/dist/codepilot-windows-x64-baseline/bin/*" -DestinationPath "packages/cli/dist/codepilot-windows-x64-baseline.zip" -Force
 
       - name: Upload signed Windows release assets
         if: needs.version.outputs.release != ''
         run: |
           gh release upload "v${{ needs.version.outputs.version }}" `
-            "packages/codepilot/dist/codepilot-windows-arm64.zip" `
-            "packages/codepilot/dist/codepilot-windows-x64.zip" `
-            "packages/codepilot/dist/codepilot-windows-x64-baseline.zip" `
+            "packages/cli/dist/codepilot-windows-arm64.zip" `
+            "packages/cli/dist/codepilot-windows-x64.zip" `
+            "packages/cli/dist/codepilot-windows-x64-baseline.zip" `
             --clobber --repo "${{ needs.version.outputs.repo }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -196,7 +197,7 @@ jobs:
         with:
           name: codepilot-cli-windows-signed
           path: |
-            packages/codepilot/dist/codepilot-windows-*.zip
+            packages/cli/dist/codepilot-windows-*.zip
 
   # ===========================================================================
   # Job 4: build-electron - 6 矩阵 (macOS x64/arm64 + Windows arm64/x64 + Linux x64/arm64)
@@ -249,7 +250,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: ${{ runner.os == 'Windows' && 'codepilot-cli-windows-signed' || 'codepilot-cli' }}
-          path: packages/codepilot/dist
+          path: packages/cli/dist
 
       # macOS 签名公证配置完整性已验证 (T1.I.2):
       #   CSC_LINK + CSC_KEY_PASSWORD + APPLE_API_KEY/ID/ISSUER + electron-builder notarize:true
@@ -334,13 +335,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: codepilot-cli
-          path: packages/codepilot/dist
+          path: packages/cli/dist
 
       - name: Download signed Windows CLI artifacts
         uses: actions/download-artifact@v4
         with:
           name: codepilot-cli-windows-signed
-          path: packages/codepilot/dist
+          path: packages/cli/dist
 
       - name: Download all Electron artifacts
         uses: actions/download-artifact@v4
@@ -392,20 +393,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # ===========================================================================
-  # Job 6: nix-hashes (bun.lock 变更时重新计算 4 平台 node_modules hash)
+  # Job 6: nix-hashes — DISABLED
+  # TODO: implement nix packaging. nix/ 目录不存在，scripts/nix/compute-hashes.ts
+  # 引用的 nix/hashes.json 路径不存在。nix 打包需求出现后重新启用此 job。
   # ===========================================================================
-  nix-hashes:
-    needs: version
-    if: needs.version.outputs.release != ''
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Compute Nix hashes
-        run: bun ./scripts/nix/compute-hashes.ts
-      - name: Commit hashes.json
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add nix/hashes.json
-          git diff --cached --quiet || git commit -m "chore(nix): update hashes for v${{ needs.version.outputs.version }}"
-          git push
+  # nix-hashes:
+  #   needs: version
+  #   if: needs.version.outputs.release != ''
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - name: Compute Nix hashes
+  #       run: bun ./scripts/nix/compute-hashes.ts
+  #     - name: Commit hashes.json
+  #       run: |
+  #         git config user.name "github-actions[bot]"
+  #         git config user.email "github-actions[bot]@users.noreply.github.com"
+  #         git add nix/hashes.json
+  #         git diff --cached --quiet || git commit -m "chore(nix): update hashes for v${{ needs.version.outputs.version }}"
+  #         git push

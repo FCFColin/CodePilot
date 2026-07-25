@@ -58,6 +58,8 @@ export interface SessionInfo {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly archivedAt?: number;
+  /** P1-A-2: per-session trace_id (crypto.randomUUID()), 贯穿全部 audit_log。 */
+  readonly traceId?: string;
   /** 累积 token 使用。 */
   readonly tokens: {
     readonly input: number;
@@ -175,6 +177,7 @@ export function rowToInfo(row: typeof sessionTable.$inferSelect): SessionInfo {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     archivedAt: row.archivedAt ?? undefined,
+    traceId: row.traceId ?? undefined,
     tokens: {
       input: row.tokensInput,
       output: row.tokensOutput,

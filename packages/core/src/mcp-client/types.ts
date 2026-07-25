@@ -222,6 +222,23 @@ export interface McpClientStatus {
 }
 
 // ---------------------------------------------------------------------------
+// 健康检查 (P3-B-3)
+// ---------------------------------------------------------------------------
+
+export interface McpServerHealth {
+  /** 服务器是否可达 (实时探测) */
+  readonly reachable: boolean;
+  /** 探测往返延迟 (ms)，仅可达时有值 */
+  readonly latencyMs?: number;
+  /** 最近一次错误描述 (不可达时有值) */
+  readonly lastError?: string;
+}
+
+export interface McpHealthReport {
+  readonly servers: Readonly<Record<string, McpServerHealth>>;
+}
+
+// ---------------------------------------------------------------------------
 // 工具命名约定
 // ---------------------------------------------------------------------------
 

@@ -16,9 +16,8 @@
 // ProviderModel 对象，由 adaptLLMProvider 构造。两者在 `export *` 时 TypeScript
 // 静默忽略同名歧义，client 内部使用相对导入避免歧义。
 
-// LLMError 类定义在 service.ts（避免 types.ts 与 service.ts 互相运行时依赖），
-// 此处仅以 `import type` 引用类型，编译期擦除，不产生运行时循环依赖。
-import type { LLMError } from './service';
+// P1-2-2: LLMError 类已移至 ./errors.ts（从 service.ts 迁出），消除循环依赖
+import type { LLMError } from './errors';
 
 // ============================================================================
 // LLMRequest — V2 LLM Service 消费的请求类型（model 为 string，非 ProviderModel 对象）

@@ -20,7 +20,6 @@
 // resolveProtocol 每次返回新实例，避免并发流互相污染。
 
 import { Effect, Schema } from 'effect';
-import type { LLMRequest, ProviderResponse, ToolCall } from '../types';
 import {
   makeOpenAIChatProtocol,
   makeOpenAICompatibleChatProtocol,
@@ -28,6 +27,10 @@ import {
   makeOpenAIResponsesProtocol,
   makeGeminiProtocol,
 } from './protocols';
+// P1-2-1: 从 ./protocols/types 导入共享类型，消除循环依赖
+// （原循环: protocols/index.ts → 各协议文件 → ../protocol.ts → ./protocols/index.ts）
+import type { ProtocolType, Protocol } from './protocols/types';
+export type { ProtocolType, Protocol };
 
 // ============================================================================
 // ProtocolError — TaggedError
@@ -39,32 +42,9 @@ export class ProtocolError extends Schema.TaggedError<ProtocolError>()('Protocol
 }) {}
 
 // ============================================================================
-// ProtocolType — 5 种 protocol 标识
+// ProtocolType / Protocol interface — 从 ./protocols/types 导入并 re-export
+// （P1-2-1: 类型定义已移至 protocols/types.ts 以消除循环依赖）
 // ============================================================================
-
-export type ProtocolType =
-  'openai-chat' | 'openai-responses' | 'anthropic-messages' | 'gemini' | 'openai-compatible-chat';
-
-// ============================================================================
-// Protocol interface — 语义契约
-// ============================================================================
-
-export interface Protocol {
-  /** 稳定的 protocol 类型标识 */
-  readonly type: ProtocolType;
-  /** 将通用 LLMRequest 转为 provider-native 请求体（JSON-encodable） */
-  readonly formatRequest: (req: LLMRequest) => unknown;
-  /** 解析流式 chunk 为部分 ProviderResponse 数组（一个 chunk 可产出多个增量） */
-  readonly parseStreamChunk: (chunk: unknown) => readonly Partial<ProviderResponse>[];
-  /** 解析 tool calls（从 provider-native 格式转回通用 ToolCall） */
-  readonly parseToolCall: (raw: unknown) => readonly ToolCall[];
-  /** 是否支持流式输出 */
-  readonly supportsStreaming: boolean;
-  /** 是否支持 tool calls */
-  readonly supportsToolCalls: boolean;
-  /** 是否支持图片输入 */
-  readonly supportsImages: boolean;
-}
 
 // ============================================================================
 // 5 个 Protocol 单例 — 通过工厂创建（便于直接引用 / 测试）

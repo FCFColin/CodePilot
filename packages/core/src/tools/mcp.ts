@@ -1,9 +1,15 @@
 import { Effect, Schema } from 'effect';
 import { McpClientService, syncMcpToolsToDeferredPool } from '../mcp-client';
 import { McpInput } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '../tool-framework';
+import {
+  Tool,
+  ToolContext,
+  ToolDefinition,
+  ToolError,
+  ToolResult,
+  textResult,
+} from '../tool-framework';
 import type { ToolV2 } from '../tool-framework';
-import { makeV2FromLegacy } from './registry/v2-bridge';
 import { ToolSearchService } from './tool-search';
 
 /**
@@ -47,19 +53,16 @@ export interface McpToolDeps {
 }
 
 /**
- * mcp 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ * mcp 工具核心执行逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。
  *
  * @param deps.client McpClientService 实例（来自 Layer 装配）
- * @param rawInput 工具输入（待解码）
- * @param _ctx 工具上下文
+ * @param input 已解码的工具输入
  */
-export const executeMcpTool = (
+const runMcp = (
   deps: McpToolDeps,
-  rawInput: unknown,
-  _ctx: ToolContext,
+  input: McpInputType,
 ): Effect.Effect<ToolResult, ToolError> =>
   Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
     const result = yield* deps.client
       .callTool(input.toolName ?? '', input.args as Record<string, unknown>)
       .pipe(
@@ -78,22 +81,50 @@ export const executeMcpTool = (
     });
   });
 
+/**
+ * mcp 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ *
+ * @param deps.client McpClientService 实例（来自 Layer 装配）
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
+ */
+export const executeMcpTool = (
+  deps: McpToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runMcp(deps, input);
+  });
+
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
  * 创建 mcp 工具 V2 实例（opaque ToolV2）。
  *
- * V2 通过 makeV2FromLegacy 桥接，内部调用 executeMcpTool（保留业务逻辑）。
- * 未集成 ManagedFiles（mcp output 由远程工具决定，已在 client 层处理）。
+ * 原生 V2 实现：execute 接收已解码输入（McpInput.Type）+ V2 ToolCallContext，
+ * 内部调用 runMcp（保留业务逻辑）。
+ * - args 必填校验：audit-v2 #21 / T4.2 要求 args key 必须存在。V2 路径在 execute 内
+ *   显式校验 input.args，缺失时返回 validation 错误（与 legacy decodeInput 行为一致）。
+ * - 未集成 ManagedFiles（mcp output 由远程工具决定，已在 client 层处理）。
  */
 export const makeMcpToolV2 = (deps: McpToolDeps): ToolV2<typeof McpInput.Type, unknown> =>
-  makeV2FromLegacy({
+  Tool.make({
     name,
     description,
     input: McpInput,
-    execute: (rawInput, ctx) => executeMcpTool(deps, rawInput, ctx),
+    output: Schema.Unknown,
+    execute: (input, _ctx) =>
+      Effect.gen(function* () {
+        // audit-v2 #21 / T4.2: args 必填（Schema.Unknown 在 Struct 中不强制 key 存在）
+        if (input.args === undefined || input.args === null) {
+          return yield* Effect.fail(ToolError.validation(name, 'Invalid mcp input: args is required'));
+        }
+        return yield* runMcp(deps, input);
+      }),
   });
 
 // ============================================================================

@@ -15,7 +15,6 @@
  */
 import { Effect } from 'effect';
 import { DrizzleDbService, type SessionInputRow } from '../../../database';
-import type { CriticalAgentEvent } from '../../../agent/types';
 import { AgentEventBus } from '../../../agent/event-bus';
 import { makeSessionId } from '../../store';
 import { SessionSnapshots, type SessionSnapshot } from '../../snapshot';
@@ -29,6 +28,7 @@ import {
   type TurnOutcome,
 } from './types';
 import { getPendingInputs } from './shared';
+import { auditLogEvent } from '../../../telemetry';
 // re-export turn-attempt 以保持 `import { makeRunTurnAttempt } from "./session-loop"` 调用方零改动
 export { makeRunTurnAttempt, type RunTurnAttemptFn } from './turn-attempt';
 import type { RunTurnAttemptFn } from './turn-attempt';
@@ -117,15 +117,15 @@ export const makeRunSessionLoop = (
               yield* Effect.logWarning(
                 `[SessionRunner] maxSteps exceeded (sessionId=${sessionID}, max=${effectiveMaxSteps}); stopping`,
               );
-              // P0-A: error 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
+              // P0-A: error 为 critical 事件，publish 内部路由到 critical 队列（bounded 背压，不丢弃）。
               yield* bus
-                .publishCritical(makeSessionId(sessionID), {
+                .publish(makeSessionId(sessionID), {
                   type: 'error',
                   error: `maxSteps exceeded (max=${effectiveMaxSteps})`,
-                } as CriticalAgentEvent)
+                })
                 .pipe(
                   Effect.catchAllCause((cause) =>
-                    Effect.logWarning(`[SessionRunner] bus.publishCritical(error) failed`, cause),
+                    Effect.logWarning(`[SessionRunner] bus.publish(error) failed`, cause),
                   ),
                 );
               needsContinuation = false;
@@ -171,16 +171,30 @@ export const makeRunSessionLoop = (
           shouldRun = queuePending.some((p) => p.inputType === 'queue');
           promotion = shouldRun ? 'queue' : undefined;
         }
+        // P1-A-4: session 结束时检查 best-effort 事件 drop 计数，>0 写 WARN 审计日志
+        const dropCount = yield* bus
+          .getDropCount(makeSessionId(sessionID))
+          .pipe(Effect.catchAllCause(() => Effect.succeed(0)));
+        if (dropCount > 0) {
+          yield* auditLogEvent({
+            type: 'eventbus.dropped',
+            eventTag: 'eventbus.dropped',
+            level: 'warn',
+            sessionId: sessionID,
+            details: { dropCount },
+            result: 'dropped',
+          });
+        }
         // v2-cleanup-activate-v1 阶段 1：主循环成功结束时发布 turn_end 事件到 bus，
         // 触发 AgentLoopService.run 订阅者 Stream 优雅关闭。
         // 失败路径由 makeAgentLoopLive 的 catchAll(RunError) 发布 error + turn_end。
-        // P0-A: turn_end 为 critical 事件，走 publishCritical（bounded 背压队列，不丢弃）。
+        // P0-A: turn_end 为 critical 事件，publish 内部路由到 critical 队列（bounded 背压，不丢弃）。
         yield* bus
-          .publishCritical(makeSessionId(sessionID), { type: 'turn_end' } as CriticalAgentEvent)
+          .publish(makeSessionId(sessionID), { type: 'turn_end' })
           .pipe(
             Effect.catchAllCause((cause) =>
               Effect.logWarning(
-                `[SessionRunner] bus.publishCritical(turn_end) failed (sessionId=${sessionID})`,
+                `[SessionRunner] bus.publish(turn_end) failed (sessionId=${sessionID})`,
                 cause,
               ),
             ),

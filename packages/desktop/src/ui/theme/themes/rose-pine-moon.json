@@ -1,0 +1,30 @@
+{
+  "name": "rose-pine-moon",
+  "displayName": "Rosé Pine Moon",
+  "mode": "dark",
+  "colors": {
+    "background": "#232136",
+    "surface": "#2a273f",
+    "hover": "#312c48",
+    "foreground": "#e0def4",
+    "foregroundMuted": "#908caa",
+    "foregroundSubtle": "#6e6a86",
+    "border": "#393552",
+    "borderStrong": "#4b4763",
+    "accent": "#c4a7e7",
+    "accentForeground": "#232136",
+    "destructive": "#eb6f92",
+    "destructiveForeground": "#e0def4",
+    "success": "#9ccfd8",
+    "warning": "#f6c177"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

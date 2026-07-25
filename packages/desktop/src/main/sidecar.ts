@@ -11,14 +11,40 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import { getLogger } from '../logging';
 import {
   clearSidecarEndpoint,
   createDefaultSidecarClient,
+  getSidecarToken,
   setSidecarClient,
+  setSidecarOtlp,
+  setSidecarToken,
   type SidecarStatus,
 } from '../sidecar-client';
+
+// ── P1-4: Sidecar telemetry 配置（main → sidecar 经 env 注入） ──────────
+// main process 从 Desktop settings (electron-store, namespace="telemetry") 读取
+// enabled/endpoint，组装为 env 在 utilityProcess.fork 时传给 sidecar 子进程。
+// sidecar-entry.ts 据此条件装配 TelemetryOtlpLive（有 endpoint）或 TelemetryNoopLive（无）。
+export interface SidecarTelemetryConfig {
+  /** telemetry/enabled === '1'/'true' 且 endpoint 非空时启用 OTLP。 */
+  readonly enabled: boolean;
+  /** OTLP/HTTP 端点（如 "http://localhost:4318"），opt-in。 */
+  readonly endpoint: string | null;
+  /** 额外 OTLP headers（"k=v,k2=v2" 格式字符串，对应 OTEL_EXPORTER_OTLP_HEADERS）。 */
+  readonly headers?: string | null;
+}
+
+/** 将 telemetry 配置转换为 sidecar 子进程 env 变量（仅 enabled && endpoint 时注入）。 */
+function buildSidecarEnv(config: SidecarTelemetryConfig | undefined): NodeJS.ProcessEnv {
+  if (!config || !config.enabled || !config.endpoint) return {};
+  const env: NodeJS.ProcessEnv = {
+    CODEPILOT_OTLP_ENDPOINT: config.endpoint,
+  };
+  if (config.headers) env.CODEPILOT_OTLP_HEADERS = config.headers;
+  return env;
+}
 
 /**
  * 解析 sidecar-entry.js 绝对路径 (T5.3).
@@ -55,7 +81,7 @@ function resolveSidecarEntryPath(): string | null {
  *
  * sidecar 启动失败时主进程不阻塞, 业务 IPC handler 优雅降级 (返回空值)。
  */
-export function startSidecar(): void {
+export function startSidecar(telemetryConfig?: SidecarTelemetryConfig): void {
   const log = getLogger();
   const sidecarEntryPath = resolveSidecarEntryPath();
   if (!sidecarEntryPath) {
@@ -63,10 +89,19 @@ export function startSidecar(): void {
     clearSidecarEndpoint();
     return;
   }
+
+  // P1-3: 注册 sidecar:getToken IPC handler，renderer 经此 bridge 获取 token 注入 HTTP 请求头。
+  // handler 幂等可重复注册保护：若已注册先移除（dev 热重载场景）。
+  ipcMain.removeHandler('sidecar:getToken');
+  ipcMain.handle('sidecar:getToken', () => getSidecarToken());
+
   try {
+    // P1-4: 将 telemetry 配置经 env 注入 sidecar 子进程（opt-in，ADR-001）。
+    const sidecarEnv = { ...process.env, ...buildSidecarEnv(telemetryConfig) };
     const sidecarClient = createDefaultSidecarClient(sidecarEntryPath, {
       startTimeoutMs: 10_000,
       requestTimeoutMs: 30_000,
+      env: sidecarEnv,
     });
     sidecarClient.onStatusChange((status: SidecarStatus) => {
       log.info('[main] sidecar status:', status);
@@ -77,7 +112,28 @@ export function startSidecar(): void {
     });
     sidecarClient.onEvent((event) => {
       if (event.event === 'ready') {
-        log.info('[main] sidecar ready (utilityProcess IPC)', event.payload);
+        // P1-3 + P1-4: 从 ready payload 提取 token 与 OTLP 配置，存入全局状态。
+        const payload = event.payload as {
+          httpPort?: number;
+          httpUrl?: string;
+          token?: string;
+          otlp?: { endpoint?: string | null; headers?: Record<string, string> };
+        } | undefined;
+        if (payload?.token) {
+          setSidecarToken(payload.token);
+        }
+        if (payload?.otlp) {
+          setSidecarOtlp({
+            endpoint: payload.otlp.endpoint ?? null,
+            headers: payload.otlp.headers ?? {},
+          });
+        }
+        log.info('[main] sidecar ready (utilityProcess IPC)', {
+          httpPort: payload?.httpPort,
+          httpUrl: payload?.httpUrl,
+          hasToken: Boolean(payload?.token),
+          otlpEndpoint: payload?.otlp?.endpoint ?? null,
+        });
       } else if (event.event === 'error') {
         log.error('[main] sidecar error event:', event.payload);
       }
@@ -124,11 +180,8 @@ export function startSidecar(): void {
     // 注册到全局, 使 callSidecar / isSidecarReady / killSidecar 可用
     //
     // Task 1.3.2 (S3 可观测性): 主进程不装配 core Effect Layer (纯 Electron IPC),
-    // Telemetry 由 sidecar 内 buildSidecarLayer 显式合并的 TelemetryNoopLive 提供
-    // (Phase 1.1 装配: sidecar-entry.ts buildSidecarLayer Layer.mergeAll 含 TelemetryNoopLive)。
-    // TODO(telemetry): wire real Telemetry when Desktop DB sink / OTLP 后端就绪 — 届时在 sidecar
-    // 装配处改为 Layer.provide(TelemetryLive(), RealBackendLive) 并接入 export pipeline。
-    // P5-8 evaluated (2026-07): keep — depends on ADR-001 (OTLP allowed for desktop with user opt-in) + Desktop DB sink infrastructure.
+    // Telemetry 由 sidecar 内 buildSidecarLayer 装配（P1-4: 根据 telemetryConfig 条件注入
+    // TelemetryOtlpLive 或 TelemetryNoopLive，配置经 env 传给 sidecar 子进程）。
     setSidecarClient(sidecarClient);
     // 异步启动 sidecar (不阻塞主进程窗口创建)
     void sidecarClient.start().catch((err) => {

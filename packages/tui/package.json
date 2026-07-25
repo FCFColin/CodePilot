@@ -17,6 +17,6 @@
     "solid-js": "^1.9.3"
   },
   "peerDependencies": {
-    "effect": "^3.21.4"
+    "effect": "3.22.0"
   }
 }

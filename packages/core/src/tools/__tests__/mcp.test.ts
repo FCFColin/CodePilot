@@ -5,6 +5,7 @@ import { McpClientService } from '../../mcp-client';
 import {
   McpError,
   type McpClientStatus,
+  type McpHealthReport,
   type McpServerConfig,
   type McpToolInfo,
   type McpToolResult,
@@ -31,6 +32,10 @@ const DEFAULT_STATUS: McpClientStatus = {
   servers: {},
 };
 
+const DEFAULT_HEALTH: McpHealthReport = {
+  servers: {},
+};
+
 const makeMockClient = (
   overrides: {
     connectAll?: () => Effect.Effect<
@@ -53,6 +58,7 @@ const makeMockClient = (
     addServer?: (name: string, config: McpServerConfig) => Effect.Effect<boolean, McpError>;
     removeServer?: (name: string) => Effect.Effect<boolean, McpError>;
     disconnectAll?: () => Effect.Effect<void, McpError>;
+    healthCheck?: () => Effect.Effect<McpHealthReport, never>;
   } = {},
 ): typeof McpClientService.Service => ({
   connectAll: overrides.connectAll ?? (() => Effect.succeed({})),
@@ -66,6 +72,7 @@ const makeMockClient = (
   addServer: overrides.addServer ?? (() => Effect.succeed(true)),
   removeServer: overrides.removeServer ?? (() => Effect.succeed(true)),
   disconnectAll: overrides.disconnectAll ?? (() => Effect.succeed(undefined)),
+  healthCheck: overrides.healthCheck ?? (() => Effect.succeed(DEFAULT_HEALTH)),
 });
 
 const run = (client: typeof McpClientService.Service, input: unknown) =>

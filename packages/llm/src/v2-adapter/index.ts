@@ -1,3 +1,13 @@
+/**
+ * @deprecated 直接从 `@codepilot/llm/v2-adapter` 导入已废弃（P1-C-4）。
+ *
+ * 生产代码应使用 `createProviderFromConfig`（`@codepilot/llm` 包入口的唯一外部工厂）。
+ * 测试工具（`makeMockLive` / `makeMockLiveFromConfig`）仍通过 `@codepilot/llm` re-export 支持。
+ *
+ * 本模块为 V2 → V1 LLMProviderService 适配层内部实现，后续 P3 周期将随 V1 接口移除而重构。
+ * 不要新增对本模块的直接 import；如需扩展 Provider，请通过 `createProviderFromConfig` 或
+ * 预设配置表（`OPENAI_COMPAT_PRESETS`）接入。
+ */
 // packages/llm/src/v2-adapter/index.ts
 // V2 → V1 LLMProviderService 适配层入口
 //

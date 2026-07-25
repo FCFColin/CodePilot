@@ -14,6 +14,9 @@ import { Context, Effect, Layer, Schema, Stream } from 'effect';
 import type { Route } from '../route';
 import type { LLMMessage, LLMRequest, LLMRequestInput, LLMResponse, LLMStreamPart } from './types';
 import { makeLLMClient } from './client';
+// P1-2-2: LLMError 已移至 ./errors.ts，此处导入并 re-export 以保持外部 API 兼容
+import { LLMError } from './errors';
+export { LLMError } from './errors';
 import {
   generateObjectImpl,
   runGenerateObject,
@@ -23,30 +26,9 @@ import {
 } from './generate-object';
 
 // ============================================================================
-// LLMError — TaggedError（V2 client 专用）
-// ----------------------------------------------------------------------------
-// V1/V2 双轨说明（ADR-009 阶段 2）：
-// - V1 LLMError：packages/llm/src/types.ts 中的 Schema.Union(AuthError |
-//   RateLimitError | TimeoutError | ProviderError | FailoverError)，由 V1
-//   Provider（anthropic.ts / openai-compat.ts / ...）在 stream
-//   方法中抛出，承载细粒度错误分类（retryable / retryAfterMs）。
-// - V2 LLMError：此处 class 形式（TaggedError），由 V2 LLMClient / LLM Service
-//   抛出，承载 Route+Client 层的运行时错误（fetch 失败 / HTTP 非 2xx /
-//   protocol 同步抛错 / schema 解码失败等）。
-//
-// 关系：V2 class 是 V1 Union 在 Route+Client 层的运行时载体——V1 Provider 抛出
-// 的细粒度错误（如 AuthError / RateLimitError）在 V2 路径上经由 adaptLLMProvider
-// 适配（V1 LLMProviderService → Provider）后由 AgentLoop 消费；V2 LLMClient
-// 自身的错误通道则统一用 V2 class（cause 字段可携带原始 V1 错误作为底层信息）。
-// 两者在 `export *` 时 TypeScript 静默忽略同名歧义，client 内部使用相对导入
-// "./service" 显式引用 class 形式，避免歧义。
+// LLMError — 已移至 ./errors.ts（P1-2-2: 消除 client.ts ↔ service.ts 循环依赖）
+// 此处通过上方 import + re-export 保持外部 API 兼容（v2-adapter/converters.ts 等）
 // ============================================================================
-
-export class LLMError extends Schema.TaggedError<LLMError>()('LLMError', {
-  message: Schema.String,
-  model: Schema.String,
-  cause: Schema.optional(Schema.Unknown),
-}) {}
 
 // ============================================================================
 // RouteConfig — Route 解析 Service

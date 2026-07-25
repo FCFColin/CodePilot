@@ -21,7 +21,7 @@
 // 参考：https://platform.openai.com/docs/api-reference/responses
 
 import type { LLMRequest, ProviderResponse, ToolCall } from '../../types';
-import type { Protocol } from '../protocol';
+import type { Protocol } from './types';
 import { parseToolArguments } from '../utils/tool-stream';
 
 // ============================================================================
@@ -100,6 +100,130 @@ const buildResponsesTools = (tools: ReadonlyArray<unknown>): unknown[] =>
   });
 
 // ============================================================================
+// 流式 chunk parser 路由表
+// ----------------------------------------------------------------------------
+// Task 7.4：将原 parseStreamChunk 中的 switch/case（CC=38）拆为 per-event-type
+// 独立小函数 + 路由表查表分发，使 parseStreamChunk 退化为 ≤2 行查表调用，
+// 整体 CC 降至 ≤20。每个 parser 接收事件与 pending Map（per-instance 状态），
+// 返回该 chunk 产出的 Partial<ProviderResponse>[]（空数组表示无产出）。
+// ============================================================================
+
+/** chunk parser 共享上下文：持有 per-instance pending tool call 累积状态。 */
+interface ChunkParserContext {
+  readonly pending: Map<number, { id: string; name: string; arguments: string }>;
+}
+
+/** 单 event type 的 chunk parser：返回该 chunk 产出的 partials。 */
+type ChunkParser = (
+  ev: ResponsesStreamEvent,
+  ctx: ChunkParserContext,
+) => Partial<ProviderResponse>[];
+
+// ── 文本增量 ──
+const parseTextDelta: ChunkParser = (ev) =>
+  typeof ev.delta === 'string' && ev.delta ? [{ text: ev.delta }] : [];
+
+// ── 推理增量（o1/o3/o4 系列，reasoning_text 与 reasoning_summary_text 行为一致）──
+const parseReasoningDelta: ChunkParser = (ev) =>
+  typeof ev.delta === 'string' && ev.delta ? [{ thinking: ev.delta }] : [];
+
+// ── 工具调用：output item 创建（登记到 pending map）──
+const parseOutputItemAdded: ChunkParser = (ev, ctx) => {
+  const item = ev.item;
+  if (item?.type === 'function_call') {
+    const idx = ev.output_index ?? 0;
+    ctx.pending.set(idx, {
+      id: item.call_id ?? '',
+      name: item.name ?? '',
+      arguments: item.arguments ?? '',
+    });
+  }
+  return [];
+};
+
+// ── 工具调用：arguments 增量累积 ──
+const parseFunctionCallArgsDelta: ChunkParser = (ev, ctx) => {
+  const idx = ev.output_index ?? 0;
+  const cur = ctx.pending.get(idx);
+  if (cur && typeof ev.delta === 'string') {
+    cur.arguments += ev.delta;
+  }
+  return [];
+};
+
+// ── 工具调用：arguments 完成（覆盖累积值，确保最终准确）──
+const parseFunctionCallArgsDone: ChunkParser = (ev, ctx) => {
+  const idx = ev.output_index ?? 0;
+  const cur = ctx.pending.get(idx);
+  if (cur && typeof ev.item?.arguments === 'string') {
+    cur.arguments = ev.item.arguments;
+  }
+  return [];
+};
+
+// ── 响应完成 / 不完整：flush tool calls + usage + stopReason ──
+const parseCompleted: ChunkParser = (ev, ctx) => {
+  const partials: Partial<ProviderResponse>[] = [];
+  const indices = Array.from(ctx.pending.keys()).sort((a, b) => a - b);
+  const hadToolCalls = indices.length > 0;
+  if (hadToolCalls) {
+    const toolCalls: ToolCall[] = indices.map((idx) => {
+      const tc = ctx.pending.get(idx)!;
+      return {
+        id: tc.id,
+        name: tc.name,
+        arguments: parseToolArguments(tc.arguments),
+      };
+    });
+    partials.push({ toolCalls });
+  }
+  ctx.pending.clear();
+
+  const usage = ev.response?.usage;
+  if (usage) {
+    partials.push({
+      usage: {
+        inputTokens: usage.input_tokens ?? 0,
+        outputTokens: usage.output_tokens ?? 0,
+      },
+    });
+  }
+
+  const status = ev.response?.status;
+  const stopReason =
+    ev.type === 'response.incomplete' || status === 'incomplete'
+      ? 'length'
+      : hadToolCalls
+        ? 'tool_calls'
+        : 'stop';
+  partials.push({ stopReason });
+  return partials;
+};
+
+// ── 响应失败 ──
+const parseFailed: ChunkParser = () => [{ stopReason: 'stop' }];
+
+/**
+ * Event type → chunk parser 路由表。
+ *
+ * 同一 parser 可挂多个 event type（如 reasoning_text.delta 与
+ * reasoning_summary_text.delta 行为一致；completed 与 incomplete 共享 flush 逻辑，
+ * 区别仅在 stopReason 由 ev.type 判定）。未挂载的 event type 落到 parseStreamChunk
+ * 的默认分支返回空数组。
+ */
+export const chunkParsers: Readonly<Record<string, ChunkParser>> = {
+  'response.output_text.delta': parseTextDelta,
+  'response.reasoning_text.delta': parseReasoningDelta,
+  'response.reasoning_summary_text.delta': parseReasoningDelta,
+  'response.output_item.added': parseOutputItemAdded,
+  'response.function_call_arguments.delta': parseFunctionCallArgsDelta,
+  'response.function_call_arguments.done': parseFunctionCallArgsDone,
+  'response.completed': parseCompleted,
+  'response.incomplete': parseCompleted,
+  'response.failed': parseFailed,
+};
+
+// ============================================================================
 // Protocol 工厂
 // ============================================================================
 
@@ -130,113 +254,15 @@ export const makeOpenAIResponsesProtocol = (): Protocol => {
     },
 
     parseStreamChunk: (chunk) => {
-      const partials: Partial<ProviderResponse>[] = [];
       // 先对原始 unknown 做 isPlainObject 守卫，再 cast 为具体接口。
       // 若对 cast 后的变量做守卫，会得到 `ResponsesStreamEvent & Record<string, unknown>`
       // 交集，导致 ev.item / ev.response 等嵌套属性被解析为 {} 而丢失字段类型。
-      if (!isPlainObject(chunk)) return partials;
+      if (!isPlainObject(chunk)) return [];
       const ev = chunk as unknown as ResponsesStreamEvent;
-      if (typeof ev.type !== 'string') return partials;
-
-      switch (ev.type) {
-        // ── 文本增量 ──
-        case 'response.output_text.delta': {
-          if (typeof ev.delta === 'string' && ev.delta) {
-            partials.push({ text: ev.delta });
-          }
-          break;
-        }
-
-        // ── 推理增量（o1/o3/o4 系列）──
-        case 'response.reasoning_text.delta':
-        case 'response.reasoning_summary_text.delta': {
-          if (typeof ev.delta === 'string' && ev.delta) {
-            partials.push({ thinking: ev.delta });
-          }
-          break;
-        }
-
-        // ── 工具调用：output item 创建 ──
-        case 'response.output_item.added': {
-          const item = ev.item;
-          if (item?.type === 'function_call') {
-            const idx = ev.output_index ?? 0;
-            pending.set(idx, {
-              id: item.call_id ?? '',
-              name: item.name ?? '',
-              arguments: item.arguments ?? '',
-            });
-          }
-          break;
-        }
-
-        // ── 工具调用：arguments 增量累积 ──
-        case 'response.function_call_arguments.delta': {
-          const idx = ev.output_index ?? 0;
-          const cur = pending.get(idx);
-          if (cur && typeof ev.delta === 'string') {
-            cur.arguments += ev.delta;
-          }
-          break;
-        }
-
-        // ── 工具调用：arguments 完成（覆盖累积值，确保最终准确）──
-        case 'response.function_call_arguments.done': {
-          const idx = ev.output_index ?? 0;
-          const cur = pending.get(idx);
-          if (cur && typeof ev.item?.arguments === 'string') {
-            cur.arguments = ev.item.arguments;
-          }
-          break;
-        }
-
-        // ── 响应完成：flush tool calls + usage + stopReason ──
-        case 'response.completed':
-        case 'response.incomplete': {
-          const indices = Array.from(pending.keys()).sort((a, b) => a - b);
-          const hadToolCalls = indices.length > 0;
-          if (hadToolCalls) {
-            const toolCalls: ToolCall[] = indices.map((idx) => {
-              const tc = pending.get(idx)!;
-              return {
-                id: tc.id,
-                name: tc.name,
-                arguments: parseToolArguments(tc.arguments),
-              };
-            });
-            partials.push({ toolCalls });
-          }
-          pending.clear();
-
-          const usage = ev.response?.usage;
-          if (usage) {
-            partials.push({
-              usage: {
-                inputTokens: usage.input_tokens ?? 0,
-                outputTokens: usage.output_tokens ?? 0,
-              },
-            });
-          }
-
-          const status = ev.response?.status;
-          const stopReason =
-            ev.type === 'response.incomplete' || status === 'incomplete'
-              ? 'length'
-              : hadToolCalls
-                ? 'tool_calls'
-                : 'stop';
-          partials.push({ stopReason });
-          break;
-        }
-
-        // ── 响应失败 ──
-        case 'response.failed': {
-          partials.push({ stopReason: 'stop' });
-          break;
-        }
-      }
-
-      return partials;
+      if (typeof ev.type !== 'string') return [];
+      // 路由表查表分发：未挂载的 event type 落到默认空数组分支
+      const parser = chunkParsers[ev.type];
+      return parser ? parser(ev, { pending }) : [];
     },
 
     parseToolCall: (raw) => {

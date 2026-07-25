@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { Effect, Schema } from 'effect';
-import { type Key, makeKey, type Source, SourceError } from './index';
+import { type Key, makeKey, type Source, SourceError } from './base';
 
 /** 异步 exec（promisify 后返回 Promise<{ stdout, stderr }>）。 */
 const execAsync = promisify(exec);

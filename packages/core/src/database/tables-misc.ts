@@ -173,12 +173,19 @@ export const auditLog = sqliteTable(
     details: text('details').notNull().default('{}'),
     result: text('result'),
     error: text('error'),
+    // P1-A-1: observability columns - session/trace correlation + high-res timestamp
+    sessionId: text('session_id'),
+    traceId: text('trace_id'),
+    eventTag: text('event_tag'),
+    tsMs: integer('ts_ms'),
     createdAt: createdAtColumn(),
   },
   (t) => ({
     typeIdx: index('idx_audit_log_type').on(t.type),
     levelIdx: index('idx_audit_log_level').on(t.level),
     createdIdx: index('idx_audit_log_created').on(t.createdAt),
+    sessionIdx: index('idx_audit_log_session').on(t.sessionId),
+    traceIdx: index('idx_audit_log_trace').on(t.traceId),
   }),
 );
 

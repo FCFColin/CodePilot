@@ -1,6 +1,7 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { VerifyPlanExecutionInput, toInputSchema } from '../schema';
 import {
+  Tool,
   ToolContext,
   ToolDefinition,
   ToolError,
@@ -9,7 +10,6 @@ import {
   type ToolV2,
 } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
-import { toolDefinitionToV2 } from './registry/v2-bridge';
 
 const name = 'verify_plan_execution';
 
@@ -39,18 +39,26 @@ export const setCurrentPlan = (planId: string): Effect.Effect<void> =>
 
 const decodeInput = makeDecoder(name, VerifyPlanExecutionInput);
 
-export function execute(rawInput: unknown, ctx: ToolContext): Effect.Effect<ToolResult, ToolError> {
+/** verify_plan_execution 核心逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。 */
+function runVerify(
+  input: typeof VerifyPlanExecutionInput.Type,
+): Effect.Effect<ToolResult, ToolError> {
   return Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
     const planId = input.planId ?? currentPlanId;
-    void ctx;
-
     // PlanStore persistence was removed (codebase-slim-v3): savePlan was never
     // called, so no plan can ever be loaded. Return "plan not found" unconditionally.
     return textResult(`Plan '${planId}' not found in PlanStore. Cannot verify.`, {
       isError: true,
       metadata: { planId, verified: false, reason: 'plan_not_found' },
     });
+  });
+}
+
+export function execute(rawInput: unknown, ctx: ToolContext): Effect.Effect<ToolResult, ToolError> {
+  void ctx;
+  return Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runVerify(input);
   });
 }
 
@@ -62,5 +70,12 @@ export const VerifyPlanExecutionTool: ToolDefinition = {
   maxResultSizeChars: 10000,
 };
 
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 toolDefinitionToV2）
 export const VerifyPlanExecutionToolV2: ToolV2<typeof VerifyPlanExecutionInput.Type, unknown> =
-  toolDefinitionToV2(VerifyPlanExecutionTool, VerifyPlanExecutionInput);
+  Tool.make({
+    name,
+    description,
+    input: VerifyPlanExecutionInput,
+    output: Schema.Unknown,
+    execute: (input, _ctx) => runVerify(input),
+  });

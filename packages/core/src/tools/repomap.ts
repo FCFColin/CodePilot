@@ -1,10 +1,9 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { RepoMapService } from '../repomap';
 import { RepoMapInput } from '../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '../tool-framework';
-import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * repomap tool — 生成代码库结构地图（迁移自 Python repomap/mapper.py）。
@@ -38,19 +37,16 @@ export interface RepoMapToolDeps {
 }
 
 /**
- * repomap 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ * repomap 工具核心执行逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。
  *
  * @param deps.repomap RepoMapService 实例
- * @param rawInput 工具输入（待解码）
- * @param _ctx 工具上下文
+ * @param input 已解码的工具输入
  */
-export const executeRepoMapTool = (
+const runRepoMap = (
   deps: RepoMapToolDeps,
-  rawInput: unknown,
-  _ctx: ToolContext,
+  input: RepoMapInputType,
 ): Effect.Effect<ToolResult, ToolError> =>
   Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
     if (!input.rootPath || !input.rootPath.trim()) {
       return yield* Effect.fail(ToolError.validation(name, 'rootPath parameter is required'));
     }
@@ -86,25 +82,42 @@ export const executeRepoMapTool = (
     });
   });
 
+/**
+ * repomap 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ *
+ * @param deps.repomap RepoMapService 实例
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
+ */
+export const executeRepoMapTool = (
+  deps: RepoMapToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runRepoMap(deps, input);
+  });
+
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
  * 创建 repomap 工具 V2 实例（opaque ToolV2）。
  *
- * V2 通过 makeV2FromLegacy 桥接，内部调用 executeRepoMapTool（保留业务逻辑）。
- *
- * 集成 ManagedFiles（managedFiles: true）：大型仓库的 repoMap.text 可能超过 100KB 阈值，
- * 写入 Managed File 并返回 `managed://<id>` URI。
+ * 原生 V2 实现：execute 接收已解码输入（RepoMapInput.Type）+ V2 ToolCallContext，
+ * 内部调用 runRepoMap（保留业务逻辑）。
+ * - 暂不集成 ManagedFiles（V2 原生 ManagedFiles API 待落地，参考 glob pilot 决策）；
+ *   repomap 输出由仓库规模决定，大仓库场景后续随 V2 ManagedFiles API 一并接入。
  */
 export const makeRepoMapToolV2 = (
   deps: RepoMapToolDeps,
 ): ToolV2<typeof RepoMapInput.Type, unknown> =>
-  makeV2FromLegacy({
+  Tool.make({
     name,
     description,
     input: RepoMapInput,
-    execute: (rawInput, ctx) => executeRepoMapTool(deps, rawInput, ctx),
-    managedFiles: true,
+    output: Schema.Unknown,
+    execute: (input, _ctx) => runRepoMap(deps, input),
   });

@@ -1,5 +1,5 @@
 /** web_browser tool — 浏览器自动化（playwright-core）。Actions: navigate/click/fill/screenshot/get_text/evaluate/close */
-import { Effect, Ref } from 'effect';
+import { Effect, Ref, Schema } from 'effect';
 import type { Browser, Page } from 'playwright-core';
 // fix-launcher-rendering: 懒加载 playwright-core.
 // 静态 import 会让 Vite 把 playwright-core + chromium-bidi bundle 进 sidecar-entry.js,
@@ -13,10 +13,17 @@ async function getChromium(): Promise<typeof import('playwright-core')['chromium
   return chromiumMod.chromium;
 }
 import { WebBrowserInput, toInputSchema } from '../schema';
-import { ToolContext, ToolDefinition, ToolError, ToolResult, textResult } from '../tool-framework';
+import {
+  Tool,
+  ToolContext,
+  ToolDefinition,
+  ToolError,
+  ToolResult,
+  textResult,
+  type ToolV2,
+} from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import { PinnedDnsService } from '@codepilot/security';
-import { toolDefinitionToV2 } from './registry/v2-bridge';
 
 export const name = 'web_browser';
 
@@ -99,12 +106,11 @@ function validateUrl(url: string): Effect.Effect<void, ToolError, PinnedDnsServi
   });
 }
 
-export function execute(
-  rawInput: unknown,
-  _ctx: ToolContext,
+/** web_browser 核心逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。 */
+function runWebBrowser(
+  input: typeof WebBrowserInput.Type,
 ): Effect.Effect<ToolResult, ToolError, PinnedDnsService> {
   return Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
     const action = input.action;
     const timeout = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
@@ -212,6 +218,16 @@ export function execute(
   });
 }
 
+export function execute(
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError, PinnedDnsService> {
+  return Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runWebBrowser(input);
+  });
+}
+
 export const WebBrowserTool: ToolDefinition = {
   name,
   description,
@@ -225,7 +241,13 @@ export const WebBrowserTool: ToolDefinition = {
   isConcurrencySafe: () => false,
 };
 
-// V2 Tool Definition（Task 16: toolDefinitionToV2 适配）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 toolDefinitionToV2）
 
-/** web_browser V2 实例：playwright-core 直接 import，无动态 fallback。 */
-export const WebBrowserToolV2 = toolDefinitionToV2(WebBrowserTool, WebBrowserInput);
+/** web_browser V2 实例：原生 Tool.make，execute 接收已解码输入 + V2 ToolCallContext。 */
+export const WebBrowserToolV2: ToolV2<typeof WebBrowserInput.Type, unknown> = Tool.make({
+  name,
+  description,
+  input: WebBrowserInput,
+  output: Schema.Unknown,
+  execute: (input, _ctx) => runWebBrowser(input),
+});

@@ -19,7 +19,7 @@
 
 import { Effect, JSONSchema, Schema } from 'effect';
 import type { LLMMessage, LLMRequest, LLMResponse, LLMTool } from './types';
-import { LLMError } from './service';
+import { LLMError } from './errors';
 import type { TokenUsage } from '@codepilot/shared';
 // Re-export TokenUsage from shared (canonical source) for downstream consumers
 export type { TokenUsage } from '@codepilot/shared';

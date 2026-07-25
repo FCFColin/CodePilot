@@ -107,6 +107,122 @@ const VERSION = 'CodePilot v0.1.0';
 
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
+// ============================================================================
+// 命令解析注册表 — 表驱动 flag 解析（P2-1 Task 7.2）
+// ============================================================================
+//
+// 设计：将原 parseArgs 的 switch-case 拆为两张 setter 表：
+//   1. BOOLEAN_FLAGS: --flag → setter（将对应字段置为 true）
+//   2. VALUE_FLAGS:   --flag <val> → setter（写入对应字段）
+// parseArgs 退化为表查询循环，CC 从 51 降至 ≤20。
+// 行为与原 switch-case 完全等价（含错误信息、默认值、短选项别名）。
+// 使用 setter 函数（而非字段名映射）以保留 TypeScript 对 Partial<Mutable<CliArgs>>
+// 的精确类型检查（避免 indexed-access assignment 约束冲突）。
+
+/** 布尔标志 setter 类型：将对应字段置为 true。 */
+export type BooleanFlagSetter = (args: Partial<Mutable<CliArgs>>) => void;
+
+/** 布尔标志注册表：flag 名 → setter 函数。 */
+export const BOOLEAN_FLAGS: Readonly<Record<string, BooleanFlagSetter>> = {
+  '-h': (a) => {
+    a.help = true;
+  },
+  '--help': (a) => {
+    a.help = true;
+  },
+  '--version': (a) => {
+    a.version = true;
+  },
+  '-p': (a) => {
+    a.print = true;
+  },
+  '--print': (a) => {
+    a.print = true;
+  },
+  '--auto': (a) => {
+    a.auto = true;
+  },
+  '--no-compaction': (a) => {
+    a.noCompaction = true;
+  },
+  '--verbose': (a) => {
+    a.verbose = true;
+  },
+  '--json': (a) => {
+    a.json = true;
+  },
+  '--dry-run': (a) => {
+    a.dryRun = true;
+  },
+  '--no-approve': (a) => {
+    a.noApprove = true;
+  },
+  '--no-auto-commit': (a) => {
+    a.noAutoCommit = true;
+  },
+  '--no-tui': (a) => {
+    a.noTui = true;
+  },
+  '--server': (a) => {
+    a.server = true;
+  },
+  '-c': (a) => {
+    a.continueLast = true;
+  },
+  '--continue': (a) => {
+    a.continueLast = true;
+  },
+};
+
+/** 值选项 setter 类型：接收值与可变 args，写入对应字段。 */
+export type ValueFlagSetter = (value: string, args: Partial<Mutable<CliArgs>>) => void;
+
+/** 值选项注册表：flag 名 → setter 函数。 */
+export const VALUE_FLAGS: Readonly<Record<string, ValueFlagSetter>> = {
+  '--output-format': (v, a) => {
+    a.outputFormat = v as 'text' | 'json' | 'stream-json';
+  },
+  '--session': (v, a) => {
+    a.session = v;
+  },
+  '--host': (v, a) => {
+    a.host = v;
+  },
+  '--port': (v, a) => {
+    a.port = parseInt(v, 10);
+  },
+  '--password': (v, a) => {
+    a.password = v;
+  },
+  '--provider': (v, a) => {
+    a.provider = v;
+  },
+  '--model': (v, a) => {
+    a.model = v;
+  },
+  '--api-key': (v, a) => {
+    a.apiKey = v;
+  },
+  '--workspace': (v, a) => {
+    a.workspace = v;
+  },
+  '--config': (v, a) => {
+    a.config = v;
+  },
+  '-r': (v, a) => {
+    a.resumeSession = v;
+  },
+  '--resume': (v, a) => {
+    a.resumeSession = v;
+  },
+  '-g': (v, a) => {
+    a.goal = v;
+  },
+  '--goal': (v, a) => {
+    a.goal = v;
+  },
+};
+
 /**
  * 解析命令行参数。
  *
@@ -115,145 +231,38 @@ export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  * - --flag 形式: --verbose, --json, --dry-run, --no-approve, --no-auto-commit
  * -- --value 形式: --provider anthropic, --model claude-3-5-sonnet
  * - 短选项: -c, -r, -g, -h
+ *
+ * 实现：表驱动（BOOLEAN_FLAGS + VALUE_FLAGS），无 switch-case。
  */
 export function parseArgs(argv: ReadonlyArray<string> = process.argv.slice(2)): CliArgs {
   const args: Partial<Mutable<CliArgs>> = {};
   let i = 0;
-
   while (i < argv.length) {
     const arg = argv[i]!;
-
-    switch (arg) {
-      case '-h':
-      case '--help':
-        args.help = true;
-        i++;
-        break;
-      case '--version':
-        args.version = true;
-        i++;
-        break;
-      case '-p':
-      case '--print':
-        args.print = true;
-        i++;
-        break;
-      case '--auto':
-        args.auto = true;
-        i++;
-        break;
-      case '--no-compaction':
-        args.noCompaction = true;
-        i++;
-        break;
-      case '--verbose':
-        args.verbose = true;
-        i++;
-        break;
-      case '--json':
-        args.json = true;
-        i++;
-        break;
-      case '--dry-run':
-        args.dryRun = true;
-        i++;
-        break;
-      case '--no-approve':
-        args.noApprove = true;
-        i++;
-        break;
-      case '--no-auto-commit':
-        args.noAutoCommit = true;
-        i++;
-        break;
-      case '--no-tui':
-        args.noTui = true;
-        i++;
-        break;
-      case '--server':
-        args.server = true;
-        i++;
-        break;
-      case '-c':
-      case '--continue':
-        args.continueLast = true;
-        i++;
-        break;
-      case '--output-format':
-      case '--session':
-      case '--host':
-      case '--port':
-      case '--password':
-      case '--provider':
-      case '--model':
-      case '--api-key':
-      case '--workspace':
-      case '--config':
-      case '-r':
-      case '--resume':
-      case '-g':
-      case '--goal': {
-        const value = argv[i + 1];
-        if (value === undefined || value.startsWith('-')) {
-          throw new Error(`选项 ${arg} 需要一个值`);
-        }
-        switch (arg) {
-          case '--output-format':
-            args.outputFormat = value as 'text' | 'json' | 'stream-json';
-            break;
-          case '--session':
-            args.session = value;
-            break;
-          case '--host':
-            args.host = value;
-            break;
-          case '--port':
-            args.port = parseInt(value, 10);
-            break;
-          case '--password':
-            args.password = value;
-            break;
-          case '--provider':
-            args.provider = value;
-            break;
-          case '--model':
-            args.model = value;
-            break;
-          case '--api-key':
-            args.apiKey = value;
-            break;
-          case '--workspace':
-            args.workspace = value;
-            break;
-          case '--config':
-            args.config = value;
-            break;
-          case '-r':
-          case '--resume':
-            args.resumeSession = value;
-            break;
-          case '-g':
-          case '--goal':
-            args.goal = value;
-            break;
-        }
-        i += 2;
-        break;
-      }
-      default:
-        // 未知 -- 开头的选项报错
-        if (arg.startsWith('-')) {
-          throw new Error(`未知选项: ${arg}`);
-        }
-        // 位置参数 = prompt（仅第一个）
-        if (!args.prompt) {
-          args.prompt = arg;
-        }
-        i++;
-        break;
+    const boolSetter = BOOLEAN_FLAGS[arg];
+    if (boolSetter !== undefined) {
+      boolSetter(args);
+      i++;
+      continue;
     }
+    const valueSetter = VALUE_FLAGS[arg];
+    if (valueSetter !== undefined) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('-')) {
+        throw new Error(`选项 ${arg} 需要一个值`);
+      }
+      valueSetter(value, args);
+      i += 2;
+      continue;
+    }
+    if (arg.startsWith('-')) {
+      throw new Error(`未知选项: ${arg}`);
+    }
+    if (!args.prompt) {
+      args.prompt = arg;
+    }
+    i++;
   }
-
   return args as CliArgs;
 }
 

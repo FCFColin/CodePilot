@@ -81,10 +81,13 @@ export type MetricAttributes = Readonly<Record<string, string | number | boolean
 // Span 类型（对应 Python spans.py）
 // ============================================================================
 
+/** Span 属性值类型（与 MetricAttributes 一致，支持 OTel GenAI 数值属性如 token 计数）。 */
+export type SpanAttributeValue = string | number | boolean;
+
 /** Span 句柄（对应 OpenTelemetry span，可设置属性 / 记录异常 / 结束）。 */
 export interface Span {
   /** 设置 span 属性（对应 Python span.set_attribute）。 */
-  readonly setAttribute: (key: string, value: string) => Effect.Effect<void>;
+  readonly setAttribute: (key: string, value: SpanAttributeValue) => Effect.Effect<void>;
   /** 记录异常（对应 Python span.record_exception）。 */
   readonly recordException: (error: unknown) => Effect.Effect<void>;
   /** 结束 span（对应 Python span.__exit__）。 */

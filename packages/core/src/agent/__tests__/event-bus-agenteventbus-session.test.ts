@@ -136,6 +136,9 @@ describe('AgentEventBus: Session 消费者辅助函数', () => {
 
       yield* Effect.all([consume, produce], { concurrency: 'unbounded' });
 
+      // P0-3 重构后事件经双队列（critical bounded + best-effort dropping）合并，
+      // Stream.merge 消费顺序非确定；按 seq（发布顺序）排序后再断言
+      events.sort((a, b) => a.seq - b.seq);
       expect(events.length).toBe(2);
       expect(events[0].event.type).toBe('text_delta');
       expect(events[1].event.type).toBe('turn_end');
@@ -173,7 +176,9 @@ describe('AgentEventBus: Session 消费者辅助函数', () => {
 
       const collected = yield* Fiber.join(collectFiber);
 
-      // 验证: 收集到全部 3 个事件, 按 seq 升序
+      // 验证: 收集到全部 3 个事件
+      // P0-3 重构后事件经双队列合并，Stream.merge 消费顺序非确定；按 seq 排序后再断言
+      collected.sort((a, b) => a.seq - b.seq);
       expect(collected.length).toBe(3);
       expect(collected[0].event.type).toBe('text_delta');
       expect(collected[1].event.type).toBe('usage');

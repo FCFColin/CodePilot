@@ -28,15 +28,12 @@ import {
 } from 'solid-js';
 import { useTheme } from './context';
 import { PerToolView } from './PerToolViews';
+import { getRenderer } from './tool-renderers';
+import type { ToolCall } from './tool-renderers';
 
-export interface ToolCall {
-  readonly id: string;
-  readonly name: string;
-  readonly args: Record<string, unknown>;
-  readonly result?: string;
-  readonly success?: boolean;
-  readonly status: 'pending' | 'running' | 'completed' | 'failed';
-}
+// ToolCall 类型从 ./tool-renderers 导入并 re-export, 保持向后兼容
+// (现有 consumer 从 './ToolCallView' 导入 ToolCall 仍可用)
+export type { ToolCall } from './tool-renderers';
 
 export interface ToolCallViewProps {
   /** 工具调用列表 (默认为 signal 内部维护或从 Context 获取) */
@@ -119,22 +116,7 @@ export function getToolDotColor(
   theme: ReturnType<typeof useTheme>,
   name: string,
 ): string {
-  const n = name.toLowerCase();
-  const colors = theme.colors();
-  if (n === 'read' || n === 'read_file') return colors.text;
-  if (n === 'write' || n === 'write_file' || n === 'create_file') return colors.text;
-  if (n === 'edit' || n === 'edit_file' || n === 'replace' || n === 'multi_edit' || n === 'multiedit')
-    return colors.text;
-  if (n === 'bash' || n === 'shell' || n === 'power_shell') return colors.primary;
-  if (n === 'grep' || n === 'search_code' || n === 'glob') return colors.secondary;
-  if (
-    n === 'fetch' ||
-    n === 'web_fetch' ||
-    n === 'web_search' ||
-    n === 'web_browser'
-  )
-    return colors.warning;
-  return colors.textMuted;
+  return getRenderer(name).dotColor(theme.colors());
 }
 
 /**
@@ -142,103 +124,7 @@ export function getToolDotColor(
  * 仅在折叠态作为 `● <brief>` 的一部分使用。
  */
 export function briefToolDescription(call: ToolCall): string {
-  const name = call.name.toLowerCase();
-  const args = call.args ?? {};
-  const result = call.result ?? '';
-
-  switch (name) {
-    case 'read':
-    case 'read_file': {
-      const path = String(args.path ?? args.file ?? args.file_path ?? '');
-      const lineCount = result ? result.split('\n').filter(Boolean).length : 0;
-      return path
-        ? `Read ${truncatePath(path)}`
-        : lineCount > 0
-          ? `Read 1 file (${lineCount} lines)`
-          : 'Read 1 file';
-    }
-    case 'write':
-    case 'write_file':
-    case 'create_file': {
-      const path = String(args.path ?? args.file ?? args.file_path ?? '');
-      return path ? `Wrote ${truncatePath(path)}` : 'Wrote file';
-    }
-    case 'edit':
-    case 'edit_file':
-    case 'replace': {
-      const path = String(args.path ?? args.file ?? args.file_path ?? '');
-      return path ? `Edited ${truncatePath(path)}` : 'Edited file';
-    }
-    case 'multi_edit':
-    case 'multiedit': {
-      const path = String(args.path ?? args.file ?? args.file_path ?? '');
-      const edits = Array.isArray(args.edits) ? args.edits.length : 0;
-      return edits > 0
-        ? `Edited ${truncatePath(path)} (${edits} edits)`
-        : `Edited ${truncatePath(path)}`;
-    }
-    case 'bash':
-    case 'shell':
-    case 'power_shell': {
-      const cmd = String(args.command ?? args.cmd ?? '');
-      return `Ran ${truncateMid(cmd, 60)}`;
-    }
-    case 'grep':
-    case 'search_code': {
-      const pattern = String(args.pattern ?? args.query ?? '');
-      const matches = result ? result.split('\n').filter(Boolean).length : 0;
-      return `Searched for ${truncateMid(pattern, 30)} (${matches} matches)`;
-    }
-    case 'glob': {
-      const pattern = String(args.pattern ?? '');
-      const files = result ? result.split('\n').filter(Boolean).length : 0;
-      return `Globbed ${truncateMid(pattern, 30)} (${files} files)`;
-    }
-    case 'list_files':
-    case 'ls': {
-      const path = String(args.path ?? args.directory ?? '.');
-      const items = result ? result.split('\n').filter(Boolean).length : 0;
-      return `Listed ${truncatePath(path)} (${items} items)`;
-    }
-    case 'fetch':
-    case 'web_fetch': {
-      const url = String(args.url ?? '');
-      return `Fetched ${truncateMid(url, 50)}`;
-    }
-    case 'web_search':
-    case 'web_browser': {
-      const query = String(args.query ?? args.url ?? '');
-      return `Searched ${truncateMid(query, 50)}`;
-    }
-    case 'todo': {
-      try {
-        const todos = JSON.parse(result) as Array<{ status: string }>;
-        const done = todos.filter((t) => t.status === 'completed').length;
-        return `Todo (${done}/${todos.length} done)`;
-      } catch {
-        return 'Todo updated';
-      }
-    }
-    case 'subagent': {
-      const task = String(args.task ?? args.prompt ?? '');
-      return `Subagent: ${truncateMid(task, 50)}`;
-    }
-    default: {
-      const firstArg = Object.values(args)[0];
-      if (typeof firstArg === 'string') return `${call.name} ${truncateMid(firstArg, 50)}`;
-      return call.name;
-    }
-  }
-}
-
-function truncatePath(p: string, max = 40): string {
-  if (p.length <= max) return p;
-  return '…' + p.slice(p.length - max + 1);
-}
-
-function truncateMid(s: string, max: number): string {
-  if (s.length <= max) return s;
-  return s.slice(0, max - 1) + '…';
+  return getRenderer(call.name).brief(call);
 }
 
 // ---------------------------------------------------------------------------

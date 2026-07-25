@@ -1,0 +1,82 @@
+/*
+ * Checkbox 组件基础样式（使用主题 CSS 变量，与 button.css / switch.css 一致）。
+ *
+ * 命名约定：cp-checkbox 前缀。
+ * 选中/半选/禁用态通过 Kobalte 注入的 data-checked / data-indeterminate / data-disabled 属性切换。
+ * :where() 用于降低 hover/focus 等状态选择器优先级，便于消费者覆盖。
+ */
+
+.cp-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-family-sans, sans-serif);
+  color: var(--foreground-base, #ededed);
+  vertical-align: middle;
+}
+
+/* ---- control (box) ---- */
+
+.cp-checkbox__control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: var(--radius-sm, 4px);
+  background-color: var(--background-surface, #141414);
+  border: 1px solid var(--border-base, #2a2a2a);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  cursor: pointer;
+}
+
+.cp-checkbox[data-checked] .cp-checkbox__control,
+.cp-checkbox[data-indeterminate] .cp-checkbox__control {
+  background-color: var(--accent-base, #3b82f6);
+  border-color: var(--accent-base, #3b82f6);
+}
+
+.cp-checkbox[data-disabled] .cp-checkbox__control {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:where(.cp-checkbox:focus-visible) .cp-checkbox__control {
+  box-shadow: 0 0 0 2px var(--background-base, #0a0a0a),
+    0 0 0 4px var(--accent-base, #3b82f6);
+}
+
+:where(.cp-checkbox:hover:not([data-disabled])) .cp-checkbox__control {
+  border-color: var(--accent-base, #3b82f6);
+}
+
+/* ---- indicator (check / dash glyph) ---- */
+
+.cp-checkbox__indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-foreground, #ffffff);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.cp-checkbox__check,
+.cp-checkbox__dash {
+  display: inline-block;
+  font-weight: 700;
+  user-select: none;
+}
+
+/* ---- label ---- */
+
+.cp-checkbox__label {
+  font-size: 0.875rem;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.cp-checkbox[data-disabled] .cp-checkbox__label {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

@@ -1,0 +1,145 @@
+/*
+ * Toast 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-toast 前缀。
+ * 变体通过 cp-toast--{variant} 切换边框/图标色。
+ * :where() 用于降低 hover/focus 等状态选择器优先级，便于消费者覆盖。
+ */
+
+/* ---- region / list ---- */
+
+.cp-toast__list {
+  position: fixed;
+  bottom: 1rem;
+  right: 1rem;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: calc(100% - 2rem);
+  max-width: 22rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.cp-toast__list > * {
+  pointer-events: auto;
+}
+
+/* ---- toast ---- */
+
+.cp-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  background-color: var(--background-surface, #141414);
+  color: var(--foreground-base, #ededed);
+  border: 1px solid var(--border-base, #2a2a2a);
+  border-left-width: 3px;
+  border-radius: var(--radius-md, 8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-family: var(--font-family-sans, sans-serif);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  animation: cp-toast-in 0.18s ease-out;
+  outline: none;
+}
+
+@keyframes cp-toast-in {
+  from { opacity: 0; transform: translateX(1rem); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* ---- variants (left accent border) ---- */
+
+.cp-toast--default {
+  border-left-color: var(--foreground-muted, #a0a0a0);
+}
+.cp-toast--success {
+  border-left-color: var(--success-base, #10b981);
+}
+.cp-toast--error {
+  border-left-color: var(--destructive-base, #ef4444);
+}
+.cp-toast--warning {
+  border-left-color: var(--warning-base, #f59e0b);
+}
+.cp-toast--info {
+  border-left-color: var(--accent-base, #3b82f6);
+}
+
+/* ---- content / title / description ---- */
+
+.cp-toast__content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.cp-toast__title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--foreground-base, #ededed);
+}
+
+.cp-toast__description {
+  font-size: 0.8125rem;
+  color: var(--foreground-muted, #a0a0a0);
+  word-break: break-word;
+}
+
+/* ---- close button ---- */
+
+.cp-toast__close {
+  appearance: none;
+  background: transparent;
+  border: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm, 4px);
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--foreground-muted, #a0a0a0);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+:where(.cp-toast__close:hover) {
+  background-color: var(--background-hover, #1e1e1e);
+  color: var(--foreground-base, #ededed);
+}
+
+:where(.cp-toast__close:focus-visible) {
+  box-shadow: 0 0 0 2px var(--background-surface, #141414),
+    0 0 0 4px var(--accent-base, #3b82f6);
+  outline: none;
+}
+
+/* ---- swipe gesture (Kobalte data-swipe) ---- */
+
+.cp-toast[data-swipe="move"] {
+  transform: translateX(var(--kb-toast-swipe-move-x, 0));
+}
+
+.cp-toast[data-swipe="cancel"] {
+  transform: translateX(0);
+  transition: transform 0.2s ease-out;
+}
+
+.cp-toast[data-swipe="end"] {
+  animation: cp-toast-swipe-out 0.1s ease-out forwards;
+}
+
+@keyframes cp-toast-swipe-out {
+  from { transform: translateX(var(--kb-toast-swipe-end-x, 0)); }
+  to { transform: translateX(100%); opacity: 0; }
+}

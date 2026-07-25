@@ -1,0 +1,82 @@
+/*
+ * Tag 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-tag 前缀。
+ */
+
+.cp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid transparent;
+  font-family: var(--font-family-sans, sans-serif);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  user-select: none;
+  vertical-align: middle;
+}
+
+/* ---- sizes ---- */
+
+.cp-tag--sm {
+  padding: 0.0625rem 0.375rem;
+  font-size: 0.6875rem;
+}
+.cp-tag--md {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+/* ---- colors ---- */
+
+.cp-tag--default {
+  background-color: var(--background-hover, #1e1e1e);
+  color: var(--foreground-base, #ededed);
+  border-color: var(--border-base, #2a2a2a);
+}
+.cp-tag--primary {
+  background-color: color-mix(in srgb, var(--accent-base, #3b82f6) 18%, transparent);
+  color: var(--accent-base, #3b82f6);
+  border-color: color-mix(in srgb, var(--accent-base, #3b82f6) 40%, transparent);
+}
+.cp-tag--success {
+  background-color: color-mix(in srgb, var(--success-base, #22c55e) 18%, transparent);
+  color: var(--success-base, #22c55e);
+  border-color: color-mix(in srgb, var(--success-base, #22c55e) 40%, transparent);
+}
+.cp-tag--warning {
+  background-color: color-mix(in srgb, var(--warning-base, #f59e0b) 18%, transparent);
+  color: var(--warning-base, #f59e0b);
+  border-color: color-mix(in srgb, var(--warning-base, #f59e0b) 40%, transparent);
+}
+.cp-tag--danger {
+  background-color: color-mix(in srgb, var(--destructive-base, #ef4444) 18%, transparent);
+  color: var(--destructive-base, #ef4444);
+  border-color: color-mix(in srgb, var(--destructive-base, #ef4444) 40%, transparent);
+}
+
+/* ---- close button ---- */
+
+.cp-tag__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.95rem;
+  height: 0.95rem;
+  padding: 0;
+  margin-left: 0.1rem;
+  border: none;
+  border-radius: var(--radius-sm, 4px);
+  background-color: transparent;
+  color: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+}
+:where(.cp-tag__close):hover {
+  opacity: 1;
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
+}

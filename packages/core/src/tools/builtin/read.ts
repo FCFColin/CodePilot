@@ -1,12 +1,11 @@
 import { promises as fsPromises } from 'node:fs';
 import path from 'node:path';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { ReadInput } from '../../tool-framework';
-import { ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
 import { decodeInput as makeDecoder, guardPathWithSandbox } from '../../tool-framework';
 import type { ToolV2 } from '../../tool-framework';
-import type { SandboxService } from '@codepilot/security';
-import { makeV2FromLegacy } from '../registry/v2-bridge';
+import { SandboxService } from '@codepilot/security';
 
 /**
  * Read tool — read a text file with optional offset/limit, or list a
@@ -105,20 +104,58 @@ export function execute(
 }
 
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
- * Read tool V2 — 通过 Tool.make 构造的 opaque ToolV2。
+ * Read tool V2 — 原生 Tool.make 构造的 opaque ToolV2。
  *
- * 集成 ManagedFiles（managedFiles: true）：read 大文件时，若 output 超过 100KB 阈值，
- * 写入 Managed File 并返回 `managed://<id>` URI，避免 LLM context 爆炸。
- * （legacy maxResultSizeChars: Infinity 不截断，V2 通过 ManagedFiles 兜底）
+ * 原生 V2 实现：直接实现 ToolV2 接口，不经过 makeV2FromLegacy。
+ * - execute 接收已解码输入（ReadInput.Type）+ V2 ToolCallContext
+ * - 路径解析使用 ctx.workdir（V2 上下文），沙箱校验直接调用 SandboxService
+ * - 暂不集成 ManagedFiles（V2 原生 ManagedFiles API 待落地，参考 glob pilot 决策）；
+ *   read 输出受 DEFAULT_LIMIT (2000) 行上限约束，大文件超出部分由 offset/limit 分页。
+ *
+ * legacy V1 `execute` 仍导出，向后兼容（测试与 ToolRegistry 适配层共用）。
  */
-export const ReadToolV2: ToolV2<typeof ReadInput.Type, unknown> = makeV2FromLegacy({
+export const ReadToolV2: ToolV2<typeof ReadInput.Type, unknown> = Tool.make({
   name,
   description,
   input: ReadInput,
-  execute,
-  managedFiles: true,
+  output: Schema.Unknown,
+  execute: (input, ctx) =>
+    Effect.gen(function* () {
+      const workdir = ctx.workdir ?? process.cwd();
+      const resolved = path.isAbsolute(input.path)
+        ? input.path
+        : path.resolve(workdir, input.path);
+      const sandbox = yield* SandboxService;
+      const pathCheck = yield* sandbox
+        .validatePath(resolved, 'read')
+        .pipe(Effect.catchAll((e) => Effect.succeed({ isSafe: false, reason: e.message })));
+      if (!pathCheck.isSafe) {
+        return yield* Effect.fail(
+          ToolError.permission(name, `Path rejected by sandbox: ${pathCheck.reason}`),
+        );
+      }
+
+      const type = yield* stat(resolved).pipe(
+        Effect.mapError((err) =>
+          ToolError.execution(name, `Unable to stat ${resolved}: ${err.message}`, err),
+        ),
+      );
+
+      if (type === 'directory') {
+        const output = yield* listDir(resolved);
+        return textResult(output, { metadata: { type: 'directory', path: resolved } });
+      }
+      if (type !== 'file') {
+        return yield* Effect.fail(
+          ToolError.execution(name, `Path is neither file nor directory: ${resolved}`),
+        );
+      }
+
+      const output = yield* readFile(resolved, input.offset ?? 1, input.limit ?? DEFAULT_LIMIT);
+      return textResult(output, { metadata: { type: 'file', path: resolved } });
+    }),
 });

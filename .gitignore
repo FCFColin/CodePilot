@@ -104,5 +104,13 @@ drizzle/
 # Third-party reference (physically kept, ignored by git/tsconfig/ripgrep)
 .reference/
 
+# 临时文件（计划/笔记/脚本，不入版本控制）
+tmp.md
+situation.txt
+count-lines2.ps1
+coverage-output*.txt
+# openapi.json 是 packages/core 本地产物，规范产物为根目录 api-spec.json
+packages/core/openapi.json
+
 # CodePilot 用户本地配置（含 api_key，不入版本控制）
 **/.config/codepilot/

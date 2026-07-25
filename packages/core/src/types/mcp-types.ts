@@ -19,6 +19,7 @@
 import type { Effect } from 'effect';
 import type {
   McpClientStatus,
+  McpHealthReport,
   McpError,
   McpServerConfig,
   McpToolInfo,
@@ -52,6 +53,8 @@ export interface McpClientInterface {
   readonly addServer: (name: string, config: McpServerConfig) => Effect.Effect<boolean, McpError>;
   readonly removeServer: (name: string) => Effect.Effect<boolean, McpError>;
   readonly disconnectAll: () => Effect.Effect<void, McpError>;
+  /** 对每个已配置 MCP server 执行实时健康探测 (P3-B-3)。 */
+  readonly healthCheck: () => Effect.Effect<McpHealthReport, never>;
 }
 
 /**

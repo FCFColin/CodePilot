@@ -17,6 +17,7 @@
  */
 export {
   createServer,
+  checkAuth,
   type ServerOptions,
   type HttpServer,
   type HttpRequest,

@@ -17,6 +17,6 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "effect": "^3.21.4"
+    "effect": "3.22.0"
   }
 }

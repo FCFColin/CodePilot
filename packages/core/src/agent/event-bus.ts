@@ -24,7 +24,7 @@
  * - subscribe 返回的 Stream 在 until 信号为 true 或队列关闭时优雅终止
  */
 import { Context, Duration, Effect, Layer, Queue, Ref, Schema, Stream } from 'effect';
-import type { AgentEvent, CriticalAgentEvent } from './types';
+import { type AgentEvent, isCriticalEvent } from './types';
 import type { SessionId } from '../session/store';
 
 // ============================================================================
@@ -38,11 +38,19 @@ import type { SessionId } from '../session/store';
  * - best-effort 队列：`Queue.dropping` —— 队列满时新事件被静默丢弃 + 计数 + 告警，
  *   保护 AgentLoop（生产者）不被慢消费者阻塞。仅用于 text_delta/thinking_delta。
  * - critical 队列：`Queue.bounded` —— 队列满时产生背压（生产者挂起），
- *   30s 超时后 fail effect，保证关键事件不丢失。用于 turn_end/error/goal_achieved/tool_result/usage。
+ *   30s 超时后 fail effect，保证关键事件不丢失。用于 turn_end/error/goal_achieved/tool_call/tool_result/usage。
  */
 export interface EventBusConfig {
   /** best-effort 队列容量。默认 512。critical 队列容量固定（见 DEFAULT_CRITICAL_QUEUE_CAPACITY）。 */
   readonly capacity?: number;
+  /**
+   * `publish` critical 路径背压超时毫秒数：critical 队列满时生产者最多等待此时长，
+   * 超时后 fail with EventBusError。默认 30000（30s）。
+   *
+   * 可在测试中配置为较小值（如 50ms）以避免实等 30s；同时避免 TestClock 与
+   * Effect.timeout + Queue.offer（bounded full）交互触发的 "Not a valid effect: undefined" 缺陷。
+   */
+  readonly criticalOfferTimeoutMs?: number;
 }
 
 /** best-effort 队列默认容量（流式文本片段，dropping 策略）。 */
@@ -51,8 +59,8 @@ export const DEFAULT_EVENT_BUS_CAPACITY = 512;
 /** critical 队列容量（生命周期/状态机关键事件，bounded 背压策略）。 */
 export const DEFAULT_CRITICAL_QUEUE_CAPACITY = 64;
 
-/** `publishCritical` 背压超时秒数：队列满时生产者最多等待 30s，超时后 fail。 */
-export const CRITICAL_OFFER_TIMEOUT_SECONDS = 30;
+/** `publish` critical 路径背压超时默认毫秒数：队列满时生产者最多等待 30s，超时后 fail。 */
+export const DEFAULT_CRITICAL_OFFER_TIMEOUT_MS = 30_000;
 
 // ============================================================================
 // 错误类型（P0-A）
@@ -61,7 +69,7 @@ export const CRITICAL_OFFER_TIMEOUT_SECONDS = 30;
 /**
  * EventBus 错误。
  *
- * 用于 `publishCritical` 背压超时（critical 队列满 30s 仍无消费者拉取）等
+ * 用于 `publish` critical 路径背压超时（critical 队列满 30s 仍无消费者拉取）等
  * 关键事件投递失败场景。caller 可 catch 此错误以避免阻断主流程。
  */
 export class EventBusError extends Schema.TaggedError<EventBusError>()('EventBusError', {
@@ -112,32 +120,22 @@ export interface AgentEventBusInterface {
   ) => Effect.Effect<Queue.Queue<AgentEventEnvelope>>;
 
   /**
-   * 发布事件到指定 session 的队列。
+   * 发布事件到指定 session 的队列（P0-A 内部按 event._tag 路由，不暴露 publishCritical）。
+   *
+   * 内部路由：
+   * - critical 事件（turn_end / error / goal_achieved / tool_call / tool_result / usage）→ critical 队列（bounded 64 背压）
+   * - best-effort 事件（text_delta / thinking_delta）→ best-effort 队列（dropping 512）
    *
    * 解耦语义：
    * - 队列未注册 / 已关闭：静默成功（生产者无感知）
-   * - 队列满：dropping 策略丢弃新事件，publish 仍成功，drop 计数 +1 + logWarning
-   * - publish 不阻塞 AgentLoop 主流程
-   *
-   * 仅用于 best-effort 事件（text_delta / thinking_delta / tool_call）。
-   * 关键事件（turn_end / error / goal_achieved / tool_result / usage）应走 `publishCritical`。
+   * - best-effort 队列满：dropping 策略丢弃新事件，publish 仍成功，drop 计数 +1 + logWarning
+   * - critical 队列满（bounded 64）：产生背压，生产者挂起等待消费者拉取；
+   *   等待超过 {@link DEFAULT_CRITICAL_OFFER_TIMEOUT_MS}（30s，可经 EventBusConfig.criticalOfferTimeoutMs 配置）
+   *   fail with `EventBusError`。caller 应 catch 此错误以避免阻断主流程（通常记录告警后继续）。
    */
-  readonly publish: (sessionId: SessionId, event: AgentEvent) => Effect.Effect<void>;
-
-  /**
-   * 发布关键事件到指定 session 的 critical 队列（P0-A 背压路径）。
-   *
-   * 语义：
-   * - 队列未注册 / 已关闭：静默成功（与 publish 一致，生产者无感知）
-   * - 队列满（bounded 64）：产生背压，生产者挂起等待消费者拉取
-   * - 等待超过 {@link CRITICAL_OFFER_TIMEOUT_SECONDS}（30s）：fail with `EventBusError`
-   * - 关键事件不丢弃（背压保证送达，除非超时或 session 已关闭）
-   *
-   * caller 应 catch `EventBusError` 以避免 30s 超时阻断主流程（通常记录告警后继续）。
-   */
-  readonly publishCritical: (
+  readonly publish: (
     sessionId: SessionId,
-    event: CriticalAgentEvent,
+    event: AgentEvent,
   ) => Effect.Effect<void, EventBusError>;
 
   /**
@@ -188,6 +186,8 @@ interface BusState {
 interface SessionQueues {
   readonly criticalQueue: Queue.Queue<AgentEventEnvelope>;
   readonly bestEffortQueue: Queue.Queue<AgentEventEnvelope>;
+  /** publish critical 路径背压超时（ms），来自 EventBusConfig.criticalOfferTimeoutMs。 */
+  readonly criticalOfferTimeoutMs: number;
   seqCounter: number;
 }
 
@@ -239,6 +239,8 @@ function makeAgentEventBus(registerFinalizer: boolean) {
       if (existing !== undefined) return existing.bestEffortQueue;
 
       const bestEffortCapacity = config?.capacity ?? DEFAULT_EVENT_BUS_CAPACITY;
+      const criticalOfferTimeoutMs =
+        config?.criticalOfferTimeoutMs ?? DEFAULT_CRITICAL_OFFER_TIMEOUT_MS;
       // critical 队列：bounded 背压（满则挂起生产者，不丢弃）
       const criticalQueue = yield* Queue.bounded<AgentEventEnvelope>(
         DEFAULT_CRITICAL_QUEUE_CAPACITY,
@@ -251,6 +253,7 @@ function makeAgentEventBus(registerFinalizer: boolean) {
         queues.set(sessionId as string, {
           criticalQueue,
           bestEffortQueue,
+          criticalOfferTimeoutMs,
           seqCounter: 0,
         });
         return { ...s, queues };
@@ -260,22 +263,54 @@ function makeAgentEventBus(registerFinalizer: boolean) {
       return bestEffortQueue;
     });
 
+    // P0-A: publish 内部按 event._tag 路由（不暴露 publishCritical，保持接口兼容）。
+    //   - critical 事件 → criticalQueue（bounded 64 背压，满则挂起，超时 → EventBusError）
+    //   - best-effort 事件 → bestEffortQueue（dropping 512，满则丢弃 + 计数 + logWarning）
+    //
+    // 关键设计：仅在 critical 队列可能满时才附加 Effect.timeout，避免对每次非阻塞 offer
+    // 都在 TestClock 上注册 sleep 事件。TestClock.sleep 在中断时不清理
+    // data.sleeps 条目（Effect 3.22 已知缺陷），大量 abandoned deferred 会导致
+    // TestClock.adjust 时 "Not a valid effect: undefined"。
+    // 通过 Queue.size 预检：非满时直接 offer（无 timeout 开销、无 TestClock 污染），
+    // 满时才走 timeout 背压路径。极端竞态下（size 检查后队列被填满）offer 仍会
+    // 阻塞，但下一轮调用会进入 timeout 分支，不会永久卡死。
+    //
+    // 超时时长通过 EventBusConfig.criticalOfferTimeoutMs 配置（默认 30s），测试中
+    // 可设为小值（如 50ms）+ 真实时钟，规避 TestClock + Effect.timeout + Queue.offer
+    // （bounded full）交互触发的 "Not a valid effect: undefined" 缺陷。
     const publish = Effect.fn('AgentEventBus.publish')(function* (
       sessionId: SessionId,
       event: AgentEvent,
     ) {
       const entry = yield* Ref.modify(
         state,
-        (s): [{ queue: Queue.Queue<AgentEventEnvelope>; seq: number } | undefined, BusState] => {
+        (s): [
+          {
+            criticalQueue: Queue.Queue<AgentEventEnvelope>;
+            bestEffortQueue: Queue.Queue<AgentEventEnvelope>;
+            seq: number;
+            timeoutMs: number;
+          } | undefined,
+          BusState,
+        ] => {
           const existing = s.queues.get(sessionId as string);
           if (!existing) return [undefined, s];
           const seq = existing.seqCounter + 1;
           const queues = new Map(s.queues);
           queues.set(sessionId as string, { ...existing, seqCounter: seq });
-          return [{ queue: existing.bestEffortQueue, seq }, { ...s, queues }];
+          return [
+            {
+              criticalQueue: existing.criticalQueue,
+              bestEffortQueue: existing.bestEffortQueue,
+              seq,
+              timeoutMs: existing.criticalOfferTimeoutMs,
+            },
+            { ...s, queues },
+          ];
         },
       );
 
+      // 队列未注册 / 已关闭：静默成功（生产者无感知）
       if (!entry) return;
 
       const envelope: AgentEventEnvelope = {
@@ -285,8 +320,32 @@ function makeAgentEventBus(registerFinalizer: boolean) {
         event,
       };
 
-      // dropping 队列：满则返回 false（丢弃）；closed 也返回 false（已被 catchAllCause 兜底）
-      const offered = yield* Queue.offer(entry.queue, envelope).pipe(
+      if (isCriticalEvent(event)) {
+        // critical 路径：bounded 64 背压，满则挂起，超时 → EventBusError
+        // 预检队列容量：非满时直接 offer，避免无谓的 timeout sleep 注册
+        const size = yield* Queue.size(entry.criticalQueue);
+        if (size < DEFAULT_CRITICAL_QUEUE_CAPACITY) {
+          yield* Queue.offer(entry.criticalQueue, envelope);
+          return;
+        }
+        // bounded 队列满：挂起（背压）；超时 → TimeoutException → 转 EventBusError
+        const timeoutMs = entry.timeoutMs;
+        yield* Queue.offer(entry.criticalQueue, envelope).pipe(
+          Effect.timeout(Duration.millis(timeoutMs)),
+          Effect.catchTag('TimeoutException', () =>
+            Effect.fail(
+              new EventBusError({
+                message: `publish(critical) timed out after ${timeoutMs}ms (critical queue full, sessionId=${sessionId as string})`,
+              }),
+            ),
+          ),
+          Effect.asVoid,
+        );
+        return;
+      }
+
+      // best-effort 路径：dropping 队列，满则返回 false（丢弃）；closed 也返回 false（已被 catchAllCause 兜底）
+      const offered = yield* Queue.offer(entry.bestEffortQueue, envelope).pipe(
         Effect.catchAllCause((cause) =>
           Effect.logWarning('[EventBus] publish offer failed', { cause }).pipe(
             Effect.as<boolean>(false),
@@ -306,54 +365,6 @@ function makeAgentEventBus(registerFinalizer: boolean) {
         });
       }
     });
-
-    // P0-A: publishCritical 不使用 Effect.fn，改用普通函数返回 Effect.gen。
-    // 原因：Effect.fn 的 tracing 包装与 Effect.timeout + TestClock 中断交互存在 bug
-    //（中断回调返回 undefined → runtime die "Not a valid effect: undefined"），
-    // 普通 Effect.gen 不触发该路径，且 publishCritical 非 hot path，tracing 可省略。
-    const publishCritical = (
-      sessionId: SessionId,
-      event: CriticalAgentEvent,
-    ): Effect.Effect<void, EventBusError> =>
-      Effect.gen(function* () {
-        const entry = yield* Ref.modify(
-          state,
-          (s): [
-            { queue: Queue.Queue<AgentEventEnvelope>; seq: number } | undefined,
-            BusState,
-          ] => {
-            const existing = s.queues.get(sessionId as string);
-            if (!existing) return [undefined, s];
-            const seq = existing.seqCounter + 1;
-            const queues = new Map(s.queues);
-            queues.set(sessionId as string, { ...existing, seqCounter: seq });
-            return [{ queue: existing.criticalQueue, seq }, { ...s, queues }];
-          },
-        );
-
-        // 队列未注册 / 已关闭：静默成功（与 publish 一致，生产者无感知）
-        if (!entry) return;
-
-        const envelope: AgentEventEnvelope = {
-          sessionId,
-          seq: entry.seq,
-          emittedAt: Date.now(),
-          event,
-        };
-
-        // bounded 队列：满则挂起（背压）；30s 超时 → TimeoutException → 转 EventBusError
-        yield* Queue.offer(entry.queue, envelope).pipe(
-          Effect.timeout(Duration.seconds(CRITICAL_OFFER_TIMEOUT_SECONDS)),
-          Effect.catchTag('TimeoutException', () =>
-            Effect.fail(
-              new EventBusError({
-                message: `publishCritical timed out after ${CRITICAL_OFFER_TIMEOUT_SECONDS}s (critical queue full, sessionId=${sessionId as string})`,
-              }),
-            ),
-          ),
-          Effect.asVoid,
-        );
-      });
 
     const subscribe = Effect.fn('AgentEventBus.subscribe')(function* (
       sessionId: SessionId,
@@ -440,7 +451,6 @@ function makeAgentEventBus(registerFinalizer: boolean) {
     return AgentEventBus.of({
       register,
       publish,
-      publishCritical,
       subscribe,
       shutdown,
       shutdownAll,

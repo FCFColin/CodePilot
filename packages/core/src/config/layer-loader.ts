@@ -69,7 +69,6 @@ const parseConfigFile = (
       if (filename.endsWith('.json')) return JSON.parse(content) as Record<string, unknown>;
       if (filename.endsWith('.yml') || filename.endsWith('.yaml')) {
         // 动态 import (T2.J.1): yaml 为可选依赖, 缺失则跳过 (返回空对象)
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-import
         let yamlMod: { parse: (s: string) => unknown } | null;
         try {
           yamlMod = await (Function('return import("yaml")')() as Promise<{

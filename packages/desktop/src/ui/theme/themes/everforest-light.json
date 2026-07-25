@@ -1,0 +1,30 @@
+{
+  "name": "everforest-light",
+  "displayName": "Everforest Light",
+  "mode": "light",
+  "colors": {
+    "background": "#f3ead3",
+    "surface": "#eae0c7",
+    "hover": "#ddd2b3",
+    "foreground": "#5c6a72",
+    "foregroundMuted": "#7a8478",
+    "foregroundSubtle": "#939991",
+    "border": "#e0dcc7",
+    "borderStrong": "#c8c1a8",
+    "accent": "#87af87",
+    "accentForeground": "#f3ead3",
+    "destructive": "#f85552",
+    "destructiveForeground": "#f3ead3",
+    "success": "#87af87",
+    "warning": "#dfa000"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

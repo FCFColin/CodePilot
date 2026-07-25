@@ -1,10 +1,11 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { WorkflowInput, toInputSchema } from '../schema';
 import {
+  Tool,
   ToolContext,
   ToolDefinition,
   ToolError,
@@ -13,7 +14,6 @@ import {
   type ToolV2,
 } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
-import { toolDefinitionToV2 } from './registry/v2-bridge';
 
 const name = 'workflow';
 const description = `Workflow: run/list/get/cancel. Persists to ~/.codepilot/workflows/{id}.json. 'run' parses a definition (JSON {name,prompt,dependsOn?} array, markdown '## name > deps', or 'steps' for linear chain) into topologically-sorted steps (no execution).`;
@@ -238,12 +238,9 @@ const fmtSteps = (steps: readonly WorkflowStep[]): string =>
         .join('\n')
     : '  (no steps)';
 
-export function execute(
-  rawInput: unknown,
-  _ctx: ToolContext,
-): Effect.Effect<ToolResult, ToolError> {
+/** workflow 核心逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。 */
+function runWorkflow(input: typeof WorkflowInput.Type): Effect.Effect<ToolResult, ToolError> {
   return Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
     switch (input.action) {
       case 'run': {
         const def = input.definition?.trim() ?? '';
@@ -298,6 +295,16 @@ export function execute(
   });
 }
 
+export function execute(
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> {
+  return Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runWorkflow(input);
+  });
+}
+
 export const WorkflowTool: ToolDefinition = {
   name,
   description,
@@ -305,7 +312,10 @@ export const WorkflowTool: ToolDefinition = {
   execute,
   maxResultSizeChars: 10000,
 };
-export const WorkflowToolV2: ToolV2<typeof WorkflowInput.Type, unknown> = toolDefinitionToV2(
-  WorkflowTool,
-  WorkflowInput,
-);
+export const WorkflowToolV2: ToolV2<typeof WorkflowInput.Type, unknown> = Tool.make({
+  name,
+  description,
+  input: WorkflowInput,
+  output: Schema.Unknown,
+  execute: (input, _ctx) => runWorkflow(input),
+});

@@ -40,12 +40,12 @@ const baselineFlag = process.argv.includes('--baseline');
 const skipInstall = process.argv.includes('--skip-install');
 const sourcemapsFlag = process.argv.includes('--sourcemaps');
 
-// 主包名 (与 packages/codepilot/package.json 一致)
+// 主包名 (与 packages/cli/package.json 一致)
 const PKG_NAME = 'codepilot';
 
 // ---------------------------------------------------------------------------
 // 12 个目标平台矩阵 (3 OS × 多 arch × glibc/musl × avx2/baseline)
-// 与 opencode-temp/repo/packages/codepilot/script/build.ts allTargets 对齐
+// 与 opencode-temp/repo/packages/cli/script/build.ts allTargets 对齐
 // ---------------------------------------------------------------------------
 
 interface BuildTarget {
@@ -132,7 +132,7 @@ for (const item of targets) {
       execArgv: [`--user-agent=codepilot/${VERSION}`, '--use-system-ca', '--'],
       windows: {},
     },
-    entrypoints: ['./packages/codepilot/src/index.ts'],
+    entrypoints: ['./packages/cli/src/index.ts'],
     define: {
       CODEPILOT_VERSION: `'${VERSION}'`,
       CODEPILOT_CHANNEL: `'${CHANNEL}'`,

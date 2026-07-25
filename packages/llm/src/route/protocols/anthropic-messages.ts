@@ -11,7 +11,7 @@
 // 避免并发流互相污染。
 
 import type { LLMRequest, ProviderResponse, ToolCall } from '../../types';
-import type { Protocol } from '../protocol';
+import type { Protocol } from './types';
 import { parseToolArguments } from '../utils/tool-stream';
 
 // ============================================================================

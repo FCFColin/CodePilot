@@ -1,10 +1,9 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { MemoryService } from '../memory';
 import { MemoryInput } from '../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '../tool-framework';
-import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * memory tool — 跨会话持久记忆操作（迁移自 Python memory/manager.py）。
@@ -42,19 +41,19 @@ export interface MemoryToolDeps {
 }
 
 /**
- * memory 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ * memory 工具核心执行（接收**已解码**输入，供 V2 + 测试共用）。
+ *
+ * P2-C-1: 从 executeMemoryTool 提取为独立核心，V2 原生 execute 直接调用，
+ * 避免 V2 路径重复解码（makeV2FromLegacy 已移除）。
  *
  * @param deps.memory MemoryService 实例
- * @param rawInput 工具输入（待解码）
- * @param _ctx 工具上下文
+ * @param input 已解码的 MemoryInput
  */
-export const executeMemoryTool = (
+export const runMemory = (
   deps: MemoryToolDeps,
-  rawInput: unknown,
-  _ctx: ToolContext,
+  input: MemoryInputType,
 ): Effect.Effect<ToolResult, ToolError> =>
   Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
     const mem = deps.memory;
 
     switch (input.action) {
@@ -191,21 +190,38 @@ export const executeMemoryTool = (
     }
   });
 
+/**
+ * memory 工具执行函数（V1 兼容入口，解码 rawInput 后委托 runMemory）。
+ *
+ * @param deps.memory MemoryService 实例
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
+ */
+export const executeMemoryTool = (
+  deps: MemoryToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runMemory(deps, input);
+  });
+
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
- * 创建 memory 工具 V2 实例（opaque ToolV2）。
+ * 创建 memory 工具 V2 实例（原生 opaque ToolV2）。
  *
- * V2 通过 makeV2FromLegacy 桥接，内部调用 executeMemoryTool（保留业务逻辑）。
- *
+ * 原生 V2 实现：直接 Tool.make，execute 接收已解码输入并调用 runMemory（无重复解码）。
  * 未集成 ManagedFiles（memory output 为列表/文本，不会超阈值）。
  */
 export const makeMemoryToolV2 = (deps: MemoryToolDeps): ToolV2<typeof MemoryInput.Type, unknown> =>
-  makeV2FromLegacy({
+  Tool.make({
     name,
     description,
     input: MemoryInput,
-    execute: (rawInput, ctx) => executeMemoryTool(deps, rawInput, ctx),
+    output: Schema.Unknown,
+    execute: (input) => runMemory(deps, input),
   });

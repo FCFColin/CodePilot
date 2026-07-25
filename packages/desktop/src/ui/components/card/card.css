@@ -1,0 +1,59 @@
+/*
+ * Card 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-card 前缀避免与消费者样式冲突。
+ * 颜色/圆角/字体通过 CSS 变量注入，fallback 值对齐 DARK_THEME。
+ */
+
+.cp-card {
+  display: block;
+  border-radius: var(--radius-lg, 12px);
+  background-color: var(--background-surface, #141414);
+  color: var(--foreground-base, #ededed);
+  font-family: var(--font-family-sans, sans-serif);
+  transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+/* ---- variants ---- */
+
+.cp-card--default {
+  border: 1px solid var(--border-base, #2a2a2a);
+}
+
+.cp-card--elevated {
+  border: 1px solid var(--border-base, #2a2a2a);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.cp-card--outlined {
+  border: 1px solid var(--border-strong, #3a3a3a);
+  background-color: transparent;
+}
+
+.cp-card--interactive {
+  border: 1px solid var(--border-base, #2a2a2a);
+  cursor: pointer;
+}
+:where(.cp-card--interactive):hover {
+  background-color: var(--background-hover, #1e1e1e);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+:where(.cp-card--interactive):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--background-base, #0a0a0a),
+    0 0 0 4px var(--accent-base, #3b82f6);
+}
+
+/* ---- padding ---- */
+
+.cp-card--pad-sm {
+  padding: 0.5rem;
+}
+.cp-card--pad-md {
+  padding: 1rem;
+}
+.cp-card--pad-lg {
+  padding: 1.5rem;
+}

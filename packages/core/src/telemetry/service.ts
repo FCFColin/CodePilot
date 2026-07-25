@@ -50,6 +50,33 @@ export function isTelemetryEnabled(env: Record<string, string | undefined> = pro
 // TelemetryBackendTag — 抽象 OpenTelemetry 实现
 // ============================================================================
 
+
+// ============================================================================
+// OTel GenAI 语义约定（OpenTelemetry GenAI Semantic Conventions）
+// ============================================================================
+
+/**
+ * OTel GenAI 语义约定属性键名（P3-A-1, ADR-001）。
+ *
+ * 遵循 OpenTelemetry GenAI Semantic Conventions，用于在 span/metric 上标注
+ * GenAI 操作的标准化属性，使导出到 Grafana Tempo / Jaeger / Honeycomb 等
+ * OTLP 后端的数据可被 GenAI 仪表盘统一识别。
+ *
+ * @see https://opentelemetry.io/docs/specs/semconv/gen-ai/
+ */
+export const GEN_AI_ATTRIBUTES = {
+  /** GenAI 操作名（如 "chat" / "generate" / "tool_call"）。 */
+  OPERATION_NAME: 'gen_ai.operation.name',
+  /** GenAI 系统标识（如 "openai" / "anthropic" / "deepseek"）。 */
+  SYSTEM: 'gen_ai.system',
+  /** 请求使用的模型名（如 "gpt-4o" / "deepseek-chat"）。 */
+  REQUEST_MODEL: 'gen_ai.request.model',
+  /** 输入 token 用量（prompt tokens）。 */
+  USAGE_INPUT_TOKENS: 'gen_ai.usage.input_tokens',
+  /** 输出 token 用量（completion tokens）。 */
+  USAGE_OUTPUT_TOKENS: 'gen_ai.usage.output_tokens',
+} as const;
+
 export class TelemetryBackendTag extends Context.Tag('TelemetryBackend')<
   TelemetryBackendTag,
   TelemetryBackend
@@ -88,6 +115,23 @@ export class TelemetryService extends Context.Tag('TelemetryService')<
     readonly recordHistogram: (
       name: MetricName,
       value: number,
+      attributes?: MetricAttributes,
+    ) => Effect.Effect<void, TelemetryError>;
+
+    /**
+     * 记录通用指标（P3-A-1）：name/value/unit/attributes。
+     * 实现按 histogram 观测处理（OTLP 导出时按 metric 原名上报）。
+     */
+    readonly recordMetric: (
+      name: string,
+      value: number,
+      unit?: string,
+      attributes?: MetricAttributes,
+    ) => Effect.Effect<void, TelemetryError>;
+
+    /** 记录一次性事件（P3-A-1）：作为无 duration 的 span 上报。 */
+    readonly recordEvent: (
+      name: string,
       attributes?: MetricAttributes,
     ) => Effect.Effect<void, TelemetryError>;
 
@@ -196,6 +240,29 @@ export const TelemetryLive = (): Layer.Layer<TelemetryService, never, TelemetryB
               ),
             ),
 
+        recordMetric: (name, value, _unit, attributes) =>
+          backend
+            .recordHistogram(name as MetricName, value, attributes)
+            .pipe(
+              Effect.catchAll((e) =>
+                Effect.logWarning(`Telemetry recordMetric failed: ${String(e)}`).pipe(
+                  Effect.andThen(Effect.void),
+                ),
+              ),
+            ),
+
+        recordEvent: (name, attributes) =>
+          Effect.gen(function* () {
+            const span = yield* backend.startSpan(`event.${name}`, attributes);
+            yield* span.end();
+          }).pipe(
+            Effect.catchAll((e) =>
+              Effect.logWarning(`Telemetry recordEvent failed: ${String(e)}`).pipe(
+                Effect.andThen(Effect.void),
+              ),
+            ),
+          ),
+
         recordLlmCall: (input) =>
           Effect.gen(function* () {
             yield* backend.incrementCounter('llm.calls', 1);
@@ -278,6 +345,8 @@ export const TelemetryNoopLive: Layer.Layer<TelemetryService, never> = Layer.eff
 
       incrementCounter: () => Effect.void,
       recordHistogram: () => Effect.void,
+      recordMetric: () => Effect.void,
+      recordEvent: () => Effect.void,
 
       recordLlmCall: () => Effect.void,
       recordToolCall: () => Effect.void,
@@ -310,6 +379,38 @@ export const MockTelemetryBackendLive = (
     recordHistogram: () => Effect.void,
     shutdown: () => Effect.void,
   });
+
+// ============================================================================
+// TelemetryOtlpStubLive — OTLP opt-in stub (P1-A-6, ADR-001)
+// ============================================================================
+
+/**
+ * OTLP 后端 stub (P1-A-6, ADR-001)。
+ *
+ * Desktop/Server 模式可 opt-in OTLP 上报。本实现为 stub:
+ * - enabled = true（调用方通过 isTelemetryEnabled / OTEL_EXPORTER_OTLP_ENDPOINT 决定是否装配）
+ * - 所有 span/metric 操作为 no-op，附带 TODO 等待 P3-A 接入 @opentelemetry/sdk-node
+ *
+ * 未来实现 (P3-A-2): 遵循 OTel GenAI semantic conventions，通过 OTLP HTTP/protobuf
+ * 上报到用户配置的 endpoint，字段包含 gen_ai.operation.name / gen_ai.system /
+ * gen_ai.request.model / gen_ai.usage.input_tokens / gen_ai.usage.output_tokens。
+ *
+ * 装配方式: Layer.provide(TelemetryLive(), TelemetryOtlpStubLive)
+ */
+export const TelemetryOtlpStubLive: Layer.Layer<TelemetryBackendTag, never> = Layer.succeed(
+  TelemetryBackendTag,
+  {
+    enabled: true,
+    // TODO(P3-A-2): 接入 @opentelemetry/sdk-node，创建真实 tracer + OTLP exporter
+    startSpan: () => Effect.succeed(noopSpan),
+    // TODO(P3-A-2): 通过 OTLP HTTP 上报 counter
+    incrementCounter: () => Effect.void,
+    // TODO(P3-A-2): 通过 OTLP HTTP 上报 histogram
+    recordHistogram: () => Effect.void,
+    // TODO(P3-A-2): flush + close OTLP exporter
+    shutdown: () => Effect.void,
+  },
+);
 
 // ============================================================================
 // withSpan — Effect 风格的 trace 装饰器（对应 Python spans.trace 装饰器）

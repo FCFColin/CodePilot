@@ -29,7 +29,10 @@
 // 原因: Electron renderer (sandbox: true + nodeIntegration: false) 是纯浏览器上下文,
 // 无法 import node:* 模块; 顶层 import 会导致 Vite 外部化为空模块或 CORS 拦截。
 // 仅在 Node 环境 (TUI / Core) 调用时按需加载。
-import { detectImageFormatFromBuffer, type RawImageBuffer } from './index';
+// P1-2-3: 直接从具体文件导入，不经过 ./index barrel，消除循环依赖
+// （clipboard.ts → index.ts → clipboard.ts 循环）
+import { detectImageFormatFromBuffer } from './validation';
+import type { RawImageBuffer } from './types';
 
 // ============================================================================
 // 平台特定的剪贴板命令配置

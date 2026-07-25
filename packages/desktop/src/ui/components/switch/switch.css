@@ -1,0 +1,82 @@
+/*
+ * Switch 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-switch 前缀。
+ * 选中态通过 Kobalte 注入的 data-checked 属性切换。
+ */
+
+.cp-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-family-sans, sans-serif);
+  color: var(--foreground-base, #ededed);
+  vertical-align: middle;
+}
+
+/* ---- control (track) ---- */
+
+.cp-switch__control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 2.5rem;
+  height: 1.5rem;
+  padding: 0.1875rem;
+  border-radius: var(--radius-full, 9999px);
+  background-color: var(--background-hover, #1e1e1e);
+  border: 1px solid var(--border-base, #2a2a2a);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  cursor: pointer;
+}
+
+.cp-switch[data-checked] .cp-switch__control {
+  background-color: var(--accent-base, #3b82f6);
+  border-color: var(--accent-base, #3b82f6);
+}
+
+.cp-switch[data-disabled] .cp-switch__control {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cp-switch:focus-visible .cp-switch__control {
+  box-shadow: 0 0 0 2px var(--background-base, #0a0a0a),
+    0 0 0 4px var(--accent-base, #3b82f6);
+}
+
+/* ---- thumb ---- */
+
+.cp-switch__thumb {
+  display: block;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: var(--radius-full, 9999px);
+  background-color: var(--foreground-base, #ededed);
+  transition: transform 0.15s ease;
+}
+
+.cp-switch[data-checked] .cp-switch__thumb {
+  transform: translateX(1rem);
+}
+
+/* ---- loading spinner ---- */
+
+.cp-switch__spinner {
+  position: absolute;
+  left: 0.1875rem;
+  color: var(--foreground-muted, #a0a0a0);
+}
+
+/* ---- label ---- */
+
+.cp-switch__label {
+  font-size: 0.875rem;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.cp-switch[data-disabled] .cp-switch__label {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

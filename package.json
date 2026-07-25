@@ -1,6 +1,7 @@
 {
   "name": "codepilot",
   "private": true,
+  "//effect-canary": "Effect-TS deps (effect/@effect/platform/@effect/schema) are pinned to exact resolved versions (P2-D-2). Run a weekly CI canary job to test compatibility against the latest effect releases before bumping the pinned versions.",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -23,7 +24,9 @@
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
     "eslint": "^9.0.0",
+    "eslint-plugin-import": "^2.32.0",
     "prettier": "^3.3.3",
+    "ts-complexity": "^0.0.3",
     "tsup": "^8.3.5",
     "typescript": "^5.6.3"
   },

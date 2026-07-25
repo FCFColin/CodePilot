@@ -143,6 +143,8 @@ function makeTestTelemetryLive(): {
       recordException: () => Effect.void,
       incrementCounter: () => Effect.void,
       recordHistogram: () => Effect.void,
+      recordMetric: () => Effect.void,
+      recordEvent: () => Effect.void,
       recordLlmCall: (input) =>
         Effect.gen(function* () {
           const rid = yield* getRequestId();

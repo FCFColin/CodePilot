@@ -1,0 +1,106 @@
+/*
+ * Spinner 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-spinner 前缀。
+ */
+
+.cp-spinner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  color: var(--accent-base, #3b82f6);
+}
+
+/* ---- sizes ---- */
+
+.cp-spinner--sm .cp-spinner__ring {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-width: 2px;
+}
+.cp-spinner--md .cp-spinner__ring {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-width: 2px;
+}
+.cp-spinner--lg .cp-spinner__ring {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-width: 3px;
+}
+
+.cp-spinner--sm .cp-spinner__dot,
+.cp-spinner--sm .cp-spinner__bar {
+  --cp-spinner-unit: 0.25rem;
+}
+.cp-spinner--md .cp-spinner__dot,
+.cp-spinner--md .cp-spinner__bar {
+  --cp-spinner-unit: 0.375rem;
+}
+.cp-spinner--lg .cp-spinner__dot,
+.cp-spinner--lg .cp-spinner__bar {
+  --cp-spinner-unit: 0.5rem;
+}
+
+/* ---- variant: default (ring) ---- */
+
+.cp-spinner__ring {
+  display: block;
+  border-style: solid;
+  border-color: var(--border-base, #2a2a2a);
+  border-top-color: currentColor;
+  border-radius: var(--radius-full, 9999px);
+  animation: cp-spinner-rotate 0.8s linear infinite;
+}
+
+@keyframes cp-spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- variant: dots ---- */
+
+.cp-spinner__dot {
+  width: var(--cp-spinner-unit);
+  height: var(--cp-spinner-unit);
+  border-radius: var(--radius-full, 9999px);
+  background-color: currentColor;
+  margin: 0 calc(var(--cp-spinner-unit) * 0.3);
+  animation: cp-spinner-bounce 1s ease-in-out infinite;
+}
+
+@keyframes cp-spinner-bounce {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.6);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ---- variant: bars ---- */
+
+.cp-spinner__bar {
+  width: calc(var(--cp-spinner-unit) * 0.5);
+  height: calc(var(--cp-spinner-unit) * 2.2);
+  margin: 0 calc(var(--cp-spinner-unit) * 0.2);
+  background-color: currentColor;
+  border-radius: var(--radius-sm, 4px);
+  animation: cp-spinner-bars 1s ease-in-out infinite;
+}
+
+@keyframes cp-spinner-bars {
+  0%,
+  100% {
+    transform: scaleY(0.4);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}

@@ -1,7 +1,8 @@
 /** worktree tools — enter/exit git worktree（接通 GitService）。 */
-import { Effect, Ref } from 'effect';
+import { Effect, Ref, Schema } from 'effect';
 import { EnterWorktreeInput, ExitWorktreeInput, toInputSchema } from '../schema';
 import {
+  Tool,
   ToolContext,
   ToolDefinition,
   ToolError,
@@ -12,7 +13,6 @@ import {
 import { decodeInput as makeDecoder } from '../utils';
 import { GitService } from '../git/service';
 import type { WorktreeInfo } from '../git/types';
-import { toolDefinitionToV2 } from './registry/v2-bridge';
 
 interface WorktreeEntry {
   readonly branch: string;
@@ -29,12 +29,11 @@ export const listWorktrees = () => Effect.map(Ref.get(getRef()), (m) => Array.fr
 export const enterName = 'enter_worktree';
 export const enterDescription = `Create and enter a git worktree on the given branch. This isolates feature work from the main working tree. Pass 'branch' (required) and an optional 'path' (defaults to ../<branch>-worktree). The tool creates a real git worktree via 'git worktree add' and switches the agent's working directory to the new worktree.`;
 
-function executeEnter(
-  rawInput: unknown,
-  _ctx: ToolContext,
+/** enter_worktree 核心逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。 */
+function runEnterWorktree(
+  input: typeof EnterWorktreeInput.Type,
 ): Effect.Effect<ToolResult, ToolError, GitService> {
   return Effect.gen(function* () {
-    const input = yield* makeDecoder(enterName, EnterWorktreeInput)(rawInput);
     const git = yield* GitService;
     const wtInfo: WorktreeInfo | null = yield* git.createWorktree({
       name: input.branch,
@@ -69,6 +68,16 @@ function executeEnter(
   });
 }
 
+function executeEnter(
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError, GitService> {
+  return Effect.gen(function* () {
+    const input = yield* makeDecoder(enterName, EnterWorktreeInput)(rawInput);
+    return yield* runEnterWorktree(input);
+  });
+}
+
 export const EnterWorktreeTool: ToolDefinition = {
   name: enterName,
   description: enterDescription,
@@ -81,12 +90,11 @@ export const EnterWorktreeTool: ToolDefinition = {
 export const exitName = 'exit_worktree';
 export const exitDescription = `Exit a git worktree and optionally remove it. Pass 'branch' to exit a specific worktree (defaults to the most recently entered) and 'remove' (default true) to delete the worktree directory. The agent's working directory is switched back to the main working tree.`;
 
-function executeExit(
-  rawInput: unknown,
-  _ctx: ToolContext,
+/** exit_worktree 核心逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。 */
+function runExitWorktree(
+  input: typeof ExitWorktreeInput.Type,
 ): Effect.Effect<ToolResult, ToolError, GitService> {
   return Effect.gen(function* () {
-    const input = yield* makeDecoder(exitName, ExitWorktreeInput)(rawInput);
     const git = yield* GitService;
     const ref = getRef();
     const map = yield* Ref.get(ref);
@@ -127,6 +135,16 @@ function executeExit(
   });
 }
 
+function executeExit(
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError, GitService> {
+  return Effect.gen(function* () {
+    const input = yield* makeDecoder(exitName, ExitWorktreeInput)(rawInput);
+    return yield* runExitWorktree(input);
+  });
+}
+
 export const ExitWorktreeTool: ToolDefinition = {
   name: exitName,
   description: exitDescription,
@@ -136,7 +154,24 @@ export const ExitWorktreeTool: ToolDefinition = {
   isReadOnly: () => false,
 };
 
-export const EnterWorktreeToolV2: ToolV2<typeof EnterWorktreeInput.Type, unknown> =
-  toolDefinitionToV2(EnterWorktreeTool, EnterWorktreeInput);
-export const ExitWorktreeToolV2: ToolV2<typeof ExitWorktreeInput.Type, unknown> =
-  toolDefinitionToV2(ExitWorktreeTool, ExitWorktreeInput);
+// ============================================================================
+// V2 Tool Definitions（P2-C-1: 原生 Tool.make 构造，不再经 toolDefinitionToV2）
+// ============================================================================
+
+/** enter_worktree V2 — 原生 Tool.make，execute 接收已解码输入 + V2 ToolCallContext。 */
+export const EnterWorktreeToolV2: ToolV2<typeof EnterWorktreeInput.Type, unknown> = Tool.make({
+  name: enterName,
+  description: enterDescription,
+  input: EnterWorktreeInput,
+  output: Schema.Unknown,
+  execute: (input, _ctx) => runEnterWorktree(input),
+});
+
+/** exit_worktree V2 — 原生 Tool.make，execute 接收已解码输入 + V2 ToolCallContext。 */
+export const ExitWorktreeToolV2: ToolV2<typeof ExitWorktreeInput.Type, unknown> = Tool.make({
+  name: exitName,
+  description: exitDescription,
+  input: ExitWorktreeInput,
+  output: Schema.Unknown,
+  execute: (input, _ctx) => runExitWorktree(input),
+});

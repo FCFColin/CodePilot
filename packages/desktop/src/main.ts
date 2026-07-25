@@ -39,8 +39,21 @@ import {
   registerAppEventHandlers,
 } from './main/lifecycle';
 import { registerIpcHandlers } from './main/ipc';
-import { startSidecar } from './main/sidecar';
+import { startSidecar, type SidecarTelemetryConfig } from './main/sidecar';
 import { runDebugCapture } from './main/debug-capture';
+
+// P1-4: 从 electron-store 读取 telemetry 配置（namespace="telemetry"，keys: enabled/endpoint/headers）。
+// renderer settings.tsx 已写入 enabled/endpoint；headers 为可选（前向兼容，UI 暂未提供）。
+// 仅 enabled && endpoint 非空时启用 OTLP（opt-in，ADR-001）；否则 sidecar 装配 TelemetryNoopLive。
+function readSidecarTelemetryConfig(
+  kvStore: import('./store').KVStoreBackend,
+): SidecarTelemetryConfig {
+  const enabledRaw = kvStore.get('telemetry', 'enabled');
+  const enabled = enabledRaw === '1' || enabledRaw === 'true';
+  const endpoint = (kvStore.get('telemetry', 'endpoint') ?? '').trim();
+  const headers = kvStore.get('telemetry', 'headers') ?? null;
+  return { enabled, endpoint: endpoint || null, headers: headers || null };
+}
 
 function isEpipeError(error: unknown): boolean {
   if (error === null || typeof error !== 'object') return false;
@@ -198,9 +211,14 @@ async function main(): Promise<void> {
   registerIpcHandlers(kvStore, updater, providers);
 
   // Sidecar (utilityProcess.fork + IPC)
+  // P1-4: 读取 telemetry 配置，经 env 注入 sidecar 子进程（opt-in OTLP，ADR-001）。
   log.info('[main] starting sidecar process');
-  startSidecar();
-  log.info('[main] sidecar started');
+  const sidecarTelemetryConfig = readSidecarTelemetryConfig(kvStore);
+  startSidecar(sidecarTelemetryConfig);
+  log.info('[main] sidecar started', {
+    telemetryEnabled: sidecarTelemetryConfig.enabled,
+    hasOtlpEndpoint: Boolean(sidecarTelemetryConfig.endpoint),
+  });
 
   // Restore windows + create menu
   if (DEBUG_BG) {

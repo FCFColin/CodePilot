@@ -1,0 +1,30 @@
+{
+  "name": "kanagawa",
+  "displayName": "Kanagawa",
+  "mode": "dark",
+  "colors": {
+    "background": "#1f1f28",
+    "surface": "#16161d",
+    "hover": "#0f0f16",
+    "foreground": "#dcd7ba",
+    "foregroundMuted": "#938aa9",
+    "foregroundSubtle": "#727169",
+    "border": "#2a2a37",
+    "borderStrong": "#363646",
+    "accent": "#7e9cd8",
+    "accentForeground": "#1f1f28",
+    "destructive": "#e46876",
+    "destructiveForeground": "#dcd7ba",
+    "success": "#98bb6c",
+    "warning": "#e6c384"
+  },
+  "fonts": {
+    "mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    "sans": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px"
+  }
+}

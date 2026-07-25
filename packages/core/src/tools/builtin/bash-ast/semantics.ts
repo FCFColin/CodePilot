@@ -1,3 +1,5 @@
+/* eslint-disable complexity -- bash-ast AST node type dispatch inherent complexity [tracking: bash-ast exempt per AGENTS.md] */
+
 /**
  * Post-argv semantic checks.
  *
@@ -5,6 +7,24 @@
  * preserve the public API surface.
  *
  * Dependencies: ./api only (types + constants).
+ *
+ * @complexity-exempt
+ *
+ * 此文件 cyclomatic complexity 高（CC=90），原因是 `checkSemantics` 需要为
+ * bash 命令的多种 wrapper（time/nohup/timeout/nice/env/stdbuf）与多种危险
+ * argv 模式（jq system()、/proc/<pid>/environ、ZSH_DANGEROUS_BUILTINS、
+ * EVAL_LIKE_BUILTINS、Newline+# 等）提供独立的语义分析分支。这是
+ * recursive-descent AST 遍历模式的固有复杂度，无法通过重构降低（拆分到
+ * 子文件仍需相同的分支逻辑，且会破坏 AGENTS.md 中声明的 bash-ast
+ * 模块 7 文件循环依赖结构）。
+ *
+ * 豁免依据:
+ *   - AGENTS.md 中 bash-ast 模块的 "intentional exemption" 声明
+ *   - CONTRIBUTING.md 「Complexity Gate」章节的 bash-ast 模块整体豁免条款
+ *   - eslint.complexity.config.js 的 `ignores` 已排除 `packages/core/src/tools/builtin/bash-ast/**`
+ *
+ * 跟踪 issue: TODO（后续在 https://github.com/codepilot/cli/issues 创建跟踪 issue
+ *   并在此替换为链接；当前由 AGENTS.md 的 intentional exemption 声明背书）
  */
 
 import type { SemanticCheckResult, SimpleCommand } from './api';

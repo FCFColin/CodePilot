@@ -1,7 +1,8 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { QuestionService } from '../tool-framework';
 import { AskUserQuestionInput } from '../schema';
 import {
+  Tool,
   type ToolContext,
   ToolError,
   type ToolResult,
@@ -10,7 +11,6 @@ import {
   textResult,
 } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
-import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * ask_user_question tool — 向用户提出结构化多选问题。
@@ -87,20 +87,16 @@ function parseMultiSelectAnswer(
 const decodeInput = makeDecoder(name, AskUserQuestionInput);
 
 /**
- * ask_user_question 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ * ask_user_question 工具核心执行逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。
  *
  * @param deps.questionService QuestionService 实例
- * @param rawInput 工具输入（待解码）
- * @param _ctx 工具上下文
+ * @param input 已解码的工具输入
  */
-export const executeAskUserQuestionTool = (
+const runAskUserQuestion = (
   deps: AskUserQuestionToolDeps,
-  rawInput: unknown,
-  _ctx: ToolContext,
+  input: typeof AskUserQuestionInput.Type,
 ): Effect.Effect<ToolResult, ToolError> =>
   Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
-
     // 校验：至少 1 个问题
     if (input.questions.length === 0) {
       return errorResult('ask_user_question: 至少需要 1 个问题');
@@ -156,22 +152,41 @@ export const executeAskUserQuestionTool = (
     });
   });
 
+/**
+ * ask_user_question 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ *
+ * @param deps.questionService QuestionService 实例
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
+ */
+export const executeAskUserQuestionTool = (
+  deps: AskUserQuestionToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runAskUserQuestion(deps, input);
+  });
+
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
  * 创建 ask_user_question 工具 V2 实例（opaque ToolV2）。
  *
- * V2 通过 makeV2FromLegacy 桥接，内部调用 executeAskUserQuestionTool（保留业务逻辑）。
- * 未集成 ManagedFiles（output 为 JSON answers，不会超阈值）。
+ * 原生 V2 实现：execute 接收已解码输入（AskUserQuestionInput.Type）+ V2 ToolCallContext，
+ * 内部调用 runAskUserQuestion（保留业务逻辑）。
+ * - 未集成 ManagedFiles（output 为 JSON answers，不会超阈值）。
  */
 export const makeAskUserQuestionToolV2 = (
   deps: AskUserQuestionToolDeps,
 ): ToolV2<typeof AskUserQuestionInput.Type, unknown> =>
-  makeV2FromLegacy({
+  Tool.make({
     name,
     description,
     input: AskUserQuestionInput,
-    execute: (rawInput, ctx) => executeAskUserQuestionTool(deps, rawInput, ctx),
+    output: Schema.Unknown,
+    execute: (input, _ctx) => runAskUserQuestion(deps, input),
   });

@@ -14,7 +14,12 @@
     "build": "tsup",
     "clean": "rm -rf dist out coverage",
     "test": "bun test",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:check": "drizzle-kit check",
+    "db:studio": "drizzle-kit studio",
+    "openapi:generate": "bun run src/http-server/generate-openapi.ts > openapi.json"
   },
   "dependencies": {
     "@codepilot/llm": "workspace:*",
@@ -23,7 +28,7 @@
     "@libsql/client": "^0.17.4",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "drizzle-orm": "^0.45.2",
-    "effect": "^3.21.4",
+    "effect": "3.22.0",
     "node-cron": "^4.6.0",
     "simple-git": "^3.36.0",
     "tree-sitter-wasms": "^0.1.13",

@@ -1,0 +1,79 @@
+/*
+ * IconButton 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-icon-button 前缀。
+ * 方形按钮：等宽高，居中放置图标。
+ */
+
+.cp-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md, 8px);
+  font-family: var(--font-family-sans, sans-serif);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  white-space: nowrap;
+  user-select: none;
+  outline: none;
+  flex-shrink: 0;
+}
+
+.cp-icon-button:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-base, #0a0a0a),
+    0 0 0 4px var(--accent-base, #3b82f6);
+}
+
+/* ---- variants ---- */
+
+.cp-icon-button--default {
+  background-color: var(--accent-base, #3b82f6);
+  color: var(--accent-foreground, #ffffff);
+}
+:where(.cp-icon-button--default):hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.cp-icon-button--ghost {
+  background-color: transparent;
+  color: var(--foreground-base, #ededed);
+}
+:where(.cp-icon-button--ghost):hover:not(:disabled) {
+  background-color: var(--background-hover, #1e1e1e);
+}
+
+.cp-icon-button--outline {
+  background-color: transparent;
+  color: var(--foreground-base, #ededed);
+  border-color: var(--border-base, #2a2a2a);
+}
+:where(.cp-icon-button--outline):hover:not(:disabled) {
+  background-color: var(--background-hover, #1e1e1e);
+  border-color: var(--border-strong, #3a3a3a);
+}
+
+/* ---- sizes ---- */
+
+.cp-icon-button--sm {
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 0.875rem;
+}
+.cp-icon-button--md {
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: 1rem;
+}
+.cp-icon-button--lg {
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.125rem;
+}
+
+/* ---- disabled ---- */
+
+.cp-icon-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

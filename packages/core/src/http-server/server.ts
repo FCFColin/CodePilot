@@ -14,11 +14,17 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import type { Layer } from 'effect';
 import type { ServerEvent } from './events';
 import { serializeSSEEvent, SSE_HEARTBEAT } from './events';
 import { Api, type ApiRoute, matchRoute } from './routes';
 import { createHandlers } from './handlers';
+import type { HttpRequest, HttpResponse } from './types';
+
+// 类型从 ./types 抽离以打破 server.ts ↔ handlers.ts 循环依赖；
+// 此处 re-export 保持对外 API 向后兼容。
+export type { HttpRequest, HttpResponse } from './types';
 
 // ============================================================================
 // 类型定义
@@ -29,25 +35,7 @@ export interface ServerOptions {
   readonly port?: number;
   readonly password?: string;
   readonly corsOrigin?: string;
-}
-
-export interface HttpRequest {
-  readonly method: string;
-  readonly path: string;
-  readonly query: Record<string, string>;
-  readonly headers: Record<string, string>;
-  readonly body: unknown;
-  readonly raw: IncomingMessage;
-}
-
-export interface HttpResponse {
-  readonly status: (code: number) => HttpResponse;
-  readonly header: (key: string, value: string) => HttpResponse;
-  readonly json: (data: unknown) => void;
-  readonly text: (data: string) => void;
-  readonly raw: ServerResponse;
-  /** 开始 SSE 流，返回写入函数和关闭函数 */
-  readonly startSSE: () => { write: (event: ServerEvent) => void; close: () => void };
+  readonly rateLimit?: { readonly maxRpm: number; readonly windowMs?: number };
 }
 
 export interface HttpServer {
@@ -114,7 +102,7 @@ function parseUrl(url: string): { path: string; query: Record<string, string> } 
 // Response 构造器
 // ============================================================================
 
-function createResponse(res: ServerResponse): HttpResponse {
+export function createResponse(res: ServerResponse, corsOrigin: string): HttpResponse {
   let status = 200;
   const headers: Record<string, string> = {};
 
@@ -142,7 +130,7 @@ function createResponse(res: ServerResponse): HttpResponse {
       headers['content-type'] = 'text/event-stream';
       headers['cache-control'] = 'no-cache';
       headers['connection'] = 'keep-alive';
-      headers['access-control-allow-origin'] = '*';
+      headers['access-control-allow-origin'] = corsOrigin;
       res.writeHead(status, headers);
 
       const write = (event: ServerEvent) => {
@@ -165,14 +153,17 @@ function createResponse(res: ServerResponse): HttpResponse {
 // Auth 中间件
 // ============================================================================
 
-function checkAuth(req: IncomingMessage, password: string | undefined): boolean {
+export function checkAuth(req: IncomingMessage, password: string | undefined): boolean {
   if (!password) return true;
   const auth = req.headers.authorization;
   if (!auth || !auth.startsWith('Basic ')) return false;
   try {
     const decoded = Buffer.from(auth.slice(6), 'base64').toString('utf8');
     const [, pwd] = decoded.split(':');
-    return pwd === password;
+    const a = Buffer.from(pwd ?? '');
+    const b = Buffer.from(password);
+    if (a.length !== b.length) return false;
+    return timingSafeEqual(a, b);
   } catch {
     return false;
   }
@@ -246,6 +237,56 @@ class SSEClientManager {
 }
 
 // ============================================================================
+// 速率限制 (P2-A-4): 按客户端 IP 的固定窗口计数器
+// ============================================================================
+
+interface RateLimitEntry {
+  count: number;
+  resetAt: number;
+}
+
+export class RateLimiter {
+  private readonly hits = new Map<string, RateLimitEntry>();
+  private readonly windowMs: number;
+
+  constructor(private readonly maxRpm: number, windowMs: number = 60_000) {
+    this.windowMs = windowMs;
+  }
+
+  /**
+   * 检查 IP 是否在限额内。每次调用计数 +1。
+   * 返回 allowed / remaining / retryAfterMs。
+   */
+  check(ip: string): { allowed: boolean; remaining: number; retryAfterMs: number } {
+    const now = Date.now();
+    const entry = this.hits.get(ip);
+    if (!entry || now > entry.resetAt) {
+      const ne: RateLimitEntry = { count: 1, resetAt: now + this.windowMs };
+      this.hits.set(ip, ne);
+      return { allowed: true, remaining: Math.max(0, this.maxRpm - 1), retryAfterMs: this.windowMs };
+    }
+    entry.count++;
+    const allowed = entry.count <= this.maxRpm;
+    return {
+      allowed,
+      remaining: Math.max(0, this.maxRpm - entry.count),
+      retryAfterMs: Math.max(0, entry.resetAt - now),
+    };
+  }
+
+  /** 清除指定 IP 或全部计数 */
+  reset(ip?: string): void {
+    if (ip) this.hits.delete(ip);
+    else this.hits.clear();
+  }
+
+  /** 当前追踪的 IP 数 (测试/监控用) */
+  size(): number {
+    return this.hits.size;
+  }
+}
+
+// ============================================================================
 // createServer — 主入口
 // ============================================================================
 
@@ -258,6 +299,9 @@ export function createServer(
   const password = options.password;
   const corsOrigin = options.corsOrigin ?? '*';
   const sseManager = new SSEClientManager();
+  const rateLimiter = options.rateLimit
+    ? new RateLimiter(options.rateLimit.maxRpm, options.rateLimit.windowMs ?? 60_000)
+    : null;
 
   const handlers = createHandlers(layer);
 
@@ -267,6 +311,22 @@ export function createServer(
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     // CORS 预检
     if (handleCORS(req, res, corsOrigin)) return;
+
+    // 速率限制 (P2-A-4): 按客户端 IP 限流，超限返回 429
+    if (rateLimiter) {
+      const ip = req.socket.remoteAddress ?? 'unknown';
+      const rl = rateLimiter.check(ip);
+      if (!rl.allowed) {
+        const retryAfter = Math.max(1, Math.ceil(rl.retryAfterMs / 1000));
+        res.writeHead(429, {
+          'content-type': 'application/json',
+          'retry-after': String(retryAfter),
+          'access-control-allow-origin': corsOrigin,
+        });
+        res.end(JSON.stringify({ error: 'Too Many Requests', retryAfter }));
+        return;
+      }
+    }
 
     // Auth 检查
     if (!checkAuth(req, password)) {
@@ -294,7 +354,7 @@ export function createServer(
       body,
       raw: req,
     };
-    const httpResponse = createResponse(res);
+    const httpResponse = createResponse(res, corsOrigin);
     httpResponse.header('access-control-allow-origin', corsOrigin);
 
     // 路由匹配

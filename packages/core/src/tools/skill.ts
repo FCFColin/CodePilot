@@ -5,10 +5,9 @@ import {
   type SkillInfo as CanonicalSkillInfo,
 } from '../skill';
 import { SkillInput } from '../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../tool-framework';
 import { decodeInput as makeDecoder } from '../utils';
 import type { ToolV2 } from '../tool-framework';
-import { makeV2FromLegacy } from './registry/v2-bridge';
 
 /**
  * skill tool — 激活技能并加载领域知识（迁移自 Python use_skill.py）。
@@ -72,19 +71,16 @@ const decodeInput = makeDecoder(name, SkillInput);
 export const skillDescription = `Activate a named skill and return its full instructions. Skills are on-demand domain knowledge (best practices, scenarios, guides). Use action='list' to enumerate available skills. Use action='search' with a 'query' parameter to search skills by name or description. Use action='execute' with 'skillName' to activate. Once activated, the instructions should be added to the agent's context.`;
 
 /**
- * skill 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ * skill 工具核心执行逻辑（接收已解码输入，供 V1 wrapper + V2 原生共用）。
  *
  * @param deps.canonical canonical SkillService 实例 (Task 2.4: 原 SkillToolService 已合并)
- * @param rawInput 工具输入（待解码）
- * @param _ctx 工具上下文
+ * @param input 已解码的工具输入
  */
-export const executeSkillTool = (
+const runSkill = (
   deps: SkillToolDeps,
-  rawInput: unknown,
-  _ctx: ToolContext,
+  input: SkillInputType,
 ): Effect.Effect<ToolResult, ToolError> =>
   Effect.gen(function* () {
-    const input = yield* decodeInput(rawInput);
     const action = (input as { action?: string }).action ?? 'execute';
 
     // search action: 搜索技能 (Task 2.4: 用 canonical.list() + 客户端过滤)
@@ -220,20 +216,39 @@ export const executeSkillTool = (
     });
   });
 
+/**
+ * skill 工具执行函数（从 V1 factory 提取，供 V2 + 测试共用）。
+ *
+ * @param deps.canonical canonical SkillService 实例 (Task 2.4: 原 SkillToolService 已合并)
+ * @param rawInput 工具输入（待解码）
+ * @param _ctx 工具上下文
+ */
+export const executeSkillTool = (
+  deps: SkillToolDeps,
+  rawInput: unknown,
+  _ctx: ToolContext,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const input = yield* decodeInput(rawInput);
+    return yield* runSkill(deps, input);
+  });
+
 // ============================================================================
-// V2 Tool Definition（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definition（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
  * 创建 skill 工具 V2 实例（opaque ToolV2）。
  *
- * V2 通过 makeV2FromLegacy 桥接，内部调用 executeSkillTool（保留业务逻辑）。
- * 未集成 ManagedFiles（skill output 为 instructions 文本，不会超阈值）。
+ * 原生 V2 实现：execute 接收已解码输入（SkillInput.Type）+ V2 ToolCallContext，
+ * 内部调用 runSkill（保留业务逻辑）。
+ * - 未集成 ManagedFiles（skill output 为 instructions 文本，不会超阈值）。
  */
 export const makeSkillToolV2 = (deps: SkillToolDeps): ToolV2<typeof SkillInput.Type, unknown> =>
-  makeV2FromLegacy({
+  Tool.make({
     name,
     description: skillDescription,
     input: SkillInput,
-    execute: (rawInput, ctx) => executeSkillTool(deps, rawInput, ctx),
+    output: Schema.Unknown,
+    execute: (input, _ctx) => runSkill(deps, input),
   });

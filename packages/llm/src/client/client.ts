@@ -35,7 +35,7 @@ import type { Route, StreamFormat } from '../route';
 import { ProtocolError } from '../route/protocol';
 import type { ProviderResponse } from '../types';
 import type { LLMRequest, LLMResponse, LLMStreamPart } from './types';
-import { LLMError } from './service';
+import { LLMError } from './errors';
 import { toProviderRequest } from './request';
 import { normalizeFinishReason, mergePartials } from './response';
 import { trySync, mapAuthError, formatHttpError } from './errors';

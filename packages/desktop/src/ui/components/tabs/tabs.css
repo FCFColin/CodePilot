@@ -1,0 +1,107 @@
+/*
+ * Tabs 组件基础样式（使用主题 CSS 变量，与 button.css 一致）。
+ *
+ * 命名约定：cp-tabs 前缀。
+ * 选中态通过 Kobalte 注入的 data-selected 属性切换。
+ * :where() 用于降低 hover/focus 等状态选择器优先级，便于消费者覆盖。
+ */
+
+.cp-tabs {
+  display: flex;
+  font-family: var(--font-family-sans, sans-serif);
+  color: var(--foreground-base, #ededed);
+}
+
+.cp-tabs[data-orientation="vertical"] {
+  flex-direction: row;
+}
+
+/* ---- list ---- */
+
+.cp-tabs__list {
+  display: flex;
+  position: relative;
+  border-bottom: 1px solid var(--border-base, #2a2a2a);
+  gap: 0.25rem;
+  padding: 0 0.25rem;
+}
+
+.cp-tabs[data-orientation="vertical"] .cp-tabs__list {
+  flex-direction: column;
+  border-bottom: none;
+  border-right: 1px solid var(--border-base, #2a2a2a);
+  padding: 0.25rem;
+}
+
+/* ---- trigger ---- */
+
+.cp-tabs__trigger {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0.5rem 0.875rem;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--foreground-muted, #a0a0a0);
+  cursor: pointer;
+  border-radius: var(--radius-sm, 4px) var(--radius-sm, 4px) 0 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+  white-space: nowrap;
+  outline: none;
+}
+
+.cp-tabs[data-orientation="vertical"] .cp-tabs__trigger {
+  border-radius: var(--radius-sm, 4px);
+  text-align: left;
+}
+
+:where(.cp-tabs__trigger:hover:not([data-disabled])) {
+  color: var(--foreground-base, #ededed);
+  background-color: var(--background-hover, #1e1e1e);
+}
+
+.cp-tabs__trigger[data-selected] {
+  color: var(--accent-base, #3b82f6);
+}
+
+.cp-tabs__trigger[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:where(.cp-tabs__trigger:focus-visible) {
+  box-shadow: 0 0 0 2px var(--background-base, #0a0a0a),
+    0 0 0 4px var(--accent-base, #3b82f6);
+}
+
+/* ---- indicator (animated underline) ---- */
+
+.cp-tabs__indicator {
+  position: absolute;
+  background-color: var(--accent-base, #3b82f6);
+  transition: transform 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+
+.cp-tabs[data-orientation="horizontal"] .cp-tabs__indicator {
+  bottom: 0;
+  height: 2px;
+}
+
+.cp-tabs[data-orientation="vertical"] .cp-tabs__indicator {
+  right: 0;
+  width: 2px;
+}
+
+/* ---- content ---- */
+
+.cp-tabs__content {
+  padding: 1rem 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  outline: none;
+}
+
+.cp-tabs[data-orientation="vertical"] .cp-tabs__content {
+  padding: 0 1rem;
+}

@@ -18,7 +18,7 @@
 import { Effect, Stream } from 'effect';
 import type { LLMClient } from './client';
 import type { LLMRequest, LLMResponse, LLMStreamPart } from './types';
-import { LLMError } from './service';
+import { LLMError } from './errors';
 
 // ============================================================================
 // MockResponse — 与 V1 mock.ts 共用类型

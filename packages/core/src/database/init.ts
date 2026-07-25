@@ -9,8 +9,8 @@
 // - 不重复 SchemaSyncLive 的 Effect 错误处理 (Effect.die 中断风险归 T1.G.1)
 
 import { migrate } from 'drizzle-orm/libsql/migrator';
-import { readdir } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { copyFile, readdir, stat, unlink } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@libsql/client';
 import { drizzle } from 'drizzle-orm/libsql';
@@ -131,6 +131,104 @@ export async function createDbWithMigrations(
   const db = createDb(url);
   await runMigrations(db, migrationsFolder);
   return db;
+}
+
+// ============================================================================
+// 迁移前备份 / 失败回滚 (P1-B-3 / P1-B-4)
+// ============================================================================
+
+/** 保留的最近备份数量上限。 */
+const MAX_BACKUPS = 3;
+
+/**
+ * 从 libsql `file:` URL 提取本地文件路径。
+ *
+ * - `file::memory:` / `:memory:` → null (内存库, 无文件可备份)
+ * - `file:/path/to/db.db?cache=shared` → `/path/to/db.db` (剥离 query)
+ * - 非 `file:` URL → null
+ */
+function extractFilePath(dbUrl: string): string | null {
+  if (!dbUrl.startsWith('file:')) return null;
+  const raw = dbUrl.slice('file:'.length).split('?')[0];
+  if (raw === '' || raw === ':memory:' || raw === '//:memory:') return null;
+  return raw;
+}
+
+/**
+ * 迁移前备份数据库文件 (仅 file: URL 且非内存库)。
+ *
+ * - 首次运行 (源文件不存在) 时返回 null, 不创建备份
+ * - 备份命名: `<原文件名>.backup-<timestamp>.db`
+ * - 自动清理: 仅保留最近 {@link MAX_BACKUPS} 个备份, 删除更早的
+ *
+ * @param dbUrl libsql 连接串 (如 `file:~/.local/share/codepilot/codepilot.db`)
+ * @returns 备份文件绝对路径, 或 null (内存库 / 非文件 URL / 首次运行)
+ */
+export async function backupBeforeMigration(dbUrl: string): Promise<string | null> {
+  const dbPath = extractFilePath(dbUrl);
+  if (dbPath === null) return null;
+
+  // 源文件不存在 (首次运行, 尚无 DB 文件) → 无需备份
+  try {
+    await stat(dbPath);
+  } catch {
+    return null;
+  }
+
+  const dir = dirname(dbPath);
+  const ext = '.db';
+  const baseName = basename(dbPath, ext);
+  const backupPath = join(dir, `${baseName}.backup-${Date.now()}${ext}`);
+
+  await copyFile(dbPath, backupPath);
+
+  // 清理旧备份, 仅保留最近 MAX_BACKUPS 个
+  await pruneBackups(dir, baseName, ext);
+
+  return backupPath;
+}
+
+/**
+ * 从备份恢复数据库文件 (覆盖当前 DB 文件)。
+ *
+ * **调用前必须先关闭当前 db 连接** (Windows 不允许覆盖已打开的文件)。
+ * 仅对 file: URL 生效; 内存库静默跳过 (无文件可恢复)。
+ *
+ * @param dbUrl libsql 连接串
+ * @param backupPath 备份文件路径 (由 {@link backupBeforeMigration} 产生)
+ */
+export async function restoreFromBackup(dbUrl: string, backupPath: string): Promise<void> {
+  const dbPath = extractFilePath(dbUrl);
+  if (dbPath === null) return;
+  await copyFile(backupPath, dbPath);
+}
+
+/**
+ * 删除超出 {@link MAX_BACKUPS} 数量的旧备份文件 (按时间戳升序删除)。
+ *
+ * 备份文件名格式 `<baseName>.backup-<timestamp>.db`; Date.now() 的字典序与时间序一致,
+ * 故直接按文件名升序排序即可得到从旧到新的顺序。
+ */
+async function pruneBackups(dir: string, baseName: string, ext: string): Promise<void> {
+  const prefix = `${baseName}.backup-`;
+  let entries: string[];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return;
+  }
+  const backups = entries
+    .filter((f) => f.startsWith(prefix) && f.endsWith(ext))
+    .sort(); // 时间戳升序 (Date.now() 字典序 = 时间序)
+  while (backups.length > MAX_BACKUPS) {
+    const stale = backups.shift();
+    if (!stale) break;
+    try {
+      await unlink(join(dir, stale));
+    } catch {
+      // 删除失败不阻断主流程 (备份清理是 best-effort)
+    }
+  }
 }
 
 export type { Database };

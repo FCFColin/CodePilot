@@ -18,6 +18,8 @@ export const session = sqliteTable(
     tokensCacheRead: integer('tokens_cache_read').notNull().default(0),
     tokensCacheWrite: integer('tokens_cache_write').notNull().default(0),
     archivedAt: integer('archived_at'),
+    // P1-A-2: per-session trace_id (crypto.randomUUID()) for observability correlation
+    traceId: text('trace_id'),
     createdAt: createdAtColumn(),
     updatedAt: updatedAtColumn(),
   },

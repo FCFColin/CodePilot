@@ -1,12 +1,11 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { FetchInput } from '../../tool-framework';
 import { WebFetchInput } from '../../schema';
-import { ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
+import { Tool, ToolContext, ToolError, ToolResult, textResult } from '../../tool-framework';
 import { decodeInput as makeDecoder } from '../../tool-framework';
 import { decodeInput as makeDecoderWf } from '../../utils';
 import type { ToolV2 } from '../../tool-framework';
 import { PinnedDnsService, isPrivateHost as isPrivateHostAsync } from '@codepilot/security';
-import { makeV2FromLegacy } from '../registry/v2-bridge';
 import { htmlToMarkdown } from './html-to-markdown';
 import { assertHttpUrl, isPrivateHost } from '../_ssrf';
 
@@ -365,33 +364,182 @@ export function execute(
 }
 
 // ============================================================================
-// V2 Tool Definitions（Task 16: 迁移到 Tool.make 工厂）
+// V2 Tool Definitions（P2-C-1: 原生 Tool.make 构造，不再经 makeV2FromLegacy）
 // ============================================================================
 
 /**
- * Fetch tool V2 — 通过 Tool.make 构造的 opaque ToolV2。
+ * Fetch tool V2 — 原生 Tool.make 构造的 opaque ToolV2。
  *
- * 集成 ManagedFiles（managedFiles: true）：大响应时，若 output 超过 100KB 阈值，
- * 写入 Managed File 并返回 `managed://<id>` URI（FETCH_MAX_RESPONSE_BYTES 5MB 可能超阈值）。
+ * 原生 V2 实现：execute 接收已解码输入（FetchInput.Type）+ V2 ToolCallContext。
+ * - 暂不集成 ManagedFiles（V2 原生 ManagedFiles API 待落地，参考 glob pilot 决策）；
+ *   fetch 输出受 FETCH_MAX_RESPONSE_BYTES (5MB) 截断约束。
+ *
+ * legacy V1 `executeFetch` 仍保留（内部函数），向后兼容。
  */
-export const FetchToolV2: ToolV2<typeof FetchInput.Type, unknown> = makeV2FromLegacy({
+export const FetchToolV2: ToolV2<typeof FetchInput.Type, unknown> = Tool.make({
   name: fetchName,
   description: fetchDescription,
   input: FetchInput,
-  execute: executeFetch,
-  managedFiles: true,
+  output: Schema.Unknown,
+  execute: (input, _ctx) =>
+    Effect.gen(function* () {
+      const url = yield* assertHttpUrl(input.url, fetchName);
+      const format = input.format ?? 'markdown';
+      const timeoutSeconds = input.timeout ?? FETCH_DEFAULT_TIMEOUT_SECONDS;
+
+      const isPrivate = yield* Effect.tryPromise({
+        try: () => isPrivateHostAsync(url.hostname),
+        catch: () => true as unknown as never,
+      });
+      if (isPrivate) {
+        return yield* Effect.fail(
+          ToolError.permission(fetchName, `Access to private/internal host blocked: ${url.hostname}`),
+        );
+      }
+
+      const dns = yield* PinnedDnsService;
+      yield* dns
+        .validateUrlAgainstSsrf(url.toString())
+        .pipe(Effect.mapError((e) => ToolError.permission(fetchName, e.message)));
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
+
+      const response = yield* Effect.tryPromise({
+        try: () =>
+          fetch(url.toString(), {
+            signal: controller.signal,
+            headers: {
+              'User-Agent': 'codepilot/0.1',
+              Accept: format === 'html' ? 'text/html,*/*;q=0.1' : 'text/plain,text/html,*/*;q=0.1',
+            },
+          }),
+        catch: (err) => {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return ToolError.execution(fetchName, `Request timed out after ${timeoutSeconds}s`, err);
+          }
+          return ToolError.execution(fetchName, `Unable to fetch ${input.url}: ${String(err)}`, err);
+        },
+      });
+
+      clearTimeout(timer);
+
+      if (!response.ok) {
+        return textResult(`HTTP ${response.status} ${response.statusText} for ${input.url}`, {
+          isError: true,
+          metadata: { status: response.status, url: input.url },
+        });
+      }
+
+      const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
+      const buf = yield* Effect.tryPromise({
+        try: () => response.arrayBuffer(),
+        catch: (err) =>
+          ToolError.execution(fetchName, `Unable to read response body: ${String(err)}`, err),
+      });
+
+      const bytes = new Uint8Array(buf);
+      const truncated = bytes.length > FETCH_MAX_RESPONSE_BYTES;
+      const slice = truncated ? bytes.slice(0, FETCH_MAX_RESPONSE_BYTES) : bytes;
+      const content = new TextDecoder('utf-8').decode(slice);
+      const output = convertFetch(content, contentType, format);
+
+      const notice = truncated ? '\n\n[response truncated at the in-memory safety limit]' : '';
+      return textResult(output + notice, {
+        metadata: {
+          url: input.url,
+          status: response.status,
+          contentType,
+          format,
+          bytes: bytes.length,
+          truncated,
+        },
+      });
+    }),
 });
 
 /**
- * web_fetch tool V2 — 通过 Tool.make 构造的 opaque ToolV2。
+ * web_fetch tool V2 — 原生 Tool.make 构造的 opaque ToolV2。
  *
- * 集成 ManagedFiles（managedFiles: true）：大响应时，若 output 超过 100KB 阈值，
- * 写入 Managed File 并返回 `managed://<id>` URI（maxBytes 最大 1MB 可能超阈值）。
+ * 原生 V2 实现：execute 接收已解码输入（WebFetchInput.Type）+ V2 ToolCallContext。
+ * - 暂不集成 ManagedFiles（V2 原生 ManagedFiles API 待落地）；输出受 maxBytes 上限约束。
+ *
+ * legacy V1 `execute` 仍导出，向后兼容。
  */
-export const WebFetchToolV2: ToolV2<typeof WebFetchInput.Type, unknown> = makeV2FromLegacy({
+export const WebFetchToolV2: ToolV2<typeof WebFetchInput.Type, unknown> = Tool.make({
   name,
   description: webFetchDescription,
   input: WebFetchInput,
-  execute,
-  managedFiles: true,
+  output: Schema.Unknown,
+  execute: (input, _ctx) =>
+    Effect.gen(function* () {
+      const url = yield* validateUrl(input.url);
+      const maxBytes = input.maxLength ?? WEB_FETCH_DEFAULT_MAX_BYTES;
+      const timeoutSeconds = input.timeoutSeconds ?? WEB_FETCH_DEFAULT_TIMEOUT_SECONDS;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
+
+      const response = yield* Effect.tryPromise({
+        try: () => makeFetch(url.toString(), controller.signal),
+        catch: (err) => {
+          clearTimeout(timer);
+          if (err instanceof Error && err.name === 'AbortError') {
+            return ToolError.execution(name, `Request timed out after ${timeoutSeconds}s`, err);
+          }
+          return ToolError.execution(name, `Fetch failed: ${String(err)}`, err);
+        },
+      });
+
+      clearTimeout(timer);
+
+      // Handle redirects with SSRF validation
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (location) {
+          let redirectUrl: URL;
+          try {
+            redirectUrl = new URL(location, url);
+          } catch {
+            return textResult(`Invalid redirect Location header: ${location}`, {
+              isError: true,
+              metadata: { status: response.status, url: input.url },
+            });
+          }
+          if (isPrivateHost(redirectUrl.hostname)) {
+            return textResult(`Redirect to private/internal host blocked: ${redirectUrl.hostname}`, {
+              isError: true,
+              metadata: { status: response.status, url: input.url },
+            });
+          }
+          const dnsRedirect = yield* PinnedDnsService;
+          const validated = yield* dnsRedirect.validateRedirectUrl(redirectUrl.toString()).pipe(
+            Effect.mapError((e) => ToolError.permission(name, e.message)),
+            Effect.catchAll(() => Effect.succeed(false)),
+          );
+          if (!validated) {
+            return textResult(`Redirect SSRF validation failed: ${redirectUrl.hostname}`, {
+              isError: true,
+              metadata: { status: response.status, url: input.url },
+            });
+          }
+          const redirectResponse = yield* Effect.tryPromise({
+            try: () => makeFetch(redirectUrl.toString(), controller.signal),
+            catch: (err) => {
+              if (err instanceof Error && err.name === 'AbortError') {
+                return ToolError.execution(
+                  name,
+                  `Redirect request timed out after ${timeoutSeconds}s`,
+                  err,
+                );
+              }
+              return ToolError.execution(name, `Redirect fetch failed: ${String(err)}`, err);
+            },
+          });
+          return yield* processResponse(redirectResponse, input.url, maxBytes, redirectUrl);
+        }
+      }
+
+      return yield* processResponse(response, input.url, maxBytes);
+    }),
 });

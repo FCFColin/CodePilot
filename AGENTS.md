@@ -45,7 +45,11 @@ server → (external only: effect)
 
 > **Note**: `server` is a pure HTTP framework (zero @codepilot business deps, external-only: `effect`). Business capabilities are exposed via 5 local Service Tags in `server/src/services.ts`; `core/src/server-adapter.ts` provides `ServerAdapterLive` that bridges core/db Services (`SessionStore` / `AgentLoopService` / `ConfigManager` / `LLMProviderRegistry` / `ToolRegistryService` / `DrizzleDbService`) to those Tags. Callers (`cli/src/commands/server.ts`, `desktop/src/sidecar-layer.ts`) merge `ServerAdapterLive` into fullLayer before calling `createServer(layer)`.
 
-No circular dependencies.
+No unintentional circular dependencies in `core/src` (P0-C resolved the 5 clusters: tool-framework<->mcp-client, session/runner/llm, memory/system-context, http-server/handlers<->server, subagent/coordinator chain).
+
+**Intentional exemption — `bash-ast` module**: `packages/core/src/tools/builtin/bash-ast/` contains 7 deliberate cycles between mutually-recursive AST walkers (`api.ts` <-> `walker.ts` <-> `walker-redirects.ts` <-> `walker-primitives.ts` / `semantics.ts` / `dangerous-patterns.ts` / `parser-loader.ts`). These are inherent to the recursive-descent AST traversal pattern and are explicitly exempted from the no-circular-dependency rule.
+
+**Known cycles outside `core/src`** (not in P0-C scope, tracked separately): `llm/src/client/` (3), `llm/src/route/protocols/` (4), `shared/src/image/` (1).
 
 ## Code Conventions
 - All errors use `Schema.TaggedError`

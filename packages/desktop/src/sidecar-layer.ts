@@ -22,6 +22,9 @@ import {
   ServerProviderRegistryLive,
   ServerToolRegistryLive,
   SessionStatusLive,
+  TelemetryLive,
+  TelemetryNoopLive,
+  TelemetryOtlpLive,
   createAppBase,
   resolveDbUrl,
   type ToolContext,
@@ -132,19 +135,39 @@ function makeV2ToolsLayer() {
 // + LocationRegistry + SecurityLive + AuditLogService。
 // desktop 仅保留特有装配: ConfigManager + LLMProviderRegistry + AgentLoop + SessionStatus + ServerAdapter。
 //
+// P1-4: otlp 选项条件注入 TelemetryOtlpLive（有 endpoint）或 TelemetryNoopLive（无）。
+//   - TelemetryOtlpLive 提供 TelemetryBackendTag；TelemetryLive() 提供 TelemetryService（依赖 Backend）。
+//   - 组合: Layer.provideMerge(TelemetryLive(), TelemetryOtlpLive(cfg)) → TelemetryService + Backend
+//   - 未配置 endpoint 时回退 TelemetryNoopLive（直接提供 TelemetryService，no-op，零行为变化）。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function buildSidecarLayer(options?: {
   readonly dbPath?: string;
+  readonly otlp?: { readonly endpoint: string; readonly headers?: Readonly<Record<string, string>> };
 }): Promise<Layer.Layer<any, any, never>> {
   // unify-db-v1: 与 CLI 共享 codepilot.db（schema 已由 drizzle-kit push 创建）。
   // 原 resolveDbUrl('sidecar.db') + skipMigrations: true 会创建 0 字节空文件无 schema,
   // 导致 session:list 查询失败。改用 codepilot.db, skipMigrations: true 保留（schema 已存在）。
   const dbUrl = options?.dbPath ? `file:${options.dbPath}` : resolveDbUrl('codepilot.db');
+
+  // P1-4: 条件构建 telemetryLayer。endpoint 非空时装配 OTLP 后端，否则 no-op。
+  // TelemetryLive() 提供 TelemetryService（依赖 TelemetryBackendTag），
+  // TelemetryOtlpLive() 提供 TelemetryBackendTag；provideMerge 组合后 R=never。
+  // TelemetryNoopLive 直接提供 TelemetryService（R=never）。
+  // 注：Layer 第一个类型参数（provides）为逆变，Layer<TelemetryService> 不能直接赋值给
+  // Layer<unknown>，故用 as unknown as 强制转换（与 createAppBase 内部 as AnyLayer 模式一致）。
+  const telemetryLayer = options?.otlp?.endpoint
+    ? Layer.provideMerge(
+        TelemetryLive(),
+        TelemetryOtlpLive({ endpoint: options.otlp.endpoint, headers: options.otlp.headers }),
+      )
+    : TelemetryNoopLive;
+
   // createAppBase 统一装配（subAgentProvider 用 makeChatAdapter 延迟解析 LLMProviderRegistry）
   const baseLayer = await createAppBase({
     dbUrl,
     skipMigrations: true,
     subAgentProvider: makeChatAdapter(),
+    telemetryLayer: telemetryLayer as unknown as Layer.Layer<unknown>,
   });
   const configLayer = Layer.provide(ConfigManagerLive, ConfigOverrideStoreLive);
   // P0-5 fix: makeAgentLoopLive requires SessionStore | AgentEventBus | DrizzleDbService.

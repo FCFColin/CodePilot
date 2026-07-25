@@ -14,5 +14,5 @@
 
 export { makeOpenAIChatProtocol, makeOpenAICompatibleChatProtocol } from './openai-chat';
 export { makeAnthropicMessagesProtocol } from './anthropic-messages';
-export { makeOpenAIResponsesProtocol } from './openai-responses';
+export { makeOpenAIResponsesProtocol, chunkParsers } from './openai-responses';
 export { makeGeminiProtocol } from './gemini';

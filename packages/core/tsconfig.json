@@ -4,8 +4,31 @@
     "emitDeclarationOnly": true,
     "outDir": "dist_types",
     "noEmit": false,
-    "jsx": "preserve"
+    "jsx": "preserve",
+    "paths": {
+      "@core/schema": [
+        "./src/schema/index.ts"
+      ],
+      "@core/database": [
+        "./src/database/index.ts"
+      ],
+      "@core/tool-framework": [
+        "./src/tool-framework/index.ts"
+      ],
+      "@core/agent": [
+        "./src/agent/index.ts"
+      ],
+      "@core/session": [
+        "./src/session/index.ts"
+      ]
+    }
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/**/__tests__/**", "src/**/*.test.ts", "src/**/*.bench.ts"]
+  "include": [
+    "src/**/*.ts"
+  ],
+  "exclude": [
+    "src/**/__tests__/**",
+    "src/**/*.test.ts",
+    "src/**/*.bench.ts"
+  ]
 }

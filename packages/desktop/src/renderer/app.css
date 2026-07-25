@@ -1166,6 +1166,34 @@ ol {
   color: var(--text-primary);
 }
 
+.settings-page__input {
+  width: 100%;
+  max-width: 280px;
+  padding: 8px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.settings-page__input:hover {
+  border-color: var(--text-muted);
+  background: var(--bg-tertiary);
+}
+
+.settings-page__input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.settings-page__input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .settings-page__button {
   display: inline-flex;
   align-items: center;

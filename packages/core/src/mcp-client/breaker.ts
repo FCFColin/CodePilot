@@ -115,3 +115,9 @@ export const retrySchedule = Schedule.exponential('1 seconds').pipe(
   Schedule.upTo('5 seconds'),
   Schedule.intersect(Schedule.recurs(2)),
 );
+
+/** 连接 (含重连) 的 exponential backoff schedule，最多 3 次尝试 (P3-B-2)。 */
+export const connectSchedule = Schedule.exponential('1 seconds').pipe(
+  Schedule.upTo('10 seconds'),
+  Schedule.intersect(Schedule.recurs(2)),
+);

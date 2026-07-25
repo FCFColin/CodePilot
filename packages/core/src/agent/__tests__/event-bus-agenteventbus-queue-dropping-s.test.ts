@@ -138,6 +138,9 @@ describe('AgentEventBus: 基础语义 (Queue.dropping + Stream.takeUntilEffect)'
       // 并发: 消费者 (until 收到 3 个后自终止) + 生产者
       yield* Effect.all([consume, produce], { concurrency: 'unbounded' });
 
+      // P0-3 重构后事件经双队列（critical bounded + best-effort dropping）合并，
+      // Stream.merge 消费顺序非确定；按 seq（发布顺序）排序后再断言
+      events.sort((a, b) => a.seq - b.seq);
       expect(events.length).toBe(3);
       expect(events[0].event.type).toBe('text_delta');
       expect(events[1].event.type).toBe('usage');

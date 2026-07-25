@@ -14,6 +14,7 @@
 import { Effect, Layer, Ref, type Scope } from 'effect';
 import type { ToolRequirements } from '../tool-framework';
 import type { Provider, ToolRegistry } from '../agent';
+import { TelemetryService, GEN_AI_ATTRIBUTES } from '../telemetry';
 import {
   DEFAULT_MAX_CONCURRENCY,
   DEFAULT_MAX_TOTAL_SUBAGENTS,
@@ -50,6 +51,66 @@ const generateSubagentName = Ref.modify(subagentIdCounterRef, (n) => {
   const next = (n + 1) % 10000;
   return [`subagent-${next}`, next] as const;
 });
+
+// ============================================================================
+// 子代理 telemetry span 辅助 (P3-A-4: parent/child span 关联)
+// ============================================================================
+
+/**
+ * 为子代理执行包裹 telemetry span (P3-A-4, ADR-001)。
+ *
+ * 通过 Effect.serviceOption 可选消费 TelemetryService:
+ * - 已装配: 创建 child span, 记录子代理属性 (name/task/success/duration)
+ * - 未装配: no-op, 直接执行 effect (不阻断主循环)
+ *
+ * trace context 传播: traceContextRef FiberRef 自动向子 fiber 传播,
+ * TelemetryOtlpLive.startSpan 从 getTraceContext() 继承 traceId/parentSpanId,
+ * 实现父→子 span 关联 (跨 agent 规划/工具调用/下游服务的完整执行路径)。
+ *
+ * 记录的 GenAI 语义约定属性:
+ * - gen_ai.operation.name = "subagent"
+ * - gen_ai.system = "codepilot"
+ * - subagent.name / subagent.task / subagent.success / subagent.duration_ms
+ */
+function withSubagentSpan<A, E, R>(
+  name: string,
+  task: string,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> {
+  return Effect.gen(function* () {
+    const opt = yield* Effect.serviceOption(TelemetryService);
+    if (opt._tag === 'None') return yield* effect;
+    const tel = opt.value;
+    // startSpan 失败时降级为无 span 执行 (telemetry 不阻断业务)
+    const spanEither = yield* tel
+      .startSpan('subagent.spawn', {
+        [GEN_AI_ATTRIBUTES.OPERATION_NAME]: 'subagent',
+        [GEN_AI_ATTRIBUTES.SYSTEM]: 'codepilot',
+        'subagent.name': name,
+        'subagent.task': task,
+      })
+      .pipe(Effect.either);
+    if (spanEither._tag === 'Left') return yield* effect;
+    const span = spanEither.right;
+    const start = Date.now();
+    return yield* effect.pipe(
+      Effect.tapError((err) =>
+        Effect.gen(function* () {
+          yield* span.setAttribute('subagent.success', 'false');
+          yield* span.setAttribute('subagent.duration_ms', String(Date.now() - start));
+          yield* span.recordException(err);
+        }).pipe(Effect.catchAll(() => Effect.void)),
+      ),
+      Effect.tap(() =>
+        Effect.gen(function* () {
+          yield* span.setAttribute('subagent.success', 'true');
+          yield* span.setAttribute('subagent.duration_ms', String(Date.now() - start));
+        }).pipe(Effect.catchAll(() => Effect.void)),
+      ),
+      Effect.ensuring(span.end().pipe(Effect.catchAll(() => Effect.void))),
+    );
+  });
+}
 
 // ============================================================================
 // ActiveTrackerLive — 对应 Python ActiveTracker + get_tracker
@@ -199,7 +260,12 @@ export function makeSubAgentOrchestratorLive(
           const tracker = yield* ActiveTrackerService;
           const name = yield* generateSubagentName;
           const done = yield* tracker.begin(name);
-          const result = yield* runIsolatedAgentLoop(config, taskDef).pipe(Effect.either);
+          // P3-A-4: 包裹 telemetry span, 记录子代理属性 + parent/child trace 关联
+          const result = yield* withSubagentSpan(
+            name,
+            taskDef.task,
+            runIsolatedAgentLoop(config, taskDef),
+          ).pipe(Effect.either);
           yield* done; // 对应 Python finally: done()
           return toSubAgentResult(taskDef.task, result);
         });
@@ -209,7 +275,12 @@ export function makeSubAgentOrchestratorLive(
         taskDef: SubAgentTask,
       ): Effect.Effect<SubAgentResult, SubAgentError, ToolRequirements | Scope.Scope> =>
         Effect.gen(function* () {
-          const result = yield* runIsolatedAgentLoop(config, taskDef).pipe(Effect.either);
+          // P3-A-4: 包裹 telemetry span, 记录子代理属性 + parent/child trace 关联
+          const result = yield* withSubagentSpan(
+            'subagent.coordinated',
+            taskDef.task,
+            runIsolatedAgentLoop(config, taskDef),
+          ).pipe(Effect.either);
           return toSubAgentResult(taskDef.task, result);
         });
 
@@ -238,6 +309,15 @@ export function makeSubAgentOrchestratorLive(
       const coordinatorDelegate = coordinator.coordinate;
       const teamMessageMethods = makeTeamMessageMethods(teamsRef, messagesRef, coordinatorDelegate);
 
+      // P0-3: 信号量在实例创建时创建一次，所有 spawnParallel 调用共享。
+      // 修复 per-call 缺陷：原实现在 spawnParallelImpl 函数体内创建信号量，
+      // 导致两次并发调用 spawnParallel 会创建两个独立信号量，
+      // 实际并发度为 2×maxConcurrency 而非 maxConcurrency。
+      // 通过将信号量提升到 makeSubAgentOrchestratorLive 的 Effect.gen 作用域，
+      // 通过闭包共享给所有 spawnParallel 调用，保证全局并发度 ≤ maxConcurrency。
+      const maxConcurrency = config.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
+      const sem = yield* Effect.makeSemaphore(maxConcurrency);
+
       // P0-B: spawnParallel 用 Effect.makeSemaphore 限制实际并行度。
       // 外层 concurrency:'unbounded' 让所有任务并发启动（立即占用 fiber），
       // 但 sem.withPermits(1) 使每个 spawnImpl 在获得许可前阻塞，
@@ -252,8 +332,6 @@ export function makeSubAgentOrchestratorLive(
       > =>
         Effect.gen(function* () {
           if (tasks.length === 0) return [] as const;
-          const maxConcurrency = config.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
-          const sem = yield* Effect.makeSemaphore(maxConcurrency);
           return yield* Effect.forEach(
             tasks,
             (task) => sem.withPermits(1)(spawnImpl(task)),
@@ -304,13 +382,14 @@ export function makeResearchSubagent(config: ResearchSubagentConfig): SubAgentPr
     run: (task: string): Effect.Effect<string, SubAgentError, ToolRequirements | Scope.Scope> =>
       // P1-19: mapError 必须在 provide 之后，以捕获 makeDrizzleDbLive 引入的
       // DrizzleDbError 并统一转换为 SubAgentError。
-      runIsolatedAgentLoop(config, {
+      // P3-A-4: 包裹 telemetry span, 记录研究子代理属性 + parent/child trace 关联
+      withSubagentSpan('research', task, runIsolatedAgentLoop(config, {
         task,
         systemPrompt,
         toolNames: DEFAULT_READONLY_TOOLS,
         maxToolCalls,
         maxIterations,
-      }).pipe(Effect.mapError(toSubAgentError)),
+      })).pipe(Effect.mapError(toSubAgentError)),
   };
 }
 
